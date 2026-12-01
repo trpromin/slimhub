@@ -1,0 +1,138 @@
+# 6. Устройство
+
+## Схема
+
+```mermaid
+flowchart LR
+  subgraph boot[Загрузка]
+    getty[agetty: автовход на tty1] --> profile["~/.profile"] --> sway[sway]
+  end
+  sway -->|systemctl --user start| svc[slimhub.service]
+  subgraph launcher[Лаунчер · стол 1]
+    py[Python + GTK4] <-->|мост| web[WebKitGTK: HTML/CSS/JS]
+  end
+  svc --> py
+  py -->|swaymsg, systemd-run| apps[Программы · столы 2, 3, 4+]
+  py -->|swayidle| dpms[Выключение экрана]
+  py --> sys["/proc, /sys, zpool, mdstat"]
+  py --> docker[(Сокет Docker)]
+  py --> vpn[adguardvpn-cli]
+  py --> meteo[Open-Meteo]
+  py --> power[systemctl reboot / poweroff]
+```
+
+## Компоненты
+
+| Компонент | Где | Роль |
+|---|---|---|
+| sway | `/etc/slimhub/sway.conf` | Композитор Wayland. Без панелей и рамок, рабочие столы, клавиша Home, автозапуск |
+| `slimhub.service` | `/etc/systemd/user/` | Служба systemd --user, перезапускает лаунчер при сбое |
+| Лаунчер | `/opt/slimhub/slimhub/app.py` | Окно GTK4 на весь экран с WebKitGTK 6.0, мост JS ↔ Python, сбор данных |
+| Интерфейс | `/opt/slimhub/slimhub/web/` | HTML/CSS/JS на Preact + htm, без сборки и без интернета |
+| Окно-приложение | `slimhub/webapp.py` | Отдельное окно WebKit без панелей для URL-ярлыков «Отдельное окно» |
+
+Лаунчер работает нативно, не в Docker: ему нужен прямой доступ к Wayland, `/dev/dri`, sway IPC, `/proc`,
+`zpool`/`mdstat` и `systemctl`. Docker остаётся для сервисов (Jellyfin, Immich, Runtipi).
+
+## Рабочие столы
+
+| Стол | Что | Как попадает |
+|---|---|---|
+| 1 | Лаунчер | `assign [app_id="^io\.github\.trpromin\.slimhub$"] workspace number 1` |
+| 2 | Firefox, всегда в фоне | `assign [app_id="^firefox$"] workspace number 2`, `exec firefox` в `~/.config/sway/config` |
+| 3 | Jellyfin Desktop | Поле `ws` ярлыка |
+| 4+ | Добавленные программы и окна-приложения | Следующий свободный номер при добавлении ярлыка |
+
+Открытие ярлыка-программы: `swaymsg workspace number N`; если на столе уже есть окно — всё, иначе запуск
+`systemd-run --user --scope -- <команда>`. Окно появляется на текущем (только что выбранном) столе.
+
+## Мост JavaScript ↔ Python
+
+Страница загружается по собственной схеме `slimhub://app/index.html` (файлы из `slimhub/web`).
+Свои обои отдаются как `slimhub://wallpaper/<файл>`. Переход на другие адреса заблокирован;
+внешние ссылки открываются в браузере.
+
+Перед загрузкой страницы Python вставляет `window.SLIMHUB_BOOT`:
+
+```json
+{
+  "native": true,
+  "version": "0.1.0",
+  "settings": { "...": "содержимое settings.json или null" },
+  "wallpapers": [{ "id": "file:Мой фон.jpg", "name": "Мой фон", "url": "slimhub://wallpaper/..." }],
+  "sysinfo": { "host": "mediacenter", "os": "Ubuntu 24.04.1 LTS", "ip": "192.168.1.20", "storage": "ZFS mirror, 2 × 1 ТБ · tank" },
+  "config": { "browserWorkspace": 2 }
+}
+```
+
+### Команды (JS → Python)
+
+`Slimhub.call(cmd, args)` → `webkit.messageHandlers.slimhub.postMessage({id, cmd, args})`.
+Python выполняет команду в пуле потоков и отвечает `window.slimhub.reply(id, result)`.
+Ответ всегда `{ok: true, …}` или `{ok: false, error: "текст"}`.
+
+| Команда | Аргументы | Действие |
+|---|---|---|
+| `saveSettings` | объект настроек | Записать `settings.json` (атомарно) |
+| `open` | `{tile}` | Открыть ярлык (см. выше) |
+| `listApps` | — | Программы из `.desktop`-файлов: `{apps: [{name, sub, icon, target}]}` |
+| `power` | `{action: relaunch \| reboot \| poweroff}` | Питание |
+| `vpn` | `{on: bool}` | Подключить или отключить VPN |
+| `weather` | `{city, units}` | Запросить погоду, результат придёт событием `weather` |
+| `setIdle` | `{screenOff: секунды}` | Перезапустить swayidle с новым таймаутом (0 — выключить) |
+
+### События (Python → JS)
+
+`window.slimhub.push(type, data)`:
+
+| Событие | Период | Данные |
+|---|---|---|
+| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{installed,connected}}` |
+| `containers` | 5 с | `{ok, list:[{name, app, state: up\|restart\|down, uptime}]}` или `{ok:false, error}` |
+| `weather` | 30 мин и по запросу | `{ok, temp, code, text, icon, city}` или `{ok:false, error}` |
+
+Внутри `stats`: интернет проверяется раз в 20 с, VPN раз в 10 с, хранилище раз в 15 с — между проверками
+отправляется последнее значение. Размеры — в байтах.
+
+## Структура репозитория
+
+```
+slimhub/
+├── install.sh, uninstall.sh      установка и удаление
+├── system/
+│   ├── slimhub.service           служба systemd --user
+│   ├── sway.conf                 конфигурация sway → /etc/slimhub/sway.conf
+│   └── polkit.rules.in           шаблон правила polkit для перезагрузки и выключения
+├── slimhub/                      пакет Python → /opt/slimhub/slimhub
+│   ├── app.py                    окно GTK4 + WebKitGTK, схема slimhub://, мост, сбор данных
+│   ├── webapp.py                 окно-приложение для URL-ярлыков
+│   ├── actions.py                sway, запуск программ, питание, swayidle
+│   ├── stats.py                  CPU, температура, память, диск, сеть, интернет
+│   ├── storage.py                ZFS и mdadm
+│   ├── docker.py                 контейнеры через сокет Docker
+│   ├── vpn.py                    AdGuard VPN CLI
+│   ├── weather.py                Open-Meteo
+│   ├── apps.py                   установленные программы (.desktop)
+│   ├── config.py                 пути, config.json, settings.json, обои
+│   └── web/
+│       ├── index.html, app.css   страница и стили (из прототипа)
+│       ├── app.js                интерфейс (Preact + htm)
+│       ├── bridge.js             мост и демо-режим
+│       ├── defaults.js           заводские настройки и ярлыки
+│       ├── icons.js              SVG-иконки
+│       ├── fonts/                Inter, Manrope (OFL)
+│       ├── wallpapers/           встроенные заставки
+│       └── vendor/               Preact + htm (MIT)
+├── tests/                        тесты разбора системных данных
+└── docs/                         эта документация
+```
+
+## Решения
+
+- **WebKitGTK вместо чистого GTK4.** Внешний вид прототипа (размытие фона `backdrop-filter`, анимации,
+  шрифты) переносится без переделки. Цена — больше памяти (≈ 300–500 МБ против 80–150 МБ у чистого GTK4)
+  и пакет `gir1.2-webkit-6.0`.
+- **Preact + htm без сборки.** Шаблоны прототипа (`<sc-if>`, `<sc-for>`, `{{…}}`) переведены в обычный JS
+  почти один к одному; Node.js и сборщик не нужны, файлы лежат в репозитории (≈ 15 КБ).
+- **Сцена 1280×720 с масштабированием.** Раскладка прототипа сохраняется на любом экране 16:9.
+- **Без внешних зависимостей Python.** Только стандартная библиотека и PyGObject из пакетов Ubuntu.

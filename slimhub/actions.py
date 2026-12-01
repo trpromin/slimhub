@@ -1,0 +1,177 @@
+"""Действия лаунчера: открыть ярлык на своём рабочем столе sway, питание, выключение экрана (swayidle)."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import uuid
+
+log = logging.getLogger(__name__)
+
+
+# ---------------- sway ----------------
+
+def sway_available() -> bool:
+    return bool(os.environ.get("SWAYSOCK")) and shutil.which("swaymsg") is not None
+
+
+def swaymsg(*args: str, timeout: float = 3.0) -> str | None:
+    try:
+        r = subprocess.run(["swaymsg", *args], capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("swaymsg %s: %s", args, e)
+        return None
+    if r.returncode != 0:
+        log.warning("swaymsg %s: %s", args, (r.stderr or r.stdout).strip())
+        return None
+    return r.stdout
+
+
+def workspace_windows(tree: dict, num: int) -> int:
+    """Число окон на рабочем столе с номером num в дереве `swaymsg -t get_tree`."""
+    def count(node):
+        n = 0
+        for ch in (node.get("nodes") or []) + (node.get("floating_nodes") or []):
+            if ch.get("type") in ("con", "floating_con") and (ch.get("pid") or ch.get("app_id") or ch.get("window")):
+                n += 1
+            n += count(ch)
+        return n
+
+    def walk(node):
+        if node.get("type") == "workspace" and node.get("num") == num:
+            return count(node)
+        for ch in node.get("nodes") or []:
+            r = walk(ch)
+            if r is not None:
+                return r
+        return None
+
+    return walk(tree) or 0
+
+
+def has_windows(ws: int) -> bool:
+    out = swaymsg("-t", "get_tree")
+    if not out:
+        return False
+    try:
+        return workspace_windows(json.loads(out), ws) > 0
+    except ValueError:
+        return False
+
+
+def goto_workspace(ws: int) -> bool:
+    if not sway_available():
+        return False
+    return swaymsg("workspace", "number", str(int(ws))) is not None
+
+
+# ---------------- запуск ----------------
+
+def spawn(argv: list[str]) -> None:
+    """Запуск программы отдельно от лаунчера: при перезапуске лаунчера она продолжит работать.
+    Через systemd-run --scope программа получает свой cgroup и не попадает под остановку службы."""
+    rt = os.environ.get("XDG_RUNTIME_DIR") or ""
+    if shutil.which("systemd-run") and rt and os.path.exists(os.path.join(rt, "systemd", "private")):
+        unit = "slimhub-app-" + uuid.uuid4().hex[:8]
+        cmd = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--unit", unit, "--", *argv]
+    else:
+        cmd = argv
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True, close_fds=True)
+
+
+def open_tile(tile: dict, browser: dict) -> dict:
+    kind = tile.get("kind")
+    target = (tile.get("target") or "").strip()
+    if not target:
+        return {"ok": False, "error": "у ярлыка нет команды или адреса"}
+    try:
+        if kind == "url":
+            if not target.startswith(("http://", "https://")):
+                return {"ok": False, "error": "адрес должен начинаться с http:// или https://"}
+            if tile.get("mode") == "app":
+                ws = int(tile.get("ws") or 0)
+                if ws and goto_workspace(ws) and has_windows(ws):
+                    return {"ok": True, "switched": True}
+                spawn([sys.executable, "-P", "-m", "slimhub.webapp", "--title", tile.get("name") or target, target])
+                return {"ok": True}
+            ws = int(browser.get("workspace") or 2)
+            goto_workspace(ws)
+            spawn([*shlex.split(browser.get("command") or "firefox"), "--new-tab", target])
+            return {"ok": True}
+        # программа
+        argv = shlex.split(target)
+        if not argv or not shutil.which(argv[0]):
+            return {"ok": False, "error": "программа не найдена: " + (argv[0] if argv else target)}
+        ws = int(tile.get("ws") or 0)
+        if ws and goto_workspace(ws) and has_windows(ws):
+            return {"ok": True, "switched": True}
+        spawn(argv)
+        return {"ok": True}
+    except ValueError as e:
+        return {"ok": False, "error": "неверная команда: " + str(e)}
+    except OSError as e:
+        return {"ok": False, "error": str(e)}
+
+
+# ---------------- питание ----------------
+
+def power(action: str, cfg: dict) -> dict:
+    if action == "relaunch":
+        unit = cfg.get("relaunch_unit") or "slimhub.service"
+        if os.environ.get("INVOCATION_ID") and shutil.which("systemctl"):
+            # Запущены службой systemd: она нас и перезапустит.
+            subprocess.Popen(["systemctl", "--user", "restart", unit], start_new_session=True)
+        else:
+            os.execv(sys.executable, [sys.executable, "-P", "-m", "slimhub", *sys.argv[1:]])
+        return {"ok": True}
+    if action not in ("reboot", "poweroff"):
+        return {"ok": False, "error": "неизвестное действие"}
+    try:
+        r = subprocess.run(shlex.split(cfg[action]), capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        return {"ok": False, "error": str(e)}
+    if r.returncode != 0:
+        msg = (r.stderr or r.stdout or "").strip().splitlines()
+        return {"ok": False, "error": (msg[-1] if msg else "нет прав (polkit)")[:160]}
+    return {"ok": True}
+
+
+# ---------------- выключение экрана ----------------
+
+class IdleManager:
+    """Держит один процесс swayidle с таймаутом выключения экрана из настроек.
+    swayidle учитывает блокировки простоя от плееров и браузера — во время видео экран не гаснет."""
+
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.proc: subprocess.Popen | None = None
+        self.seconds = None
+
+    def set(self, seconds: int) -> dict:
+        seconds = int(seconds or 0)
+        if seconds == self.seconds and (self.proc is None or self.proc.poll() is None):
+            return {"ok": True}
+        self.stop()
+        self.seconds = seconds
+        if seconds <= 0:
+            return {"ok": True}
+        if not shutil.which("swayidle") or not os.environ.get("WAYLAND_DISPLAY"):
+            return {"ok": False, "error": "swayidle недоступен"}
+        cmd = ["swayidle", "-w", "timeout", str(seconds), self.cfg["off"], "resume", self.cfg["on"]]
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {"ok": True}
+
+    def stop(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.send_signal(signal.SIGTERM)
+            try:
+                self.proc.wait(3)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        self.proc = None

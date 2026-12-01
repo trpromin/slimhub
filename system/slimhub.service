@@ -1,0 +1,16 @@
+[Unit]
+Description=Slimhub TV launcher
+Documentation=https://github.com/trpromin/slimhub
+# Запускается из конфигурации sway (exec systemctl --user start slimhub.service)
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/slimhub
+Restart=on-failure
+RestartSec=2
+# Программы, запущенные из лаунчера, живут в своих scope-юнитах (systemd-run --scope)
+# и не останавливаются при перезапуске лаунчера.
+
+[Install]
+WantedBy=graphical-session.target

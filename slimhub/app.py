@@ -1,0 +1,316 @@
+"""Главное окно Slimhub: GTK4 + WebKitGTK 6.0.
+
+Интерфейс (slimhub/web) отдаётся по собственной схеме slimhub://app/…, свои обои — slimhub://wallpaper/….
+Мост с JavaScript:
+  JS → Python  webkit.messageHandlers.slimhub.postMessage({id, cmd, args})
+  Python → JS  window.slimhub.reply(id, result) · window.slimhub.push(type, data)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import mimetypes
+import signal
+import socket
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import unquote, urlparse
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("WebKit", "6.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
+
+from slimhub import APP_ID, __version__  # noqa: E402
+from slimhub import actions, apps, config, docker, stats, storage, vpn, weather  # noqa: E402
+
+log = logging.getLogger("slimhub")
+
+MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".woff2": "font/woff2",
+        ".json": "application/json", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+        ".png": "image/png", ".webp": "image/webp", ".avif": "image/avif", ".gif": "image/gif"}
+
+
+def _json(data) -> str:
+    # ensure_ascii: безопасная вставка в JS-код;  /  экранируются автоматически.
+    return json.dumps(data, ensure_ascii=True, separators=(",", ":"))
+
+
+class Collector(threading.Thread):
+    """Фоновый сбор живых данных. Каждый источник опрашивается со своим интервалом."""
+
+    def __init__(self, app: "SlimhubApp"):
+        super().__init__(daemon=True, name="slimhub-collector")
+        self.app = app
+        self.cfg = app.cfg
+        self.stop_ev = threading.Event()
+        self.kick_ev = threading.Event()
+        self.cpu = stats.CpuMeter()
+        self.next = {}
+        self.cache = {"inet": False, "vpn": {"installed": False, "connected": False}, "storage": {"kind": "none"}}
+
+    def due(self, key: str, every: float, now: float) -> bool:
+        if now >= self.next.get(key, 0):
+            self.next[key] = now + every
+            return True
+        return False
+
+    def kick(self, *keys: str):
+        """Обновить указанные источники немедленно (например, после переключения VPN)."""
+        for k in keys or ("stats", "containers", "vpn", "internet", "storage"):
+            self.next[k] = 0
+        self.kick_ev.set()
+
+    def run(self):
+        iv = self.cfg["intervals"]
+        while not self.stop_ev.is_set():
+            now = time.monotonic()
+            try:
+                if self.due("internet", iv["internet"], now):
+                    self.cache["inet"] = stats.internet(self.cfg["network"]["check_hosts"])
+                if self.due("vpn", iv["vpn"], now):
+                    self.cache["vpn"] = vpn.status(self.cfg["vpn"])
+                if self.due("storage", max(iv["stats"], 15), now):
+                    self.cache["storage"] = storage.storage_info(self.cfg["storage"])
+                if self.due("stats", iv["stats"], now):
+                    st = self.cache["storage"]
+                    self.app.push("stats", {
+                        "cpu": self.cpu.percent(),
+                        "cpuTemp": stats.cpu_temp(),
+                        "ram": stats.memory(),
+                        "sys": stats.disk("/"),
+                        "storage": {k: v for k, v in st.items() if k != "describe"},
+                        "lan": stats.lan(),
+                        "inet": self.cache["inet"],
+                        "vpn": self.cache["vpn"],
+                    })
+                if self.due("containers", iv["containers"], now):
+                    self.app.push("containers", docker.containers(self.cfg["docker"]["socket"]))
+            except Exception:  # noqa: BLE001 — сбор данных не должен ронять лаунчер
+                log.exception("Ошибка сбора данных")
+            self.kick_ev.wait(0.5)
+            self.kick_ev.clear()
+
+
+class SlimhubApp(Gtk.Application):
+    def __init__(self, args):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+        self.args = args
+        self.cfg = config.load_config()
+        self.view: WebKit.WebView | None = None
+        self.ready = False
+        self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="slimhub-cmd")
+        self.idle = actions.IdleManager(self.cfg["idle"])
+        self.collector = Collector(self)
+        self.window = None
+
+    # ---------- окно ----------
+    def do_activate(self):
+        if self.window:
+            self.window.present()
+            return
+        ctx = WebKit.WebContext.get_default()
+        ctx.register_uri_scheme("slimhub", self.on_scheme)
+        sec = ctx.get_security_manager()
+        sec.register_uri_scheme_as_secure("slimhub")
+        sec.register_uri_scheme_as_cors_enabled("slimhub")
+
+        view = WebKit.WebView()
+        self.view = view
+        rgba = Gdk.RGBA()
+        rgba.parse("#000000")
+        view.set_background_color(rgba)
+        s = view.get_settings()
+        s.set_enable_developer_extras(bool(self.args.dev))
+        s.set_enable_back_forward_navigation_gestures(False)
+        s.set_javascript_can_access_clipboard(False)
+        s.set_enable_write_console_messages_to_stdout(bool(self.args.dev))
+
+        ucm = view.get_user_content_manager()
+        ucm.register_script_message_handler("slimhub", None)
+        ucm.connect("script-message-received::slimhub", self.on_message)
+        ucm.add_script(WebKit.UserScript.new(
+            "window.SLIMHUB_BOOT = " + _json(self.boot_data()) + ";",
+            WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.START, None, None))
+
+        view.connect("load-changed", self.on_load_changed)
+        view.connect("decide-policy", self.on_decide_policy)
+        view.connect("web-process-terminated", self.on_crash)
+        if not self.args.dev:
+            view.connect("context-menu", lambda *a: True)
+
+        win = Gtk.ApplicationWindow(application=self, title="Slimhub")
+        win.set_default_size(1280, 720)
+        win.set_child(view)
+        if not self.args.windowed:
+            win.fullscreen()
+        self.window = win
+        view.load_uri("slimhub://app/index.html")
+        win.present()
+        view.grab_focus()
+        self.collector.start()
+
+    def do_shutdown(self):
+        self.collector.stop_ev.set()
+        self.idle.stop()
+        self.pool.shutdown(wait=False, cancel_futures=True)
+        Gtk.Application.do_shutdown(self)
+
+    def boot_data(self) -> dict:
+        st = storage.storage_info(self.cfg["storage"])
+        return {
+            "native": True,
+            "version": __version__,
+            "settings": config.load_settings(),
+            "wallpapers": config.list_wallpapers(),
+            "sysinfo": {"host": socket.gethostname(), "os": stats.os_name(), "ip": stats.local_ip(),
+                        "storage": st.get("describe") if st.get("kind") != "none" else None},
+            "config": {"browserWorkspace": int(self.cfg["browser"]["workspace"])},
+        }
+
+    # ---------- схема slimhub:// ----------
+    def on_scheme(self, req: WebKit.URISchemeRequest):
+        try:
+            u = urlparse(req.get_uri())
+            bases = {"app": config.WEB_DIR, "wallpaper": config.wallpaper_dir()}
+            base = bases.get(u.netloc)
+            if base is None:
+                raise FileNotFoundError(u.netloc)
+            base = base.resolve()
+            path = (base / unquote(u.path).lstrip("/")).resolve()
+            if not path.is_relative_to(base) or not path.is_file():
+                raise FileNotFoundError(str(path))
+            data = path.read_bytes()
+            mime = MIME.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            stream = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data))
+            req.finish(stream, len(data), mime)
+        except Exception as e:  # noqa: BLE001
+            log.warning("slimhub:// %s: %s", req.get_uri(), e)
+            req.finish_error(GLib.Error.new_literal(Gio.io_error_quark(), "not found", int(Gio.IOErrorEnum.NOT_FOUND)))
+
+    def on_decide_policy(self, view, decision, dtype):
+        # Лаунчер никогда не уходит со своей страницы. Внешние ссылки открываются в браузере.
+        if dtype == WebKit.PolicyDecisionType.NAVIGATION_ACTION:
+            uri = decision.get_navigation_action().get_request().get_uri()
+            if not uri.startswith("slimhub://"):
+                decision.ignore()
+                if uri.startswith(("http://", "https://")):
+                    actions.open_tile({"kind": "url", "mode": "tab", "target": uri}, self.cfg["browser"])
+                return True
+        elif dtype == WebKit.PolicyDecisionType.NEW_WINDOW_ACTION:
+            decision.ignore()
+            return True
+        return False
+
+    def on_load_changed(self, view, event):
+        if event == WebKit.LoadEvent.FINISHED:
+            self.ready = True
+            self.collector.kick()
+
+    def on_crash(self, view, reason):
+        log.error("Процесс WebKit завершился (%s), перезагружаю страницу", reason)
+        self.ready = False
+        GLib.timeout_add_seconds(1, lambda: (view.reload(), False)[1])
+
+    # ---------- мост ----------
+    def js(self, code: str):
+        if self.view is not None:
+            self.view.evaluate_javascript(code, -1, None, None, None, None, None)
+
+    def push(self, kind: str, data):
+        """Потокобезопасная отправка данных в интерфейс."""
+        def do():
+            if self.ready:
+                self.js("window.slimhub&&window.slimhub.push(" + _json(kind) + "," + _json(data) + ")")
+            return False
+        GLib.idle_add(do)
+
+    def reply(self, mid, result):
+        self.js("window.slimhub&&window.slimhub.reply(" + _json(mid) + "," + _json(result) + ")")
+        return False
+
+    def on_message(self, ucm, value):
+        try:
+            msg = json.loads(value.to_json(0))
+            mid, cmd, args = msg.get("id"), msg.get("cmd"), msg.get("args") or {}
+        except (ValueError, AttributeError):
+            log.warning("Непонятное сообщение от интерфейса")
+            return
+        handler = getattr(self, "cmd_" + str(cmd), None)
+        if handler is None:
+            GLib.idle_add(self.reply, mid, {"ok": False, "error": "нет команды " + str(cmd)})
+            return
+
+        def run():
+            try:
+                res = handler(args)
+            except Exception as e:  # noqa: BLE001
+                log.exception("Команда %s", cmd)
+                res = {"ok": False, "error": str(e)[:200]}
+            GLib.idle_add(self.reply, mid, res)
+
+        self.pool.submit(run)
+
+    # ---------- команды из интерфейса ----------
+    def cmd_saveSettings(self, a):
+        config.save_settings(a)
+        return {"ok": True}
+
+    def cmd_open(self, a):
+        tile = a.get("tile") or {}
+        return actions.open_tile(tile, self.cfg["browser"])
+
+    def cmd_listApps(self, a):
+        return {"ok": True, "apps": apps.installed_apps()}
+
+    def cmd_power(self, a):
+        action = a.get("action")
+        if action == "relaunch":
+            GLib.idle_add(lambda: (actions.power("relaunch", self.cfg["power"]), False)[1])
+            return {"ok": True}
+        return actions.power(action, self.cfg["power"])
+
+    def cmd_vpn(self, a):
+        res = vpn.switch(self.cfg["vpn"], bool(a.get("on")))
+        self.collector.kick("vpn", "internet", "stats")
+        return res
+
+    def cmd_weather(self, a):
+        city = (a.get("city") or "").strip()
+        if not city:
+            return {"ok": False, "error": "город не задан"}
+        res = weather.current(city, "F" if a.get("units") == "F" else "C")
+        self.push("weather", res)
+        return {"ok": True}
+
+    def cmd_setIdle(self, a):
+        res = {}
+        GLib.idle_add(lambda: (res.update(self.idle.set(int(a.get("screenOff") or 0))), False)[1])
+        return {"ok": True}
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="slimhub", description="Slimhub — ТВ-лаунчер для медиасервера")
+    p.add_argument("--windowed", action="store_true", help="обычное окно вместо полноэкранного")
+    p.add_argument("--dev", action="store_true", help="инструменты разработчика WebKit (правый клик → Inspect)")
+    p.add_argument("--debug", action="store_true", help="подробный журнал")
+    p.add_argument("--version", action="version", version="slimhub " + __version__)
+    args = p.parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # app_id окна на Wayland = prgname. Нужен для правил sway (assign … workspace 1).
+    GLib.set_prgname(APP_ID)
+    GLib.set_application_name("Slimhub")
+    app = SlimhubApp(args)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
+    return app.run([sys.argv[0]])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

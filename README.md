@@ -1,0 +1,55 @@
+# Slimhub
+
+A lightweight TV launcher for a home media server running Ubuntu.
+Boots straight into a full-screen remote-friendly home screen on the TV: clock and weather,
+large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), live server health
+(CPU, RAM, disks, RAID, network, VPN, Docker containers) and power controls — without a full desktop environment.
+
+![Slimhub home screen](docs/img/carousel.jpg)
+
+## Features
+
+- **Three menu layouts** — carousel, list, grid; endless scrolling; keyboard / TV-remote navigation.
+- **Shortcuts** for installed programs (found via `.desktop` files, incl. Flatpak and Snap) and for any URL —
+  as a Firefox tab or a separate chrome-less window. Each app gets its own sway workspace and keeps running
+  in the background; `Home` brings you back.
+- **Live system panel** — CPU load and temperature, memory, system disk, ZFS or mdadm RAID health,
+  LAN/Wi-Fi link, internet reachability, AdGuard VPN status and toggle, Docker container list.
+- **Screen care** — dims after inactivity (with a clock overlay), turns the display off via DPMS (`swayidle`),
+  never during video playback.
+- **Themes and wallpapers** — three color themes, built-in backgrounds, your own images.
+- **Power** — restart launcher, reboot, shut down (polkit rule, no password prompt).
+- **Small footprint** — Python + GTK4 + WebKitGTK, runs natively under the sway compositor; works offline.
+
+## Quick start
+
+On Ubuntu Server 24.04 LTS:
+
+```bash
+git clone https://github.com/trpromin/slimhub.git
+cd slimhub
+sudo ./install.sh --autologin
+sudo reboot
+```
+
+Try the UI on any computer without installing: open `slimhub/web/index.html` in a browser (demo mode with sample data).
+
+## Documentation
+
+Full documentation (Russian): [docs/README.md](docs/README.md)
+
+| | |
+|---|---|
+| [Overview](docs/01-overview.md) | What Slimhub is and how the screen is organised |
+| [Installation](docs/02-installation.md) | Requirements, `install.sh` options, update, removal |
+| [Usage](docs/03-usage.md) | Remote/keyboard control, shortcuts, every settings tab |
+| [Configuration](docs/04-configuration.md) | `settings.json`, `config.json`, default shortcuts, sway, 4K, keyboard layout |
+| [Integrations](docs/05-integrations.md) | RAID, Docker, AdGuard VPN, weather, power, display sleep |
+| [Architecture](docs/06-architecture.md) | Components, workspaces, JS ↔ Python bridge, repository layout |
+| [Development](docs/07-development.md) | Demo mode, dev run, tests, changing the UI |
+| [Troubleshooting](docs/08-troubleshooting.md) | Logs and common problems |
+
+## License
+
+GPL-3.0 — see [LICENSE](LICENSE). Bundled third-party files: Preact + htm (MIT), Inter and Manrope fonts (SIL OFL 1.1),
+licenses next to the files in `slimhub/web/vendor` and `slimhub/web/fonts`.

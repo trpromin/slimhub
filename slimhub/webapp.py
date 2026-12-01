@@ -1,0 +1,78 @@
+"""Отдельное окно без панелей для URL-ярлыков в режиме «Отдельное окно».
+
+    python3 -m slimhub.webapp --title "Home Assistant" http://localhost:8123
+
+Куки и вход сохраняются в ~/.local/share/slimhub/webapp. Самоподписанные сертификаты
+принимаются только для адресов домашней сети (localhost, 192.168.x.x, 10.x, 172.16–31.x, *.local, *.lan).
+"""
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import sys
+from urllib.parse import urlparse
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("WebKit", "6.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
+
+from slimhub import APP_ID  # noqa: E402
+from slimhub.config import cache_dir, data_dir  # noqa: E402
+
+
+def is_local_host(host: str) -> bool:
+    host = (host or "").strip("[]").lower()
+    if host in ("localhost",) or host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_private or ip.is_loopback or ip.is_link_local
+    except ValueError:
+        return False
+
+
+class WebApp(Gtk.Application):
+    def __init__(self, url: str, title: str, windowed: bool):
+        super().__init__(application_id=APP_ID + ".webapp", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.url, self.title, self.windowed = url, title, windowed
+
+    def do_activate(self):
+        session = WebKit.NetworkSession.new(str(data_dir() / "webapp"), str(cache_dir() / "webapp"))
+        session.get_cookie_manager().set_persistent_storage(
+            str(data_dir() / "webapp" / "cookies.sqlite"), WebKit.CookiePersistentStorage.SQLITE)
+        view = WebKit.WebView(network_session=session)
+        rgba = Gdk.RGBA()
+        rgba.parse("#000000")
+        view.set_background_color(rgba)
+        view.connect("load-failed-with-tls-errors", self.on_tls, session)
+        win = Gtk.ApplicationWindow(application=self, title=self.title)
+        win.set_default_size(1280, 720)
+        win.set_child(view)
+        if not self.windowed:
+            win.fullscreen()
+        view.load_uri(self.url)
+        win.present()
+
+    def on_tls(self, view, failing_uri, certificate, errors, session):
+        host = urlparse(failing_uri).hostname or ""
+        if is_local_host(host):
+            session.allow_tls_certificate_for_host(certificate, host)
+            view.load_uri(failing_uri)
+            return True
+        return False
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="slimhub-webapp")
+    p.add_argument("url")
+    p.add_argument("--title", default="Slimhub")
+    p.add_argument("--windowed", action="store_true", help="не на весь экран")
+    a = p.parse_args(argv)
+    GLib.set_prgname(APP_ID + ".webapp")
+    return WebApp(a.url, a.title, a.windowed).run([sys.argv[0]])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Slimhub — удаление. Пакеты (sway, WebKitGTK, Firefox) и настройки пользователя
+# (~/.config/slimhub) не удаляются. Полностью: sudo ./uninstall.sh --purge
+set -euo pipefail
+
+USER_NAME="${SUDO_USER:-}"
+PURGE=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --user) USER_NAME="${2:-}"; shift ;;
+    --purge) PURGE=1 ;;
+    -h|--help) echo "sudo ./uninstall.sh [--user ИМЯ] [--purge]"; exit 0 ;;
+    *) echo "Неизвестный параметр: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+[ "$(id -u)" -eq 0 ] || { echo "запустите через sudo" >&2; exit 1; }
+
+rm -rf /opt/slimhub /etc/slimhub
+rm -f /usr/local/bin/slimhub /usr/local/bin/slimhub-webapp
+rm -f /etc/systemd/user/slimhub.service
+rm -f /etc/polkit-1/rules.d/50-slimhub.rules
+rm -f /etc/systemd/system/getty@tty1.service.d/slimhub-autologin.conf
+rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
+systemctl daemon-reload 2>/dev/null || true
+
+if [ -n "$USER_NAME" ] && id "$USER_NAME" >/dev/null 2>&1; then
+  H="$(getent passwd "$USER_NAME" | cut -d: -f6)"
+  if [ -f "$H/.profile" ]; then
+    sed -i '/# >>> slimhub >>>/,/# <<< slimhub <<</d' "$H/.profile"
+  fi
+  if [ -f "$H/.config/sway/config" ]; then
+    sed -i '\#^include /etc/slimhub/sway.conf$#d' "$H/.config/sway/config"
+  fi
+  if [ "$PURGE" -eq 1 ]; then
+    rm -rf "$H/.config/slimhub" "$H/.local/share/slimhub" "$H/.cache/slimhub"
+  fi
+fi
+echo "Slimhub удалён. Пакеты и группа docker не менялись."

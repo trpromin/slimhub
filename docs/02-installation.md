@@ -1,0 +1,84 @@
+# 2. Установка
+
+## Требования
+
+| | |
+|---|---|
+| Система | Ubuntu Server 24.04 LTS (на других версиях не проверялось) |
+| Видео | Любая видеокарта с драйвером DRM/KMS (Intel UHD 630 подходит) |
+| Память | Лаунчер в простое ≈ 300–500 МБ (оценка), Firefox в фоне — ещё столько же |
+| Пользователь | Обычный пользователь (не root), от имени которого работает экран ТВ |
+
+Docker, ZFS или mdadm и AdGuard VPN CLI необязательны: если чего-то нет, лаунчер покажет «нет», «не установлен» или «нет доступа».
+
+## Установка
+
+```bash
+git clone https://github.com/trpromin/slimhub.git
+cd slimhub
+sudo ./install.sh --autologin
+sudo reboot
+```
+
+После перезагрузки пользователь, вызвавший `sudo`, автоматически входит на tty1, запускается sway, а в нём лаунчер.
+
+### Что делает `install.sh`
+
+1. Ставит пакеты: `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-webkit-6.0`, `sway`, `swayidle`, `foot`,
+   `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`
+   и Firefox (snap), если его ещё нет.
+2. Копирует программу в `/opt/slimhub`, создаёт команды `/usr/local/bin/slimhub` и `/usr/local/bin/slimhub-webapp`.
+3. Устанавливает службу `slimhub.service` (systemd --user) и конфигурацию sway `/etc/slimhub/sway.conf`.
+4. Записывает `~/.config/sway/config` со строкой `include /etc/slimhub/sway.conf` и автозапуском Firefox.
+   Если файл уже был, старая версия сохраняется рядом как `config.before-slimhub.<дата>`.
+5. С `--autologin`: автовход на tty1 (`/etc/systemd/system/getty@tty1.service.d/slimhub-autologin.conf`)
+   и запуск sway из `~/.profile` (блок между `# >>> slimhub >>>` и `# <<< slimhub <<<`).
+6. Правило polkit `/etc/polkit-1/rules.d/50-slimhub.rules`: перезагрузка и выключение без пароля.
+7. Добавляет пользователя в группу `docker`, если Docker установлен (для списка контейнеров).
+
+### Параметры
+
+| Параметр | Назначение |
+|---|---|
+| `--user ИМЯ` | Пользователь экрана ТВ. По умолчанию тот, кто вызвал `sudo` |
+| `--autologin` | Автовход на tty1 и запуск sway |
+| `--no-sway-config` | Не трогать `~/.config/sway/config` (подключите `/etc/slimhub/sway.conf` сами) |
+| `--no-docker-group` | Не добавлять в группу `docker`. Внимание: эта группа даёт права, равные root |
+| `--no-firefox` | Не ставить Firefox |
+| `--no-polkit` | Перезагрузка и выключение будут спрашивать пароль (из лаунчера не сработают) |
+| `--no-apt` | Не ставить пакеты, только файлы Slimhub |
+
+### Без автовхода
+
+Если `--autologin` не указан, войдите на tty1 под нужным пользователем и выполните `sway`.
+
+## Обновление
+
+```bash
+cd slimhub
+git pull
+sudo ./install.sh --autologin
+```
+
+Повторный запуск безопасен: файлы заменяются, настройки пользователя (`~/.config/slimhub`) не трогаются,
+блок в `~/.profile` и строка `include` не дублируются. Затем перезапустите лаунчер: Настройки → Система →
+«Перезапустить лаунчер» или `systemctl --user restart slimhub`.
+
+## Удаление
+
+```bash
+sudo ./uninstall.sh            # программа, служба, автовход, polkit, include в конфиге sway
+sudo ./uninstall.sh --purge    # плюс настройки пользователя ~/.config/slimhub и данные окон-приложений
+```
+
+Пакеты (sway, WebKitGTK, Firefox) и членство в группе `docker` не меняются.
+
+## Пакеты, которые стоит поставить отдельно
+
+| Что | Зачем | Где описано |
+|---|---|---|
+| Jellyfin Desktop (Flatpak) | Ярлык «Кинотеатр» по умолчанию: `flatpak run org.jellyfin.JellyfinDesktop` | [Интеграции](05-integrations.md#jellyfin-desktop) |
+| Docker + Runtipi, Jellyfin, Immich | Сервисы, на которые ведут ярлыки | — |
+| ZFS (`zfsutils-linux`) или mdadm | Хранилище данных, статус RAID | [Интеграции](05-integrations.md#raid) |
+| AdGuard VPN CLI | Статус и переключатель VPN | [Интеграции](05-integrations.md#adguard-vpn) |
+| Cockpit | Ярлык «Сервер» (`https://localhost:9090`) | — |

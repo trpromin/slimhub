@@ -1,0 +1,13 @@
+// Slimhub: пользователь @USER@ может перезагружать и выключать сервер без пароля
+// (кнопки «Перезагрузка» и «Выключение» в лаунчере).
+polkit.addRule(function (action, subject) {
+    var allowed = [
+        "org.freedesktop.login1.reboot",
+        "org.freedesktop.login1.reboot-multiple-sessions",
+        "org.freedesktop.login1.power-off",
+        "org.freedesktop.login1.power-off-multiple-sessions"
+    ];
+    if (subject.user == "@USER@" && allowed.indexOf(action.id) >= 0) {
+        return polkit.Result.YES;
+    }
+});

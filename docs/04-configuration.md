@@ -1,0 +1,147 @@
+# 4. Настройка
+
+## Файлы
+
+| Файл | Кто пишет | Что в нём |
+|---|---|---|
+| `~/.config/slimhub/settings.json` | Лаунчер | Всё, что меняется в интерфейсе: ярлыки, тема, фон, затемнение, город… |
+| `~/.config/slimhub/config.json` | Вы | Системные параметры: браузер, хранилище, команды VPN, сокет Docker. Создаётся при первом запуске |
+| `~/.config/slimhub/wallpapers/` | Вы | Свои картинки для фона |
+| `/opt/slimhub/slimhub/web/defaults.js` | Репозиторий | Заводские настройки и ярлыки |
+| `/etc/slimhub/sway.conf` | Репозиторий | Конфигурация sway для ТВ |
+| `~/.config/sway/config` | Вы / установщик | `include /etc/slimhub/sway.conf` и ваши добавления |
+
+После ручной правки `config.json` или добавления обоев перезапустите лаунчер:
+Настройки → Система → «Перезапустить лаунчер» или `systemctl --user restart slimhub`.
+
+## config.json
+
+Указывайте только то, что хотите изменить: остальное берётся из значений по умолчанию.
+
+```json
+{
+  "browser": {
+    "command": "firefox",
+    "workspace": 2
+  },
+  "storage": {
+    "type": "auto",
+    "name": "",
+    "mount": ""
+  },
+  "vpn": {
+    "status": "adguardvpn-cli status",
+    "connect": "adguardvpn-cli connect",
+    "disconnect": "adguardvpn-cli disconnect"
+  },
+  "docker": { "socket": "/var/run/docker.sock" },
+  "network": { "check_hosts": ["1.1.1.1:443", "9.9.9.9:443", "8.8.8.8:443"] },
+  "idle": {
+    "off": "swaymsg 'output * power off'",
+    "on": "swaymsg 'output * power on'"
+  },
+  "power": {
+    "reboot": "systemctl reboot",
+    "poweroff": "systemctl poweroff",
+    "relaunch_unit": "slimhub.service"
+  },
+  "intervals": { "stats": 3, "containers": 5, "vpn": 10, "internet": 20 }
+}
+```
+
+| Ключ | Значение |
+|---|---|
+| `browser.command` | Браузер для URL-ярлыков «вкладка». Вызывается как `<command> --new-tab <url>` |
+| `browser.workspace` | Рабочий стол браузера. Если меняете, поправьте и `assign [app_id="^firefox$"]` в sway |
+| `storage.type` | `auto` (сначала ZFS, затем mdadm), `zfs`, `mdadm`, `none` |
+| `storage.name` | Имя пула ZFS (`tank`) или массива mdadm (`md0`). Пусто — первый найденный |
+| `storage.mount` | Точка монтирования mdadm-массива для подсчёта места. Пусто — из `/proc/mounts` |
+| `vpn.*` | Команды статуса, подключения, отключения. Можно с `sudo -n …`, см. [Интеграции](05-integrations.md#adguard-vpn) |
+| `docker.socket` | Путь к сокету Docker (для rootless Docker: `/run/user/1000/docker.sock`) |
+| `network.check_hosts` | Узлы `адрес:порт` для проверки интернета TCP-подключением |
+| `idle.off`, `idle.on` | Команды выключения и включения экрана для swayidle |
+| `power.*` | Команды перезагрузки и выключения, имя службы для перезапуска лаунчера |
+| `intervals.*` | Интервалы опроса в секундах |
+
+## settings.json
+
+Пишется лаунчером; руками править не нужно. Ключи совпадают с `defaults.js` (см. ниже). Удалите файл,
+чтобы вернуть все настройки к заводским.
+
+## Заводские ярлыки
+
+Заводской набор и значения по умолчанию — `slimhub/web/defaults.js`. Он же используется кнопкой
+«Сбросить ярлыки к заводским». Формат ярлыка:
+
+```js
+{ id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin Desktop', kind: 'app', icon: 'film', ws: 3, visible: true,
+  target: 'flatpak run org.jellyfin.JellyfinDesktop' }
+
+{ id: 'im', name: 'Фото', sub: 'Immich', kind: 'url', mode: 'tab', icon: 'photo', ws: 2, visible: true,
+  target: 'http://localhost:2283' }
+```
+
+| Поле | Значение |
+|---|---|
+| `id` | Уникальный идентификатор. `ck` использует кнопка «Открыть Cockpit» |
+| `kind` | `app` — программа, `url` — веб-адрес |
+| `target` | Команда (для `app`) или адрес (для `url`) |
+| `mode` | Для `url`: `tab` — вкладка браузера, `app` — отдельное окно |
+| `ws` | Рабочий стол sway |
+| `icon` | `film`, `globe`, `photo`, `apps`, `server`, `link`, `term` |
+| `sub` | Подпись под названием |
+| `visible` | Показывать на главном экране |
+
+Правка `defaults.js` в репозитории переживает обновления; правка в `/opt/slimhub` будет перезаписана
+при следующем `install.sh`.
+
+## Свои обои
+
+Положите картинки (`.jpg`, `.png`, `.webp`, `.avif`, `.gif`) в `~/.config/slimhub/wallpapers/` и перезапустите
+лаунчер. Они появятся в Настройки → Экран → Фон как «Своя: <имя файла>». Подходит размер 1920×1080 или больше.
+
+## sway
+
+`/etc/slimhub/sway.conf` подключается из `~/.config/sway/config`. Свои строки добавляйте после `include` —
+они перекрывают значения Slimhub. Справка: `man 5 sway`.
+
+### Разрешение и 4K
+
+```
+# список выходов: swaymsg -t get_outputs
+output HDMI-A-1 mode 3840x2160@60Hz scale 2
+```
+
+Интерфейс лаунчера нарисован для 1280×720 и масштабируется на весь экран без изменения раскладки,
+поэтому подходит любое разрешение 16:9. При другом соотношении сторон по краям будут чёрные поля.
+
+### Раскладка клавиатуры
+
+```
+input type:keyboard xkb_layout "de,ru"
+input type:keyboard xkb_options "grp:alt_shift_toggle"
+```
+
+### Рабочие столы и Firefox
+
+В `/etc/slimhub/sway.conf` Firefox привязан к столу 2:
+
+```
+assign [app_id="^firefox$"] workspace number 2
+assign [app_id="^firefox_firefox$"] workspace number 2
+```
+
+Автозапуск Firefox в фоне — строка `exec firefox` в `~/.config/sway/config`. Закомментируйте её,
+чтобы экономить память: Firefox запустится при первом открытии URL-ярлыка.
+
+### Полностью своя конфигурация
+
+Установите с `--no-sway-config` и скопируйте `/etc/slimhub/sway.conf` в `~/.config/sway/config`.
+Обязательные строки для работы Slimhub:
+
+```
+assign [app_id="^io\.github\.trpromin\.slimhub$"] workspace number 1
+bindsym --no-repeat Home workspace number 1
+exec systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP XDG_SESSION_TYPE PATH
+exec systemctl --user start slimhub.service
+```

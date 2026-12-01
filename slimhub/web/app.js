@@ -1,0 +1,847 @@
+/* Slimhub — ТВ-лаунчер. Перенос прототипа «ТВ-лаунчер медиасервера» из шаблонного формата артефакта
+ * (<sc-if>, <sc-for>, {{…}}) в обычный JS на Preact + htm (файлы лежат локально в vendor/).
+ * Логика компонента повторяет прототип; условные данные заменены живыми из Python (см. bridge.js).
+ */
+(function () {
+  'use strict';
+  const { html, render, Component } = window.htmPreact;
+  const I = window.SlimhubIcons;
+  const S = window.Slimhub;
+  const DEFAULTS = window.SLIMHUB_DEFAULTS;
+  const PERSIST = Object.keys(DEFAULTS);
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const GiB = 2 ** 30;
+
+  const THEMES = {
+    red: { label: 'Красная', acc: '#C91D28', accText: '#FF6B73', accInk: '#FFFFFF', accSoft: 'rgba(201,29,40,.28)', onBg: '#3A1D1D', onBd: '#8A3333', onInk: '#FFFFFF' },
+    teal: { label: 'Бирюзовая', acc: '#5EEAD4', accText: '#5EEAD4', accInk: '#06201C', accSoft: 'rgba(94,234,212,.16)', onBg: '#123A35', onBd: '#2E8F80', onInk: '#FFFFFF' },
+    blue: { label: 'Синяя', acc: '#2F6FEB', accText: '#7DB0FF', accInk: '#FFFFFF', accSoft: 'rgba(47,111,235,.26)', onBg: '#16254A', onBd: '#3462B8', onInk: '#FFFFFF' }
+  };
+  const BUILTIN_BG = {
+    cinema: '#140404 url(wallpapers/cinema.jpg) 50% 77%/cover no-repeat',
+    wave: '#02080C url(wallpapers/wave.jpg) 50% 50%/cover no-repeat',
+    hex: '#040A14 url(wallpapers/hex.jpg) 50% 50%/cover no-repeat',
+    dark: '#0B0F14',
+    black: '#000'
+  };
+  const GREEN = '#4ADE80', ORANGE = '#F4A261', RED = '#F87171', GREY = '#8B98A7';
+
+  // ---------- форматирование ----------
+  const num = (x, d) => x.toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
+  function gb(bytes) {
+    const g = bytes / GiB;
+    if (g >= 10000) return num(g / 1024, 1) + ' ТБ';
+    return (g < 10 ? num(g, 1) : num(Math.round(g), 0)) + ' ГБ';
+  }
+  function usedOf(u, t) {
+    const g = t / GiB;
+    if (g >= 10000) return num(u / GiB / 1024, 1) + ' из ' + num(g / 1024, 1) + ' ТБ';
+    return (u / GiB < 10 ? num(u / GiB, 1) : num(Math.round(u / GiB), 0)) + ' из ' + num(Math.round(g), 0) + ' ГБ';
+  }
+  const pct = (u, t) => (t > 0 ? Math.round(u / t * 100) : 0);
+  const speedText = mb => (!mb || mb <= 0) ? '' : (mb >= 1000 ? ' · ' + num(mb / 1000, mb % 1000 ? 1 : 0) + ' Гбит/с' : ' · ' + mb + ' Мбит/с');
+  function tempText(w, units) {
+    if (!w) return '…';
+    if (!w.ok) return '—';
+    const t = Math.round(w.temp);
+    return units === 'C' ? (t > 0 ? '+' : '') + t + '°' : t + '°';
+  }
+
+  // ---------- клавиатурная навигация ----------
+  const FOCUSABLE = 'button:not([disabled]),input,[tabindex="0"]';
+  function visibleFocusables(root) {
+    return Array.from(root.querySelectorAll(FOCUSABLE)).filter(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && el.closest('[aria-hidden="true"]') === null;
+    });
+  }
+  function moveLinear(root, dir) {
+    const els = visibleFocusables(root);
+    if (!els.length) return;
+    const i = els.indexOf(document.activeElement);
+    const j = i < 0 ? 0 : Math.min(els.length - 1, Math.max(0, i + dir));
+    focusEl(els[j]);
+  }
+  // Фокус без прокрутки сцены; видимость обеспечиваем только внутри своей прокручиваемой панели.
+  function focusEl(el) {
+    el.focus({ preventScroll: true });
+    let p = el.parentElement;
+    while (p && p !== document.body) {
+      const oy = getComputedStyle(p).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) {
+        const r = el.getBoundingClientRect(), pr = p.getBoundingClientRect(), sc = pr.height / p.clientHeight || 1;
+        if (r.top < pr.top + 8) p.scrollTop -= (pr.top + 8 - r.top) / sc;
+        else if (r.bottom > pr.bottom - 8) p.scrollTop += (r.bottom - pr.bottom + 8) / sc;
+        break;
+      }
+      p = p.parentElement;
+    }
+  }
+  function moveSpatial(root, key, selector) {
+    const els = Array.from(root.querySelectorAll(selector)).filter(el => el.getBoundingClientRect().width > 0);
+    if (!els.length) return false;
+    const cur = document.activeElement;
+    if (!els.includes(cur)) { focusEl(els[0]); return true; }
+    const c = cur.getBoundingClientRect(), cx = c.left + c.width / 2, cy = c.top + c.height / 2;
+    let best = null, bestD = Infinity;
+    for (const el of els) {
+      if (el === cur) continue;
+      const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const dx = x - cx, dy = y - cy;
+      const ok = { ArrowLeft: dx < -4, ArrowRight: dx > 4, ArrowUp: dy < -4, ArrowDown: dy > 4 }[key];
+      if (!ok) continue;
+      const along = key === 'ArrowLeft' || key === 'ArrowRight' ? Math.abs(dx) : Math.abs(dy);
+      const across = key === 'ArrowLeft' || key === 'ArrowRight' ? Math.abs(dy) : Math.abs(dx);
+      const d = along + across * 2.5;
+      if (d < bestD) { bestD = d; best = el; }
+    }
+    if (best) { focusEl(best); return true; }
+    return false;
+  }
+
+  class App extends Component {
+    constructor(props) {
+      super(props);
+      this.idle = 0;
+      const saved = (S.boot && S.boot.settings) || {};
+      const base = clone(DEFAULTS);
+      PERSIST.forEach(k => { if (saved[k] !== undefined) base[k] = saved[k]; });
+      if (!THEMES[base.theme]) base.theme = DEFAULTS.theme;
+      this.state = {
+        ...base,
+        now: new Date(), openId: null, settings: false, tab: 'tiles', dimmed: false, preview: false, ci: 0,
+        powerOpen: false, addMode: null, fName: '', fUrl: '', fTarget: 'tab', fErr: '',
+        confirm: null, confirmArg: null, toasts: [], ctOpen: false, setClosing: false, ctClosing: false,
+        stats: null, containers: null, weather: null, apps: null, fault: 'none'
+      };
+      this.stageRef = null;
+    }
+
+    // ---------- жизненный цикл ----------
+    componentDidMount() {
+      this.timer = setInterval(() => {
+        this.idle += 1;
+        const s = this.state;
+        const next = { now: new Date() };
+        if (s.dimAfter > 0 && this.idle >= s.dimAfter && !s.dimmed && !s.confirm) next.dimmed = true;
+        this.setState(next);
+      }, 1000);
+      S.on('stats', d => this.setState({ stats: d }));
+      S.on('containers', d => this.setState({ containers: d }));
+      S.on('weather', d => this.setState({ weather: d }));
+      S.on('wake', () => this.wake());
+      S.on('notify', d => this.notify(d && d.text ? d.text : String(d)));
+      this.onKeyBound = e => this.onKey(e);
+      this.wakeBound = () => this.wake();
+      document.addEventListener('keydown', this.onKeyBound);
+      window.addEventListener('pointermove', this.wakeBound, { passive: true });
+      window.addEventListener('pointerdown', this.wakeBound, { passive: true });
+      window.addEventListener('focus', this.wakeBound);
+      S.call('setIdle', { screenOff: this.state.screenOff });
+      this.refreshWeather();
+      this.weatherTimer = setInterval(() => this.refreshWeather(), 30 * 60 * 1000);
+    }
+    componentWillUnmount() {
+      clearInterval(this.timer); clearInterval(this.weatherTimer);
+      clearTimeout(this.pv); clearTimeout(this.saveT); clearTimeout(this.wT);
+      document.removeEventListener('keydown', this.onKeyBound);
+    }
+    componentDidUpdate(prev, prevState) {
+      const s = this.state;
+      if (PERSIST.some(k => prevState[k] !== s[k])) {
+        clearTimeout(this.saveT);
+        this.saveT = setTimeout(() => {
+          const out = {};
+          PERSIST.forEach(k => { out[k] = this.state[k]; });
+          S.call('saveSettings', out).then(r => { if (r && r.ok === false) this.notify('Настройки не сохранены: ' + r.error); });
+        }, 400);
+      }
+      if (prevState.screenOff !== s.screenOff) S.call('setIdle', { screenOff: s.screenOff });
+      if (prevState.city !== s.city || prevState.units !== s.units) {
+        clearTimeout(this.wT);
+        this.wT = setTimeout(() => this.refreshWeather(), prevState.city !== s.city ? 1500 : 100);
+      }
+      // Фокус на первую кнопку открывшегося окна — для пульта и клавиатуры.
+      const opened = (k) => !prevState[k] && s[k];
+      if (opened('confirm') || opened('powerOpen') || opened('ctOpen') || opened('settings')) {
+        setTimeout(() => {
+          const root = this.stageRef && this.stageRef.querySelector('[data-modal="top"]');
+          if (root) { const els = visibleFocusables(root); if (els.length) focusEl(els[0]); }
+        }, 60);
+      }
+      if (s.addMode === 'app' && prevState.addMode !== 'app' && !s.apps) this.loadApps();
+    }
+
+    refreshWeather() {
+      const s = this.state;
+      if (!s.city || !s.city.trim()) return;
+      S.call('weather', { city: s.city.trim(), units: s.units });
+    }
+    loadApps() {
+      S.call('listApps', {}).then(r => this.setState({ apps: r && r.ok ? r.apps : [] }));
+    }
+
+    // ---------- действия из прототипа ----------
+    wake() { this.idle = 0; if (this.state.dimmed && !this.state.preview) this.setState({ dimmed: false }); }
+    closeSettings() {
+      if (!this.state.settings || this.state.setClosing) return;
+      this.setState({ setClosing: true });
+      setTimeout(() => this.setState({ settings: false, setClosing: false, addMode: null }), 300);
+    }
+    toggleCt() {
+      if (this.state.ctClosing) return;
+      if (!this.state.ctOpen) return this.setState({ ctOpen: true });
+      this.setState({ ctClosing: true });
+      setTimeout(() => this.setState({ ctOpen: false, ctClosing: false }), 300);
+    }
+    resetAll() {
+      this.idle = 0;
+      this.setState({ tiles: clone(DEFAULTS.tiles), showAddTile: DEFAULTS.showAddTile, ci: 0, confirm: null, confirmArg: null, addMode: null });
+      this.notify('Ярлыки сброшены к заводским');
+    }
+    notify(text) {
+      const id = (this.toastId = (this.toastId || 0) + 1);
+      let list = this.state.toasts;
+      let slot = [0, 1, 2, 3].find(k => !list.some(t => t.slot === k));
+      if (slot === undefined) { slot = list[0].slot; list = list.slice(1); }
+      this.setState({ toasts: [...list, { id, text, out: false, slot }] });
+      setTimeout(() => this.setState({ toasts: this.state.toasts.map(t => (t.id === id ? { ...t, out: true } : t)) }), 3500);
+      setTimeout(() => this.setState({ toasts: this.state.toasts.filter(t => t.id !== id) }), 3900);
+    }
+    openTile(id) {
+      const t = this.state.tiles.find(x => x.id === id);
+      if (!t) return;
+      if (!S.native) { this.setState({ openId: id }); return; }  // демо: экран-заглушка из прототипа
+      const browserWs = (S.boot.config && S.boot.config.browserWorkspace) || 2;
+      S.call('open', { tile: t, browserWorkspace: browserWs }).then(r => {
+        if (!r || !r.ok) this.notify('Не удалось открыть «' + t.name + '»: ' + ((r && r.error) || 'ошибка'));
+      });
+    }
+    nextWs() { return Math.max(3, ...this.state.tiles.map(t => t.ws || 0)) + 1; }
+    addInstalled(a) {
+      const t = { id: 'u' + Date.now(), name: a.name, sub: a.sub, kind: 'app', icon: a.icon || 'apps', ws: this.nextWs(), visible: true, target: a.target };
+      this.setState({ tiles: [...this.state.tiles, t], addMode: null });
+      this.notify('Ярлык «' + a.name + '» добавлен');
+    }
+    addUrl() {
+      const s = this.state, name = s.fName.trim(), url = s.fUrl.trim();
+      if (!name) return this.setState({ fErr: 'Введите название' });
+      if (!/^https?:\/\/\S+$/.test(url)) return this.setState({ fErr: 'Адрес должен начинаться с http:// или https://' });
+      const bws = (S.boot.config && S.boot.config.browserWorkspace) || 2;
+      const t = { id: 'u' + Date.now(), name, sub: s.fTarget === 'app' ? 'Отдельное окно' : 'Вкладка Firefox', kind: 'url', mode: s.fTarget, icon: 'link', ws: s.fTarget === 'app' ? this.nextWs() : bws, visible: true, target: url };
+      this.setState({ tiles: [...s.tiles, t], addMode: null, fName: '', fUrl: '', fErr: '' });
+      this.notify('Ярлык «' + name + '» добавлен');
+    }
+    move(i, d) {
+      const a = [...this.state.tiles], j = i + d;
+      if (j < 0 || j >= a.length) return;
+      [a[i], a[j]] = [a[j], a[i]];
+      this.setState({ tiles: a });
+    }
+    patch(i, p) { const a = [...this.state.tiles]; a[i] = { ...a[i], ...p }; this.setState({ tiles: a }); }
+    power(action) {
+      this.setState({ confirm: null });
+      this.closeSettings();
+      S.call('power', { action }).then(r => {
+        if (!r || !r.ok) this.notify('Не выполнено: ' + ((r && r.error) || 'ошибка'));
+        else if (r.demo) this.notify('Готово (в демо-режиме ничего не выполняется)');
+      });
+    }
+    toggleVpn() {
+      const st = this.state.stats, on = !(st && st.vpn && st.vpn.connected);
+      if (st && st.vpn && !st.vpn.installed) return this.notify('AdGuard VPN CLI не установлен');
+      this.notify(on ? 'Подключаю VPN…' : 'Отключаю VPN…');
+      S.call('vpn', { on }).then(r => {
+        if (!r || !r.ok) this.notify('VPN: ' + ((r && r.error) || 'ошибка'));
+        else this.notify(on ? 'VPN подключён' : 'VPN отключён');
+      });
+    }
+
+    // ---------- клавиатура и пульт ----------
+    onKey(e) {
+      const s = this.state, k = e.key, stage = this.stageRef;
+      if (s.dimmed && !s.preview) { this.wake(); e.preventDefault(); return; }
+      this.wake();
+      const inInput = e.target && e.target.tagName === 'INPUT';
+      const isBack = k === 'Escape' || k === 'BrowserBack' || k === 'GoBack' || (k === 'Backspace' && !inInput);
+      if (isBack) {
+        e.preventDefault();
+        if (s.confirm) return this.setState({ confirm: null });
+        if (s.powerOpen) return this.setState({ powerOpen: false });
+        if (s.ctOpen) return this.toggleCt();
+        if (s.settings) return this.closeSettings();
+        if (s.openId) return this.setState({ openId: null });
+        return;
+      }
+      if (k === 'ContextMenu' || k === 'F2') { e.preventDefault(); if (!s.settings) this.setState({ settings: true, tab: 'tiles' }); return; }
+      const modal = stage && stage.querySelector('[data-modal="top"]');
+      if (modal) {
+        if (inInput && (k === 'ArrowLeft' || k === 'ArrowRight')) return;
+        if (k === 'ArrowUp' || k === 'ArrowLeft') { e.preventDefault(); moveLinear(modal, -1); }
+        if (k === 'ArrowDown' || k === 'ArrowRight') { e.preventDefault(); moveLinear(modal, 1); }
+        return;
+      }
+      if (s.openId) { if (k === 'Enter' || k === 'Home') { e.preventDefault(); this.setState({ openId: null }); } return; }
+
+      // главный экран
+      const ae = document.activeElement;
+      const zone = ae && ae.dataset ? ae.dataset.zone : null; // top | bottom | undefined
+      if (s.layout === 'grid') {
+        if (k.startsWith('Arrow')) { e.preventDefault(); moveSpatial(stage, k, '[data-nav]'); }
+        return;
+      }
+      const list = s.layout === 'list';
+      const back = list ? 'ArrowUp' : 'ArrowLeft', fwd = list ? 'ArrowDown' : 'ArrowRight';
+      if (zone) {
+        if (k.startsWith('Arrow')) {
+          e.preventDefault();
+          const leave = (zone === 'top' && (list ? k === 'ArrowLeft' || k === 'ArrowDown' : k === 'ArrowDown')) || (zone === 'bottom' && k === 'ArrowUp');
+          if (leave) { ae.blur(); return; }
+          moveSpatial(stage, k, '[data-zone="' + zone + '"]');
+        }
+        return;
+      }
+      if (k === back) { e.preventDefault(); this.go(-1); }
+      else if (k === fwd) { e.preventDefault(); this.go(1); }
+      else if ((list && k === 'ArrowRight') || (!list && k === 'ArrowUp')) { e.preventDefault(); const b = stage.querySelector('[data-zone="top"]'); if (b) focusEl(b); }
+      else if (!list && k === 'ArrowDown') { e.preventDefault(); const b = stage.querySelector('[data-zone="bottom"]'); if (b) focusEl(b); }
+      else if (k === 'Enter' || k === ' ') { e.preventDefault(); if (this.curAct) this.curAct(); }
+    }
+    go(d) {
+      const s = this.state, cn = this.cn || 1;
+      const ci = this.ciNow || 0, j = ci + d;
+      if (!s.loop && (j < 0 || j >= cn)) return;
+      this.idle = 0;
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      this.setState({ ci: s.loop ? (j + cn) % cn : j });
+    }
+
+    // ---------- данные системы ----------
+    sysVals() {
+      const s = this.state, st = s.stats;
+      const bs = p => (10000 / Math.max(p, 1)).toFixed(1) + '%';
+      const meter = (label, val, p) => ({ label, val, w: p + '%', bs: bs(p) });
+      if (!st) {
+        return {
+          meters: ['Процессор', 'Память', 'Системный диск', 'RAID-хранилище'].map(l => meter(l, '…', 0)),
+          statuses: [{ label: 'RAID', text: '…', color: GREY }, { label: 'Локальная сеть', text: '…', color: GREY }, { label: 'Интернет', text: '…', color: GREY }],
+          raidText: '…', raidColor: GREY, netText: '…', netColor: GREY, vpnText: '…', vpnColor: GREY, vpnOn: false
+        };
+      }
+      const cpuVal = st.cpu + ' %' + (st.cpuTemp != null ? ' · ' + st.cpuTemp + ' °C' : '');
+      const rp = pct(st.ram.used, st.ram.total), sp = pct(st.sys.used, st.sys.total);
+      const sto = st.storage || { kind: 'none' };
+      const hasSto = sto.kind && sto.kind !== 'none';
+      const dp = hasSto ? pct(sto.used, sto.total) : 0;
+      const meters = [
+        meter('Процессор', cpuVal, st.cpu),
+        meter('Память', num(st.ram.used / GiB, 1) + ' из ' + Math.round(st.ram.total / GiB) + ' ГБ', rp),
+        meter('Системный диск', 'занято ' + usedOf(st.sys.used, st.sys.total), sp),
+        meter('RAID-хранилище', hasSto ? 'занято ' + usedOf(sto.used, sto.total) : 'не найдено', dp)
+      ];
+      let raidStatus, raidText, raidColor;
+      if (!hasSto) { raidStatus = 'не настроен'; raidText = 'нет'; raidColor = GREY; }
+      else if (sto.ok) {
+        raidStatus = 'в норме · ' + (sto.devicesTotal === 2 ? 'оба диска' : (sto.devicesTotal ? 'все ' + sto.devicesTotal + ' дисков' : sto.kind.toUpperCase()));
+        raidText = 'в норме'; raidColor = GREEN;
+      } else {
+        raidStatus = 'деградирован' + (sto.devicesTotal ? ' · работает ' + sto.devices + ' из ' + sto.devicesTotal + ' дисков' : '');
+        raidText = 'деградирован'; raidColor = RED;
+      }
+      const lan = st.lan && st.lan.up, inet = !!st.inet;
+      const vpn = st.vpn || {};
+      const kind = st.lan && st.lan.wireless ? 'Wi-Fi' : 'LAN';
+      const statuses = [
+        { label: 'RAID', text: raidStatus, color: raidColor },
+        { label: 'Локальная сеть', text: lan ? kind + speedText(st.lan.speed) : kind + ' · нет связи', color: lan ? GREEN : RED },
+        { label: 'Интернет', text: inet ? 'доступен' + (vpn.connected ? ' · через VPN' : '') : 'нет доступа', color: inet ? GREEN : ORANGE }
+      ];
+      return {
+        meters, statuses, raidText, raidColor,
+        netText: !lan ? 'нет сети' : (!inet ? 'нет интернета' : 'в сети'), netColor: !lan ? RED : (!inet ? ORANGE : GREEN),
+        vpnText: !vpn.installed ? 'не установлен' : (vpn.connected ? 'подключён' : 'выключен'),
+        vpnColor: !vpn.installed ? GREY : (vpn.connected ? GREEN : ORANGE),
+        vpnOn: !!vpn.connected
+      };
+    }
+
+    // ---------- отрисовка ----------
+    render() {
+      const s = this.state, n = s.now, pad = x => String(x).padStart(2, '0');
+      const sys = this.sysVals();
+      let h = n.getHours(), ampm = '';
+      if (!s.h24) { ampm = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12; }
+      const hh = pad(h), mm = pad(n.getMinutes()), ss = pad(n.getSeconds());
+      const date = n.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+      const th = THEMES[s.theme] || THEMES.teal;
+      const temp = tempText(s.weather, s.units);
+      const w = s.weather;
+      const wIcon = (w && w.ok && I.weather[w.icon]) || I.weather.cloud;
+      const wSub = (s.city || '—') + (w ? (w.ok ? ' · ' + w.text : ' · нет данных') : '');
+      const sw = on => (on ? 'sw on' : 'sw');
+      const mk = (opts, cur, key, msg) => opts.map(o => ({ label: o[1], cls: o[0] === cur ? 'pill on' : 'pill', pick: () => { this.idle = 0; this.setState({ [key]: o[0] }); if (msg && o[0] !== cur) this.notify(msg(o)); } }));
+      const icon = (k, size) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(I.tile[k] || I.tile.apps)()}</svg>`;
+
+      const vis = s.tiles.filter(t => t.visible);
+      const citems = [
+        ...vis.map(t => ({ name: t.name, sub: t.sub, icon: t.icon, act: () => this.openTile(t.id) })),
+        ...(s.showAddTile ? [{ name: 'Добавить', sub: 'новый ярлык', icon: 'add', act: () => this.setState({ settings: true, tab: 'tiles', addMode: 'app' }) }] : [])
+      ];
+      const cn = Math.max(citems.length, 1);
+      const ci = s.loop ? ((s.ci % cn) + cn) % cn : Math.min(Math.max(s.ci, 0), cn - 1);
+      this.cn = cn; this.ciNow = ci; this.curAct = citems[ci] ? citems[ci].act : null;
+      const carousel = citems.map((c, i) => {
+        let off = i - ci;
+        if (s.loop) { off = ((off % cn) + cn) % cn; if (off > cn / 2) off -= cn; }
+        const a = Math.abs(off);
+        return {
+          ...c, x: off * 250, sc: a === 0 ? 1.15 : (a === 1 ? 0.9 : 0.78),
+          op: a === 0 ? 1 : (a === 1 ? 0.85 : (a === 2 ? 0.45 : 0)), z: 10 - a, pe: a <= 2 ? 'auto' : 'none',
+          y: off * 76, ls: a === 0 ? 1 : (a === 1 ? 0.7 : 0.58), lop: a === 0 ? 1 : (a === 1 ? 0.6 : (a === 2 ? 0.28 : 0)), subOp: a === 0 ? 1 : 0,
+          bd: a === 0 ? 'var(--acc)' : 'rgba(255,255,255,.08)', bg: a === 0 ? 'rgba(0,0,0,.6)' : 'rgba(0,0,0,.32)',
+          click: () => (off === 0 ? c.act() : this.go(off))
+        };
+      });
+      const subVis = s.showSub ? 'visible' : 'hidden';
+
+      // фон
+      const customBg = (S.boot.wallpapers || []);
+      const cb = customBg.find(x => x.id === s.bg);
+      const bgCss = cb ? '#000 url("' + cb.url + '") 50% 50%/cover no-repeat' : (BUILTIN_BG[s.bg] || BUILTIN_BG.dark);
+      const isPhoto = ['cinema', 'wave', 'hex'].includes(s.bg) || !!cb;
+
+      // подтверждения
+      const delT = s.tiles.find(t => t.id === s.confirmArg);
+      const conf = {
+        delete: ['Удалить ярлык «' + (delT ? delT.name : '') + '»?', 'Ярлык исчезнет с главного экрана. Сама программа или контейнер на сервере не затрагиваются. Добавить ярлык снова можно в этом же разделе.', 'Удалить', 'btn dng'],
+        reset: ['Сбросить ярлыки к заводским?', 'Список ярлыков вернётся к исходному: удалённые появятся снова, добавленные вами исчезнут, порядок восстановится. Остальные настройки лаунчера, программы и контейнеры на сервере не затрагиваются.', 'Сбросить', 'btn dng'],
+        relaunch: ['Перезапустить лаунчер?', 'Открытые приложения продолжат работать.', 'Перезапустить', 'btn pri'],
+        reboot: ['Перезагрузить сервер?', 'Медиатека, фото и сетевые папки будут недоступны около минуты.', 'Перезагрузить', 'btn pri'],
+        poweroff: ['Выключить сервер?', 'Медиатека, фото и сетевые папки станут недоступны. Включить снова — кнопкой на корпусе.', 'Выключить', 'btn dng']
+      }[s.confirm] || ['', '', '', 'btn'];
+      const doConfirm = () => {
+        if (s.confirm === 'delete') { this.setState({ tiles: s.tiles.filter(t => t.id !== s.confirmArg), confirm: null, confirmArg: null }); this.notify('Ярлык «' + (delT ? delT.name : '') + '» удалён'); return; }
+        if (s.confirm === 'reset') { this.resetAll(); return; }
+        this.power(s.confirm);
+      };
+      const askRelaunch = () => this.setState({ confirm: 'relaunch', powerOpen: false });
+      const askReboot = () => this.setState({ confirm: 'reboot', powerOpen: false });
+      const askOff = () => this.setState({ confirm: 'poweroff', powerOpen: false });
+
+      // контейнеры
+      const stCol = { up: GREEN, restart: ORANGE, down: RED };
+      const stTxt = { up: 'работает', restart: 'перезапуск', down: 'остановлен' };
+      const ctData = s.containers;
+      const ct = ctData && ctData.ok ? ctData.list.map(c => ({ name: c.name, app: c.app, color: stCol[c.state] || GREY, state: (stTxt[c.state] || c.state) + (c.uptime ? ' · ' + c.uptime : ''), ok: c.state === 'up' })) : [];
+      const ctSummary = !ctData ? '…' : (ctData.ok ? ct.filter(c => c.ok).length + ' из ' + ct.length : 'нет доступа');
+
+      // список ярлыков в настройках
+      const list = s.tiles.map((t, i) => ({
+        ...t,
+        kindLabel: t.kind === 'url' ? 'Веб-адрес · ' + t.target.replace(/^https?:\/\//, '') : 'Программа · ' + (t.sub || t.target),
+        up: () => this.move(i, -1), down: () => this.move(i, 1),
+        toggle: () => { this.patch(i, { visible: !t.visible }); this.notify('Ярлык «' + t.name + (t.visible ? '» скрыт' : '» показан')); },
+        del: () => this.setState({ confirm: 'delete', confirmArg: t.id })
+      }));
+
+      const toasts = [0, 1, 2, 3].map(k => { const t = s.toasts.find(x => x.slot === k); return { id: k, top: (k * 56) + 'px', vis: t ? 'visible' : 'hidden', text: t ? t.text : '', anim: !t ? 'none' : (t.out ? 'toastOut .35s cubic-bezier(.4,0,1,1) both' : 'toastIn .4s cubic-bezier(.2,.8,.2,1) both') }; });
+
+      const info = S.boot.sysinfo || {};
+      const cur = s.tiles.find(t => t.id === s.openId);
+      const bws = (S.boot.config && S.boot.config.browserWorkspace) || 2;
+
+      const pills = arr => arr.map(o => html`<button class=${o.cls} onClick=${o.pick}>${o.swatch ? html`<span class="dot" style=${'background: ' + o.swatch}></span>` : null}${o.label}</button>`);
+      const toggleRow = (title, sub, on, flip, label) => html`
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px">
+          <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">${title}</span>${sub ? html`<span style="font-size: 13px; color: #8B98A7">${sub}</span>` : null}</div>
+          <button class=${sw(on)} aria-label=${label || title} onClick=${flip}></button>
+        </div>`;
+      const flip = (key, offMsg, onMsg) => () => { const v = this.state[key]; this.setState({ [key]: !v }); this.notify(v ? offMsg : onMsg); };
+
+      const themeOpts = Object.keys(THEMES).map(k => ({ label: THEMES[k].label, swatch: THEMES[k].acc, cls: s.theme === k ? 'pill on' : 'pill', pick: () => { this.setState({ theme: k, bg: { red: 'cinema', teal: 'wave', blue: 'hex' }[k], bgDim: 50 }); if (k !== s.theme) this.notify('Тема: ' + THEMES[k].label); } }));
+      const bgList = [['cinema', 'Заставка: кинозал'], ['wave', 'Заставка: волны'], ['hex', 'Заставка: соты'], ['dark', 'Тёмно-синий'], ['black', 'Чёрный'], ...customBg.map(x => [x.id, 'Своя: ' + x.name])];
+      const bgOpts = mk(bgList, s.bg, 'bg', o => 'Фон: ' + o[1].replace('Заставка: ', ''));
+
+      const rootStyle = `position: relative; width: 1280px; height: 720px; overflow: hidden; background: #000; color: #E6EDF3; font-family: Inter, sans-serif; text-shadow: 0 1px 3px rgba(0,0,0,.55); --acc: ${th.acc}; --acc-text: ${th.accText}; --acc-ink: ${th.accInk}; --acc-soft: ${th.accSoft}; --on-bg: ${th.onBg}; --on-bd: ${th.onBd}; --on-ink: ${th.onInk}`;
+      const onWheel = e => { const now = Date.now(); if (now - (this.lastWheel || 0) < 350) return; this.lastWheel = now; this.go(e.deltaY + e.deltaX > 0 ? 1 : -1); };
+
+      return html`
+<div class=${s.tileBorder ? '' : 'nb'} ref=${el => { this.stageRef = el; }} style=${rootStyle}>
+<div aria-hidden="true" style=${'position: absolute; inset: -2%; transition: opacity .8s; background: ' + bgCss}></div>
+<div aria-hidden="true" style=${'position: absolute; inset: 0; transition: background .6s; background: rgba(5,6,9,' + (isPhoto ? (s.bgDim / 100).toFixed(2) : '0') + ')'}></div>
+
+<div style="position: absolute; top: 40px; left: 40px; right: 56px; display: flex; justify-content: space-between; align-items: flex-start; animation: fade .8s both">
+  <div style="display: flex; flex-direction: column; gap: 4px; margin-top: -12px">
+    <div style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 72px; line-height: 1; letter-spacing: -1px; display: flex; align-items: baseline">
+      <span>${hh}</span><span class=${s.blink ? 'colon' : ''}>:</span><span>${mm}</span>
+      ${s.showSec ? html`<span style="font-size: 32px; color: #8B98A7; margin-left: 10px">${ss}</span>` : null}
+      <span style="font-size: 22px; color: #8B98A7; margin-left: 10px">${ampm}</span>
+    </div>
+    <div style="font-size: 20px; color: #B4C0CC; text-transform: capitalize">${date}</div>
+  </div>
+  <div style="display: flex; align-items: center; gap: 20px">
+    <div class="glass" style="height: 56px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 18px 0 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; background: rgba(0,0,0,.32)">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#DCE4EC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${wIcon()}</svg>
+      <div style="display: flex; flex-direction: column">
+        <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 20px; line-height: 1.1">${temp}</span>
+        <span style="font-size: 12px; color: #8B98A7">${wSub}</span>
+      </div>
+    </div>
+    <button class="tb" data-nav data-zone="top" aria-label="Настройки" onClick=${() => this.setState({ settings: true, tab: 'tiles' })}>
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+    ${s.showPower ? html`
+    <button class="tb" data-nav data-zone="top" aria-label="Питание" onClick=${() => this.setState({ powerOpen: true })}>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/></svg>
+    </button>` : null}
+  </div>
+</div>
+
+${s.layout === 'grid' ? html`
+<div style="position: absolute; top: 196px; left: 0; right: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 28px; padding: 0 150px">
+  ${vis.map((t, i) => html`
+    <button key=${t.id} class="tile" data-nav onClick=${() => this.openTile(t.id)} style=${'animation-delay: ' + (0.1 + 0.07 * i).toFixed(2) + 's; width: 200px; height: 172px; box-sizing: border-box; border-radius: 22px; border: 1px solid rgba(255,255,255,.08); background: rgba(0,0,0,.32); color: #E6EDF3; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 20px; text-align: left; font-family: Inter, sans-serif'}>
+      <div style="width: 100%; display: flex; justify-content: space-between; align-items: flex-start">
+        <span style="width: 52px; height: 52px; border-radius: 14px; background: var(--acc-soft); color: var(--acc-text); display: flex; align-items: center; justify-content: center">${icon(t.icon, 28)}</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 3px; width: 100%">
+        <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 21px">${t.name}</span>
+        <span style=${'visibility: ' + subVis + '; font-size: 13px; color: #8B98A7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis'}>${t.sub}</span>
+      </div>
+    </button>`)}
+  ${s.showAddTile ? html`
+  <button class="tile" data-nav onClick=${() => this.setState({ settings: true, tab: 'tiles', addMode: 'app' })} style=${'animation-delay: ' + (0.1 + 0.07 * vis.length).toFixed(2) + 's; width: 200px; height: 172px; box-sizing: border-box; border-radius: 22px; border: 1px dashed rgba(255,255,255,.22); background: rgba(0,0,0,.2); color: #B4C0CC; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font: 500 16px Inter, sans-serif'}>
+    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    Добавить ярлык
+  </button>` : null}
+</div>` : null}
+
+${s.layout === 'carousel' ? html`
+  <div onWheel=${onWheel} style="position: absolute; top: 292px; left: 0; right: 0; height: 300px; animation: fade .6s both">
+    ${carousel.map((c, i) => html`
+      <button key=${'c' + i} class="ctile" tabindex="-1" onClick=${c.click} aria-label=${c.name} style=${`position: absolute; top: 40px; left: 50%; margin-left: -110px; width: 220px; height: 190px; box-sizing: border-box; border-radius: 24px; border: 1px solid ${c.bd}; background: ${c.bg}; color: #E6EDF3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font-family: Inter, sans-serif; transform: translateX(${c.x}px) scale(${c.sc}); opacity: ${c.op}; z-index: ${c.z}; pointer-events: ${c.pe}`}>
+        <span style="width: 64px; height: 64px; border-radius: 18px; background: var(--acc-soft); color: var(--acc-text); display: flex; align-items: center; justify-content: center">${icon(c.icon, 34)}</span>
+        <span style="display: flex; flex-direction: column; align-items: center; gap: 3px">
+          <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 21px">${c.name}</span>
+          <span style=${'visibility: ' + subVis + '; font-size: 13px; color: #8B98A7'}>${c.sub}</span>
+        </span>
+      </button>`)}
+    <div style="position: absolute; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; gap: 8px">
+      ${citems.map((c, i) => html`<span style=${'height: 8px; width: ' + (i === ci ? 24 : 8) + 'px; border-radius: 4px; background: ' + (i === ci ? 'var(--acc)' : 'rgba(255,255,255,.3)') + '; transition: width .3s, background .3s'}></span>`)}
+    </div>
+  </div>` : null}
+
+${s.layout === 'list' ? html`
+  <div onWheel=${onWheel} style="position: absolute; top: 190px; left: 56px; width: 720px; height: 440px; animation: fade .6s both">
+    <span aria-hidden="true" style="position: absolute; left: 0; top: 196px; width: 4px; height: 48px; border-radius: 2px; background: var(--acc)"></span>
+    ${carousel.map((c, i) => html`
+      <button key=${'l' + i} class="litem" tabindex="-1" onClick=${c.click} style=${`position: absolute; left: 24px; top: 190px; height: 60px; display: flex; align-items: center; gap: 18px; padding: 0 12px; border: none; background: transparent; color: #E6EDF3; text-align: left; font-family: Inter, sans-serif; transform-origin: left center; transform: translateY(${c.y}px) scale(${c.ls}); opacity: ${c.lop}; pointer-events: ${c.pe}`}>
+        <span style="width: 48px; height: 48px; flex: none; border-radius: 14px; background: var(--acc-soft); color: var(--acc-text); display: flex; align-items: center; justify-content: center">${icon(c.icon, 26)}</span>
+        <span style="display: flex; align-items: baseline; gap: 16px; white-space: nowrap">
+          <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 38px; letter-spacing: -.5px">${c.name}</span>
+          <span style=${'visibility: ' + subVis + '; font-size: 17px; color: #B4C0CC; opacity: ' + c.subOp + '; transition: opacity .3s'}>${c.sub}</span>
+        </span>
+      </button>`)}
+  </div>` : null}
+
+<div style="position: absolute; bottom: 40px; left: 40px; right: 56px; display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: #8B98A7; animation: fade 1.2s both">
+  ${s.showHints ? html`
+  <div style="display: flex; gap: 18px; align-items: center">
+    <span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">← → ↑ ↓</b> выбор</span>
+    <span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">Enter</b> открыть</span>
+    <span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">Home</b> вернуться сюда</span>
+  </div>` : null}
+  ${s.showStatus ? html`
+  <div style="display: flex; gap: 18px; align-items: center; margin-left: auto">
+    <span>Сеть <span style=${'color: ' + sys.netColor}>● ${sys.netText}</span></span>
+    <span>VPN <span style=${'color: ' + sys.vpnColor}>● ${sys.vpnText}</span></span>
+    <span>RAID <span style=${'color: ' + sys.raidColor}>● ${sys.raidText}</span></span>
+    <button class="ctb" data-nav data-zone="bottom" onClick=${() => this.toggleCt()}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+      Контейнеры · ${ctSummary}
+    </button>
+  </div>` : null}
+</div>
+
+${cur ? this.renderDemoApp(cur, bws) : null}
+
+${s.settings ? this.renderSettings({ s, sys, sw, mk, pills, toggleRow, flip, list, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff }) : null}
+
+<div onClick=${() => this.wake()} style=${`position: absolute; inset: 0; background: rgba(3,5,8,${(s.dimLevel / 100).toFixed(2)}); opacity: ${s.dimmed ? 1 : 0}; pointer-events: ${s.dimmed ? 'auto' : 'none'}; transition: opacity 1.2s ease; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px`}>
+  ${s.clockOnDim ? html`
+    <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 140px; line-height: 1; color: #C9D4DF">${hh}:${mm}</span>
+    <span style="font-size: 24px; color: #8B98A7; text-transform: capitalize">${date} · ${temp}</span>` : null}
+  <span style="position: absolute; bottom: 30px; font-size: 14px; color: #8B98A7">${s.preview ? 'Предпросмотр затемнения · ' + s.dimLevel + ' %' : 'Нажмите любую клавишу или пошевелите мышью'}</span>
+</div>
+
+${s.powerOpen ? html`
+  <div data-modal=${s.confirm ? '' : 'top'} onClick=${() => this.setState({ powerOpen: false })} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label="Питание" onClick=${e => e.stopPropagation()} style="width: 340px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">Питание</span>
+      <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
+        <button class="btn" onClick=${() => this.setState({ powerOpen: false })}>Отмена</button>
+        <button class="btn" onClick=${askRelaunch}>Перезапустить лаунчер</button>
+        <button class="btn" onClick=${askReboot}>Перезагрузка</button>
+        <button class="btn dng" onClick=${askOff}>Выключение</button>
+      </div>
+    </div>
+  </div>` : null}
+
+${s.confirm ? html`
+  <div data-modal="top" style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="alertdialog" aria-label=${conf[0]} style="width: 480px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${conf[0]}</span>
+      <span style="font-size: 15px; color: #B4C0CC; line-height: 1.5">${conf[1]}</span>
+      <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px">
+        <button class="btn" onClick=${() => this.setState({ confirm: null })}>Отмена</button>
+        <button class=${conf[3]} onClick=${doConfirm}>${conf[2]}</button>
+      </div>
+    </div>
+  </div>` : null}
+
+${s.ctOpen ? html`
+  <div onClick=${() => this.toggleCt()} style=${'position: absolute; inset: 0; background: rgba(0,0,0,.5); animation: ' + (s.ctClosing ? 'fadeOut .3s ease both' : 'fade .25s both')}></div>
+  <div data-modal=${s.confirm || s.settings ? '' : 'top'} role="dialog" aria-label="Контейнеры" style=${'position: absolute; right: 56px; bottom: 94px; width: 500px; max-height: 560px; overflow-y: auto; box-sizing: border-box; background: rgba(6,7,10,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; animation: ' + (s.ctClosing ? 'upOut .3s cubic-bezier(.8,0,.8,.2) both' : 'up .3s cubic-bezier(.2,.8,.2,1) both')}>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 20px">Контейнеры Docker</span>
+      <button class="ib" aria-label="Свернуть список" onClick=${() => this.toggleCt()} style="width: 40px; height: 40px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6 6-6M6 12l6 6 6-6"/></svg></button>
+    </div>
+    ${ct.map(c => html`
+      <div key=${c.name} style="display: grid; grid-template-columns: minmax(0, 1fr) 90px 150px; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.06); font-size: 14px">
+        <span style="font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${c.name}</span>
+        <span style="color: #8B98A7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${c.app}</span>
+        <span style=${'color: ' + c.color}>● ${c.state}</span>
+      </div>`)}
+    ${ctData && !ctData.ok ? html`<span style="font-size: 14px; color: #FCA5A5; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.06)">${ctData.error || 'Сокет Docker недоступен'}</span>` : null}
+    ${ctData && ctData.ok && !ct.length ? html`<span style="font-size: 14px; color: #8B98A7; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.06)">Контейнеров нет</span>` : null}
+    <span style="font-size: 12px; color: #6B7785; margin-top: 6px">Из сокета Docker, обновление каждые 5 с.${S.native ? '' : ' В демо-режиме список и статусы — пример.'}</span>
+  </div>` : null}
+
+${s.toasts.length > 0 ? html`
+  <div style="position: absolute; top: 144px; left: 40px; width: 0; height: 0; pointer-events: none">
+    ${toasts.map(t => html`<div key=${t.id} style=${`position: absolute; left: 0; top: ${t.top}; visibility: ${t.vis}; height: 46px; box-sizing: border-box; display: flex; align-items: center; white-space: nowrap; background: #000; border: 1px solid var(--acc); border-radius: 12px; padding: 0 18px; font-size: 15px; animation: ${t.anim}`}>${t.text}</div>`)}
+  </div>` : null}
+</div>`;
+    }
+
+    // Экран-заглушка приложения из прототипа. Показывается только в демо-режиме:
+    // в лаунчере программа открывается по-настоящему на своём рабочем столе sway.
+    renderDemoApp(cur, bws) {
+      const isTab = cur.kind === 'url' && cur.mode !== 'app';
+      const app = {
+        name: cur.name, ws: cur.ws,
+        window: cur.kind === 'app' ? cur.sub : (isTab ? 'Firefox' : 'Окно-приложение'),
+        detail: cur.kind === 'app'
+          ? 'Окно на весь экран на своём рабочем столе. Если программа уже запущена, лаунчер только переключает стол.'
+          : (isTab ? 'Firefox работает в фоне на рабочем столе ' + bws + ' — открывается новая вкладка с адресом ' + cur.target : 'Отдельное окно без панелей на своём рабочем столе.'),
+        cmd: cur.kind === 'app' ? 'swaymsg workspace number ' + cur.ws + '  ||  ' + cur.target : 'swaymsg workspace number ' + cur.ws + '  &&  firefox --new-tab ' + cur.target
+      };
+      return html`
+  <div style="position: absolute; inset: 0; background: #06080B; display: flex; flex-direction: column; animation: zoom .35s cubic-bezier(.2,.8,.2,1) both">
+    <div style="height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; border-bottom: 1px solid #1A222C; font-size: 14px; color: #8B98A7">
+      <span>sway · рабочий стол ${app.ws} · <span style="color: #E6EDF3">${app.window}</span></span>
+      <span>Демо-режим: приложение продолжило бы работать в фоне</span>
+    </div>
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 44px">${app.name}</span>
+      <span style="font-size: 18px; color: #B4C0CC; max-width: 640px">${app.detail}</span>
+      <span style="font-family: ui-monospace, monospace; font-size: 15px; color: var(--acc-text); background: var(--acc-soft); border: 1px solid var(--acc); border-radius: 10px; padding: 10px 16px">${app.cmd}</span>
+      <button class="btn pri" onClick=${() => this.setState({ openId: null })} style="margin-top: 16px; display: flex; align-items: center; gap: 10px; font-size: 17px; padding: 0 24px">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>
+        Домой (клавиша Home)
+      </button>
+    </div>
+  </div>`;
+    }
+
+    renderSettings(o) {
+      const { s, sys, sw, mk, pills, toggleRow, flip, list, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff } = o;
+      const top = !s.confirm && !s.powerOpen;
+      const tabs = [['tiles', 'Ярлыки'], ['screen', 'Экран'], ['weather', 'Погода и время'], ['system', 'Система']];
+      const close = () => this.closeSettings();
+      const apps = s.apps;
+      return html`
+  <div onClick=${close} style=${'position: absolute; inset: 0; background: rgba(0,0,0,.5); animation: ' + (s.setClosing ? 'fadeOut .3s ease both' : 'fade .25s both')}></div>
+  <div data-modal=${top && !s.ctOpen ? 'top' : ''} role="dialog" aria-label="Настройки" style=${'position: absolute; top: 0; right: 0; bottom: 0; width: 600px; background: rgba(6,7,10,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-left: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; animation: ' + (s.setClosing ? 'slideOut .3s cubic-bezier(.4,0,1,1) both' : 'slide .35s cubic-bezier(.2,.8,.2,1) both')}>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 26px 28px 14px">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 28px">Настройки</span>
+      <button class="ib" aria-label="Свернуть настройки" onClick=${close}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
+    </div>
+    <div role="tablist" style="display: flex; gap: 4px; padding: 0 14px; border-bottom: 1px solid rgba(255,255,255,.1)">
+      ${tabs.map(t => html`<button role="tab" class=${s.tab === t[0] ? 'tab on' : 'tab'} onClick=${() => this.setState({ tab: t[0] })}>${t[1]}</button>`)}
+    </div>
+    <div style="flex: 1; overflow-y: auto; padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 22px">
+
+      ${s.tab === 'tiles' ? html`
+        <div style="display: flex; gap: 10px">
+          <button class="btn" onClick=${() => this.setState({ addMode: 'app' })}>+ Программа</button>
+          <button class="btn" onClick=${() => this.setState({ addMode: 'url', fErr: '' })}>+ URL (контейнер, веб-интерфейс)</button>
+        </div>
+        ${s.addMode === 'app' ? html`
+          <div style="border: 1px solid rgba(255,255,255,.12); border-radius: 16px; background: #000; padding: 18px; display: flex; flex-direction: column; gap: 10px; animation: up .3s both">
+            <span style="font-weight: 600">Установленные программы</span>
+            <span style="font-size: 13px; color: #8B98A7">Программы, установленные на сервере.</span>
+            <div class="applist">
+              ${!apps ? html`<span style="font-size: 14px; color: #8B98A7">Ищу программы…</span>` : null}
+              ${apps && !apps.length ? html`<span style="font-size: 14px; color: #8B98A7">Программы не найдены.</span>` : null}
+              ${(apps || []).map(a => html`<button key=${a.target} class="btn" onClick=${() => this.addInstalled(a)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; flex: none"><span>${a.name}</span><span style="font-size: 13px; color: #8B98A7; font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px">${a.sub}</span></button>`)}
+            </div>
+            <button class="btn" onClick=${() => this.setState({ addMode: null, fErr: '' })} style="align-self: flex-start">Отмена</button>
+          </div>` : null}
+        ${s.addMode === 'url' ? html`
+          <div style="border: 1px solid rgba(255,255,255,.12); border-radius: 16px; background: #000; padding: 18px; display: flex; flex-direction: column; gap: 12px; animation: up .3s both">
+            <span style="font-weight: 600">Ярлык на веб-интерфейс</span>
+            <label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #B4C0CC">Название<input class="in" value=${s.fName} onInput=${e => this.setState({ fName: e.target.value, fErr: '' })} placeholder="Например, Home Assistant"/></label>
+            <label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #B4C0CC">Адрес<input class="in" value=${s.fUrl} onInput=${e => this.setState({ fUrl: e.target.value, fErr: '' })} placeholder="http://localhost:8123"/></label>
+            <span style="font-size: 14px; color: #B4C0CC">Открывать</span>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([['tab', 'Вкладка Firefox'], ['app', 'Отдельное окно']], s.fTarget, 'fTarget'))}</div>
+            <span style="font-size: 13px; color: #FCA5A5">${s.fErr}</span>
+            <div style="display: flex; gap: 10px"><button class="btn pri" onClick=${() => this.addUrl()}>Добавить</button><button class="btn" onClick=${() => this.setState({ addMode: null, fErr: '' })}>Отмена</button></div>
+          </div>` : null}
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          ${list.map(r => html`
+            <div key=${r.id} style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 14px; background: #000">
+              <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                <span style="font-weight: 600">${r.name}</span>
+                <span style="font-size: 12px; color: #8B98A7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${r.kindLabel}</span>
+              </div>
+              <button class="ib" aria-label="Выше" onClick=${r.up}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+              <button class="ib" aria-label="Ниже" onClick=${r.down}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+              <button class=${sw(r.visible)} aria-label="Показывать на главном экране" onClick=${r.toggle}></button>
+              <button class="ib" aria-label="Удалить ярлык" onClick=${r.del}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+            </div>`)}
+          <div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed rgba(255,255,255,.22); border-radius: 14px; background: #000">
+            <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+              <span style="font-weight: 600">Добавить ярлык</span>
+              <span style="font-size: 12px; color: #8B98A7">Всегда в конце списка</span>
+            </div>
+            <span aria-hidden="true" style="flex: none; width: 98px"></span>
+            <button class=${sw(s.showAddTile)} aria-label="Показывать плитку «Добавить ярлык»" onClick=${() => { this.setState({ showAddTile: !s.showAddTile, ci: 0 }); this.notify(s.showAddTile ? 'Ярлык «Добавить» скрыт' : 'Ярлык «Добавить» показан'); }}></button>
+            <span aria-hidden="true" style="flex: none; width: 44px"></span>
+          </div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 6px">
+          <button class="btn" onClick=${() => this.setState({ confirm: 'reset' })} style="align-self: flex-start">Сбросить ярлыки к заводским</button>
+          <span style="font-size: 13px; color: #8B98A7">Список вернётся к исходному. Остальные настройки не меняются.</span>
+        </div>` : null}
+
+      ${s.tab === 'screen' ? html`
+        <section class="grp"><span class="gh">Главный экран</span>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span style="font-weight: 600">Форма меню</span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([['carousel', 'Карусель'], ['list', 'Список'], ['grid', 'Сетка']], s.layout, 'layout', x => 'Форма меню: ' + x[1].toLowerCase()))}</div>
+        </div>
+        ${s.layout !== 'grid' ? toggleRow('Бесконечная прокрутка', 'После последнего ярлыка снова идёт первый.', s.loop, () => { this.setState({ loop: !s.loop, ci: this.ciNow || 0 }); this.notify(s.loop ? 'Бесконечная прокрутка выключена' : 'Бесконечная прокрутка включена'); }) : null}
+        ${toggleRow('Подписи у ярлыков', 'Строка под названием ярлыка.', s.showSub, flip('showSub', 'Подписи у ярлыков скрыты', 'Подписи у ярлыков показаны'))}
+        ${toggleRow('Рамка у ярлыков', 'Обводка плиток на главном экране.', s.tileBorder, flip('tileBorder', 'Рамка у ярлыков выключена', 'Рамка у ярлыков включена'))}
+        ${toggleRow('Подсказки навигации', 'Клавиши управления внизу слева.', s.showHints, flip('showHints', 'Подсказки навигации скрыты', 'Подсказки навигации показаны'))}
+        ${toggleRow('Строка состояния', 'Сеть, VPN, RAID и контейнеры внизу справа.', s.showStatus, flip('showStatus', 'Строка состояния скрыта', 'Строка состояния показана'))}
+        ${toggleRow('Кнопка питания', 'В правом верхнем углу главного экрана.', s.showPower, flip('showPower', 'Кнопка питания скрыта', 'Кнопка питания показана'))}
+        </section>
+        <section class="grp"><span class="gh">Оформление</span>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span style="font-weight: 600">Тема оформления</span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills(themeOpts)}</div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span style="font-weight: 600">Фон главного экрана</span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills(bgOpts)}</div>
+          <span style="font-size: 13px; color: #8B98A7">Свои картинки можно добавить в папку <span style="font-family: ui-monospace, monospace">~/.config/slimhub/wallpapers</span> и перезапустить лаунчер.</span>
+        </div>
+        ${isPhoto ? html`
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <span style="font-weight: 600">Приглушить заставку</span>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([[0, 'Без приглушения'], [25, '25 %'], [50, '50 %'], [65, '65 %'], [80, '80 %']], s.bgDim, 'bgDim', x => x[0] ? 'Приглушение заставки: ' + x[1] : 'Заставка без приглушения'))}</div>
+          </div>` : null}
+        </section>
+        <section class="grp"><span class="gh">Затемнение и сон</span>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span style="font-weight: 600">Затемнять после простоя</span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([[60, '1 мин'], [300, '5 мин'], [600, '10 мин'], [1800, '30 мин'], [0, 'Никогда']], s.dimAfter, 'dimAfter', x => x[0] ? 'Затемнение через ' + x[1] : 'Затемнение выключено'))}</div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span style="font-weight: 600">Сила затемнения</span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([[40, '40 %'], [60, '60 %'], [75, '75 %'], [90, '90 %'], [100, '100 %']], s.dimLevel, 'dimLevel', x => 'Уровень затемнения: ' + x[1]))}</div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span style="font-weight: 600">Выключать экран (DPMS) после</span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([[0, 'Никогда'], [900, '15 мин'], [1800, '30 мин'], [3600, '1 ч']], s.screenOff, 'screenOff', x => x[0] ? 'Экран выключится через ' + x[1] : 'Автовыключение экрана отключено'))}</div>
+          <span style="font-size: 13px; color: #8B98A7">Во время видео экран не гаснет. Включить — любой клавишей.</span>
+        </div>
+        ${toggleRow('Часы на затемнённом экране', 'Время и погода поверх затемнения.', s.clockOnDim, flip('clockOnDim', 'Часы на затемнённом экране скрыты', 'Часы на затемнённом экране показаны'))}
+        <button class="btn" onClick=${() => { clearTimeout(this.pv); this.setState({ dimmed: true, preview: true }); this.pv = setTimeout(() => this.setState({ dimmed: false, preview: false }), 4000); }} style="align-self: flex-start; display: flex; align-items: center; gap: 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Предпросмотр на 4 с</button>
+        </section>` : null}
+
+      ${s.tab === 'weather' ? html`
+        <label style="display: flex; flex-direction: column; gap: 6px; font-weight: 600">Город<input class="in" value=${s.city} onInput=${e => this.setState({ city: e.target.value })}/></label>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span style="font-weight: 600">Единицы</span>
+          <div style="display: flex; gap: 8px">${pills(mk([['C', '°C'], ['F', '°F']], s.units, 'units', x => 'Единицы температуры: ' + x[1]))}</div>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">24-часовой формат</span><button class=${sw(s.h24)} aria-label="24-часовой формат" onClick=${flip('h24', 'Формат времени: 12 часов', 'Формат времени: 24 часа')}></button></div>
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">Мигание двоеточия</span><button class=${sw(s.blink)} aria-label="Мигание двоеточия" onClick=${flip('blink', 'Мигание двоеточия выключено', 'Мигание двоеточия включено')}></button></div>
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">Показывать секунды</span><button class=${sw(s.showSec)} aria-label="Показывать секунды" onClick=${flip('showSec', 'Секунды скрыты', 'Секунды показаны')}></button></div>
+        <span style="font-size: 13px; color: #8B98A7">Погода от Open-Meteo, обновляется каждые 30 минут.${s.weather && !s.weather.ok ? ' Сейчас: ' + (s.weather.error || 'нет данных') + '.' : ''}</span>` : null}
+
+      ${s.tab === 'system' ? html`
+        <section class="grp"><span class="gh">Состояние сервера</span>
+          ${sys.meters.map(m => html`
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="font-weight: 600">${m.label}</span><span style="color: #B4C0CC">${m.val}</span></div>
+              <div style="height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden"><div style=${'height: 100%; border-radius: 4px; background: linear-gradient(90deg, #4ADE80 0%, #FACC15 50%, #F87171 100%) no-repeat; background-size: ' + m.bs + ' 100%; width: ' + m.w + '; transition: width .6s, background-size .6s'}></div></div>
+            </div>`)}
+          <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
+            ${sys.statuses.map(r => html`
+              <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="color: #8B98A7">${r.label}</span><span style=${'color: ' + r.color}>● ${r.text}</span></div>`)}
+            <button class="btn" onClick=${() => { const ck = s.tiles.find(t => t.id === 'ck'); if (!ck) return this.notify('Ярлык Cockpit удалён. Адрес: https://localhost:9090'); this.closeSettings(); this.openTile('ck'); }} style="align-self: flex-start; margin-top: 4px; display: flex; align-items: center; gap: 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>Открыть Cockpit</button>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
+            <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">AdGuard VPN · ${sys.vpnText}</span><span style="font-size: 13px; color: #8B98A7">Домашняя сеть работает в обход VPN.</span></div>
+            <button class=${sw(sys.vpnOn)} aria-label="AdGuard VPN" onClick=${() => this.toggleVpn()}></button>
+          </div>
+          ${!S.native ? html`
+          <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
+            <span style="font-size: 14px; color: #B4C0CC">Проверить оповещения (только в демо-режиме)</span>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', 'Всё в порядке'], ['raid', 'RAID деградирован'], ['inet', 'Нет интернета'], ['lan', 'Нет сети']].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
+          </div>` : null}
+          <span style="font-size: 13px; color: #8B98A7">Данные обновляются каждые 3 с. Проблемы с RAID и сетью видны и внизу главного экрана.</span>
+        </section>
+        <section class="grp"><span class="gh">Информация о сервере</span>
+          <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px 18px; font-size: 14px">
+            <span style="color: #8B98A7">Хост</span><span>${(info.host || '—') + (info.os ? ' · ' + info.os : '')}</span>
+            <span style="color: #8B98A7">Адрес</span><span>${info.ip || '—'}</span>
+            <span style="color: #8B98A7">Хранилище</span><span>${info.storage || 'не найдено'}</span>
+            <span style="color: #8B98A7">Slimhub</span><span>${S.boot.version || '—'}</span>
+          </div>
+        </section>
+        <section class="grp"><span class="gh">Питание</span>
+          <div style="display: flex; gap: 10px; flex-wrap: nowrap">
+            <button class="btn" onClick=${askRelaunch} style="flex: 1 1 auto; padding: 0 12px; white-space: nowrap">Перезапустить лаунчер</button>
+            <button class="btn" onClick=${askReboot} style="flex: 1 1 auto; padding: 0 12px; white-space: nowrap">Перезагрузка</button>
+            <button class="btn dng" onClick=${askOff} style="flex: 1 1 auto; padding: 0 12px; white-space: nowrap">Выключение</button>
+          </div>
+          <span style="font-size: 13px; color: #8B98A7">Перед каждым действием появится запрос на подтверждение.</span>
+        </section>` : null}
+    </div>
+  </div>`;
+    }
+  }
+
+  // Сцена 1280×720 масштабируется на весь экран (1080p, 4K) без изменения раскладки.
+  const stage = document.getElementById('stage');
+  function fit() {
+    const sc = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    const x = (window.innerWidth - 1280 * sc) / 2, y = (window.innerHeight - 720 * sc) / 2;
+    stage.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + sc + ')';
+  }
+  window.addEventListener('resize', fit);
+  // Сцена никогда не прокручивается целиком (защита от прокрутки при фокусе и колесе).
+  document.addEventListener('scroll', e => {
+    const t = e.target;
+    if (t === document || t === stage || (t.parentElement === stage)) {
+      if (t === document) { window.scrollTo(0, 0); } else { t.scrollTop = 0; t.scrollLeft = 0; }
+    }
+  }, true);
+  fit();
+  render(html`<${App}/>`, stage);
+})();
