@@ -21,6 +21,11 @@ FIREFOX=1
 POLKIT=1
 APT=1
 SOFTWARE_RENDER=0
+COCKPIT=1
+VPN=1
+JELLYFIN=1
+RUNTIPI=1
+IMMICH=1
 
 usage() {
   cat <<EOF
@@ -33,6 +38,11 @@ usage() {
   --no-firefox        не устанавливать Firefox
   --no-polkit         не разрешать перезагрузку и выключение без пароля
   --no-apt            не устанавливать пакеты (только файлы Slimhub)
+  --no-cockpit        не устанавливать Cockpit (веб-панель сервера, порт 9090)
+  --no-vpn            не устанавливать AdGuard VPN CLI
+  --no-jellyfin       не устанавливать клиент Jellyfin Desktop (Flatpak)
+  --no-runtipi        не устанавливать Runtipi (магазин приложений, порты 80/443)
+  --no-immich         не разворачивать Immich в Docker (порт 2283, нужно ~6 ГБ места)
   --software-render   программная отрисовка лаунчера (для виртуальных машин без GL)
   -h, --help          эта справка
 EOF
@@ -48,6 +58,11 @@ while [ $# -gt 0 ]; do
     --no-polkit) POLKIT=0 ;;
     --no-apt) APT=0 ;;
     --software-render) SOFTWARE_RENDER=1 ;;
+    --no-cockpit) COCKPIT=0 ;;
+    --no-vpn) VPN=0 ;;
+    --no-jellyfin) JELLYFIN=0 ;;
+    --no-runtipi) RUNTIPI=0 ;;
+    --no-immich) IMMICH=0 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage; exit 2 ;;
   esac
@@ -90,12 +105,47 @@ if [ "$APT" -eq 1 ]; then
   PKGS=(python3 python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
         sway swayidle foot wl-clipboard xdg-desktop-portal-wlr
         pipewire pipewire-pulse wireplumber
-        dbus-user-session polkitd apparmor docker.io)
+        dbus-user-session polkitd apparmor docker.io docker-compose-v2 curl)
+  [ "$COCKPIT" -eq 1 ] && PKGS+=(cockpit)
+  [ "$JELLYFIN" -eq 1 ] && PKGS+=(flatpak)
   apt-get install -y --no-install-recommends "${PKGS[@]}"
   if [ "$FIREFOX" -eq 1 ] && ! command -v firefox >/dev/null 2>&1; then
     say "Устанавливаю Firefox (snap)"
     if command -v snap >/dev/null 2>&1; then snap install firefox || warn "Firefox не установлен, поставьте вручную"
     else apt-get install -y firefox || warn "Firefox не установлен, поставьте вручную"; fi
+  fi
+fi
+
+# ---------- дополнительные службы ----------
+if [ "$APT" -eq 1 ]; then
+  if [ "$COCKPIT" -eq 1 ]; then
+    say "Cockpit: https://localhost:9090"
+    systemctl enable --now cockpit.socket || warn "не удалось включить cockpit.socket"
+  fi
+
+  if [ "$JELLYFIN" -eq 1 ]; then
+    say "Jellyfin Desktop (Flatpak)"
+    flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo       && flatpak install --system -y flathub org.jellyfin.JellyfinDesktop       || warn "Jellyfin Desktop не установлен: sudo flatpak install flathub org.jellyfin.JellyfinDesktop"
+  fi
+
+  if [ "$VPN" -eq 1 ] && ! command -v adguardvpn-cli >/dev/null 2>&1; then
+    say "AdGuard VPN CLI"
+    curl -fsSL https://raw.githubusercontent.com/AdguardTeam/AdGuardVPNCLI/master/scripts/release/install.sh       | sh -s -- -v || warn "AdGuard VPN CLI не установлен (см. docs/05-integrations.md)"
+    warn "AdGuard VPN: вход вручную — adguardvpn-cli login; затем adguardvpn-cli config set-mode TUN"
+  fi
+
+  # Runtipi: официальный установщик создаёт ./runtipi. Нужны свободные порты 80 и 443.
+  if [ "$RUNTIPI" -eq 1 ] && [ ! -d /opt/runtipi ]; then
+    say "Runtipi (установщик runtipi.io), каталог /opt/runtipi"
+    ( mkdir -p /opt/runtipi-setup && cd /opt/runtipi-setup       && curl -fsSL https://setup.runtipi.io | bash       && mv /opt/runtipi-setup/runtipi /opt/runtipi )       || warn "Runtipi не установлен (порты 80/443 заняты или нет сети)"
+    rmdir /opt/runtipi-setup 2>/dev/null || true
+  fi
+
+  # Immich: официальный docker-compose проекта, веб-интерфейс на http://localhost:2283
+  if [ "$IMMICH" -eq 1 ] && [ ! -f /opt/immich/docker-compose.yml ]; then
+    say "Immich (Docker), каталог /opt/immich"
+    ( install -d /opt/immich/library /opt/immich/postgres && cd /opt/immich       && curl -fsSL -o docker-compose.yml https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml       && curl -fsSL -o .env https://github.com/immich-app/immich/releases/latest/download/example.env       && sed -i -e "s|^UPLOAD_LOCATION=.*|UPLOAD_LOCATION=/opt/immich/library|"                 -e "s|^DB_DATA_LOCATION=.*|DB_DATA_LOCATION=/opt/immich/postgres|"                 -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' 
+')|" .env       && chmod 600 .env       && docker compose up -d )       || warn "Immich не запущен: смотрите /opt/immich, docker compose logs"
   fi
 fi
 

@@ -25,8 +25,10 @@ sudo reboot
 ### Что делает `install.sh`
 
 1. Ставит пакеты: `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-webkit-6.0`, `sway`, `swayidle`, `foot`,
-   `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`
-   и Firefox (snap), если его ещё нет.
+   `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`, `docker-compose-v2`, `cockpit`, `flatpak`
+   и Firefox (snap), если его ещё нет. Затем: включает Cockpit, ставит Jellyfin Desktop (Flatpak) и AdGuard VPN CLI,
+   запускает установщик Runtipi (`/opt/runtipi`) и Immich в Docker (`/opt/immich`). Каждый шаг отключается своим `--no-…`.
+   Установка из интернета выполняется скриптами runtipi.io и AdGuard, Immich — файлами официального релиза.
 2. Копирует программу в `/opt/slimhub`, создаёт команды `/usr/local/bin/slimhub` и `/usr/local/bin/slimhub-webapp`.
 3. Устанавливает службу `slimhub.service` (systemd --user) и конфигурацию sway `/etc/slimhub/sway.conf`.
 4. Записывает `~/.config/sway/config` со строкой `include /etc/slimhub/sway.conf` и автозапуском Firefox.
@@ -47,6 +49,11 @@ sudo reboot
 | `--no-firefox` | Не ставить Firefox |
 | `--no-polkit` | Перезагрузка и выключение будут спрашивать пароль (из лаунчера не сработают) |
 | `--no-apt` | Не ставить пакеты, только файлы Slimhub |
+| `--no-cockpit` | Не ставить Cockpit (веб-панель, `https://localhost:9090`) |
+| `--no-vpn` | Не ставить AdGuard VPN CLI (вход выполняется вручную: `adguardvpn-cli login`) |
+| `--no-jellyfin` | Не ставить Flatpak и клиент Jellyfin Desktop |
+| `--no-runtipi` | Не ставить Runtipi (`/opt/runtipi`, порты 80/443) |
+| `--no-immich` | Не разворачивать Immich (`/opt/immich`, порт 2283, образы около 6 ГБ) |
 | `--software-render` | Программная отрисовка лаунчера (`GSK_RENDERER=cairo`) для виртуальных машин без рабочего GL (VMware, VirtualBox) |
 
 ### Без автовхода
