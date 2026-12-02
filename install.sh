@@ -27,6 +27,8 @@ VPN=1
 JELLYFIN=1
 RUNTIPI=1
 IMMICH=1
+JELLYFIN_SERVER=1
+MEDIA_DIR=/srv/media
 
 usage() {
   cat <<EOF
@@ -43,6 +45,8 @@ usage() {
   --no-cockpit        не устанавливать Cockpit (веб-панель сервера, порт 9090)
   --no-vpn            не устанавливать AdGuard VPN CLI
   --no-jellyfin       не устанавливать клиент Jellyfin Desktop (Flatpak)
+  --no-jellyfin-server  не разворачивать Jellyfin Server в Docker (порт 8096)
+  --media-dir ПУТЬ    медиатека для Jellyfin Server, подключается только для чтения (по умолчанию /srv/media)
   --no-runtipi        не устанавливать Runtipi (магазин приложений, порты 80/443)
   --no-immich         не разворачивать Immich в Docker (порт 2283, нужно ~6 ГБ места)
   --software-render   программная отрисовка лаунчера (для виртуальных машин без GL)
@@ -66,6 +70,8 @@ while [ $# -gt 0 ]; do
     --no-jellyfin) JELLYFIN=0 ;;
     --no-runtipi) RUNTIPI=0 ;;
     --no-immich) IMMICH=0 ;;
+    --no-jellyfin-server) JELLYFIN_SERVER=0 ;;
+    --media-dir) MEDIA_DIR="${2:-}"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage; exit 2 ;;
   esac
@@ -109,7 +115,14 @@ if [ "$APT" -eq 1 ]; then
         sway swayidle foot wl-clipboard xdg-desktop-portal-wlr
         pipewire pipewire-pulse wireplumber
         dbus-user-session polkitd apparmor docker.io docker-compose-v2 curl)
-  [ "$COCKPIT" -eq 1 ] && PKGS+=(cockpit)
+  # Cockpit ставится без рекомендуемых пакетов, поэтому модуль дисков добавляем явно.
+  # Модуль сети cockpit-networkmanager работает только с NetworkManager; Ubuntu Server по умолчанию
+  # использует systemd-networkd (netplan), для него модуля Cockpit нет.
+  if [ "$COCKPIT" -eq 1 ]; then
+    PKGS+=(cockpit cockpit-storaged)
+    systemctl is-active --quiet NetworkManager 2>/dev/null && PKGS+=(cockpit-networkmanager)
+  fi
+  [ "$JELLYFIN_SERVER" -eq 1 ] && PKGS+=(intel-gpu-tools)
   [ "$JELLYFIN" -eq 1 ] && PKGS+=(flatpak)
   apt-get install -y --no-install-recommends "${PKGS[@]}"
   if [ "$FIREFOX" -eq 1 ] && ! command -v firefox >/dev/null 2>&1; then
@@ -156,6 +169,42 @@ if [ "$APT" -eq 1 ]; then
     say "Immich (Docker), каталог /opt/immich"
     ( install -d /opt/immich/library /opt/immich/postgres && cd /opt/immich       && curl -fsSL -o docker-compose.yml https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml       && curl -fsSL -o .env https://github.com/immich-app/immich/releases/latest/download/example.env       && sed -i -e "s|^UPLOAD_LOCATION=.*|UPLOAD_LOCATION=/opt/immich/library|"                 -e "s|^DB_DATA_LOCATION=.*|DB_DATA_LOCATION=/opt/immich/postgres|"                 -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' 
 ')|" .env       && chmod 600 .env       && docker compose up -d )       || warn "Immich не запущен: смотрите /opt/immich, docker compose logs"
+  fi
+
+  # Jellyfin Server: свой docker-compose в /opt/jellyfin по аналогии с Immich.
+  # Конфигурация и кэш — на системном SSD, медиатека — только чтение, /dev/dri для Intel QSV.
+  if [ "$JELLYFIN_SERVER" -eq 1 ] && [ ! -f /opt/jellyfin/docker-compose.yml ]; then
+    JF=/opt/jellyfin
+    say "Jellyfin Server (Docker), каталог $JF, медиатека $MEDIA_DIR (только чтение)"
+    JF_UID="$(id -u "$USER_NAME")"; JF_GID="$(id -g "$USER_NAME")"
+    TZ_NAME="$(timedatectl show -p Timezone --value 2>/dev/null || true)"
+    [ -n "$TZ_NAME" ] || TZ_NAME="$(cat /etc/timezone 2>/dev/null || echo Etc/UTC)"
+    install -d -o "$JF_UID" -g "$JF_GID" "$JF/config" "$JF/cache"
+    [ -d "$MEDIA_DIR" ] || install -d -o "$USER_NAME" -g "$USER_GROUP" "$MEDIA_DIR"
+    if [ "$(stat -c %d "$MEDIA_DIR")" = "$(stat -c %d /)" ]; then
+      warn "$MEDIA_DIR лежит на системном диске. Если медиатека на RAID, смонтируйте его и поправьте MEDIA_DIR в $JF/.env"
+    fi
+    install -m644 "$REPO/system/jellyfin/docker-compose.yml" "$JF/docker-compose.yml"
+    RENDER_GID="$(getent group render | cut -d: -f3 || true)"
+    {
+      echo "# Jellyfin Server (Slimhub). После правки: cd $JF && sudo docker compose up -d"
+      echo "PUID=$JF_UID"
+      echo "PGID=$JF_GID"
+      echo "TZ=$TZ_NAME"
+      echo "MEDIA_DIR=$MEDIA_DIR"
+      echo "CACHE_DIR=$JF/cache"
+      echo "RENDER_GID=${RENDER_GID:-0}"
+    } > "$JF/.env"
+    if [ -e /dev/dri/renderD128 ] && [ -n "$RENDER_GID" ]; then
+      install -m644 "$REPO/system/jellyfin/docker-compose.gpu.yml" "$JF/docker-compose.override.yml"
+    else
+      warn "нет /dev/dri/renderD128 или группы render — Jellyfin без аппаратного транскодирования (виртуальная машина?)"
+    fi
+    if ( cd "$JF" && docker compose up -d ); then
+      say "Jellyfin: http://localhost:8096 — настройка Intel QSV: docs/05-integrations.md, раздел «Jellyfin Server»"
+    else
+      warn "Jellyfin не запущен: смотрите $JF, docker compose logs"
+    fi
   fi
 fi
 

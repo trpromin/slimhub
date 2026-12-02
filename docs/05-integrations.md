@@ -146,6 +146,136 @@ Tailscale или WireGuard.
 и перезапускает его при смене настройки «Выключать экран после». Плееры (mpv, Jellyfin Desktop) и Firefox
 при воспроизведении видео ставят блокировку простоя Wayland, и экран не гаснет. Включить экран — любой клавишей.
 
+## Cockpit
+
+Веб-панель сервера на `https://localhost:9090` (ярлык «Сервер»). `install.sh` ставит Cockpit без рекомендуемых
+пакетов и добавляет модули явно:
+
+| Пакет | Что даёт | Когда ставится |
+|---|---|---|
+| `cockpit` | Обзор, журналы, службы, терминал, пользователи | Всегда (если нет `--no-cockpit`) |
+| `cockpit-storaged` | Раздел «Хранилище»: диски, разделы, mdadm-массивы, SMART | Всегда |
+| `cockpit-networkmanager` | Раздел «Сеть» | Только если работает NetworkManager |
+
+Пакета `cockpit-networkd` в Ubuntu нет. Раздел «Сеть» в Cockpit управляет только NetworkManager, а Ubuntu Server
+по умолчанию настраивает сеть через netplan и systemd-networkd. На таком сервере раздел показал бы
+«NetworkManager не запущен», поэтому модуль не ставится; сеть настраивается в `/etc/netplan/*.yaml`.
+Если переведёте сервер на NetworkManager (`renderer: NetworkManager` в netplan), повторите `sudo ./install.sh`.
+
+Пулы ZFS модуль дисков не показывает: их состояние видно в лаунчере (Настройки → Система) и командой `zpool status`.
+Для работы с файлами через браузер есть отдельный модуль `cockpit-files` (`sudo apt install cockpit-files`).
+
+## Jellyfin Server
+
+Сервер медиатеки работает в Docker по той же схеме, что Immich: свой `docker-compose.yml` в `/opt/jellyfin`.
+`install.sh` разворачивает его, если не указан `--no-jellyfin-server`. Веб-интерфейс и приложения — порт 8096,
+ярлык «Медиатека» в лаунчере ведёт на `http://localhost:8096`.
+
+### Что где лежит
+
+| Путь на хосте | В контейнере | Что |
+|---|---|---|
+| `/opt/jellyfin/docker-compose.yml` | — | Описание сервиса. Повторный `install.sh` его не перезаписывает |
+| `/opt/jellyfin/docker-compose.override.yml` | — | Проброс `/dev/dri` и группа `render`. Создаётся, только если есть `/dev/dri/renderD128` |
+| `/opt/jellyfin/.env` | — | `PUID`, `PGID`, `TZ`, `MEDIA_DIR`, `CACHE_DIR`, `RENDER_GID` |
+| `/opt/jellyfin/config` | `/config` | Настройки и база библиотек (системный SSD) |
+| `/opt/jellyfin/cache` | `/cache` | Кэш: временные файлы транскодирования, обложки, миниатюры (SSD) |
+| `MEDIA_DIR`, по умолчанию `/srv/media` | `/media`, **только чтение** | Фильмы, сериалы, музыка |
+
+Контейнер работает от имени пользователя ТВ (`PUID`/`PGID`), не от root. Медиатека подключена только для чтения:
+Jellyfin не может удалить или испортить файлы. Поэтому в настройках библиотек не включайте сохранение обложек
+и NFO «рядом с медиафайлами»: они хранятся в `/config`.
+
+Медиатека на RAID: смонтируйте массив (например, в `/srv/media` или `/mnt/raid/media`), укажите путь
+в `.env` и перезапустите:
+
+```bash
+sudo nano /opt/jellyfin/.env          # MEDIA_DIR=/mnt/raid/media
+cd /opt/jellyfin && sudo docker compose up -d
+```
+
+При установке путь задаётся сразу: `sudo ./install.sh --media-dir /mnt/raid/media`. Если указанный каталог лежит
+на системном диске, установщик предупредит: обычно это значит, что RAID ещё не смонтирован.
+
+### Аппаратное транскодирование Intel Quick Sync (QSV)
+
+Встроенная графика i3-9100 — Intel UHD 630 (Coffee Lake, поколение Gen 9.5). Официальный образ Jellyfin уже
+содержит драйверы Intel и OpenCL, на хосте ставить ничего не нужно.
+
+**1. Проверить устройство и группу на хосте:**
+
+```bash
+ls -l /dev/dri                              # должен быть renderD128
+getent group render | cut -d: -f3           # GID группы render, он записан в .env как RENDER_GID
+```
+
+**2. Проверить кодеки внутри контейнера:**
+
+```bash
+sudo docker exec -it jellyfin /usr/lib/jellyfin-ffmpeg/vainfo
+```
+
+В списке должны быть `VAProfileH264…`, `VAProfileHEVCMain`, `VAProfileHEVCMain10` с `VAEntrypointVLD` (декодирование)
+и `VAEntrypointEncSlice` (кодирование).
+
+**3. Настроить Jellyfin:** Панель управления → Воспроизведение → Транскодирование.
+
+| Настройка | Значение для UHD 630 |
+|---|---|
+| Аппаратное ускорение | Intel QuickSync (QSV) |
+| Устройство QSV | `/dev/dri/renderD128` |
+| Аппаратное декодирование | H264, HEVC, HEVC 10bit, VP9, VP9 10bit, MPEG2, VC1. **Не включать** AV1 и HEVC RExt |
+| Аппаратное кодирование | Включить |
+| Кодирование в HEVC | По желанию (для клиентов с поддержкой HEVC) |
+| Intel Low-Power кодировщик (H.264 / HEVC) | **Выключить** |
+| Тональная компрессия (tone mapping) | Включить — для HDR-фильмов на SDR-экранах |
+
+Пояснения:
+- для UHD 630 документация Jellyfin рекомендует QSV и аппаратное H.264 и HEVC (8 и 10 бит); AV1 эта графика не
+  декодирует, его поддержка начинается с Gen 12;
+- VP9, MPEG2 и VC1 в документации Jellyfin не перечислены. Включайте их, только если они есть в выводе `vainfo`;
+- Low-Power кодировщик на Gen 9.5 требует прошивки GuC/HuC (`options i915 enable_guc=2`). По документации это нужно
+  только для Jasper Lake / Elkhart Lake или для ускорения tone mapping через OpenCL, поэтому здесь он выключен;
+- Intel постепенно прекращает поддержку QSV (MediaSDK) на старых поколениях в Linux. Если после обновления
+  QSV перестанет работать, выберите **VA-API** с тем же устройством и тем же набором кодеков.
+
+**4. Проверить под нагрузкой:** запустите фильм с транскодированием (в клиенте выберите меньшее качество) и на хосте:
+
+```bash
+sudo intel_gpu_top
+```
+
+Загрузка движка **Video** означает, что QSV декодирует и кодирует, **VideoEnhance** — масштабирование и tone mapping.
+В журнале транскодирования (Панель управления → Журналы, файл `FFmpeg.Transcode-…`) должны встречаться `qsv` или `vaapi`.
+
+### Jellyfin через Runtipi вместо отдельного compose
+
+Runtipi тоже может поставить Jellyfin. Тогда установите Slimhub с `--no-jellyfin-server`, иначе оба займут порт 8096.
+Пробросить `/dev/dri` в приложение Runtipi можно своим compose-файлом в `user-config`:
+
+```yaml
+# /opt/runtipi/user-config/migrated/jellyfin/docker-compose.yml
+services:
+  jellyfin:
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "992"          # GID группы render: getent group render | cut -d: -f3
+    volumes:
+      - /mnt/raid/media:/media:ro
+```
+
+```bash
+cd /opt/runtipi
+sudo ./runtipi-cli app stop jellyfin:migrated
+sudo ./runtipi-cli app start jellyfin:migrated
+```
+
+`migrated` — имя стандартного магазина приложений. Свои файлы в `user-config` переживают обновления Runtipi,
+а стандартные файлы приложений перезаписываются. Документация Runtipi показывает такой переопределяющий файл
+на примере `volumes`; `devices` и `group_add` задаются в том же блоке `services`. Проверьте результат командой
+`sudo docker exec -it <контейнер jellyfin> ls -l /dev/dri`.
+
 ## Jellyfin Desktop
 
 Ярлык «Кинотеатр» по умолчанию запускает Flatpak-версию нового клиента Jellyfin Desktop (плеер на mpv,

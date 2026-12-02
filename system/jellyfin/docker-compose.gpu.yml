@@ -1,0 +1,9 @@
+# Аппаратное транскодирование Intel Quick Sync (QSV / VA-API).
+# install.sh кладёт этот файл как docker-compose.override.yml, если в системе есть /dev/dri.
+# docker compose подхватывает override-файл автоматически.
+services:
+  jellyfin:
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${RENDER_GID}"     # группа render хоста: доступ к /dev/dri/renderD128

@@ -1,0 +1,23 @@
+# Jellyfin Server для Slimhub (создан install.sh).
+# Повторный запуск install.sh этот файл не перезаписывает — правьте свободно.
+# Пути, UID/GID и группа render — в .env рядом с файлом.
+# Применить изменения:  cd /opt/jellyfin && sudo docker compose up -d
+name: jellyfin
+
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    user: "${PUID}:${PGID}"
+    ports:
+      - "8096:8096"         # веб-интерфейс и приложения
+      - "7359:7359/udp"     # автопоиск сервера клиентами в домашней сети
+    volumes:
+      - ./config:/config            # настройки и база библиотек (системный SSD)
+      - ${CACHE_DIR}:/cache         # кэш: транскодирование, обложки, миниатюры (SSD)
+      - ${MEDIA_DIR}:/media:ro      # медиатека — только чтение
+    environment:
+      - TZ=${TZ}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped

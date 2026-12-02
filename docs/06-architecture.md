@@ -104,7 +104,8 @@ slimhub/
 │   ├── slimhub.service           служба systemd --user
 │   ├── sway.conf                 конфигурация sway → /etc/slimhub/sway.conf
 │   ├── polkit.rules.in           шаблон правила polkit для перезагрузки и выключения
-│   └── chromium-policy.json      политика Chromium/Chrome для киосков
+│   ├── chromium-policy.json      политика Chromium/Chrome для киосков
+│   └── jellyfin/                 docker-compose Jellyfin Server и override с /dev/dri → /opt/jellyfin
 ├── slimhub/                      пакет Python → /opt/slimhub/slimhub
 │   ├── app.py                    окно GTK4 + WebKitGTK, схема slimhub://, мост, сбор данных
 │   ├── webapp.py                 встроенное окно-киоск WebKit (если нет Chromium)
