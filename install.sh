@@ -90,7 +90,7 @@ if [ "$APT" -eq 1 ]; then
   PKGS=(python3 python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
         sway swayidle foot wl-clipboard xdg-desktop-portal-wlr
         pipewire pipewire-pulse wireplumber
-        dbus-user-session polkitd apparmor)
+        dbus-user-session polkitd apparmor docker.io)
   apt-get install -y --no-install-recommends "${PKGS[@]}"
   if [ "$FIREFOX" -eq 1 ] && ! command -v firefox >/dev/null 2>&1; then
     say "Устанавливаю Firefox (snap)"
@@ -219,7 +219,7 @@ if [ "$DOCKER_GROUP" -eq 1 ]; then
       warn "группа docker даёт права, равные root. Отказаться: --no-docker-group"
     fi
   else
-    warn "Docker не установлен — список контейнеров появится после установки Docker и повторного запуска install.sh"
+    warn "группа docker не найдена (запуск с --no-apt?) — список контейнеров появится после установки docker.io и повторного запуска install.sh"
   fi
 fi
 

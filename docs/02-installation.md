@@ -25,7 +25,7 @@ sudo reboot
 ### Что делает `install.sh`
 
 1. Ставит пакеты: `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-webkit-6.0`, `sway`, `swayidle`, `foot`,
-   `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`
+   `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`
    и Firefox (snap), если его ещё нет.
 2. Копирует программу в `/opt/slimhub`, создаёт команды `/usr/local/bin/slimhub` и `/usr/local/bin/slimhub-webapp`.
 3. Устанавливает службу `slimhub.service` (systemd --user) и конфигурацию sway `/etc/slimhub/sway.conf`.
@@ -34,7 +34,7 @@ sudo reboot
 5. С `--autologin`: автовход на tty1 (`/etc/systemd/system/getty@tty1.service.d/slimhub-autologin.conf`)
    и запуск sway из `~/.profile` (блок между `# >>> slimhub >>>` и `# <<< slimhub <<<`).
 6. Правило polkit `/etc/polkit-1/rules.d/50-slimhub.rules`: перезагрузка и выключение без пароля.
-7. Добавляет пользователя в группу `docker`, если Docker установлен (для списка контейнеров).
+7. Добавляет пользователя в группу `docker` (для списка контейнеров). После установки нужен перелогин или перезагрузка.
 
 ### Параметры
 
