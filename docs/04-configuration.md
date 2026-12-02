@@ -24,6 +24,12 @@
     "command": "firefox",
     "workspace": 2
   },
+  "kiosk": {
+    "engine": "auto",
+    "browsers": ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"],
+    "flags": ["--no-first-run", "--no-default-browser-check", "--password-store=basic",
+              "--allow-insecure-localhost", "--ozone-platform-hint=auto", "--hide-crash-restore-bubble"]
+  },
   "storage": {
     "type": "auto",
     "name": "",
@@ -53,6 +59,9 @@
 |---|---|
 | `browser.command` | Браузер для URL-ярлыков «вкладка». Вызывается как `<command> --new-tab <url>` |
 | `browser.workspace` | Рабочий стол браузера. Если меняете, поправьте и `assign [app_id="^firefox$"]` в sway |
+| `kiosk.engine` | Чем открывать киоски: `auto` — Chromium/Chrome, если найден, иначе встроенное окно WebKit; `chromium` — только Chromium/Chrome; `webkit` — только встроенное окно |
+| `kiosk.browsers` | Какие команды искать, по порядку. Первая найденная используется |
+| `kiosk.flags` | Параметры Chromium. Список заменяется целиком — копируйте его полностью и добавляйте своё |
 | `storage.type` | `auto` (сначала ZFS, затем mdadm), `zfs`, `mdadm`, `none` |
 | `storage.name` | Имя пула ZFS (`tank`) или массива mdadm (`md0`). Пусто — первый найденный |
 | `storage.mount` | Точка монтирования mdadm-массива для подсчёта места. Пусто — из `/proc/mounts` |
@@ -86,7 +95,7 @@
 | `id` | Уникальный идентификатор. `ck` использует кнопка «Открыть Cockpit» |
 | `kind` | `app` — программа, `url` — веб-адрес |
 | `target` | Команда (для `app`) или адрес (для `url`) |
-| `mode` | Для `url`: `tab` — вкладка браузера, `app` — отдельное окно |
+| `mode` | Для `url`: `app` — киоск (своё окно без панелей), `tab` — вкладка Firefox |
 | `ws` | Рабочий стол sway |
 | `icon` | `film`, `globe`, `photo`, `apps`, `server`, `link`, `term` |
 | `sub` | Подпись под названием |

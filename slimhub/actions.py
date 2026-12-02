@@ -85,7 +85,30 @@ def spawn(argv: list[str]) -> None:
                      start_new_session=True, close_fds=True)
 
 
-def open_tile(tile: dict, browser: dict) -> dict:
+def find_chromium(kiosk: dict) -> str | None:
+    """Первый найденный браузер на Chromium из config.json → kiosk.browsers."""
+    for name in kiosk.get("browsers") or []:
+        path = shutil.which(name) or (f"/snap/bin/{name}" if os.path.exists(f"/snap/bin/{name}") else None)
+        if path:
+            return path
+    return None
+
+
+def kiosk_argv(tile: dict, target: str, kiosk: dict) -> list[str]:
+    """Команда окна-киоска: Chromium/Chrome в режиме --app или встроенное окно WebKit.
+
+    Режим --app: окно без вкладок, адресной строки и меню. Все окна-киоски работают в одном
+    процессе браузера, повторный запуск открывает новое окно на текущем рабочем столе.
+    sway разворачивает такие окна на весь экран (правило for_window в sway.conf).
+    """
+    engine = (kiosk.get("engine") or "auto").lower()
+    browser = find_chromium(kiosk) if engine in ("auto", "chromium") else None
+    if browser:
+        return [browser, *(kiosk.get("flags") or []), "--app=" + target]
+    return [sys.executable, "-P", "-m", "slimhub.webapp", "--title", tile.get("name") or target, target]
+
+
+def open_tile(tile: dict, browser: dict, kiosk: dict | None = None) -> dict:
     kind = tile.get("kind")
     target = (tile.get("target") or "").strip()
     if not target:
@@ -94,11 +117,14 @@ def open_tile(tile: dict, browser: dict) -> dict:
         if kind == "url":
             if not target.startswith(("http://", "https://")):
                 return {"ok": False, "error": "адрес должен начинаться с http:// или https://"}
-            if tile.get("mode") == "app":
+            if tile.get("mode") == "app":  # киоск: своё окно без панелей на своём рабочем столе
                 ws = int(tile.get("ws") or 0)
                 if ws and goto_workspace(ws) and has_windows(ws):
                     return {"ok": True, "switched": True}
-                spawn([sys.executable, "-P", "-m", "slimhub.webapp", "--title", tile.get("name") or target, target])
+                kiosk = kiosk or {}
+                if (kiosk.get("engine") or "auto").lower() == "chromium" and not find_chromium(kiosk):
+                    return {"ok": False, "error": "Chromium или Chrome не найден (config.json → kiosk)"}
+                spawn(kiosk_argv(tile, target, kiosk))
                 return {"ok": True}
             ws = int(browser.get("workspace") or 2)
             goto_workspace(ws)

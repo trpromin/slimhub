@@ -25,6 +25,7 @@ if [ -f /etc/apparmor.d/slimhub-bwrap ]; then
   rm -f /etc/apparmor.d/slimhub-bwrap
 fi
 rm -f /etc/polkit-1/rules.d/50-slimhub.rules
+rm -f /etc/chromium-browser/policies/managed/slimhub.json /etc/chromium/policies/managed/slimhub.json /etc/opt/chrome/policies/managed/slimhub.json
 rm -f /etc/systemd/system/getty@tty1.service.d/slimhub-autologin.conf
 rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
 systemctl daemon-reload 2>/dev/null || true

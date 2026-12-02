@@ -166,6 +166,25 @@ class TestSway(unittest.TestCase):
         self.assertEqual(actions.workspace_windows(tree, 3), 1)
         self.assertEqual(actions.workspace_windows(tree, 9), 0)
 
+    def test_kiosk_argv(self):
+        import shutil as _sh
+        from unittest import mock
+        tile = {"name": "Фото"}
+        cfg = {"engine": "auto", "browsers": ["chromium"], "flags": ["--no-first-run"]}
+        with mock.patch.object(_sh, "which", lambda n: "/usr/bin/chromium" if n == "chromium" else None):
+            self.assertEqual(actions.kiosk_argv(tile, "http://localhost:2283", cfg),
+                             ["/usr/bin/chromium", "--no-first-run", "--app=http://localhost:2283"])
+            # webkit задан явно — Chromium не используется
+            argv = actions.kiosk_argv(tile, "http://x", {**cfg, "engine": "webkit"})
+            self.assertEqual(argv[-4:], ["slimhub.webapp", "--title", "Фото", "http://x"])
+        with mock.patch.object(_sh, "which", lambda n: None), mock.patch("os.path.exists", lambda p: False):
+            # auto без Chromium — встроенное окно
+            self.assertIn("slimhub.webapp", actions.kiosk_argv(tile, "http://x", cfg))
+            # chromium обязателен, но не найден — понятная ошибка
+            r = actions.open_tile({"kind": "url", "mode": "app", "target": "http://x"}, {}, {**cfg, "engine": "chromium"})
+            self.assertFalse(r["ok"])
+            self.assertIn("Chromium", r["error"])
+
     def test_open_validation(self):
         self.assertFalse(actions.open_tile({"kind": "url", "target": "ftp://x"}, {})["ok"])
         self.assertFalse(actions.open_tile({"kind": "app", "target": "definitely-not-a-command"}, {})["ok"])

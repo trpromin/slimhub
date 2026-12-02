@@ -52,6 +52,15 @@ Sway остаётся на пустом столе. Служебная прог�
 Ошибка показывается всплывающей подсказкой. Частая причина — команды нет в `PATH` службы:
 проверьте `systemctl --user show-environment | grep PATH` и укажите полный путь в ярлыке.
 
+**Киоск открывается обычным окном с панелями или не на весь экран.**
+Проверьте `swaymsg -t get_tree | grep app_id`: у киоска Chromium `app_id` начинается с `chrome-`. Если там
+`chromium` или `google-chrome`, окно открыто без `--app` — проверьте режим ярлыка (кнопка «Киоск / Вкладка»).
+Если Chromium не установлен, киоск откроется во встроенном окне WebKit: `snap install chromium`.
+
+**В киоске предлагают перевести страницу или войти в Google.**
+Нет политики: `ls /etc/chromium-browser/policies/managed/` (snap) или `/etc/opt/chrome/policies/managed/` (Chrome)
+должен содержать `slimhub.json`. Повторите `sudo ./install.sh` и перезапустите браузер. Проверка — адрес `chrome://policy`.
+
 **URL-ярлыки не открываются.**
 Firefox должен работать на столе 2 или запускаться командой `firefox`. Другой браузер — `config.json → browser.command`.
 

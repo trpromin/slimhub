@@ -110,7 +110,7 @@
       this.state = {
         ...base,
         now: new Date(), openId: null, settings: false, tab: 'tiles', dimmed: false, preview: false, ci: 0,
-        powerOpen: false, addMode: null, fName: '', fUrl: '', fTarget: 'tab', fErr: '',
+        powerOpen: false, addMode: null, fName: '', fUrl: '', fTarget: 'app', fErr: '',
         confirm: null, confirmArg: null, toasts: [], ctOpen: false, setClosing: false, ctClosing: false,
         stats: null, containers: null, weather: null, apps: null, fault: 'none'
       };
@@ -228,7 +228,7 @@
       if (!name) return this.setState({ fErr: 'Введите название' });
       if (!/^https?:\/\/\S+$/.test(url)) return this.setState({ fErr: 'Адрес должен начинаться с http:// или https://' });
       const bws = (S.boot.config && S.boot.config.browserWorkspace) || 2;
-      const t = { id: 'u' + Date.now(), name, sub: s.fTarget === 'app' ? 'Отдельное окно' : 'Вкладка Firefox', kind: 'url', mode: s.fTarget, icon: 'link', ws: s.fTarget === 'app' ? this.nextWs() : bws, visible: true, target: url };
+      const t = { id: 'u' + Date.now(), name, sub: s.fTarget === 'app' ? 'Киоск' : 'Вкладка Firefox', kind: 'url', mode: s.fTarget, icon: 'link', ws: s.fTarget === 'app' ? this.nextWs() : bws, visible: true, target: url };
       this.setState({ tiles: [...s.tiles, t], addMode: null, fName: '', fUrl: '', fErr: '' });
       this.notify('Ярлык «' + name + '» добавлен');
     }
@@ -436,19 +436,28 @@
       const ctSummary = !ctData ? '…' : (ctData.ok ? ct.filter(c => c.ok).length + ' из ' + ct.length : 'нет доступа');
 
       // список ярлыков в настройках
+      const bws = (S.boot.config && S.boot.config.browserWorkspace) || 2;
       const list = s.tiles.map((t, i) => ({
         ...t,
         kindLabel: t.kind === 'url' ? 'Веб-адрес · ' + t.target.replace(/^https?:\/\//, '') : 'Программа · ' + (t.sub || t.target),
         up: () => this.move(i, -1), down: () => this.move(i, 1),
         toggle: () => { this.patch(i, { visible: !t.visible }); this.notify('Ярлык «' + t.name + (t.visible ? '» скрыт' : '» показан')); },
-        del: () => this.setState({ confirm: 'delete', confirmArg: t.id })
+        del: () => this.setState({ confirm: 'delete', confirmArg: t.id }),
+        isUrl: t.kind === 'url',
+        modeLabel: t.mode === 'app' ? 'Киоск' : 'Вкладка',
+        // Киоск получает свой рабочий стол, вкладка — стол браузера.
+        toggleMode: () => {
+          const toKiosk = t.mode !== 'app';
+          const autoSub = ['Киоск', 'Вкладка Firefox', 'Отдельное окно'].includes(t.sub);
+          this.patch(i, { mode: toKiosk ? 'app' : 'tab', ws: toKiosk ? (t.ws && t.ws !== bws ? t.ws : this.nextWs()) : bws, ...(autoSub ? { sub: toKiosk ? 'Киоск' : 'Вкладка Firefox' } : {}) });
+          this.notify('«' + t.name + '» открывается ' + (toKiosk ? 'в режиме киоска' : 'вкладкой Firefox'));
+        }
       }));
 
       const toasts = [0, 1, 2, 3].map(k => { const t = s.toasts.find(x => x.slot === k); return { id: k, top: (k * 56) + 'px', vis: t ? 'visible' : 'hidden', text: t ? t.text : '', anim: !t ? 'none' : (t.out ? 'toastOut .35s cubic-bezier(.4,0,1,1) both' : 'toastIn .4s cubic-bezier(.2,.8,.2,1) both') }; });
 
       const info = S.boot.sysinfo || {};
       const cur = s.tiles.find(t => t.id === s.openId);
-      const bws = (S.boot.config && S.boot.config.browserWorkspace) || 2;
 
       const pills = arr => arr.map(o => html`<button class=${o.cls} onClick=${o.pick}>${o.swatch ? html`<span class="dot" style=${'background: ' + o.swatch}></span>` : null}${o.label}</button>`);
       const toggleRow = (title, sub, on, flip, label) => html`
@@ -630,11 +639,11 @@ ${s.toasts.length > 0 ? html`
       const isTab = cur.kind === 'url' && cur.mode !== 'app';
       const app = {
         name: cur.name, ws: cur.ws,
-        window: cur.kind === 'app' ? cur.sub : (isTab ? 'Firefox' : 'Окно-приложение'),
+        window: cur.kind === 'app' ? cur.sub : (isTab ? 'Firefox' : 'Киоск'),
         detail: cur.kind === 'app'
           ? 'Окно на весь экран на своём рабочем столе. Если программа уже запущена, лаунчер только переключает стол.'
-          : (isTab ? 'Firefox работает в фоне на рабочем столе ' + bws + ' — открывается новая вкладка с адресом ' + cur.target : 'Отдельное окно без панелей на своём рабочем столе.'),
-        cmd: cur.kind === 'app' ? 'swaymsg workspace number ' + cur.ws + '  ||  ' + cur.target : 'swaymsg workspace number ' + cur.ws + '  &&  firefox --new-tab ' + cur.target
+          : (isTab ? 'Firefox работает в фоне на рабочем столе ' + bws + ' — открывается новая вкладка с адресом ' + cur.target : 'Киоск: окно браузера без вкладок и адресной строки, на весь экран, на своём рабочем столе. Назад — Home на пульте или клавиша Win.'),
+        cmd: cur.kind === 'app' ? 'swaymsg workspace number ' + cur.ws + '  ||  ' + cur.target : (isTab ? 'swaymsg workspace number ' + cur.ws + '  &&  firefox --new-tab ' + cur.target : 'swaymsg workspace number ' + cur.ws + '  ||  chromium --app=' + cur.target)
       };
       return html`
   <div style="position: absolute; inset: 0; background: #06080B; display: flex; flex-direction: column; animation: zoom .35s cubic-bezier(.2,.8,.2,1) both">
@@ -694,7 +703,7 @@ ${s.toasts.length > 0 ? html`
             <label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #B4C0CC">Название<input class="in" value=${s.fName} onInput=${e => this.setState({ fName: e.target.value, fErr: '' })} placeholder="Например, Home Assistant"/></label>
             <label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #B4C0CC">Адрес<input class="in" value=${s.fUrl} onInput=${e => this.setState({ fUrl: e.target.value, fErr: '' })} placeholder="http://localhost:8123"/></label>
             <span style="font-size: 14px; color: #B4C0CC">Открывать</span>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([['tab', 'Вкладка Firefox'], ['app', 'Отдельное окно']], s.fTarget, 'fTarget'))}</div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([['app', 'Киоск'], ['tab', 'Вкладка Firefox']], s.fTarget, 'fTarget'))}</div>
             <span style="font-size: 13px; color: #FCA5A5">${s.fErr}</span>
             <div style="display: flex; gap: 10px"><button class="btn pri" onClick=${() => this.addUrl()}>Добавить</button><button class="btn" onClick=${() => this.setState({ addMode: null, fErr: '' })}>Отмена</button></div>
           </div>` : null}
@@ -705,6 +714,7 @@ ${s.toasts.length > 0 ? html`
                 <span style="font-weight: 600">${r.name}</span>
                 <span style="font-size: 12px; color: #8B98A7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${r.kindLabel}</span>
               </div>
+              ${r.isUrl ? html`<button class="btn" aria-label=${'Способ открытия: ' + r.modeLabel} title="Киоск или вкладка Firefox" onClick=${r.toggleMode} style="flex: none; width: 92px; min-height: 44px; padding: 0; font-size: 14px">${r.modeLabel}</button>` : html`<span aria-hidden="true" style="flex: none; width: 92px"></span>`}
               <button class="ib" aria-label="Выше" onClick=${r.up}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
               <button class="ib" aria-label="Ниже" onClick=${r.down}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
               <button class=${sw(r.visible)} aria-label="Показывать на главном экране" onClick=${r.toggle}></button>
@@ -715,7 +725,7 @@ ${s.toasts.length > 0 ? html`
               <span style="font-weight: 600">Добавить ярлык</span>
               <span style="font-size: 12px; color: #8B98A7">Всегда в конце списка</span>
             </div>
-            <span aria-hidden="true" style="flex: none; width: 98px"></span>
+            <span aria-hidden="true" style="flex: none; width: 200px"></span>
             <button class=${sw(s.showAddTile)} aria-label="Показывать плитку «Добавить ярлык»" onClick=${() => { this.setState({ showAddTile: !s.showAddTile, ci: 0 }); this.notify(s.showAddTile ? 'Ярлык «Добавить» скрыт' : 'Ярлык «Добавить» показан'); }}></button>
             <span aria-hidden="true" style="flex: none; width: 44px"></span>
           </div>

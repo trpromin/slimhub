@@ -18,6 +18,7 @@ AUTOLOGIN=0
 SWAY_CONFIG=1
 DOCKER_GROUP=1
 FIREFOX=1
+CHROMIUM=1
 POLKIT=1
 APT=1
 SOFTWARE_RENDER=0
@@ -36,6 +37,7 @@ usage() {
   --no-sway-config    не трогать ~/.config/sway/config
   --no-docker-group   не добавлять пользователя в группу docker (список контейнеров будет недоступен)
   --no-firefox        не устанавливать Firefox
+  --no-chromium       не устанавливать Chromium (киоски откроются во встроенном окне WebKit)
   --no-polkit         не разрешать перезагрузку и выключение без пароля
   --no-apt            не устанавливать пакеты (только файлы Slimhub)
   --no-cockpit        не устанавливать Cockpit (веб-панель сервера, порт 9090)
@@ -55,6 +57,7 @@ while [ $# -gt 0 ]; do
     --no-sway-config) SWAY_CONFIG=0 ;;
     --no-docker-group) DOCKER_GROUP=0 ;;
     --no-firefox) FIREFOX=0 ;;
+    --no-chromium) CHROMIUM=0 ;;
     --no-polkit) POLKIT=0 ;;
     --no-apt) APT=0 ;;
     --software-render) SOFTWARE_RENDER=1 ;;
@@ -113,6 +116,13 @@ if [ "$APT" -eq 1 ]; then
     say "Устанавливаю Firefox (snap)"
     if command -v snap >/dev/null 2>&1; then snap install firefox || warn "Firefox не установлен, поставьте вручную"
     else apt-get install -y firefox || warn "Firefox не установлен, поставьте вручную"; fi
+  fi
+  # Chromium: окна-киоски для URL-ярлыков (--app, без вкладок и адресной строки).
+  if [ "$CHROMIUM" -eq 1 ] && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1 \
+     && ! command -v google-chrome >/dev/null 2>&1 && [ ! -x /snap/bin/chromium ]; then
+    say "Устанавливаю Chromium (snap) для режима киоска"
+    if command -v snap >/dev/null 2>&1; then snap install chromium || warn "Chromium не установлен — киоски откроются во встроенном окне WebKit"
+    else warn "snap недоступен — установите Chromium или Google Chrome вручную"; fi
   fi
 fi
 
@@ -187,6 +197,12 @@ else
   rm -f /etc/systemd/user/slimhub.service.d/software-render.conf
   rmdir /etc/systemd/user/slimhub.service.d 2>/dev/null || true
 fi
+
+# Политики Chromium/Chrome для киосков: без предложения перевода, входа в аккаунт и вопроса о браузере по умолчанию.
+# Пути: Chromium snap (/etc/chromium-browser), Chromium deb (/etc/chromium), Google Chrome (/etc/opt/chrome).
+for d in /etc/chromium-browser/policies/managed /etc/chromium/policies/managed /etc/opt/chrome/policies/managed; do
+  install -Dm644 "$REPO/system/chromium-policy.json" "$d/slimhub.json"
+done
 
 # AppArmor: WebKitGTK запускает bubblewrap, которому в Ubuntu 24.04 нужен профиль с разрешением userns.
 if [ -d /etc/apparmor.d ] && command -v apparmor_parser >/dev/null 2>&1; then

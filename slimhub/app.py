@@ -263,7 +263,7 @@ class SlimhubApp(Gtk.Application):
 
     def cmd_open(self, a):
         tile = a.get("tile") or {}
-        return actions.open_tile(tile, self.cfg["browser"])
+        return actions.open_tile(tile, self.cfg["browser"], self.cfg["kiosk"])
 
     def cmd_listApps(self, a):
         return {"ok": True, "apps": apps.installed_apps()}

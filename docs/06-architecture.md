@@ -29,7 +29,7 @@ flowchart LR
 | `slimhub.service` | `/etc/systemd/user/` | Служба systemd --user, перезапускает лаунчер при сбое |
 | Лаунчер | `/opt/slimhub/slimhub/app.py` | Окно GTK4 на весь экран с WebKitGTK 6.0, мост JS ↔ Python, сбор данных |
 | Интерфейс | `/opt/slimhub/slimhub/web/` | HTML/CSS/JS на Preact + htm, без сборки и без интернета |
-| Окно-приложение | `slimhub/webapp.py` | Отдельное окно WebKit без панелей для URL-ярлыков «Отдельное окно» |
+| Киоск | Chromium/Chrome `--app` или `slimhub/webapp.py` | Окно без панелей для веб-ярлыков в режиме «Киоск» |
 
 Лаунчер работает нативно, не в Docker: ему нужен прямой доступ к Wayland, `/dev/dri`, sway IPC, `/proc`,
 `zpool`/`mdstat` и `systemctl`. Docker остаётся для сервисов (Jellyfin, Immich, Runtipi).
@@ -41,7 +41,8 @@ flowchart LR
 | 1 | Лаунчер | `assign [app_id="^io\.github\.trpromin\.slimhub$"] workspace number 1` |
 | 2 | Firefox, всегда в фоне | `assign [app_id="^firefox$"] workspace number 2`, `exec firefox` в `~/.config/sway/config` |
 | 3 | Jellyfin Desktop | Поле `ws` ярлыка |
-| 4+ | Добавленные программы и окна-приложения | Следующий свободный номер при добавлении ярлыка |
+| 4–7 | Киоски заводских ярлыков: Immich, Runtipi, Cockpit, Jellyfin | Поле `ws` ярлыка |
+| 8+ | Добавленные программы и киоски | Следующий свободный номер при добавлении ярлыка |
 
 Открытие ярлыка-программы: `swaymsg workspace number N`; если на столе уже есть окно — всё, иначе запуск
 `systemd-run --user --scope -- <команда>`. Окно появляется на текущем (только что выбранном) столе.
@@ -102,10 +103,11 @@ slimhub/
 ├── system/
 │   ├── slimhub.service           служба systemd --user
 │   ├── sway.conf                 конфигурация sway → /etc/slimhub/sway.conf
-│   └── polkit.rules.in           шаблон правила polkit для перезагрузки и выключения
+│   ├── polkit.rules.in           шаблон правила polkit для перезагрузки и выключения
+│   └── chromium-policy.json      политика Chromium/Chrome для киосков
 ├── slimhub/                      пакет Python → /opt/slimhub/slimhub
 │   ├── app.py                    окно GTK4 + WebKitGTK, схема slimhub://, мост, сбор данных
-│   ├── webapp.py                 окно-приложение для URL-ярлыков
+│   ├── webapp.py                 встроенное окно-киоск WebKit (если нет Chromium)
 │   ├── actions.py                sway, запуск программ, питание, swayidle
 │   ├── stats.py                  CPU, температура, память, диск, сеть, интернет
 │   ├── storage.py                ZFS и mdadm

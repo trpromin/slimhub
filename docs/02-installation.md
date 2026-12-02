@@ -26,7 +26,7 @@ sudo reboot
 
 1. Ставит пакеты: `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-webkit-6.0`, `sway`, `swayidle`, `foot`,
    `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`, `docker-compose-v2`, `cockpit`, `flatpak`
-   и Firefox (snap), если его ещё нет. Затем: включает Cockpit, ставит Jellyfin Desktop (Flatpak) и AdGuard VPN CLI,
+   Firefox и Chromium (snap), если их ещё нет. Chromium нужен для [киосков](05-integrations.md#киоск). Затем: включает Cockpit, ставит Jellyfin Desktop (Flatpak) и AdGuard VPN CLI,
    запускает установщик Runtipi (`/opt/runtipi`) и Immich в Docker (`/opt/immich`). Каждый шаг отключается своим `--no-…`.
    Установка из интернета выполняется скриптами runtipi.io и AdGuard, Immich — файлами официального релиза.
 2. Копирует программу в `/opt/slimhub`, создаёт команды `/usr/local/bin/slimhub` и `/usr/local/bin/slimhub-webapp`.
@@ -47,6 +47,7 @@ sudo reboot
 | `--no-sway-config` | Не трогать `~/.config/sway/config` (подключите `/etc/slimhub/sway.conf` сами) |
 | `--no-docker-group` | Не добавлять в группу `docker`. Внимание: эта группа даёт права, равные root |
 | `--no-firefox` | Не ставить Firefox |
+| `--no-chromium` | Не ставить Chromium (snap). Киоски откроются во встроенном окне WebKit |
 | `--no-polkit` | Перезагрузка и выключение будут спрашивать пароль (из лаунчера не сработают) |
 | `--no-apt` | Не ставить пакеты, только файлы Slimhub |
 | `--no-cockpit` | Не ставить Cockpit (веб-панель, `https://localhost:9090`) |
