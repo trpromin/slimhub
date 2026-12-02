@@ -1,0 +1,178 @@
+"""Служба slimhub-vpn и клиент лаунчера. Запуск: python3 -m unittest discover -s tests
+
+adguardvpn-cli заменён подставной обёрткой, которая печатает строки из adguardvpn-cli 1.8.3.
+"""
+import http.client
+import json
+import os
+import socket
+import stat
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from slimhub import vpn, vpnd  # noqa: E402
+
+FAKE = r"""#!/bin/sh
+S=$(cat "$(dirname "$0")/state")
+echo "$*" >> "$(dirname "$0")/calls"
+case "$1:$S" in
+  status:connected)    printf '\033[32mConnected to FRANKFURT in TUN mode, running on tun0\033[0m\n' ;;
+  status:disconnected) echo "VPN is disconnected" ;;
+  status:nologin)      echo "You are not logged in"; echo "You can log in by running \`adguardvpn-cli login\`"; exit 11 ;;
+  status:error)        echo "Failed to start the VPN service in the background" >&2; exit 3 ;;
+  connect:nologin)     echo "Please log in to connect to locations"; exit 11 ;;
+  connect:*)           echo connected > "$(dirname "$0")/state"; echo "Successfully Connected to FRANKFURT" ;;
+  disconnect:connected) echo disconnected > "$(dirname "$0")/state"; echo "You are now disconnected." ;;
+  disconnect:*)        echo "Failed to disconnect. Process is not running"; exit 14 ;;
+  list-locations:nologin) echo "Please log in to get the list of available locations"; exit 11 ;;
+  list-locations:*)
+    printf '%-5s %-20s %-30s %-10s\n' ISO COUNTRY CITY "PING ESTIMATE" DE Germany Frankfurt 24 GB "United Kingdom" London PREMIUM \
+      BA "Bosnia and Herzegovina" Sarajevo 61 US "United States" "New York" 98 ;;
+esac
+"""
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class TestParse(unittest.TestCase):
+    def test_states(self):
+        self.assertEqual(vpnd.parse_status(11, "You are not logged in\nYou can log in by running `x login`")["state"], "not_logged_in")
+        st = vpnd.parse_status(0, "\x1b[32mConnected to FRANKFURT in TUN mode, running on tun0\x1b[0m")
+        self.assertEqual((st["state"], st["location"], st["mode"], st["connected"], st["logged_in"]), ("connected", "FRANKFURT", "TUN", True, True))
+        self.assertEqual(vpnd.parse_status(0, "VPN is disconnected")["state"], "disconnected")
+        self.assertEqual(vpnd.parse_status(0, "VPN active, but status unavailable")["state"], "connected")
+        self.assertEqual(vpnd.parse_status(0, "Your session has expired. Please log in again")["state"], "not_logged_in")
+        err = vpnd.parse_status(3, "something odd")
+        self.assertEqual((err["state"], err["error"], err["logged_in"]), ("error", "something odd", None))
+
+    def test_location_re(self):
+        for ok in ("Frankfurt", "DE", "New York", "Sao Paulo", "Frankfurt, Germany"):
+            self.assertTrue(vpnd.LOCATION_RE.match(ok), ok)
+        for bad in ("", "-l", "--pid-file", "a;b", "x$(id)", "a" * 65, "Мюнхен", "a\nb"):
+            self.assertFalse(vpnd.LOCATION_RE.match(bad), bad)
+
+
+class TestService(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        cls.wrapper = d / "wrapper"
+        cls.wrapper.write_text(FAKE)
+        cls.wrapper.chmod(cls.wrapper.stat().st_mode | stat.S_IEXEC)
+        cls.cli = d / "adguardvpn-cli"
+        cls.cli.write_text("#!/bin/sh\n")
+        cls.cli.chmod(0o755)
+        cls.port = free_port()
+        handler = type("H", (vpnd.Handler,), {})
+        handler.runner = vpnd.Runner(str(cls.wrapper), str(cls.cli), use_sudo=False, status_timeout=3, action_timeout=3)
+        handler.allowed_hosts = {f"127.0.0.1:{cls.port}", f"localhost:{cls.port}"}
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", cls.port), handler)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.cfg = {"api": f"http://127.0.0.1:{cls.port}"}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.tmp.cleanup()
+
+    def set_state(self, s):
+        (self.wrapper.parent / "state").write_text(s + "\n")
+
+    def req(self, method, body=None, headers=None, raw=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        h = {"Content-Type": "application/json"} if body is not None else {}
+        h.update(headers or {})
+        data = raw if raw is not None else (json.dumps(body) if body is not None else None)
+        c.request(method, "/api/vpn", body=data, headers=h)
+        r = c.getresponse()
+        out = (r.status, json.loads(r.read()))
+        c.close()
+        return out
+
+    def test_get_states(self):
+        for s, want in (("nologin", "not_logged_in"), ("disconnected", "disconnected"), ("connected", "connected"), ("error", "error")):
+            self.set_state(s)
+            code, st = self.req("GET")
+            self.assertEqual((code, st["state"]), (200, want))
+            self.assertEqual(set(st) >= {"installed", "logged_in", "connected", "location", "error"}, True)
+
+    def test_connect_disconnect(self):
+        self.set_state("disconnected")
+        code, r = self.req("POST", {"action": "connect", "location": "Frankfurt"})
+        self.assertEqual((code, r["ok"], r["vpn"]["state"], r["vpn"]["location"]), (200, True, "connected", "FRANKFURT"))
+        self.assertIn("connect -l Frankfurt", (self.wrapper.parent / "calls").read_text())
+        code, r = self.req("POST", {"action": "disconnect"})
+        self.assertEqual((code, r["ok"], r["vpn"]["state"]), (200, True, "disconnected"))
+        code, r = self.req("POST", {"action": "disconnect"})  # уже отключён
+        self.assertEqual((code, r["ok"]), (200, True))
+
+    def test_not_logged_in(self):
+        self.set_state("nologin")
+        code, r = self.req("POST", {"action": "connect"})
+        self.assertEqual((code, r["ok"], r["vpn"]["state"]), (409, False, "not_logged_in"))
+
+    def test_bad_requests(self):
+        self.set_state("disconnected")
+        for body in ({"action": "logout"}, {"action": "connect", "x": 1}, {"action": "connect", "location": "a;b"},
+                     {"action": "disconnect", "location": "DE"}, {}, ["connect"]):
+            self.assertEqual(self.req("POST", body)[0], 400, body)
+        self.assertEqual(self.req("POST", raw="action=connect", headers={"Content-Type": "text/plain"})[0], 400)
+        self.assertEqual(self.req("POST", raw="{not json", headers={"Content-Type": "application/json"})[0], 400)
+        self.assertEqual(self.req("GET", headers={"Origin": "http://evil"})[0], 403)
+        self.assertEqual(self.req("GET", headers={"Host": "evil:1"})[0], 403)
+        self.assertEqual(self.req("PUT")[0], 405)
+
+    def get_locations(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("GET", "/api/vpn/locations")
+        r = c.getresponse()
+        out = (r.status, json.loads(r.read()))
+        c.close()
+        return out
+
+    def test_locations(self):
+        self.set_state("disconnected")
+        code, r = self.get_locations()
+        self.assertEqual((code, r["ok"], r["premium_hidden"]), (200, True, 1))
+        self.assertEqual([(l["iso"], l["city"], l["ping"], l["connect"]) for l in r["locations"]],
+                         [("DE", "Frankfurt", 24, "Frankfurt"), ("BA", "Sarajevo", 61, "BA"), ("US", "New York", 98, "New York")])
+        self.set_state("nologin")
+        self.assertEqual(self.get_locations()[0], 409)
+        self.set_state("disconnected")
+        self.assertEqual(len(vpn.locations(self.cfg)["locations"]), 3)
+
+    def test_not_installed(self):
+        runner = vpnd.Runner(str(self.wrapper), "/nonexistent/adguardvpn-cli", use_sudo=False)
+        self.assertEqual(runner.status()["state"], "not_installed")
+        code, r = runner.action("connect", None)
+        self.assertEqual((int(code), r["ok"]), (503, False))
+
+    def test_launcher_client(self):
+        self.set_state("connected")
+        st = vpn.status(self.cfg)
+        self.assertEqual((st["state"], st["connected"], st["location"]), ("connected", True, "FRANKFURT"))
+        self.set_state("disconnected")
+        r = vpn.switch(self.cfg, True, "DE")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["vpn"]["state"], "connected")
+
+    def test_launcher_client_service_down(self):
+        st = vpn.status({"api": f"http://127.0.0.1:{free_port()}"})
+        self.assertIn(st["state"], ("not_installed", "error"))
+        self.assertFalse(vpn.switch({"api": f"http://127.0.0.1:{free_port()}"}, True)["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

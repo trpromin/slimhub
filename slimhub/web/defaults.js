@@ -22,6 +22,9 @@ window.SLIMHUB_DEFAULTS = {
   screenOff: 1800,         // секунд до выключения экрана (DPMS), 0 = никогда
   clockOnDim: true,        // часы поверх затемнения
 
+  // AdGuard VPN: выбранное место {iso, city, country, connect} или null — «как в прошлый раз»
+  vpnLoc: null,
+
   // Погода и время
   city: 'Берлин',
   units: 'C',              // C | F

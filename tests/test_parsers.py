@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from slimhub import actions, apps, config, docker, stats, storage, vpn  # noqa: E402
+from slimhub import actions, apps, config, docker, stats, storage  # noqa: E402
 
 ZPOOL_OK = """  pool: tank
  state: ONLINE
@@ -123,18 +123,6 @@ class TestDocker(unittest.TestCase):
     def test_no_socket(self):
         r = docker.containers("/nonexistent/docker.sock")
         self.assertFalse(r["ok"])
-
-
-class TestVpn(unittest.TestCase):
-    def test_status(self):
-        self.assertTrue(vpn.parse_status("\x1b[32mConnected to FRANKFURT in TUN mode, running on tun0\x1b[0m"))
-        self.assertFalse(vpn.parse_status("VPN is disconnected"))
-        self.assertFalse(vpn.parse_status(""))
-
-    def test_not_installed(self):
-        cfg = {"status": "definitely-not-a-command status", "connect": "x", "disconnect": "y"}
-        self.assertEqual(vpn.status(cfg), {"installed": False, "connected": False})
-        self.assertFalse(vpn.switch(cfg, True)["ok"])
 
 
 class TestApps(unittest.TestCase):

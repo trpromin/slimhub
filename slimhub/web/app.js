@@ -25,6 +25,14 @@
     black: '#000'
   };
   const GREEN = '#4ADE80', ORANGE = '#F4A261', RED = '#F87171', GREY = '#8B98A7';
+  // Названия стран по-русски по ISO-коду (Intl есть в WebKitGTK и Chromium); иначе — название от AdGuard.
+  let regionNames = null;
+  try { regionNames = new Intl.DisplayNames(['ru'], { type: 'region' }); } catch (e) { regionNames = null; }
+  const countryRu = (iso, fallback) => { try { return (regionNames && iso && regionNames.of(iso)) || fallback || iso || ''; } catch (e) { return fallback || iso || ''; } };
+  const titleCase = t => String(t || '').toLowerCase().replace(/(^|[\s-])\S/g, c => c.toUpperCase());
+  const pingColor = p => (p == null ? GREY : (p < 60 ? GREEN : (p < 150 ? ORANGE : RED)));
+  const VPN_TXT = { connected: 'подключён', disconnected: 'выключен', not_logged_in: 'нет входа', not_installed: 'не установлен', error: 'ошибка' };
+  const VPN_COL = { connected: GREEN, disconnected: ORANGE, not_logged_in: ORANGE, not_installed: GREY, error: RED };
 
   // ---------- форматирование ----------
   const num = (x, d) => x.toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -111,7 +119,7 @@
         ...base,
         now: new Date(), openId: null, settings: false, tab: 'tiles', dimmed: false, preview: false, ci: 0,
         powerOpen: false, addMode: null, fName: '', fUrl: '', fTarget: 'app', fErr: '',
-        confirm: null, confirmArg: null, toasts: [], ctOpen: false, setClosing: false, ctClosing: false,
+        confirm: null, confirmArg: null, toasts: [], vpnHelp: false, vpnPick: false, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, ctOpen: false, setClosing: false, ctClosing: false,
         stats: null, containers: null, weather: null, apps: null, fault: 'none'
       };
       this.stageRef = null;
@@ -163,7 +171,7 @@
       }
       // Фокус на первую кнопку открывшегося окна — для пульта и клавиатуры.
       const opened = (k) => !prevState[k] && s[k];
-      if (opened('confirm') || opened('powerOpen') || opened('ctOpen') || opened('settings')) {
+      if (opened('confirm') || opened('powerOpen') || opened('ctOpen') || opened('settings') || opened('vpnHelp') || opened('vpnPick')) {
         setTimeout(() => {
           const root = this.stageRef && this.stageRef.querySelector('[data-modal="top"]');
           if (root) { const els = visibleFocusables(root); if (els.length) focusEl(els[0]); }
@@ -248,13 +256,57 @@
       });
     }
     toggleVpn() {
-      const st = this.state.stats, on = !(st && st.vpn && st.vpn.connected);
-      if (st && st.vpn && !st.vpn.installed) return this.notify('AdGuard VPN CLI не установлен');
+      const st = this.state.stats, v = (st && st.vpn) || {}, vs = v.state;
+      if (vs === 'not_installed') return this.notify('AdGuard VPN не установлен: sudo ./install-vpn.sh');
+      if (vs === 'not_logged_in') return this.setState({ vpnHelp: true });
+      const on = !v.connected, loc = this.state.vpnLoc;
       this.notify(on ? 'Подключаю VPN…' : 'Отключаю VPN…');
-      S.call('vpn', { on }).then(r => {
+      S.call('vpn', on && loc ? { on, location: loc.connect } : { on }).then(r => {
+        if (r && r.vpn && this.state.stats) this.setState({ stats: { ...this.state.stats, vpn: r.vpn } });
         if (!r || !r.ok) this.notify('VPN: ' + ((r && r.error) || 'ошибка'));
         else this.notify(on ? 'VPN подключён' : 'VPN отключён');
       });
+    }
+
+    openVpnPick() {
+      const v = (this.state.stats && this.state.stats.vpn) || {};
+      if (v.state === 'not_logged_in') return this.setState({ vpnHelp: true });
+      if (v.state === 'not_installed') return this.notify('AdGuard VPN не установлен: sudo ./install-vpn.sh');
+      this.setState({ vpnPick: true, vpnLocs: null, vpnLocsErr: '' });
+      // Список и пинг — от adguardvpn-cli list-locations прямо сейчас.
+      S.call('vpnLocations', {}).then(r => {
+        if (!this.state.vpnPick) return;
+        if (r && r.ok) this.setState({ vpnLocs: r.locations || [], vpnPremium: r.premium_hidden || 0 });
+        else this.setState({ vpnLocs: [], vpnLocsErr: (r && r.error) || 'не удалось получить список' });
+      });
+    }
+    pickVpnLoc(l) {
+      const loc = l ? { iso: l.iso, city: l.city, country: l.country, connect: l.connect || l.city || l.iso } : null;
+      const name = loc ? countryRu(loc.iso, loc.country) + (loc.city ? ', ' + loc.city : '') : 'как в прошлый раз';
+      const v = (this.state.stats && this.state.stats.vpn) || {};
+      this.setState({ vpnLoc: loc, vpnPick: false });
+      if (v.connected && loc) {
+        this.notify('Переключаю VPN: ' + name + '…');
+        S.call('vpn', { on: true, location: loc.connect }).then(r => {
+          if (r && r.vpn && this.state.stats) this.setState({ stats: { ...this.state.stats, vpn: r.vpn } });
+          this.notify(r && r.ok ? 'VPN подключён: ' + name : 'VPN: ' + ((r && r.error) || 'ошибка'));
+        });
+      } else {
+        this.notify('Сервер VPN: ' + name + (v.connected ? '' : ' (VPN выключен)'));
+      }
+    }
+
+    openVpnTerm() {
+      this.setState({ vpnHelp: false });
+      const ck = this.state.tiles.find(t => t.id === 'ck');
+      if (!ck) return this.notify('Ярлык Cockpit удалён. Терминал: https://localhost:9090/system/terminal');
+      this.closeSettings();
+      const target = ck.target.replace(/\/+$/, '') + '/system/terminal';
+      if (!S.native) { this.setState({ openId: 'ck' }); return; }
+      S.call('open', { tile: { ...ck, target, fresh: true } }).then(r => {
+        if (!r || !r.ok) this.notify('Не удалось открыть терминал: ' + ((r && r.error) || 'ошибка'));
+      });
+      this.notify('Откроется Cockpit: раздел «Терминал»');
     }
 
     // ---------- клавиатура и пульт ----------
@@ -267,6 +319,8 @@
       if (isBack) {
         e.preventDefault();
         if (s.confirm) return this.setState({ confirm: null });
+        if (s.vpnHelp) return this.setState({ vpnHelp: false });
+        if (s.vpnPick) return this.setState({ vpnPick: false });
         if (s.powerOpen) return this.setState({ powerOpen: false });
         if (s.ctOpen) return this.toggleCt();
         if (s.settings) return this.closeSettings();
@@ -325,7 +379,7 @@
         return {
           meters: ['Процессор', 'Память', 'Системный диск', 'RAID-хранилище'].map(l => meter(l, '…', 0)),
           statuses: [{ label: 'RAID', text: '…', color: GREY }, { label: 'Локальная сеть', text: '…', color: GREY }, { label: 'Интернет', text: '…', color: GREY }],
-          raidText: '…', raidColor: GREY, netText: '…', netColor: GREY, vpnText: '…', vpnColor: GREY, vpnOn: false
+          raidText: '…', raidColor: GREY, netText: '…', netColor: GREY, vpnText: '…', vpnColor: GREY, vpnSub: '…', vpnShort: '…', vpnBtn: '…', vpnOn: false
         };
       }
       const cpuVal = st.cpu + ' %' + (st.cpuTemp != null ? ' · ' + st.cpuTemp + ' °C' : '');
@@ -350,17 +404,30 @@
       }
       const lan = st.lan && st.lan.up, inet = !!st.inet;
       const vpn = st.vpn || {};
+      // Пять состояний службы slimhub-vpn; старый формат {installed, connected} тоже понимаем.
+      const vs = vpn.state || (!vpn.installed ? 'not_installed' : (vpn.connected ? 'connected' : 'disconnected'));
+      // Где подключены: выбранное место, если программа сообщила его же; иначе — как сообщила программа.
+      const sel = s.vpnLoc, curLoc = String(vpn.location || '').toLowerCase();
+      const same = sel && curLoc && [sel.city, sel.iso, sel.connect].some(x => x && String(x).toLowerCase() === curLoc);
+      const vpnCountry = same ? countryRu(sel.iso, sel.country) : (vpn.location ? titleCase(vpn.location) : '');
+      const vpnWhere = same ? countryRu(sel.iso, sel.country) + (sel.city ? ', ' + sel.city : '') : vpnCountry;
       const kind = st.lan && st.lan.wireless ? 'Wi-Fi' : 'LAN';
       const statuses = [
         { label: 'RAID', text: raidStatus, color: raidColor },
         { label: 'Локальная сеть', text: lan ? kind + speedText(st.lan.speed) : kind + ' · нет связи', color: lan ? GREEN : RED },
-        { label: 'Интернет', text: inet ? 'доступен' + (vpn.connected ? ' · через VPN' : '') : 'нет доступа', color: inet ? GREEN : ORANGE }
+        { label: 'Интернет', text: inet ? 'доступен' + (vpn.connected ? ' · через VPN' + (vpnCountry ? ' (' + vpnCountry + ')' : '') : '') : 'нет доступа', color: inet ? GREEN : ORANGE }
       ];
       return {
         meters, statuses, raidText, raidColor,
         netText: !lan ? 'нет сети' : (!inet ? 'нет интернета' : 'в сети'), netColor: !lan ? RED : (!inet ? ORANGE : GREEN),
-        vpnText: !vpn.installed ? 'не установлен' : (vpn.connected ? 'подключён' : 'выключен'),
-        vpnColor: !vpn.installed ? GREY : (vpn.connected ? GREEN : ORANGE),
+        vpnText: vs === 'connected' && vpnWhere ? 'подключён · ' + vpnWhere : (VPN_TXT[vs] || '…'), vpnColor: VPN_COL[vs] || GREY,
+        vpnShort: vs === 'connected' ? (vpnCountry || 'подключён') : (VPN_TXT[vs] || '…'),
+        vpnBtn: sel ? countryRu(sel.iso, sel.country) + (sel.city ? ' · ' + sel.city : '') : 'Как в прошлый раз',
+        vpnSub: vs === 'connected' ? 'Домашняя сеть работает в обход VPN.'
+          : vs === 'disconnected' ? 'Домашняя сеть работает в обход VPN.'
+          : vs === 'not_logged_in' ? 'Вход не выполнен. Как войти — кнопка «?».'
+          : vs === 'not_installed' ? 'Не установлен. Установка: sudo ./install-vpn.sh'
+          : (vpn.error || 'Служба VPN не ответила.'),
         vpnOn: !!vpn.connected
       };
     }
@@ -563,7 +630,7 @@ ${s.layout === 'list' ? html`
   ${s.showStatus ? html`
   <div style="display: flex; gap: 18px; align-items: center; margin-left: auto">
     <span>Сеть <span style=${'color: ' + sys.netColor}>● ${sys.netText}</span></span>
-    <span>VPN <span style=${'color: ' + sys.vpnColor}>● ${sys.vpnText}</span></span>
+    <span>VPN <span style=${'color: ' + sys.vpnColor}>● ${sys.vpnShort}</span></span>
     <span>RAID <span style=${'color: ' + sys.raidColor}>● ${sys.raidText}</span></span>
     <button class="ctb" data-nav data-zone="bottom" onClick=${() => this.toggleCt()}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
@@ -595,6 +662,10 @@ ${s.powerOpen ? html`
       </div>
     </div>
   </div>` : null}
+
+${s.vpnHelp ? this.renderVpnHelp() : null}
+
+${s.vpnPick ? this.renderVpnPick() : null}
 
 ${s.confirm ? html`
   <div data-modal="top" style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
@@ -659,6 +730,57 @@ ${s.toasts.length > 0 ? html`
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>
         Домой (клавиша Home)
       </button>
+    </div>
+  </div>`;
+    }
+
+    // Диалог «?» у AdGuard VPN: как войти. Команды и пользователь службы приходят из Python (config.json → vpn).
+    renderVpnHelp() {
+      const h = Object.assign({ serviceUser: 'slimhub-vpn', login: 'sudo slimhub-vpn-cli login', status: 'sudo slimhub-vpn-cli status', sshUser: 'пользователь', host: 'mediaserver' }, S.boot.vpnHelp || {});
+      const close = () => this.setState({ vpnHelp: false });
+      const code = 'font-family: ui-monospace, monospace; font-size: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); border-radius: 10px; padding: 10px 14px; user-select: text; -webkit-user-select: text';
+      const step = (t, c) => html`<div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 14px; color: #8B98A7">${t}</span><span style=${code}>${c}</span></div>`;
+      return html`
+  <div data-modal=${this.state.confirm ? '' : 'top'} onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label="Вход в AdGuard VPN" onClick=${e => e.stopPropagation()} style="width: 560px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">Вход в AdGuard VPN</span>
+      <span style="font-size: 15px; color: #B4C0CC; line-height: 1.5">Вход выполняется один раз на сервере. В лаунчере пароль не вводится, он только показывает состояние VPN.</span>
+      <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 2px">
+        ${step('1. Откройте терминал на сервере: кнопкой ниже или по ssh с другого компьютера', 'ssh ' + h.sshUser + '@' + h.host)}
+        ${step('2. Выполните вход. Программа покажет ссылку: откройте её на телефоне или компьютере и войдите в аккаунт AdGuard', h.login)}
+        ${step('3. Проверьте, что вход выполнен', h.status)}
+      </div>
+      <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">Служба VPN работает от отдельного пользователя <span style="font-family: ui-monospace, monospace; color: #C9D4DF">${h.serviceUser}</span> и хранит вход в /var/lib/slimhub-vpn, а не в вашей домашней папке. Поэтому входите именно этой командой (нужен пароль sudo), а не просто adguardvpn-cli login.</span>
+      <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px">
+        <button class="btn" onClick=${close}>Закрыть</button>
+        <button class="btn pri" onClick=${() => this.openVpnTerm()}>Терминал в Cockpit</button>
+      </div>
+    </div>
+  </div>`;
+    }
+
+    // Диалог «Страна VPN» (из артефакта): места из adguardvpn-cli list-locations, пинг на кнопке.
+    renderVpnPick() {
+      const s = this.state, close = () => this.setState({ vpnPick: false });
+      const sel = s.vpnLoc;
+      const isSel = l => sel && sel.iso === l.iso && (sel.city || '') === (l.city || '');
+      const row = (label, ping, cls, pick) => html`
+        <button class=${cls} onClick=${pick} style="display: flex; justify-content: space-between; align-items: center; gap: 14px; text-align: left; flex: none">
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${label}</span>
+          ${ping !== undefined ? html`<span style=${'flex: none; font-size: 13px; font-variant-numeric: tabular-nums; color: ' + pingColor(ping)}>${ping == null ? '—' : ping + ' мс'}</span>` : null}
+        </button>`;
+      return html`
+  <div data-modal=${s.confirm ? '' : 'top'} onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label="Страна VPN" onClick=${e => e.stopPropagation()} style="width: 440px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">Страна VPN</span>
+      <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px; max-height: 480px; overflow-y: auto; padding-right: 4px">
+        <button class="btn" onClick=${close} style="flex: none">Отмена</button>
+        ${row('Как в прошлый раз', undefined, sel ? 'btn' : 'btn pri', () => this.pickVpnLoc(null))}
+        ${!s.vpnLocs ? html`<span style="font-size: 14px; color: #8B98A7; padding: 6px 2px">Получаю список серверов и пинг…</span>` : null}
+        ${s.vpnLocsErr ? html`<span style="font-size: 14px; color: #FCA5A5; padding: 6px 2px">${s.vpnLocsErr}</span>` : null}
+        ${(s.vpnLocs || []).map(l => row(countryRu(l.iso, l.country) + (l.city ? ' · ' + l.city : ''), l.ping, isSel(l) ? 'btn pri' : 'btn', () => this.pickVpnLoc(l)))}
+      </div>
+      ${s.vpnLocs && s.vpnPremium ? html`<span style="font-size: 13px; color: #8B98A7">Ещё мест на платном тарифе: ${s.vpnPremium}. Список отсортирован по пингу.</span>` : (s.vpnLocs && s.vpnLocs.length ? html`<span style="font-size: 13px; color: #8B98A7">Список отсортирован по пингу.</span>` : null)}
     </div>
   </div>`;
     }
@@ -806,13 +928,20 @@ ${s.toasts.length > 0 ? html`
             <button class="btn" onClick=${() => { const ck = s.tiles.find(t => t.id === 'ck'); if (!ck) return this.notify('Ярлык Cockpit удалён. Адрес: https://localhost:9090'); this.closeSettings(); this.openTile('ck'); }} style="align-self: flex-start; margin-top: 4px; display: flex; align-items: center; gap: 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>Открыть Cockpit</button>
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
-            <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">AdGuard VPN · ${sys.vpnText}</span><span style="font-size: 13px; color: #8B98A7">Домашняя сеть работает в обход VPN.</span></div>
+            <div style="display: flex; align-items: center; gap: 12px">
+              <button class="ib" aria-label="Как войти в AdGuard VPN" onClick=${() => this.setState({ vpnHelp: true })} style="width: 36px; height: 36px; border-radius: 50%; font: 700 16px Manrope, sans-serif">?</button>
+              <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">AdGuard VPN · ${sys.vpnText}</span><span style="font-size: 13px; color: #8B98A7">${sys.vpnSub}</span></div>
+            </div>
             <button class=${sw(sys.vpnOn)} aria-label="AdGuard VPN" onClick=${() => this.toggleVpn()}></button>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px">
+            <span style="font-size: 14px; color: #B4C0CC">Страна подключения</span>
+            <button class="btn" onClick=${() => this.openVpnPick()}>${sys.vpnBtn}</button>
           </div>
           ${!S.native ? html`
           <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
             <span style="font-size: 14px; color: #B4C0CC">Проверить оповещения (только в демо-режиме)</span>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', 'Всё в порядке'], ['raid', 'RAID деградирован'], ['inet', 'Нет интернета'], ['lan', 'Нет сети']].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', 'Всё в порядке'], ['raid', 'RAID деградирован'], ['inet', 'Нет интернета'], ['lan', 'Нет сети'], ['vpnlogin', 'VPN: нет входа']].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
           </div>` : null}
           <span style="font-size: 13px; color: #8B98A7">Данные обновляются каждые 3 с. Проблемы с RAID и сетью видны и внизу главного экрана.</span>
         </section>

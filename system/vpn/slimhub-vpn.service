@@ -1,0 +1,24 @@
+[Unit]
+Description=Slimhub: AdGuard VPN status and control on 127.0.0.1
+Documentation=https://github.com/trpromin/slimhub/blob/main/docs/05-integrations.md#adguard-vpn
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=slimhub-vpn
+Group=slimhub-vpn
+# Порт задаёт install-vpn.sh (--port), адрес — только 127.0.0.1.
+ExecStart=/usr/bin/python3 -P /usr/local/lib/slimhub-vpn/vpnd.py --listen 127.0.0.1 --port @PORT@
+Restart=on-failure
+RestartSec=2
+UMask=0077
+# Туннель AdGuard VPN — процесс от root, запущенный через sudo из этой службы. KillMode=process:
+# перезапуск или остановка службы API не рвёт VPN. Отключение — только POST /api/vpn {"action":"disconnect"}.
+KillMode=process
+# sudo нужен для обёртки slimhub-vpn-cli, поэтому NoNewPrivileges не включён.
+# Ограничения файловой системы (ProtectSystem и т. п.) не включены: их унаследовал бы туннель от root,
+# которому нужно менять маршруты и DNS.
+
+[Install]
+WantedBy=multi-user.target

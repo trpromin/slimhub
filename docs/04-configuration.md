@@ -5,7 +5,7 @@
 | Файл | Кто пишет | Что в нём |
 |---|---|---|
 | `~/.config/slimhub/settings.json` | Лаунчер | Всё, что меняется в интерфейсе: ярлыки, тема, фон, затемнение, город… |
-| `~/.config/slimhub/config.json` | Вы | Системные параметры: браузер, хранилище, команды VPN, сокет Docker. Создаётся при первом запуске |
+| `~/.config/slimhub/config.json` | Вы | Системные параметры: браузер, хранилище, адрес службы VPN, сокет Docker. Создаётся при первом запуске |
 | `~/.config/slimhub/wallpapers/` | Вы | Свои картинки для фона |
 | `/opt/slimhub/slimhub/web/defaults.js` | Репозиторий | Заводские настройки и ярлыки |
 | `/etc/slimhub/sway.conf` | Репозиторий | Конфигурация sway для ТВ |
@@ -36,9 +36,10 @@
     "mount": ""
   },
   "vpn": {
-    "status": "adguardvpn-cli status",
-    "connect": "adguardvpn-cli connect",
-    "disconnect": "adguardvpn-cli disconnect"
+    "api": "http://127.0.0.1:7381",
+    "service_user": "slimhub-vpn",
+    "login_command": "sudo slimhub-vpn-cli login",
+    "status_command": "sudo slimhub-vpn-cli status"
   },
   "docker": { "socket": "/var/run/docker.sock" },
   "network": { "check_hosts": ["1.1.1.1:443", "9.9.9.9:443", "8.8.8.8:443"] },
@@ -65,7 +66,8 @@
 | `storage.type` | `auto` (сначала ZFS, затем mdadm), `zfs`, `mdadm`, `none` |
 | `storage.name` | Имя пула ZFS (`tank`) или массива mdadm (`md0`). Пусто — первый найденный |
 | `storage.mount` | Точка монтирования mdadm-массива для подсчёта места. Пусто — из `/proc/mounts` |
-| `vpn.*` | Команды статуса, подключения, отключения. Можно с `sudo -n …`, см. [Интеграции](05-integrations.md#adguard-vpn) |
+| `vpn.api` | Адрес службы `slimhub-vpn`. Менять, только если `install-vpn.sh` запускался с `--port` |
+| `vpn.service_user`, `vpn.login_command`, `vpn.status_command` | Что показывает диалог «?» |
 | `docker.socket` | Путь к сокету Docker (для rootless Docker: `/run/user/1000/docker.sock`) |
 | `network.check_hosts` | Узлы `адрес:порт` для проверки интернета TCP-подключением |
 | `idle.off`, `idle.on` | Команды выключения и включения экрана для swayidle |

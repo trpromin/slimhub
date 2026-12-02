@@ -26,7 +26,7 @@ sudo reboot
 
 1. Ставит пакеты: `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-webkit-6.0`, `sway`, `swayidle`, `foot`,
    `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`, `docker-compose-v2`, `cockpit`, `cockpit-storaged` (и `cockpit-networkmanager`, если работает NetworkManager), `intel-gpu-tools`, `flatpak`
-   Firefox и Chromium (snap), если их ещё нет. Chromium нужен для [киосков](05-integrations.md#киоск). Затем: включает Cockpit, ставит Jellyfin Desktop (Flatpak) и AdGuard VPN CLI,
+   Firefox и Chromium (snap), если их ещё нет. Chromium нужен для [киосков](05-integrations.md#киоск). Затем: включает Cockpit, ставит Jellyfin Desktop (Flatpak), AdGuard VPN через `install-vpn.sh`,
    запускает установщик Runtipi (`/opt/runtipi`), Immich (`/opt/immich`) и Jellyfin Server (`/opt/jellyfin`) в Docker.
    Каждый шаг отключается своим `--no-…`.
    Установка из интернета выполняется скриптами runtipi.io и AdGuard, Immich — файлами официального релиза.
@@ -52,7 +52,7 @@ sudo reboot
 | `--no-polkit` | Перезагрузка и выключение будут спрашивать пароль (из лаунчера не сработают) |
 | `--no-apt` | Не ставить пакеты, только файлы Slimhub |
 | `--no-cockpit` | Не ставить Cockpit (веб-панель, `https://localhost:9090`) |
-| `--no-vpn` | Не ставить AdGuard VPN CLI (вход выполняется вручную: `adguardvpn-cli login`) |
+| `--no-vpn` | Не запускать `install-vpn.sh` (AdGuard VPN CLI и служба `slimhub-vpn`). Его можно запустить отдельно |
 | `--no-jellyfin` | Не ставить Flatpak и клиент Jellyfin Desktop (сервер это не затрагивает) |
 | `--no-runtipi` | Не ставить Runtipi (`/opt/runtipi`, порты 80/443) |
 | `--no-immich` | Не разворачивать Immich (`/opt/immich`, порт 2283, образы около 6 ГБ) |
@@ -92,5 +92,5 @@ sudo ./uninstall.sh --purge    # плюс настройки пользоват�
 | Jellyfin Desktop (Flatpak) | Ярлык «Кинотеатр» по умолчанию: `flatpak run org.jellyfin.JellyfinDesktop` | [Интеграции](05-integrations.md#jellyfin-desktop) |
 | Docker + Runtipi, Jellyfin Server, Immich | Сервисы, на которые ведут ярлыки. Ставятся `install.sh` | [Интеграции](05-integrations.md#jellyfin-server) |
 | ZFS (`zfsutils-linux`) или mdadm | Хранилище данных, статус RAID | [Интеграции](05-integrations.md#raid) |
-| AdGuard VPN CLI | Статус и переключатель VPN | [Интеграции](05-integrations.md#adguard-vpn) |
+| AdGuard VPN | Статус и переключатель VPN. `sudo ./install-vpn.sh`, вход `sudo slimhub-vpn-cli login` | [Интеграции](05-integrations.md#adguard-vpn) |
 | Cockpit | Ярлык «Сервер» (`https://localhost:9090`) | — |

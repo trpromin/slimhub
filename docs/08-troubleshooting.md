@@ -75,8 +75,18 @@ Firefox должен работать на столе 2 или запускат�
 Для ZFS: `zpool list` должен работать от имени пользователя. Для mdadm: `cat /proc/mdstat`.
 Явно указать источник — `config.json → storage.type` и `storage.name`.
 
-**VPN «не установлен» или не переключается.**
-`which adguardvpn-cli`; режим TUN требует прав — см. [Интеграции → AdGuard VPN](05-integrations.md#adguard-vpn).
+**VPN «не установлен».**
+`ls /opt/adguardvpn_cli/adguardvpn-cli` и `systemctl status slimhub-vpn`. Установка: `sudo ./install-vpn.sh`.
+
+**VPN «нет входа».**
+`sudo slimhub-vpn-cli login`, затем `sudo slimhub-vpn-cli status`. Обычный `adguardvpn-cli login` от своего
+пользователя не подходит: служба хранит вход в `/var/lib/slimhub-vpn`.
+
+**VPN «ошибка».**
+Текст ошибки — в Настройки → Система → AdGuard VPN и в `curl -s http://127.0.0.1:7381/api/vpn`.
+«нет прав sudo» — проверьте `sudo visudo -cf /etc/sudoers.d/slimhub-vpn`, повторите `sudo ./install-vpn.sh`.
+«служба slimhub-vpn не отвечает» — `systemctl status slimhub-vpn`, `journalctl -u slimhub-vpn`.
+Если подключение даёт «Insufficient rights», служба вызывает программу не через обёртку — переустановите.
 
 **Погода «нет данных».**
 Нет интернета или город не найден. Попробуйте название латиницей («Berlin»).

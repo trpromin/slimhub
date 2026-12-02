@@ -53,7 +53,7 @@ Slimhub решает это так:
 | RAID «в норме / деградирован» кнопкой | `zpool status` или `/proc/mdstat` |
 | Пример списка контейнеров | Docker Engine API через сокет `/var/run/docker.sock` |
 | Погода «+4° облачно» | Open-Meteo по названию города |
-| Переключатель VPN | `adguardvpn-cli connect / disconnect / status` |
+| Переключатель VPN | Служба `slimhub-vpn` на 127.0.0.1: `adguardvpn-cli status / connect / disconnect`, диалог «?» с командами входа |
 | Перезагрузка и выключение «ничего не выполняют» | `systemctl reboot / poweroff` через правило polkit |
 | Выключение экрана (DPMS) | `swayidle` с таймаутом из настроек |
 

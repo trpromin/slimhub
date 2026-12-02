@@ -119,7 +119,8 @@ def open_tile(tile: dict, browser: dict, kiosk: dict | None = None) -> dict:
                 return {"ok": False, "error": "адрес должен начинаться с http:// или https://"}
             if tile.get("mode") == "app":  # киоск: своё окно без панелей на своём рабочем столе
                 ws = int(tile.get("ws") or 0)
-                if ws and goto_workspace(ws) and has_windows(ws):
+                # fresh: открыть новое окно, даже если на столе уже есть (например, терминал Cockpit).
+                if ws and goto_workspace(ws) and has_windows(ws) and not tile.get("fresh"):
                     return {"ok": True, "switched": True}
                 kiosk = kiosk or {}
                 if (kiosk.get("engine") or "auto").lower() == "chromium" and not find_chromium(kiosk):

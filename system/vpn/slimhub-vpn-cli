@@ -1,0 +1,58 @@
+#!/bin/bash
+# slimhub-vpn-cli — обёртка adguardvpn-cli для Slimhub. Устанавливается в /usr/local/sbin (root:root 0755).
+#
+# Зачем: adguardvpn-cli поднимает туннель только с правами root. Служба slimhub-vpn работает от
+# непривилегированного пользователя и через sudo может вызвать только эту обёртку, а обёртка для неё
+# пропускает ровно четыре действия:
+#     status | connect [-l <город, страна или ISO-код>] | disconnect | list-locations
+#
+# Администратор (любой пользователь с sudo, кроме slimhub-vpn) может передать любую команду
+# adguardvpn-cli, например вход:  sudo slimhub-vpn-cli login
+#
+# Данные AdGuard VPN (вход, настройки, журнал) — в /var/lib/slimhub-vpn/adguard, доступ только root.
+set -euo pipefail
+
+CLI=/opt/adguardvpn_cli/adguardvpn-cli
+SERVICE_USER=slimhub-vpn
+export HOME=/var/lib/slimhub-vpn/adguard
+export LC_ALL=C NO_COLOR=1 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+die() { echo "slimhub-vpn-cli: $*" >&2; exit "${2:-64}"; }
+
+[ "$(id -u)" -eq 0 ] || die "запустите через sudo: sudo slimhub-vpn-cli ${*:-status}" 77
+[ -x "$CLI" ] || die "adguardvpn-cli не установлен (sudo ./install-vpn.sh)" 127
+[ -d "$HOME" ] || install -d -m 0700 -o root -g root "$HOME"
+
+caller="${SUDO_USER:-root}"
+# adguardvpn-cli отдаёт свои файлы тому, кто вызвал sudo (SUDO_UID/SUDO_GID). Данные Slimhub
+# должны принадлежать только root, поэтому эти переменные дальше не передаём.
+unset SUDO_USER SUDO_UID SUDO_GID SUDO_COMMAND SUDO_HOME
+
+if [ "$caller" != "$SERVICE_USER" ]; then
+  # Администратор в терминале: любая команда adguardvpn-cli с данными Slimhub.
+  [ $# -ge 1 ] || set -- status
+  exec "$CLI" "$@"
+fi
+
+# Служба slimhub-vpn: только три действия, аргументы проверяются строго.
+LOC_RE="^[A-Za-z0-9][A-Za-z0-9 .,()'-]{0,63}\$"
+case "${1:-}" in
+  status)
+    [ $# -eq 1 ] || die "status без аргументов"
+    exec "$CLI" status ;;
+  disconnect)
+    [ $# -eq 1 ] || die "disconnect без аргументов"
+    exec "$CLI" disconnect ;;
+  list-locations)
+    [ $# -eq 1 ] || die "list-locations без аргументов"
+    exec "$CLI" list-locations ;;
+  connect)
+    if [ $# -eq 1 ]; then
+      exec "$CLI" connect --no-progress
+    elif [ $# -eq 3 ] && [ "$2" = "-l" ] && [[ "$3" =~ $LOC_RE ]]; then
+      exec "$CLI" connect --no-progress -l "$3"
+    fi
+    die "connect [-l <город, страна или ISO-код>]" ;;
+  *)
+    die "службе разрешены только status, connect, disconnect, list-locations" ;;
+esac

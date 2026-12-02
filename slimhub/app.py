@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import logging
 import mimetypes
@@ -52,7 +53,7 @@ class Collector(threading.Thread):
         self.kick_ev = threading.Event()
         self.cpu = stats.CpuMeter()
         self.next = {}
-        self.cache = {"inet": False, "vpn": {"installed": False, "connected": False}, "storage": {"kind": "none"}}
+        self.cache = {"inet": False, "vpn": vpn.STATE_UNKNOWN, "storage": {"kind": "none"}}
 
     def due(self, key: str, every: float, now: float) -> bool:
         if now >= self.next.get(key, 0):
@@ -171,6 +172,11 @@ class SlimhubApp(Gtk.Application):
             "sysinfo": {"host": socket.gethostname(), "os": stats.os_name(), "ip": stats.local_ip(),
                         "storage": st.get("describe") if st.get("kind") != "none" else None},
             "config": {"browserWorkspace": int(self.cfg["browser"]["workspace"])},
+            # Диалог «?» у AdGuard VPN: реальные команды входа и пользователь службы.
+            "vpnHelp": {"serviceUser": self.cfg["vpn"].get("service_user") or "slimhub-vpn",
+                        "login": self.cfg["vpn"].get("login_command") or "sudo slimhub-vpn-cli login",
+                        "status": self.cfg["vpn"].get("status_command") or "sudo slimhub-vpn-cli status",
+                        "sshUser": getpass.getuser(), "host": socket.gethostname()},
         }
 
     # ---------- схема slimhub:// ----------
@@ -276,9 +282,13 @@ class SlimhubApp(Gtk.Application):
         return actions.power(action, self.cfg["power"])
 
     def cmd_vpn(self, a):
-        res = vpn.switch(self.cfg["vpn"], bool(a.get("on")))
+        loc = a.get("location")
+        res = vpn.switch(self.cfg["vpn"], bool(a.get("on")), loc if isinstance(loc, str) else None)
         self.collector.kick("vpn", "internet", "stats")
         return res
+
+    def cmd_vpnLocations(self, a):
+        return vpn.locations(self.cfg["vpn"])
 
     def cmd_weather(self, a):
         city = (a.get("city") or "").strip()

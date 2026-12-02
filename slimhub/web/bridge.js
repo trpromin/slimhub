@@ -26,7 +26,11 @@
   // ---------- Демо-режим ----------
   const demo = (() => {
     if (native) return null;
-    const st = { cpu: 18, ram: 3.1, vpn: true, fault: 'none' };
+    const st = { cpu: 18, ram: 3.1, vpn: true, loc: 'FRANKFURT', fault: 'none' };
+    // Демо-список в формате службы (adguardvpn-cli list-locations): английские названия, пинг в мс.
+    const demoLocs = [['DE', 'Germany', 'Frankfurt', 24], ['NL', 'Netherlands', 'Amsterdam', 31], ['CH', 'Switzerland', 'Zurich', 38],
+      ['FR', 'France', 'Paris', 42], ['PL', 'Poland', 'Warsaw', 47], ['SE', 'Sweden', 'Stockholm', 55], ['GB', 'United Kingdom', 'London', 58],
+      ['US', 'United States', 'New York', 104]].map(r => ({ iso: r[0], country: r[1], city: r[2], ping: r[3], connect: r[2] }));
     const storeKey = 'slimhub.settings';
     function stats() {
       st.cpu = Math.max(4, Math.min(92, Math.round(st.cpu + (Math.random() - 0.5) * 14)));
@@ -39,7 +43,9 @@
         storage: { kind: 'zfs', name: 'tank', used: 884 * 2 ** 30, total: 931 * 2 ** 30, ok: f !== 'raid', devices: f === 'raid' ? 1 : 2, devicesTotal: 2 },
         lan: { up: lan, wireless: false, speed: 1000 },
         inet,
-        vpn: { installed: true, connected: st.vpn }
+        vpn: f === 'vpnlogin'
+          ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }
+          : { state: st.vpn ? 'connected' : 'disconnected', installed: true, logged_in: true, connected: st.vpn, location: st.vpn ? st.loc : null, error: null }
       };
     }
     const containers = [
@@ -65,7 +71,14 @@
         { name: 'Bluetooth', sub: 'blueman', icon: 'apps', target: 'blueman-manager' }
       ] }),
       power: a => ({ ok: true, demo: true }),
-      vpn: a => { st.vpn = !!a.on; setTimeout(() => emit('stats', stats()), 300); return { ok: true }; },
+      vpn: a => {
+        if (st.fault === 'vpnlogin') return { ok: false, error: 'вход в AdGuard VPN не выполнен' };
+        st.vpn = !!a.on; if (a.on && a.location) st.loc = String(a.location).toUpperCase();
+        setTimeout(() => emit('stats', stats()), 300); return { ok: true };
+      },
+      vpnLocations: () => new Promise(res => setTimeout(() => res(st.fault === 'vpnlogin'
+        ? { ok: false, error: 'вход в AdGuard VPN не выполнен', locations: [] }
+        : { ok: true, locations: demoLocs, premium_hidden: 41 }), 600)),
       weather: a => { setTimeout(() => emit('weather', weather(a)), 200); return { ok: true }; },
       setIdle: () => ({ ok: true })
     };
@@ -81,7 +94,8 @@
     settings: demo.saved,
     wallpapers: [],
     sysinfo: { host: 'mediacenter', os: 'Ubuntu Server 24.04 LTS', ip: '192.168.1.20', storage: 'ZFS mirror, 2 × 1 ТБ' },
-    config: { browserWorkspace: 2 }
+    config: { browserWorkspace: 2 },
+    vpnHelp: { serviceUser: 'slimhub-vpn', login: 'sudo slimhub-vpn-cli login', status: 'sudo slimhub-vpn-cli status', sshUser: 'tv', host: 'mediacenter' }
   };
 
   window.Slimhub = {

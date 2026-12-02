@@ -36,7 +36,7 @@ python3 -m unittest discover -s tests -v
 ```
 
 Проверяется разбор `/proc/stat`, `/proc/meminfo`, маршрутов, `zpool status` (в норме и деградирован),
-`/proc/mdstat`, ответа Docker, вывода AdGuard VPN, `.desktop`-файлов, дерева sway, чтение и запись настроек,
+`/proc/mdstat`, ответа Docker, службы slimhub-vpn (все пять состояний, неверные запросы, клиент лаунчера), `.desktop`-файлов, дерева sway, чтение и запись настроек,
 корректность `defaults.js` (если установлен Node.js).
 
 ## Как устроен интерфейс

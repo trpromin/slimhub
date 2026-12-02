@@ -87,39 +87,149 @@ sudo zpool create -o ashift=12 tank mirror /dev/disk/by-id/ata-…1 /dev/disk/by
 
 ## AdGuard VPN
 
-Используется AdGuard VPN CLI. Установка и вход — по [инструкции AdGuard](https://adguard-vpn.com/kb/adguard-vpn-for-linux/):
+Лаунчер показывает состояние AdGuard VPN и подключает или отключает его. Сам лаунчер `adguardvpn-cli`
+не запускает: это делает отдельная служба **slimhub-vpn**, которую ставит `install-vpn.sh`.
+
+### Установка
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AdguardTeam/AdGuardVPNCLI/master/scripts/release/install.sh | sh -s -- -v
-adguardvpn-cli login
-adguardvpn-cli config set-mode TUN
+sudo ./install-vpn.sh          # входит в sudo ./install.sh, если не указан --no-vpn
 ```
 
-Лаунчер вызывает команды из `config.json → vpn` и читает вывод `status` («Connected to …» — подключён).
+Скрипт можно запускать повторно: уже сделанные шаги он пропускает, файлы обновляет.
 
-**Права.** Режим TUN (VPN для всей системы) требует прав администратора, поэтому из лаунчера
-`adguardvpn-cli connect` без пароля не сработает. Вариант — разрешить только эти команды через sudo:
+1. Ставит `adguardvpn-cli` [официальным установщиком AdGuard](https://adguard-vpn.com/kb/adguard-vpn-for-linux/installation-and-setup/installation/)
+   (`/opt/adguardvpn_cli`, ссылка `/usr/local/bin/adguardvpn-cli`), если он ещё не установлен.
+2. Создаёт системного пользователя **`slimhub-vpn`** без пароля и входа в систему, каталог `/var/lib/slimhub-vpn`.
+3. Ставит обёртку `/usr/local/sbin/slimhub-vpn-cli` и правило `/etc/sudoers.d/slimhub-vpn` (проверяется `visudo -c`).
+4. Ставит и запускает службу `slimhub-vpn.service`: HTTP только на `127.0.0.1:7381` (порт: `--port`).
+
+**Скрипт не подключает VPN и не меняет сеть, DNS и файрвол.** Подключение — только по кнопке в лаунчере
+или запросом к службе, и оно меняет маршруты и DNS всего сервера.
+
+### Вход
+
+Выполняется один раз вручную в терминале (на сервере, по ssh или в терминале Cockpit):
 
 ```bash
-sudo visudo -f /etc/sudoers.d/slimhub-vpn
-```
-```
-ИМЯ_ПОЛЬЗОВАТЕЛЯ ALL=(root) NOPASSWD: /usr/local/bin/adguardvpn-cli connect, /usr/local/bin/adguardvpn-cli disconnect, /usr/local/bin/adguardvpn-cli status
+sudo slimhub-vpn-cli login      # программа покажет ссылку: откройте её в браузере и войдите в аккаунт AdGuard
+sudo slimhub-vpn-cli status     # проверка: «VPN is disconnected» или «Connected to …»
 ```
 
-и в `~/.config/slimhub/config.json`:
+Пароль вводится только на странице AdGuard, служба и лаунчер его не видят, не хранят и не пишут в журнал.
+Вход сохраняется в `/var/lib/slimhub-vpn/adguard` (доступ только root), а не в домашней папке пользователя,
+поэтому `adguardvpn-cli login` без обёртки для лаунчера не подойдёт. Эти же команды показывает диалог «?»
+рядом с VPN в лаунчере (Настройки → Система); там же кнопка «Терминал в Cockpit».
+
+Если раньше вход выполнялся обычным `adguardvpn-cli login`, повторите его через `sudo slimhub-vpn-cli login`.
+Старые данные в `~/.local/share/adguardvpn-cli` не удаляются.
+
+Через обёртку администратор может выполнить любую команду `adguardvpn-cli` с данными службы, например
+`sudo slimhub-vpn-cli list-locations 10` или `sudo slimhub-vpn-cli config set-mode tun`.
+
+### Права: почему root и как он ограничен
+
+Для туннеля `adguardvpn-cli` требует root: без прав программа отвечает
+«Insufficient rights, please try running the command with `sudo -E`». Поэтому права разделены так:
+
+| Кто | Права | Что может |
+|---|---|---|
+| Служба `slimhub-vpn` (HTTP API) | Обычный системный пользователь | Принимать запросы на 127.0.0.1 и вызывать обёртку через `sudo -n` |
+| `sudo` (`/etc/sudoers.d/slimhub-vpn`) | Только `slimhub-vpn-cli status`, `disconnect`, `list-locations`, `connect`, `connect -l *` | Ничего другого: ни shell, ни сам `adguardvpn-cli`, ни `login` |
+| Обёртка `slimhub-vpn-cli` (root) | Для службы — ровно четыре действия без лишних аргументов, место проверяется по шаблону | Запускает `adguardvpn-cli` списком аргументов, `HOME=/var/lib/slimhub-vpn/adguard` |
+| `adguardvpn-cli` и туннель | root | Маршруты, DNS, устройство tun |
+
+Записи `sudo` от службы (опрос каждые 10 с) не попадают в `auth.log` (`!syslog, !pam_session` только для этих команд).
+
+### API службы
+
+Только `127.0.0.1`. Запросы с заголовком `Origin` (из браузера) и с чужим `Host` отклоняются (403),
+поэтому страницы в киосках и браузере управлять VPN не могут.
+
+**GET /api/vpn** — состояние прямо сейчас (каждый запрос вызывает `adguardvpn-cli status`, без кэша):
+
+```bash
+curl -s http://127.0.0.1:7381/api/vpn
+```
+```json
+{"state": "connected", "installed": true, "logged_in": true, "connected": true,
+ "location": "FRANKFURT", "mode": "TUN", "error": null}
+```
+
+| `state` | Когда |
+|---|---|
+| `not_installed` | `adguardvpn-cli` не установлен |
+| `not_logged_in` | «You are not logged in» или «Your session has expired» |
+| `connected` | «Connected to <место> in <режим> mode» |
+| `disconnected` | «VPN is disconnected» |
+| `error` | Другой ответ, нет ответа за 8 с, нет прав sudo. Текст — в `error` |
+
+**POST /api/vpn** — подключить или отключить:
+
+```bash
+curl -s -X POST -H 'Content-Type: application/json' -d '{"action":"connect"}' http://127.0.0.1:7381/api/vpn
+curl -s -X POST -H 'Content-Type: application/json' -d '{"action":"connect","location":"Frankfurt"}' http://127.0.0.1:7381/api/vpn
+curl -s -X POST -H 'Content-Type: application/json' -d '{"action":"disconnect"}' http://127.0.0.1:7381/api/vpn
+```
+
+Ответ: `{"ok": true|false, "action", "error", "vpn": {…состояние после действия…}}`.
+
+| Код | Когда |
+|---|---|
+| 200 | Выполнено (для `disconnect` и когда VPN уже был отключён) |
+| 400 | Любое действие, кроме `connect`/`disconnect`; лишние поля; `location` не латиницей, длиннее 64 символов или у `disconnect`; не JSON |
+| 409 | Вход не выполнен |
+| 503 | `adguardvpn-cli` не установлен |
+| 504 | Нет ответа за 10 с (подключение может завершиться в фоне — проверьте GET) |
+| 502 | Другая ошибка `adguardvpn-cli` |
+
+`location` — город, страна или ISO-код (как в `adguardvpn-cli connect -l`). Без `location` подключается
+к последнему месту.
+
+**GET /api/vpn/locations** — доступные места с пингом (`adguardvpn-cli list-locations` в момент запроса,
+порядок программы — по пингу). Места, помеченные программой `PREMIUM` (недоступны на бесплатном тарифе),
+в список не попадают, их число — в `premium_hidden`:
 
 ```json
-{ "vpn": {
-    "status": "sudo -n adguardvpn-cli status",
-    "connect": "sudo -n adguardvpn-cli connect",
-    "disconnect": "sudo -n adguardvpn-cli disconnect" } }
+{"ok": true, "premium_hidden": 41, "error": null, "locations": [
+  {"iso": "DE", "country": "Germany", "city": "Frankfurt", "ping": 24, "connect": "Frankfurt"},
+  {"iso": "NL", "country": "Netherlands", "city": "Amsterdam", "ping": 31, "connect": "Amsterdam"}]}
 ```
 
-Путь к `adguardvpn-cli` проверьте командой `which adguardvpn-cli`.
+`connect` — значение для `POST {"action":"connect","location": …}`. Если название страны длиннее колонки таблицы
+и город нельзя выделить однозначно, там ISO-код. Коды ответа как у POST (409 — нет входа, 504 — нет ответа за 10 с).
 
-**Локальная сеть мимо VPN.** Чтобы телефоны в домашней сети видели Samba, Immich и Jellyfin, локальные
-адреса (192.168.x.x) и сети Docker должны идти мимо VPN — настраивается исключениями AdGuard VPN CLI.
+### В лаунчере
+
+- Строка состояния: «VPN ● подключён / выключен / нет входа / не установлен / ошибка».
+- Строка «Интернет» на вкладке «Система»: «доступен · через VPN», когда VPN подключён.
+- Настройки → Система → AdGuard VPN: переключатель, кнопка «?» и строка **«Страна подключения»**. Кнопка
+  открывает диалог «Страна VPN»: список доступных серверов из `list-locations` с пингом на каждой кнопке
+  (зелёный до 60 мс, оранжевый до 150 мс, красный дальше), отсортированный по пингу, и вариант «Как в прошлый раз».
+  Выбор сохраняется в настройках; если VPN включён, он сразу переподключается к выбранному месту.
+  Страны показываются по-русски по ISO-коду, города — как у AdGuard.
+- Строка состояния главного экрана при подключении показывает страну.
+- Без входа переключатель и выбор страны открывают диалог «?».
+- Состояние приходит в событии `stats` (поле `vpn`), опрос службы раз в 10 с.
+
+### Остановка и удаление
+
+`sudo systemctl stop slimhub-vpn` останавливает только API: туннель продолжает работать (`KillMode=process`).
+Отключить VPN — переключателем или `sudo slimhub-vpn-cli disconnect`. Удаление вручную:
+
+```bash
+sudo slimhub-vpn-cli disconnect
+sudo systemctl disable --now slimhub-vpn
+sudo rm /etc/systemd/system/slimhub-vpn.service /etc/sudoers.d/slimhub-vpn /usr/local/sbin/slimhub-vpn-cli
+sudo rm -r /usr/local/lib/slimhub-vpn /var/lib/slimhub-vpn
+sudo userdel slimhub-vpn
+curl -fsSL https://raw.githubusercontent.com/AdguardTeam/AdGuardVPNCLI/master/scripts/release/install.sh | sudo sh -s -- -u   # удалить adguardvpn-cli
+```
+
+### Локальная сеть мимо VPN
+
+Чтобы телефоны в домашней сети видели Samba, Immich и Jellyfin, локальные адреса (192.168.x.x) и сети Docker
+должны идти мимо VPN — настраивается исключениями AdGuard VPN CLI (`sudo slimhub-vpn-cli site-exclusions --help`).
 Удалённый доступ к серверу из интернета через VPN-провайдера не работает; для этого нужен отдельный
 Tailscale или WireGuard.
 

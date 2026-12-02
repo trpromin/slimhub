@@ -16,7 +16,8 @@ flowchart LR
   py -->|swayidle| dpms[Выключение экрана]
   py --> sys["/proc, /sys, zpool, mdstat"]
   py --> docker[(Сокет Docker)]
-  py --> vpn[adguardvpn-cli]
+  py -->|HTTP 127.0.0.1:7381| vpnd["slimhub-vpn (пользователь slimhub-vpn)"]
+  vpnd -->|sudo, 3 действия| vpn["slimhub-vpn-cli → adguardvpn-cli (root)"]
   py --> meteo[Open-Meteo]
   py --> power[systemctl reboot / poweroff]
 ```
@@ -78,7 +79,8 @@ Python выполняет команду в пуле потоков и отве�
 | `open` | `{tile}` | Открыть ярлык (см. выше) |
 | `listApps` | — | Программы из `.desktop`-файлов: `{apps: [{name, sub, icon, target}]}` |
 | `power` | `{action: relaunch \| reboot \| poweroff}` | Питание |
-| `vpn` | `{on: bool}` | Подключить или отключить VPN |
+| `vpn` | `{on: bool, location?}` | Подключить или отключить VPN через службу slimhub-vpn |
+| `vpnLocations` | — | Доступные места AdGuard VPN с пингом: `{ok, locations:[{iso,country,city,ping,connect}], premium_hidden}` |
 | `weather` | `{city, units}` | Запросить погоду, результат придёт событием `weather` |
 | `setIdle` | `{screenOff: секунды}` | Перезапустить swayidle с новым таймаутом (0 — выключить) |
 
@@ -88,7 +90,7 @@ Python выполняет команду в пуле потоков и отве�
 
 | Событие | Период | Данные |
 |---|---|---|
-| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{installed,connected}}` |
+| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{state,installed,logged_in,connected,location,error}}` |
 | `containers` | 5 с | `{ok, list:[{name, app, state: up\|restart\|down, uptime}]}` или `{ok:false, error}` |
 | `weather` | 30 мин и по запросу | `{ok, temp, code, text, icon, city}` или `{ok:false, error}` |
 
@@ -100,12 +102,14 @@ Python выполняет команду в пуле потоков и отве�
 ```
 slimhub/
 ├── install.sh, uninstall.sh      установка и удаление
+├── install-vpn.sh                AdGuard VPN: adguardvpn-cli, пользователь и служба slimhub-vpn
 ├── system/
 │   ├── slimhub.service           служба systemd --user
 │   ├── sway.conf                 конфигурация sway → /etc/slimhub/sway.conf
 │   ├── polkit.rules.in           шаблон правила polkit для перезагрузки и выключения
 │   ├── chromium-policy.json      политика Chromium/Chrome для киосков
-│   └── jellyfin/                 docker-compose Jellyfin Server и override с /dev/dri → /opt/jellyfin
+│   ├── jellyfin/                 docker-compose Jellyfin Server и override с /dev/dri → /opt/jellyfin
+│   └── vpn/                      обёртка slimhub-vpn-cli, правило sudo, unit slimhub-vpn.service
 ├── slimhub/                      пакет Python → /opt/slimhub/slimhub
 │   ├── app.py                    окно GTK4 + WebKitGTK, схема slimhub://, мост, сбор данных
 │   ├── webapp.py                 встроенное окно-киоск WebKit (если нет Chromium)
@@ -113,7 +117,8 @@ slimhub/
 │   ├── stats.py                  CPU, температура, память, диск, сеть, интернет
 │   ├── storage.py                ZFS и mdadm
 │   ├── docker.py                 контейнеры через сокет Docker
-│   ├── vpn.py                    AdGuard VPN CLI
+│   ├── vpn.py                    клиент службы slimhub-vpn (HTTP 127.0.0.1)
+│   ├── vpnd.py                   служба slimhub-vpn: GET/POST /api/vpn → /usr/local/lib/slimhub-vpn
 │   ├── weather.py                Open-Meteo
 │   ├── apps.py                   установленные программы (.desktop)
 │   ├── config.py                 пути, config.json, settings.json, обои

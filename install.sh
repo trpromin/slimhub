@@ -43,7 +43,7 @@ usage() {
   --no-polkit         не разрешать перезагрузку и выключение без пароля
   --no-apt            не устанавливать пакеты (только файлы Slimhub)
   --no-cockpit        не устанавливать Cockpit (веб-панель сервера, порт 9090)
-  --no-vpn            не устанавливать AdGuard VPN CLI
+  --no-vpn            не устанавливать AdGuard VPN (adguardvpn-cli и служба slimhub-vpn, см. install-vpn.sh)
   --no-jellyfin       не устанавливать клиент Jellyfin Desktop (Flatpak)
   --no-jellyfin-server  не разворачивать Jellyfin Server в Docker (порт 8096)
   --media-dir ПУТЬ    медиатека для Jellyfin Server, подключается только для чтения (по умолчанию /srv/media)
@@ -151,10 +151,10 @@ if [ "$APT" -eq 1 ]; then
     flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo       && flatpak install --system -y flathub org.jellyfin.JellyfinDesktop       || warn "Jellyfin Desktop не установлен: sudo flatpak install flathub org.jellyfin.JellyfinDesktop"
   fi
 
-  if [ "$VPN" -eq 1 ] && ! command -v adguardvpn-cli >/dev/null 2>&1; then
-    say "AdGuard VPN CLI"
-    curl -fsSL https://raw.githubusercontent.com/AdguardTeam/AdGuardVPNCLI/master/scripts/release/install.sh       | sh -s -- -v || warn "AdGuard VPN CLI не установлен (см. docs/05-integrations.md)"
-    warn "AdGuard VPN: вход вручную — adguardvpn-cli login; затем adguardvpn-cli config set-mode TUN"
+  # AdGuard VPN: adguardvpn-cli и служба состояния slimhub-vpn (127.0.0.1:7381). VPN не подключается.
+  if [ "$VPN" -eq 1 ]; then
+    say "AdGuard VPN (install-vpn.sh)"
+    "$REPO/install-vpn.sh" || warn "AdGuard VPN не настроен: sudo ./install-vpn.sh (см. docs/05-integrations.md)"
   fi
 
   # Runtipi: официальный установщик создаёт ./runtipi. Нужны свободные порты 80 и 443.

@@ -67,9 +67,12 @@ DEFAULT_CONFIG: dict = {
         "mount": "",
     },
     "vpn": {
-        "status": "adguardvpn-cli status",
-        "connect": "adguardvpn-cli connect",
-        "disconnect": "adguardvpn-cli disconnect",
+        # Служба slimhub-vpn (install-vpn.sh): состояние и подключение AdGuard VPN.
+        "api": "http://127.0.0.1:7381",
+        # Для диалога «?»: пользователь службы и команды входа в терминале.
+        "service_user": "slimhub-vpn",
+        "login_command": "sudo slimhub-vpn-cli login",
+        "status_command": "sudo slimhub-vpn-cli status",
     },
     "docker": {
         "socket": "/var/run/docker.sock",
