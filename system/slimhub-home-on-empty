@@ -1,0 +1,44 @@
+#!/usr/bin/python3
+"""Slimhub: при закрытии последнего окна на рабочем столе вернуться на стол 1 (лаунчер)."""
+import json
+import subprocess
+
+
+def msg(*args):
+    return json.loads(subprocess.check_output(["swaymsg", "-t", *args], text=True))
+
+
+def windows(node):
+    kids = node.get("nodes", []) + node.get("floating_nodes", [])
+    if not kids:
+        return 1 if node.get("type") in ("con", "floating_con") else 0
+    return sum(windows(k) for k in kids)
+
+
+def find_ws(node, name):
+    if node.get("type") == "workspace" and node.get("name") == name:
+        return node
+    for k in node.get("nodes", []) + node.get("floating_nodes", []):
+        r = find_ws(k, name)
+        if r:
+            return r
+    return None
+
+
+def check():
+    cur = next((w for w in msg("get_workspaces") if w["focused"]), None)
+    if not cur or cur.get("num") == 1:
+        return
+    ws = find_ws(msg("get_tree"), cur["name"])
+    if ws is not None and windows(ws) == 0:
+        subprocess.run(["swaymsg", "workspace", "number", "1"], check=False)
+
+
+proc = subprocess.Popen(["swaymsg", "-t", "subscribe", "-m", '["window"]'],
+                        stdout=subprocess.PIPE, text=True)
+for line in proc.stdout:
+    try:
+        if json.loads(line).get("change") == "close":
+            check()
+    except Exception:
+        pass

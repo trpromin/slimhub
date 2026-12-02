@@ -22,6 +22,24 @@
 `systemctl --user status slimhub`. Если служба не найдена — `systemctl --user daemon-reload`.
 Если «cannot open display» — в конфигурации sway нет строк `import-environment` (см. [Настройка](04-configuration.md#полностью-своя-конфигурация)).
 
+**Лаунчер падает: «bwrap: setting up uid map: Permission denied».**
+WebKitGTK запускает bubblewrap, а в Ubuntu 24.04 `kernel.apparmor_restrict_unprivileged_userns=1` запрещает ему user namespace.
+`install.sh` ставит профиль `/etc/apparmor.d/slimhub-bwrap` (файл `system/apparmor-bwrap`). Вручную:
+`sudo install -m644 system/apparmor-bwrap /etc/apparmor.d/slimhub-bwrap && sudo apparmor_parser -r /etc/apparmor.d/slimhub-bwrap`.
+
+**Лаунчер падает: «Error 71 (Protocol error) dispatching to Wayland display» (виртуальная машина).**
+GTK4 не может работать с GL в ВМ. Включите 3D-ускорение в гипервизоре (VMware: «Accelerate 3D graphics») и/или
+переустановите с `--software-render` (создаёт `/etc/systemd/user/slimhub.service.d/software-render.conf`).
+Если sway не запускается вовсе («Failed to create renderer», `EGL_NOT_INITIALIZED`), добавьте в блок Slimhub в `~/.profile`
+перед `exec sway`: `export WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1`.
+
+**Лаунчер падает: «Unknown option: -P».**
+Нужен Python 3.11+ (Ubuntu 24.04). На Ubuntu 22.04 (Python 3.10) сначала обновите систему: `sudo do-release-upgrade`.
+
+**После закрытия браузера чёрный экран.**
+Sway остаётся на пустом столе. Служебная программа `slimhub-home-on-empty` (запускается из `sway.conf`) при закрытии
+последнего окна на столе возвращает на стол 1. Проверка: `pgrep -af slimhub-home-on-empty`; вручную — кнопка Home.
+
 **Лаунчер не на весь экран или не на первом столе.**
 Правило `assign [app_id="^io\.github\.trpromin\.slimhub$"]` должно быть в конфигурации sway.
 Проверка: `swaymsg -t get_tree | grep app_id`.

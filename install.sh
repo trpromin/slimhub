@@ -20,6 +20,7 @@ DOCKER_GROUP=1
 FIREFOX=1
 POLKIT=1
 APT=1
+SOFTWARE_RENDER=0
 
 usage() {
   cat <<EOF
@@ -32,6 +33,7 @@ usage() {
   --no-firefox        не устанавливать Firefox
   --no-polkit         не разрешать перезагрузку и выключение без пароля
   --no-apt            не устанавливать пакеты (только файлы Slimhub)
+  --software-render   программная отрисовка лаунчера (для виртуальных машин без GL)
   -h, --help          эта справка
 EOF
 }
@@ -45,6 +47,7 @@ while [ $# -gt 0 ]; do
     --no-firefox) FIREFOX=0 ;;
     --no-polkit) POLKIT=0 ;;
     --no-apt) APT=0 ;;
+    --software-render) SOFTWARE_RENDER=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage; exit 2 ;;
   esac
@@ -68,6 +71,17 @@ if [ -r /etc/os-release ]; then
   if [ "${ID:-}" != "ubuntu" ]; then warn "проверено на Ubuntu 24.04, у вас ${PRETTY_NAME:-неизвестная система}"; fi
 fi
 
+# Лаунчер запускается как «python3 -P» (флаг появился в Python 3.11; в Ubuntu 22.04 — 3.10).
+if command -v /usr/bin/python3 >/dev/null 2>&1 &&    ! /usr/bin/python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+  die "нужен Python 3.11 или новее (Ubuntu 24.04). Обновите систему: sudo do-release-upgrade"
+fi
+
+# В виртуальной машине GTK4 часто не работает с GL — подсказываем про --software-render.
+VIRT="$(systemd-detect-virt 2>/dev/null || true)"
+if [ -n "$VIRT" ] && [ "$VIRT" != "none" ] && [ "$SOFTWARE_RENDER" -eq 0 ]; then
+  warn "обнаружена виртуальная машина ($VIRT). Если лаунчер падает с «Protocol error», установите с --software-render"
+fi
+
 # ---------- пакеты ----------
 if [ "$APT" -eq 1 ]; then
   say "Устанавливаю пакеты"
@@ -76,7 +90,7 @@ if [ "$APT" -eq 1 ]; then
   PKGS=(python3 python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
         sway swayidle foot wl-clipboard xdg-desktop-portal-wlr
         pipewire pipewire-pulse wireplumber
-        dbus-user-session polkitd)
+        dbus-user-session polkitd apparmor)
   apt-get install -y --no-install-recommends "${PKGS[@]}"
   if [ "$FIREFOX" -eq 1 ] && ! command -v firefox >/dev/null 2>&1; then
     say "Устанавливаю Firefox (snap)"
@@ -109,10 +123,29 @@ export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -P -m slimhub.webapp "\$@"
 EOF
 chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp"
+install -Dm755 "$REPO/system/slimhub-home-on-empty" "$BIN/slimhub-home-on-empty"
 
 say "Устанавливаю службу и конфигурацию sway"
 install -Dm644 "$REPO/system/slimhub.service" /etc/systemd/user/slimhub.service
 install -Dm644 "$REPO/system/sway.conf" "$ETC/sway.conf"
+
+# Программная отрисовка (виртуальные машины)
+if [ "$SOFTWARE_RENDER" -eq 1 ]; then
+  say "Включаю программную отрисовку лаунчера (GSK_RENDERER=cairo)"
+  install -Dm644 "$REPO/system/software-render.conf" /etc/systemd/user/slimhub.service.d/software-render.conf
+else
+  rm -f /etc/systemd/user/slimhub.service.d/software-render.conf
+  rmdir /etc/systemd/user/slimhub.service.d 2>/dev/null || true
+fi
+
+# AppArmor: WebKitGTK запускает bubblewrap, которому в Ubuntu 24.04 нужен профиль с разрешением userns.
+if [ -d /etc/apparmor.d ] && command -v apparmor_parser >/dev/null 2>&1; then
+  if ! grep -qs 'userns' /etc/apparmor.d/bwrap* 2>/dev/null; then
+    say "Устанавливаю профиль AppArmor для bwrap"
+    install -Dm644 "$REPO/system/apparmor-bwrap" /etc/apparmor.d/slimhub-bwrap
+    apparmor_parser -r /etc/apparmor.d/slimhub-bwrap || warn "не удалось загрузить профиль AppArmor bwrap"
+  fi
+fi
 
 # ---------- sway для пользователя ----------
 if [ "$SWAY_CONFIG" -eq 1 ]; then
