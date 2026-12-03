@@ -1,0 +1,52 @@
+#!/bin/bash
+# slimhub-health — короткий снимок состояния системы в журнал (тег slimhub-health).
+# Запускается таймером slimhub-health.timer каждые 30 секунд (root, низкий приоритет).
+#
+# Зачем: когда сервер «зависает», обычные журналы молчат, потому что нечего писать. Эти строки показывают
+# перед зависанием: нагрузку, давление на процессор и диск (PSI), «украденное» гипервизором время (steal),
+# свободную память и место. Если что-то выше нормы, дополнительно пишутся самые тяжёлые процессы.
+#
+#   journalctl -t slimhub-health --since "-1h"        # всё за час
+#   journalctl -t slimhub-health -p warning           # только моменты перегрузки
+set -u
+export LC_ALL=C
+
+read -r L1 L5 L15 _ < /proc/loadavg
+NCPU="$(nproc)"
+
+# Доли процессора за 1 секунду: занят, ждёт диск (iowait), украден гипервизором (steal).
+read -r _ u1 n1 s1 i1 w1 q1 sq1 st1 _ < /proc/stat
+sleep 1
+read -r _ u2 n2 s2 i2 w2 q2 sq2 st2 _ < /proc/stat
+TOT=$(( (u2+n2+s2+i2+w2+q2+sq2+st2) - (u1+n1+s1+i1+w1+q1+sq1+st1) ))
+[ "$TOT" -gt 0 ] || TOT=1
+BUSY=$(( 100 * ( (u2+n2+s2+q2+sq2) - (u1+n1+s1+q1+sq1) ) / TOT ))
+IOW=$(( 100 * (w2-w1) / TOT ))
+STEAL=$(( 100 * (st2-st1) / TOT ))
+
+# Давление (PSI), avg10: доля времени, когда задачи ждали процессор/диск/память.
+psi() { awk -v k="$2" '$1==k{split($2,a,"="); print a[2]}' "/proc/pressure/$1" 2>/dev/null; }
+PC="$(psi cpu some)"; PI="$(psi io some)"; PM="$(psi memory some)"
+PC="${PC:--}"; PI="${PI:--}"; PM="${PM:--}"
+
+MEM="$(awk '/MemAvailable/{printf "%d", $2/1024}' /proc/meminfo)"
+DISK="$(df -h --output=avail,pcent / | tail -1 | tr -s ' ' | sed 's/^ //')"
+DSTATE="$(ps -eo stat --no-headers | grep -c '^D')"
+
+MSG="load=$L1/$L5/$L15 cpu=${BUSY}% iowait=${IOW}% steal=${STEAL}% psi_cpu=$PC psi_io=$PI psi_mem=$PM d_state=$DSTATE mem_avail=${MEM}MB disk_free=${DISK// //}"
+
+# Порог перегрузки: нагрузка больше удвоенного числа ядер, давление >30%, steal >10%, много процессов в D-состоянии.
+HIGH=0
+awk -v l="$L1" -v n="$NCPU" 'BEGIN{exit !(l > 2*n)}' && HIGH=1
+for v in "$PC" "$PI" "$PM"; do [ "$v" != "-" ] && awk -v v="$v" 'BEGIN{exit !(v > 30)}' && HIGH=1; done
+[ "$STEAL" -gt 10 ] && HIGH=1
+[ "$DSTATE" -gt 5 ] && HIGH=1
+
+if [ "$HIGH" -eq 1 ]; then
+  logger -t slimhub-health -p daemon.warning "ПЕРЕГРУЗКА $MSG"
+  # Самые тяжёлые процессы: помогают понять, кто виноват (pcpu — среднее за время жизни процесса).
+  ps -eo pcpu,pmem,stat,pid,comm --sort=-pcpu --no-headers | head -5 | \
+    while read -r line; do logger -t slimhub-health -p daemon.warning "  топ: $line"; done
+else
+  logger -t slimhub-health -p daemon.info "$MSG"
+fi

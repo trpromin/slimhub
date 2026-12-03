@@ -127,6 +127,7 @@
 
     // ---------- жизненный цикл ----------
     componentDidMount() {
+      window.__slimhubApp = this;  // для window.slimhubDebug()
       this.timer = setInterval(() => {
         this.idle += 1;
         const s = this.state;
@@ -983,4 +984,32 @@ ${s.toasts.length > 0 ? html`
   }, true);
   fit();
   render(html`<${App}/>`, stage);
+
+  // Отладка: снимок состояния интерфейса для журнала. Вызывается действием D-Bus (команда — в docs/08-troubleshooting.md),
+  // результат — journalctl --user -u slimhub -n 5 | grep DEBUG
+  window.slimhubDebug = function () {
+    const a = window.__slimhubApp, st = (a && a.state) || {};
+    const state = {};
+    ['dimmed', 'preview', 'dimAfter', 'dimLevel', 'clockOnDim', 'settings', 'setClosing', 'openId', 'powerOpen', 'confirm',
+      'ctOpen', 'ctClosing', 'vpnHelp', 'vpnPick', 'addMode', 'bg', 'bgDim', 'theme'].forEach(k => { state[k] = st[k]; });
+    const desc = el => {
+      if (!el || !el.tagName) return null;
+      const cs = getComputedStyle(el);
+      return { tag: el.tagName.toLowerCase(), opacity: cs.opacity, bg: cs.backgroundColor, filter: cs.filter, visibility: cs.visibility,
+        style: (el.getAttribute('style') || '').slice(0, 140) };
+    };
+    const dimEl = [...stage.querySelectorAll('div')].find(d => /rgba\(3,\s*5,\s*8/.test(d.getAttribute('style') || ''));
+    let anims = [];
+    try {
+      anims = document.getAnimations().map(an => ({ kind: an.constructor.name, name: an.animationName || an.transitionProperty || '',
+        state: an.playState, t: an.currentTime, target: an.effect && an.effect.target ? (an.effect.target.getAttribute('style') || an.effect.target.className || '').slice(0, 70) : null }));
+    } catch (e) { anims = [String(e)]; }
+    return JSON.stringify({
+      visibility: document.visibilityState, hasFocus: document.hasFocus(), idle: a ? a.idle : null,
+      viewport: [window.innerWidth, window.innerHeight], stageTransform: stage.style.transform,
+      body: desc(document.body), stage: desc(stage), dimOverlay: desc(dimEl), state,
+      center: document.elementsFromPoint(window.innerWidth / 2, window.innerHeight / 2).slice(0, 6).map(desc),
+      animCount: anims.length, anims: anims.slice(0, 12)
+    });
+  };
 })();

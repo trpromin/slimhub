@@ -20,7 +20,7 @@ Slimhub — лёгкий ТВ-лаунчер для домашнего меди�
 ```bash
 git clone https://github.com/trpromin/slimhub.git
 cd slimhub
-sudo ./install.sh --autologin
+sudo ./install.sh
 sudo reboot
 ```
 

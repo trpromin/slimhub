@@ -101,7 +101,7 @@ sudo ./install-vpn.sh          # входит в sudo ./install.sh, если н�
 1. Ставит `adguardvpn-cli` [официальным установщиком AdGuard](https://adguard-vpn.com/kb/adguard-vpn-for-linux/installation-and-setup/installation/)
    (`/opt/adguardvpn_cli`, ссылка `/usr/local/bin/adguardvpn-cli`), если он ещё не установлен.
 2. Создаёт системного пользователя **`slimhub-vpn`** без пароля и входа в систему, каталог `/var/lib/slimhub-vpn`.
-3. Ставит обёртку `/usr/local/sbin/slimhub-vpn-cli` и правило `/etc/sudoers.d/slimhub-vpn` (проверяется `visudo -c`).
+3. Ставит обёртку `/usr/local/sbin/slimhub-vpn-cli` и правило `/etc/sudoers.d/slimhub-vpn` (проверяется `visudo -c`). В Ubuntu 26.04 `sudo` — это sudo-rs, который не знает опций `!syslog` и `!pam_session`: тогда скрипт ставит то же правило без строки `Defaults`, а записи опроса (каждые 10 с) попадают в `auth.log`.
 4. Ставит и запускает службу `slimhub-vpn.service`: HTTP только на `127.0.0.1:7381` (порт: `--port`).
 
 **Скрипт не подключает VPN и не меняет сеть, DNS и файрвол.** Подключение — только по кнопке в лаунчере

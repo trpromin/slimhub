@@ -23,12 +23,12 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
 
 ## Quick start
 
-On Ubuntu Server 24.04 LTS:
+On Ubuntu Server 24.04 or 26.04 LTS (autologin on tty1 is enabled by default, `--no-autologin` disables it):
 
 ```bash
 git clone https://github.com/trpromin/slimhub.git
 cd slimhub
-sudo ./install.sh --autologin
+sudo ./install.sh
 sudo reboot
 ```
 

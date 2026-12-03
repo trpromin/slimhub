@@ -1,0 +1,14 @@
+[Unit]
+Description=Slimhub: снимок состояния системы в журнал (нагрузка, PSI, steal)
+Documentation=https://github.com/trpromin/slimhub/blob/main/docs/08-troubleshooting.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/slimhub-health
+# Диагностика не должна мешать работе: самый низкий приоритет процессора и диска.
+Nice=19
+IOSchedulingClass=idle
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

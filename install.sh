@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Slimhub — установка на Ubuntu 24.04 LTS прямо из клона репозитория.
+# Slimhub — установка на Ubuntu 24.04 и 26.04 LTS прямо из клона репозитория.
 #
 #   git clone https://github.com/trpromin/slimhub.git
 #   cd slimhub
-#   sudo ./install.sh --autologin
+#   sudo ./install.sh
 #
+# Автовход на tty1 и запуск sway включены по умолчанию (отключить: --no-autologin).
 # Повторный запуск обновляет установку (git pull && sudo ./install.sh).
 set -euo pipefail
 
@@ -14,7 +15,7 @@ BIN=/usr/local/bin
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 USER_NAME="${SUDO_USER:-}"
-AUTOLOGIN=0
+AUTOLOGIN=1
 SWAY_CONFIG=1
 DOCKER_GROUP=1
 FIREFOX=1
@@ -22,6 +23,8 @@ CHROMIUM=1
 POLKIT=1
 APT=1
 SOFTWARE_RENDER=0
+SOFTWARE_CURSOR=auto
+HEALTH_LOG=1
 COCKPIT=1
 VPN=1
 JELLYFIN=1
@@ -34,7 +37,8 @@ usage() {
 Использование: sudo ./install.sh [параметры]
 
   --user ИМЯ          пользователь, под которым работает экран ТВ (по умолчанию тот, кто вызвал sudo)
-  --autologin         автовход на tty1 и запуск sway при входе
+  --no-autologin      не настраивать автовход на tty1 и запуск sway (по умолчанию автовход включён)
+  --autologin         то же, что по умолчанию (оставлено для совместимости)
   --no-sway-config    не трогать ~/.config/sway/config
   --no-docker-group   не добавлять пользователя в группу docker (список контейнеров будет недоступен)
   --no-firefox        не устанавливать Firefox
@@ -47,7 +51,10 @@ usage() {
   --no-jellyfin-server  не разворачивать Jellyfin Server в Docker (порт 8096)
   --no-runtipi        не устанавливать Runtipi (магазин приложений, порты 80/443)
   --no-immich         не разворачивать Immich в Docker (порт 2283, нужно ~6 ГБ места)
-  --software-render   программная отрисовка лаунчера (для виртуальных машин без GL)
+  --software-render   программная отрисовка лаунчера, GTK и WebKit без GPU (для виртуальных машин)
+  --software-cursor   программный курсор мыши, если курсор не виден (в виртуальных машинах включается сам)
+  --no-software-cursor  не включать программный курсор даже в виртуальной машине
+  --no-health-log     не ставить журналирование состояния системы (slimhub-health.timer, постоянный журнал)
   -h, --help          эта справка
 EOF
 }
@@ -56,6 +63,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --user) USER_NAME="${2:-}"; shift ;;
     --autologin) AUTOLOGIN=1 ;;
+    --no-autologin) AUTOLOGIN=0 ;;
     --no-sway-config) SWAY_CONFIG=0 ;;
     --no-docker-group) DOCKER_GROUP=0 ;;
     --no-firefox) FIREFOX=0 ;;
@@ -63,6 +71,9 @@ while [ $# -gt 0 ]; do
     --no-polkit) POLKIT=0 ;;
     --no-apt) APT=0 ;;
     --software-render) SOFTWARE_RENDER=1 ;;
+    --software-cursor) SOFTWARE_CURSOR=1 ;;
+    --no-software-cursor) SOFTWARE_CURSOR=0 ;;
+    --no-health-log) HEALTH_LOG=0 ;;
     --no-cockpit) COCKPIT=0 ;;
     --no-vpn) VPN=0 ;;
     --no-jellyfin) JELLYFIN=0 ;;
@@ -90,18 +101,23 @@ USER_GROUP="$(id -gn "$USER_NAME")"
 
 if [ -r /etc/os-release ]; then
   . /etc/os-release
-  if [ "${ID:-}" != "ubuntu" ]; then warn "проверено на Ubuntu 24.04, у вас ${PRETTY_NAME:-неизвестная система}"; fi
+  if [ "${ID:-}" != "ubuntu" ]; then warn "проверено на Ubuntu 24.04 и 26.04, у вас ${PRETTY_NAME:-неизвестная система}"; fi
 fi
 
 # Лаунчер запускается как «python3 -P» (флаг появился в Python 3.11; в Ubuntu 22.04 — 3.10).
 if command -v /usr/bin/python3 >/dev/null 2>&1 &&    ! /usr/bin/python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
-  die "нужен Python 3.11 или новее (Ubuntu 24.04). Обновите систему: sudo do-release-upgrade"
+  die "нужен Python 3.11 или новее (Ubuntu 24.04 и новее). Обновите систему: sudo do-release-upgrade"
 fi
 
 # В виртуальной машине GTK4 часто не работает с GL — подсказываем про --software-render.
 VIRT="$(systemd-detect-virt 2>/dev/null || true)"
 if [ -n "$VIRT" ] && [ "$VIRT" != "none" ] && [ "$SOFTWARE_RENDER" -eq 0 ]; then
-  warn "обнаружена виртуальная машина ($VIRT). Если лаунчер падает с «Protocol error», установите с --software-render"
+  warn "обнаружена виртуальная машина ($VIRT). Рекомендуется --software-render: без него лаунчер может падать с «Protocol error» или темнеть после зависаний виртуального GPU"
+fi
+# Аппаратный курсор в виртуальных машинах (VirtualBox, VMware) часто невидим: по умолчанию в ВМ
+# включаем программный курсор (WLR_NO_HARDWARE_CURSORS=1). Явно: --software-cursor / --no-software-cursor.
+if [ "$SOFTWARE_CURSOR" = "auto" ]; then
+  if [ -n "$VIRT" ] && [ "$VIRT" != "none" ]; then SOFTWARE_CURSOR=1; else SOFTWARE_CURSOR=0; fi
 fi
 
 # ---------- пакеты ----------
@@ -249,9 +265,41 @@ say "Устанавливаю службу и конфигурацию sway"
 install -Dm644 "$REPO/system/slimhub.service" /etc/systemd/user/slimhub.service
 install -Dm644 "$REPO/system/sway.conf" "$ETC/sway.conf"
 
+# Переменные окружения для sway: читаются блоком в ~/.profile перед запуском sway.
+{
+  echo "# Slimhub: переменные окружения sway (создаётся install.sh, перезаписывается при обновлении)."
+  echo "# Свои значения — в ~/.profile ПЕРЕД блоком slimhub или здесь после переустановки с нужными параметрами."
+  if [ "$SOFTWARE_CURSOR" -eq 1 ]; then
+    echo "# Программный курсор: аппаратный в виртуальных машинах часто не виден (install.sh --no-software-cursor отключает)."
+    echo "export WLR_NO_HARDWARE_CURSORS=1"
+  fi
+} > "$ETC/sway.env"
+chmod 644 "$ETC/sway.env"
+
+# Журналирование: постоянный журнал systemd и снимок состояния системы каждые 30 с (journalctl -t slimhub-health).
+if [ "$HEALTH_LOG" -eq 1 ]; then
+  say "Журналирование: постоянный журнал и slimhub-health.timer"
+  install -Dm644 "$REPO/system/journald-slimhub.conf" /etc/systemd/journald.conf.d/slimhub.conf
+  install -Dm755 "$REPO/system/slimhub-health" /usr/local/sbin/slimhub-health
+  install -Dm644 "$REPO/system/slimhub-health.service" /etc/systemd/system/slimhub-health.service
+  install -Dm644 "$REPO/system/slimhub-health.timer" /etc/systemd/system/slimhub-health.timer
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl restart systemd-journald 2>/dev/null || warn "не удалось перезапустить journald"
+    systemctl enable --now slimhub-health.timer >/dev/null 2>&1 || warn "не удалось включить slimhub-health.timer"
+  fi
+else
+  # Повторная установка с --no-health-log убирает ранее поставленное.
+  if [ -f /etc/systemd/system/slimhub-health.timer ]; then
+    systemctl disable --now slimhub-health.timer >/dev/null 2>&1 || true
+  fi
+  rm -f /etc/systemd/system/slimhub-health.timer /etc/systemd/system/slimhub-health.service /usr/local/sbin/slimhub-health \
+        /etc/systemd/journald.conf.d/slimhub.conf
+fi
+
 # Программная отрисовка (виртуальные машины)
 if [ "$SOFTWARE_RENDER" -eq 1 ]; then
-  say "Включаю программную отрисовку лаунчера (GSK_RENDERER=cairo)"
+  say "Включаю программную отрисовку лаунчера (GTK: cairo, WebKit: Mesa llvmpipe)"
   install -Dm644 "$REPO/system/software-render.conf" /etc/systemd/user/slimhub.service.d/software-render.conf
 else
   rm -f /etc/systemd/user/slimhub.service.d/software-render.conf
@@ -264,7 +312,7 @@ for d in /etc/chromium-browser/policies/managed /etc/chromium/policies/managed /
   install -Dm644 "$REPO/system/chromium-policy.json" "$d/slimhub.json"
 done
 
-# AppArmor: WebKitGTK запускает bubblewrap, которому в Ubuntu 24.04 нужен профиль с разрешением userns.
+# AppArmor: WebKitGTK запускает bubblewrap, которому в Ubuntu 24.04+ нужен профиль с разрешением userns.
 if [ -d /etc/apparmor.d ] && command -v apparmor_parser >/dev/null 2>&1; then
   if ! grep -qs 'userns' /etc/apparmor.d/bwrap* 2>/dev/null; then
     say "Устанавливаю профиль AppArmor для bwrap"
@@ -312,20 +360,29 @@ if [ "$AUTOLOGIN" -eq 1 ]; then
 ExecStart=
 ExecStart=-/sbin/agetty --autologin $USER_NAME --noclear %I \$TERM
 EOF
-  PROFILE="$USER_HOME/.profile"
+  # bash при входе читает ТОЛЬКО первый из ~/.bash_profile, ~/.bash_login, ~/.profile. Если
+  # ~/.bash_profile или ~/.bash_login есть, без блока в них sway не запустился бы. Поэтому
+  # блок пишется в ~/.profile и в каждый из этих файлов, который существует.
+  PROFILES=("$USER_HOME/.profile")
+  for f in .bash_profile .bash_login; do [ -f "$USER_HOME/$f" ] && PROFILES+=("$USER_HOME/$f"); done
+  for PROFILE in "${PROFILES[@]}"; do
   touch "$PROFILE"; chown "$USER_NAME:$USER_GROUP" "$PROFILE"
-  if ! grep -q '>>> slimhub >>>' "$PROFILE"; then
-    cat >> "$PROFILE" <<'EOF'
+  # Блок всегда пересоздаётся: так при обновлении он получает новые строки (например, чтение sway.env).
+  sed -i '/# >>> slimhub >>>/,/# <<< slimhub <<</d' "$PROFILE"
+  cat >> "$PROFILE" <<'EOF'
 
 # >>> slimhub >>>
 # Запуск экрана ТВ при входе на tty1 (добавлено установщиком Slimhub)
 if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty)" = "/dev/tty1" ]; then
+  [ -r /etc/slimhub/sway.env ] && . /etc/slimhub/sway.env
   mkdir -p "$HOME/.local/state/slimhub"
+  # Журнал прошлого запуска сохраняется (sway.log.prev), чтобы разбирать сбой после перезагрузки.
+  [ -f "$HOME/.local/state/slimhub/sway.log" ] && mv -f "$HOME/.local/state/slimhub/sway.log" "$HOME/.local/state/slimhub/sway.log.prev"
   exec sway > "$HOME/.local/state/slimhub/sway.log" 2>&1
 fi
 # <<< slimhub <<<
 EOF
-  fi
+  done
   systemctl daemon-reload 2>/dev/null || true
 fi
 

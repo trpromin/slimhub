@@ -26,15 +26,20 @@ if [ -f /etc/apparmor.d/slimhub-bwrap ]; then
 fi
 rm -f /etc/polkit-1/rules.d/50-slimhub.rules
 rm -f /etc/chromium-browser/policies/managed/slimhub.json /etc/chromium/policies/managed/slimhub.json /etc/opt/chrome/policies/managed/slimhub.json
+systemctl disable --now slimhub-health.timer >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/slimhub-health.timer /etc/systemd/system/slimhub-health.service /usr/local/sbin/slimhub-health
+rm -f /etc/systemd/journald.conf.d/slimhub.conf
 rm -f /etc/systemd/system/getty@tty1.service.d/slimhub-autologin.conf
 rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
 systemctl daemon-reload 2>/dev/null || true
 
 if [ -n "$USER_NAME" ] && id "$USER_NAME" >/dev/null 2>&1; then
   H="$(getent passwd "$USER_NAME" | cut -d: -f6)"
-  if [ -f "$H/.profile" ]; then
-    sed -i '/# >>> slimhub >>>/,/# <<< slimhub <<</d' "$H/.profile"
-  fi
+  for f in .profile .bash_profile .bash_login; do
+    if [ -f "$H/$f" ]; then
+      sed -i '/# >>> slimhub >>>/,/# <<< slimhub <<</d' "$H/$f"
+    fi
+  done
   if [ -f "$H/.config/sway/config" ]; then
     sed -i '\#^include /etc/slimhub/sway.conf$#d' "$H/.config/sway/config"
   fi

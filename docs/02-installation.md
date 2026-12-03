@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Система | Ubuntu Server 24.04 LTS (на других версиях не проверялось) |
+| Система | Ubuntu Server 24.04 LTS или 26.04 LTS (на других версиях не проверялось). На 26.04 `sudo` — это sudo-rs: см. [AdGuard VPN](05-integrations.md#adguard-vpn) |
 | Видео | Любая видеокарта с драйвером DRM/KMS (Intel UHD 630 подходит) |
 | Память | Лаунчер в простое ≈ 300–500 МБ (оценка), Firefox в фоне — ещё столько же |
 | Пользователь | Обычный пользователь (не root), от имени которого работает экран ТВ |
@@ -16,11 +16,12 @@ Docker, ZFS или mdadm и AdGuard VPN CLI необязательны: если
 ```bash
 git clone https://github.com/trpromin/slimhub.git
 cd slimhub
-sudo ./install.sh --autologin
+sudo ./install.sh
 sudo reboot
 ```
 
 После перезагрузки пользователь, вызвавший `sudo`, автоматически входит на tty1, запускается sway, а в нём лаунчер.
+Автовход включён по умолчанию; отключить его можно параметром `--no-autologin`.
 
 ### Что делает `install.sh`
 
@@ -34,8 +35,10 @@ sudo reboot
 3. Устанавливает службу `slimhub.service` (systemd --user) и конфигурацию sway `/etc/slimhub/sway.conf`.
 4. Записывает `~/.config/sway/config` со строкой `include /etc/slimhub/sway.conf` и автозапуском Firefox.
    Если файл уже был, старая версия сохраняется рядом как `config.before-slimhub.<дата>`.
-5. С `--autologin`: автовход на tty1 (`/etc/systemd/system/getty@tty1.service.d/slimhub-autologin.conf`)
-   и запуск sway из `~/.profile` (блок между `# >>> slimhub >>>` и `# <<< slimhub <<<`).
+5. Автовход на tty1 (`/etc/systemd/system/getty@tty1.service.d/slimhub-autologin.conf`, отключается `--no-autologin`)
+   и запуск sway из `~/.profile` (блок между `# >>> slimhub >>>` и `# <<< slimhub <<<`). Если у пользователя
+   есть `~/.bash_profile` или `~/.bash_login`, блок добавляется и туда: bash читает только первый из этих файлов,
+   и без блока sway при входе не запустился бы.
 6. Правило polkit `/etc/polkit-1/rules.d/50-slimhub.rules`: перезагрузка и выключение без пароля.
 7. Добавляет пользователя в группу `docker` (для списка контейнеров). После установки нужен перелогин или перезагрузка.
 
@@ -44,7 +47,7 @@ sudo reboot
 | Параметр | Назначение |
 |---|---|
 | `--user ИМЯ` | Пользователь экрана ТВ. По умолчанию тот, кто вызвал `sudo` |
-| `--autologin` | Автовход на tty1 и запуск sway |
+| `--no-autologin` | Не настраивать автовход на tty1 и запуск sway (по умолчанию автовход включён; `--autologin` оставлен для совместимости) |
 | `--no-sway-config` | Не трогать `~/.config/sway/config` (подключите `/etc/slimhub/sway.conf` сами) |
 | `--no-docker-group` | Не добавлять в группу `docker`. Внимание: эта группа даёт права, равные root |
 | `--no-firefox` | Не ставить Firefox |
@@ -57,18 +60,20 @@ sudo reboot
 | `--no-runtipi` | Не ставить Runtipi (`/opt/runtipi`, порты 80/443) |
 | `--no-immich` | Не разворачивать Immich (`/opt/immich`, порт 2283, образы около 6 ГБ) |
 | `--no-jellyfin-server` | Не разворачивать Jellyfin Server (`/opt/jellyfin`, порт 8096). Например, если Jellyfin ставится через Runtipi |
-| `--software-render` | Программная отрисовка лаунчера (`GSK_RENDERER=cairo`) для виртуальных машин без рабочего GL (VMware, VirtualBox) |
+| `--software-cursor` / `--no-software-cursor` | Программный курсор мыши (`WLR_NO_HARDWARE_CURSORS=1` в `/etc/slimhub/sway.env`). В виртуальных машинах включается сам: аппаратный курсор там часто не виден. `--no-software-cursor` отключает |
+| `--no-health-log` | Не ставить журналирование: по умолчанию `slimhub-health.timer` каждые 30 с пишет в журнал нагрузку, PSI и steal (`journalctl -t slimhub-health`), а журнал systemd хранится на диске (до 300 МБ). См. [Решение проблем](08-troubleshooting.md) |
+| `--software-render` | Программная отрисовка лаунчера для виртуальных машин (VMware, VirtualBox): GTK через cairo (`GSK_RENDERER=cairo`), WebKit через Mesa llvmpipe (`LIBGL_ALWAYS_SOFTWARE=1`), без виртуального 3D-GPU. Около 5% ядра в простое |
 
 ### Без автовхода
 
-Если `--autologin` не указан, войдите на tty1 под нужным пользователем и выполните `sway`.
+Если установка шла с `--no-autologin`, войдите на tty1 под нужным пользователем и выполните `sway`.
 
 ## Обновление
 
 ```bash
 cd slimhub
 git pull
-sudo ./install.sh --autologin
+sudo ./install.sh
 ```
 
 Повторный запуск безопасен: файлы заменяются, настройки пользователя (`~/.config/slimhub`) не трогаются,

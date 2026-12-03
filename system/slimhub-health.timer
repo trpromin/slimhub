@@ -1,0 +1,10 @@
+[Unit]
+Description=Slimhub: снимок состояния системы каждые 30 секунд
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

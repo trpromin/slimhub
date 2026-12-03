@@ -81,7 +81,13 @@ say "Обёртка /usr/local/sbin/slimhub-vpn-cli и правило sudo"
 install -D -m 0755 -o root -g root "$REPO/system/vpn/slimhub-vpn-cli" /usr/local/sbin/slimhub-vpn-cli
 SUDO_TMP="$(mktemp)"
 cp "$REPO/system/vpn/sudoers" "$SUDO_TMP"
-visudo -cqf "$SUDO_TMP" || { rm -f "$SUDO_TMP"; die "правило sudo не прошло проверку visudo"; }
+if ! visudo -cqf "$SUDO_TMP" >/dev/null 2>&1; then
+  # sudo-rs (Ubuntu 26.04) не знает опций syslog/pam_session. Они нужны только для чистоты auth.log,
+  # поэтому без строк «Defaults» правило остаётся тем же, но логи опроса (каждые 10 с) будут шумнее.
+  warn "visudo отклонил правило; повторяю без строк Defaults (sudo-rs: нет опций !syslog, !pam_session)"
+  grep -v '^Defaults' "$REPO/system/vpn/sudoers" > "$SUDO_TMP"
+  visudo -cf "$SUDO_TMP" || { rm -f "$SUDO_TMP"; die "правило sudo не прошло проверку visudo"; }
+fi
 install -m 0440 -o root -g root "$SUDO_TMP" /etc/sudoers.d/slimhub-vpn
 rm -f "$SUDO_TMP"
 

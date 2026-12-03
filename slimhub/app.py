@@ -223,6 +223,25 @@ class SlimhubApp(Gtk.Application):
         self.ready = False
         GLib.timeout_add_seconds(1, lambda: (view.reload(), False)[1])
 
+    # ---------- отладка ----------
+    def dump_debug(self):
+        """Действие debug-dump: состояние окна GTK и интерфейса (window.slimhubDebug) в журнал."""
+        win = self.window
+        gtk = {}
+        if win is not None:
+            gtk = {"visible": win.get_visible(), "mapped": win.get_mapped(), "active": win.is_active(),
+                   "fullscreen": win.is_fullscreen(), "size": [win.get_width(), win.get_height()]}
+            if hasattr(win, "is_suspended"):  # GTK 4.12+: окно скрыто композитором (другой рабочий стол)
+                gtk["suspended"] = win.is_suspended()
+        log.warning("DEBUG gtk=%s ready=%s", _json(gtk), self.ready)
+        # Ответ приходит обычным сообщением моста (cmd_debugDump). Читать результат через
+        # evaluate_javascript_finish нельзя: в WebKitGTK 6 это роняет процесс (segfault в libjavascriptcoregtk).
+        self.js("window.slimhubDebug && window.Slimhub && window.Slimhub.call('debugDump', {ui: window.slimhubDebug()})")
+
+    def cmd_debugDump(self, a):
+        log.warning("DEBUG ui=%s", str(a.get("ui"))[:6000])
+        return {"ok": True}
+
     # ---------- мост ----------
     def js(self, code: str):
         if self.view is not None:
@@ -319,6 +338,11 @@ def main(argv=None) -> int:
     app = SlimhubApp(args)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
+    # Снимок состояния окна и интерфейса в журнал — действие D-Bus «debug-dump» (docs/08-troubleshooting.md).
+    # Не сигнал: SIGUSR1 занят сборщиком мусора JavaScriptCore, перехват роняет процесс.
+    act = Gio.SimpleAction.new("debug-dump", None)
+    act.connect("activate", lambda *_: app.dump_debug())
+    app.add_action(act)
     return app.run([sys.argv[0]])
 
 
