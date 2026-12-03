@@ -171,11 +171,20 @@ if [ "$APT" -eq 1 ]; then
     "$REPO/install-vpn.sh" || warn "AdGuard VPN не настроен: sudo ./install-vpn.sh (см. docs/05-integrations.md)"
   fi
 
-  # Runtipi: официальный установщик создаёт ./runtipi. Нужны свободные порты 80 и 443.
+  # Runtipi: официальный установщик создаёт ./runtipi в текущем каталоге. Нужны свободные порты 80 и 443.
+  # Запускать его нужно сразу в /opt: Runtipi записывает абсолютный путь установки в .env
+  # (ROOT_FOLDER_HOST), и после переноса каталога контейнер не пересоздаётся (после перезагрузки
+  # «Приложения» не открывались: «error mounting /opt/runtipi-setup/…: not a directory»).
   if [ "$RUNTIPI" -eq 1 ] && [ ! -d /opt/runtipi ]; then
     say "Runtipi (установщик runtipi.io), каталог /opt/runtipi"
-    ( mkdir -p /opt/runtipi-setup && cd /opt/runtipi-setup       && curl -fsSL https://setup.runtipi.io | bash       && mv /opt/runtipi-setup/runtipi /opt/runtipi )       || warn "Runtipi не установлен (порты 80/443 заняты или нет сети)"
-    rmdir /opt/runtipi-setup 2>/dev/null || true
+    ( cd /opt && curl -fsSL https://setup.runtipi.io | bash )       || warn "Runtipi не установлен (порты 80/443 заняты или нет сети)"
+  fi
+  # Установки прошлых версий Slimhub: путь /opt/runtipi-setup/runtipi в .env чинится на месте.
+  if [ -f /opt/runtipi/.env ] && grep -q '/opt/runtipi-setup/runtipi' /opt/runtipi/.env; then
+    warn "Runtipi: в /opt/runtipi/.env старый путь /opt/runtipi-setup/runtipi — исправляю"
+    cp -a /opt/runtipi/.env /opt/runtipi/.env.before-path-fix
+    sed -i 's#/opt/runtipi-setup/runtipi#/opt/runtipi#g' /opt/runtipi/.env
+    ( cd /opt/runtipi && docker compose up -d --force-recreate )       || warn "Runtipi не перезапущен: cd /opt/runtipi && sudo docker compose up -d --force-recreate"
   fi
 
   # Immich: официальный docker-compose проекта, веб-интерфейс на http://localhost:2283
