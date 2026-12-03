@@ -28,7 +28,6 @@ JELLYFIN=1
 RUNTIPI=1
 IMMICH=1
 JELLYFIN_SERVER=1
-MEDIA_DIR=/srv/media
 
 usage() {
   cat <<EOF
@@ -46,7 +45,6 @@ usage() {
   --no-vpn            не устанавливать AdGuard VPN (adguardvpn-cli и служба slimhub-vpn, см. install-vpn.sh)
   --no-jellyfin       не устанавливать клиент Jellyfin Desktop (Flatpak)
   --no-jellyfin-server  не разворачивать Jellyfin Server в Docker (порт 8096)
-  --media-dir ПУТЬ    медиатека для Jellyfin Server, подключается только для чтения (по умолчанию /srv/media)
   --no-runtipi        не устанавливать Runtipi (магазин приложений, порты 80/443)
   --no-immich         не разворачивать Immich в Docker (порт 2283, нужно ~6 ГБ места)
   --software-render   программная отрисовка лаунчера (для виртуальных машин без GL)
@@ -71,7 +69,7 @@ while [ $# -gt 0 ]; do
     --no-runtipi) RUNTIPI=0 ;;
     --no-immich) IMMICH=0 ;;
     --no-jellyfin-server) JELLYFIN_SERVER=0 ;;
-    --media-dir) MEDIA_DIR="${2:-}"; shift ;;
+    --media-dir) echo "!! --media-dir больше не нужен: Jellyfin видит /mnt, /srv и /media целиком" >&2; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage; exit 2 ;;
   esac
@@ -172,38 +170,51 @@ if [ "$APT" -eq 1 ]; then
   fi
 
   # Jellyfin Server: свой docker-compose в /opt/jellyfin по аналогии с Immich.
-  # Конфигурация и кэш — на системном SSD, медиатека — только чтение, /dev/dri для Intel QSV.
-  if [ "$JELLYFIN_SERVER" -eq 1 ] && [ ! -f /opt/jellyfin/docker-compose.yml ]; then
+  # Конфигурация и кэш — на системном SSD. Корни дисков /mnt, /srv, /media подключены только для чтения:
+  # папки медиатек выбираются в веб-интерфейсе Jellyfin. /dev/dri — для Intel QSV.
+  if [ "$JELLYFIN_SERVER" -eq 1 ]; then
     JF=/opt/jellyfin
-    say "Jellyfin Server (Docker), каталог $JF, медиатека $MEDIA_DIR (только чтение)"
-    JF_UID="$(id -u "$USER_NAME")"; JF_GID="$(id -g "$USER_NAME")"
-    TZ_NAME="$(timedatectl show -p Timezone --value 2>/dev/null || true)"
-    [ -n "$TZ_NAME" ] || TZ_NAME="$(cat /etc/timezone 2>/dev/null || echo Etc/UTC)"
-    install -d -o "$JF_UID" -g "$JF_GID" "$JF/config" "$JF/cache"
-    [ -d "$MEDIA_DIR" ] || install -d -o "$USER_NAME" -g "$USER_GROUP" "$MEDIA_DIR"
-    if [ "$(stat -c %d "$MEDIA_DIR")" = "$(stat -c %d /)" ]; then
-      warn "$MEDIA_DIR лежит на системном диске. Если медиатека на RAID, смонтируйте его и поправьте MEDIA_DIR в $JF/.env"
-    fi
-    install -m644 "$REPO/system/jellyfin/docker-compose.yml" "$JF/docker-compose.yml"
-    RENDER_GID="$(getent group render | cut -d: -f3 || true)"
-    {
-      echo "# Jellyfin Server (Slimhub). После правки: cd $JF && sudo docker compose up -d"
-      echo "PUID=$JF_UID"
-      echo "PGID=$JF_GID"
-      echo "TZ=$TZ_NAME"
-      echo "MEDIA_DIR=$MEDIA_DIR"
-      echo "CACHE_DIR=$JF/cache"
-      echo "RENDER_GID=${RENDER_GID:-0}"
-    } > "$JF/.env"
-    if [ -e /dev/dri/renderD128 ] && [ -n "$RENDER_GID" ]; then
-      install -m644 "$REPO/system/jellyfin/docker-compose.gpu.yml" "$JF/docker-compose.override.yml"
+    # sha256 docker-compose.yml из прошлой версии Slimhub (одна папка MEDIA_DIR → /media).
+    JF_OLD_COMPOSE=63a8c4f969e4de34e340ab1b89b58aa964efa2d1b77be9652845f06f5c6d6a2b
+    install -d /mnt /srv /media
+    if [ ! -f "$JF/docker-compose.yml" ]; then
+      say "Jellyfin Server (Docker), каталог $JF; диски /mnt, /srv, /media — только чтение"
+      JF_UID="$(id -u "$USER_NAME")"; JF_GID="$(id -g "$USER_NAME")"
+      TZ_NAME="$(timedatectl show -p Timezone --value 2>/dev/null || true)"
+      [ -n "$TZ_NAME" ] || TZ_NAME="$(cat /etc/timezone 2>/dev/null || echo Etc/UTC)"
+      install -d -o "$JF_UID" -g "$JF_GID" "$JF/config" "$JF/cache"
+      install -m644 "$REPO/system/jellyfin/docker-compose.yml" "$JF/docker-compose.yml"
+      RENDER_GID="$(getent group render | cut -d: -f3 || true)"
+      {
+        echo "# Jellyfin Server (Slimhub). После правки: cd $JF && sudo docker compose up -d"
+        echo "PUID=$JF_UID"
+        echo "PGID=$JF_GID"
+        echo "TZ=$TZ_NAME"
+        echo "CACHE_DIR=$JF/cache"
+        echo "RENDER_GID=${RENDER_GID:-0}"
+      } > "$JF/.env"
+      if [ -e /dev/dri/renderD128 ] && [ -n "$RENDER_GID" ]; then
+        install -m644 "$REPO/system/jellyfin/docker-compose.gpu.yml" "$JF/docker-compose.override.yml"
+      else
+        warn "нет /dev/dri/renderD128 или группы render — Jellyfin без аппаратного транскодирования (виртуальная машина?)"
+      fi
+      if ( cd "$JF" && docker compose up -d ); then
+        say "Jellyfin: http://localhost:8096 — медиатеки добавляйте из папок /mnt, /srv или /media"
+      else
+        warn "Jellyfin не запущен: смотрите $JF, docker compose logs"
+      fi
+    elif [ "$(sha256sum "$JF/docker-compose.yml" | cut -d' ' -f1)" = "$JF_OLD_COMPOSE" ]; then
+      # Файл от прошлой версии и не изменён вручную: переводим на корни дисков, старый сохраняем.
+      JF_BAK="$JF/docker-compose.yml.before-roots.$(date +%Y%m%d-%H%M%S)"
+      cp -a "$JF/docker-compose.yml" "$JF_BAK"
+      install -m644 "$REPO/system/jellyfin/docker-compose.yml" "$JF/docker-compose.yml"
+      say "Jellyfin: вместо одной папки подключены /mnt, /srv, /media (старый файл: $JF_BAK)"
+      warn "медиатеки, добавленные в Jellyfin из /media/…, укажите заново по путям сервера (например, /mnt/raid/фильмы)"
+      ( cd "$JF" && docker compose up -d ) || warn "Jellyfin не перезапущен: cd $JF && sudo docker compose up -d"
+    elif cmp -s "$JF/docker-compose.yml" "$REPO/system/jellyfin/docker-compose.yml"; then
+      say "Jellyfin уже настроен ($JF)"
     else
-      warn "нет /dev/dri/renderD128 или группы render — Jellyfin без аппаратного транскодирования (виртуальная машина?)"
-    fi
-    if ( cd "$JF" && docker compose up -d ); then
-      say "Jellyfin: http://localhost:8096 — настройка Intel QSV: docs/05-integrations.md, раздел «Jellyfin Server»"
-    else
-      warn "Jellyfin не запущен: смотрите $JF, docker compose logs"
+      say "Jellyfin: $JF/docker-compose.yml изменён вручную — не трогаю (подключение дисков: docs/05-integrations.md)"
     fi
   fi
 fi

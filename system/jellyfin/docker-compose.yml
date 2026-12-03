@@ -1,6 +1,6 @@
 # Jellyfin Server для Slimhub (создан install.sh).
 # Повторный запуск install.sh этот файл не перезаписывает — правьте свободно.
-# Пути, UID/GID и группа render — в .env рядом с файлом.
+# UID/GID, часовой пояс, кэш и группа render — в .env рядом с файлом.
 # Применить изменения:  cd /opt/jellyfin && sudo docker compose up -d
 name: jellyfin
 
@@ -15,7 +15,27 @@ services:
     volumes:
       - ./config:/config            # настройки и база библиотек (системный SSD)
       - ${CACHE_DIR}:/cache         # кэш: транскодирование, обложки, миниатюры (SSD)
-      - ${MEDIA_DIR}:/media:ro      # медиатека — только чтение
+      # Корни дисков — только чтение, под теми же путями, что на сервере.
+      # Папки медиатек выбираются в Jellyfin: Панель управления → Медиатеки → Добавить.
+      # propagation rslave: диски, смонтированные после запуска (RAID, USB), тоже видны.
+      - type: bind
+        source: /mnt
+        target: /mnt
+        read_only: true
+        bind:
+          propagation: rslave
+      - type: bind
+        source: /srv
+        target: /srv
+        read_only: true
+        bind:
+          propagation: rslave
+      - type: bind
+        source: /media
+        target: /media
+        read_only: true
+        bind:
+          propagation: rslave
     environment:
       - TZ=${TZ}
     extra_hosts:

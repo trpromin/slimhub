@@ -27,7 +27,7 @@ sudo reboot
 1. Ставит пакеты: `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-webkit-6.0`, `sway`, `swayidle`, `foot`,
    `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`, `docker-compose-v2`, `cockpit`, `cockpit-storaged` (и `cockpit-networkmanager`, если работает NetworkManager), `intel-gpu-tools`, `flatpak`
    Firefox и Chromium (snap), если их ещё нет. Chromium нужен для [киосков](05-integrations.md#киоск). Затем: включает Cockpit, ставит Jellyfin Desktop (Flatpak), AdGuard VPN через `install-vpn.sh`,
-   запускает установщик Runtipi (`/opt/runtipi`), Immich (`/opt/immich`) и Jellyfin Server (`/opt/jellyfin`) в Docker.
+   запускает установщик Runtipi (`/opt/runtipi`), Immich (`/opt/immich`) и Jellyfin Server (`/opt/jellyfin`, видит диски `/mnt`, `/srv`, `/media` только для чтения) в Docker.
    Каждый шаг отключается своим `--no-…`.
    Установка из интернета выполняется скриптами runtipi.io и AdGuard, Immich — файлами официального релиза.
 2. Копирует программу в `/opt/slimhub`, создаёт команды `/usr/local/bin/slimhub` и `/usr/local/bin/slimhub-webapp`.
@@ -57,7 +57,6 @@ sudo reboot
 | `--no-runtipi` | Не ставить Runtipi (`/opt/runtipi`, порты 80/443) |
 | `--no-immich` | Не разворачивать Immich (`/opt/immich`, порт 2283, образы около 6 ГБ) |
 | `--no-jellyfin-server` | Не разворачивать Jellyfin Server (`/opt/jellyfin`, порт 8096). Например, если Jellyfin ставится через Runtipi |
-| `--media-dir ПУТЬ` | Медиатека для Jellyfin Server, подключается только для чтения. По умолчанию `/srv/media` |
 | `--software-render` | Программная отрисовка лаунчера (`GSK_RENDERER=cairo`) для виртуальных машин без рабочего GL (VMware, VirtualBox) |
 
 ### Без автовхода
