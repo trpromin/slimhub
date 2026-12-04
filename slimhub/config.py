@@ -33,6 +33,11 @@ def cache_dir() -> Path:
     return Path(base) / "slimhub"
 
 
+def state_dir() -> Path:
+    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(base) / "slimhub"
+
+
 def wallpaper_dir() -> Path:
     return config_dir() / "wallpapers"
 
@@ -90,6 +95,13 @@ DEFAULT_CONFIG: dict = {
         "reboot": "systemctl reboot",
         "poweroff": "systemctl poweroff",
         "relaunch_unit": "slimhub.service",
+    },
+    # DIAG: диагностика отрисовки на время разработки (docs/09-diagnostics.md). Вырезать перед релизом.
+    "diag": {
+        "enabled": True,
+        "probe_interval": 15,      # раз в N секунд сравнивать снимок экрана со снимком страницы
+        "dark_ratio": 0.35,        # экран/страница ниже этого (два замера подряд) — инцидент «dark»
+        "keep_incidents": 30,      # сколько папок инцидентов хранить
     },
     "intervals": {
         "stats": 3,

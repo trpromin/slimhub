@@ -112,7 +112,7 @@ fi
 # В виртуальной машине GTK4 часто не работает с GL — подсказываем про --software-render.
 VIRT="$(systemd-detect-virt 2>/dev/null || true)"
 if [ -n "$VIRT" ] && [ "$VIRT" != "none" ] && [ "$SOFTWARE_RENDER" -eq 0 ]; then
-  warn "обнаружена виртуальная машина ($VIRT). Рекомендуется --software-render: без него лаунчер может падать с «Protocol error» или темнеть после зависаний виртуального GPU"
+  warn "обнаружена виртуальная машина ($VIRT). Рекомендуется --software-render: без него лаунчер может падать с «Protocol error»"
 fi
 # Аппаратный курсор в виртуальных машинах (VirtualBox, VMware) часто невидим: по умолчанию в ВМ
 # включаем программный курсор (WLR_NO_HARDWARE_CURSORS=1). Явно: --software-cursor / --no-software-cursor.
@@ -129,6 +129,8 @@ if [ "$APT" -eq 1 ]; then
         sway swayidle foot wl-clipboard xdg-desktop-portal-wlr
         pipewire pipewire-pulse wireplumber
         dbus-user-session polkitd apparmor docker.io docker-compose-v2 curl)
+  # DIAG: grim — снимки экрана для диагностики отрисовки (docs/09-diagnostics.md). Вырезать перед релизом.
+  PKGS+=(grim)
   # Cockpit ставится без рекомендуемых пакетов, поэтому модуль дисков добавляем явно.
   # Модуль сети cockpit-networkmanager работает только с NetworkManager; Ubuntu Server по умолчанию
   # использует systemd-networkd (netplan), для него модуля Cockpit нет.

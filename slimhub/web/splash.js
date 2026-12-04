@@ -69,6 +69,7 @@
     const t0 = performance.now();
     run = { kind, steps: steps.map(s => ({ ...s, done: false })), t0, last: t0, disp: 0, phase: 'work', doneAt: 0 };
     raf = requestAnimationFrame(tick);
+    if (window.SlimhubDiag) window.SlimhubDiag.event('splash.show', { kind });  // DIAG
     return run;
   }
 
@@ -139,6 +140,7 @@
     blocking = false;
     if (stage) { stage.classList.add('rv'); setTimeout(() => stage.classList.remove('rv'), 1000); }
     root.classList.remove('on');
+    if (window.SlimhubDiag) window.SlimhubDiag.event('splash.reveal', {});  // DIAG
     run = null;
   }
 
@@ -156,6 +158,7 @@
 
   // ---------- завершение ----------
   function finishExit(r, res) {
+    if (window.SlimhubDiag) window.SlimhubDiag.event('splash.exit', { action: r.action, ok: !!res.ok, error: res.error });  // DIAG
     cancelAnimationFrame(raf);
     run = null;
     if (!res.ok) {

@@ -29,6 +29,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub import actions, apps, config, docker, stats, storage, vpn, weather  # noqa: E402
+from slimhub import diag  # noqa: E402  DIAG: вырезать перед релизом (docs/09-diagnostics.md)
 
 log = logging.getLogger("slimhub")
 
@@ -122,6 +123,9 @@ class SlimhubApp(Gtk.Application):
         st = config.load_settings() or {}
         if isinstance(st.get("city"), str) and st["city"].strip():
             self.weather_feed.set_target(st["city"], st.get("units") or "C")
+        # DIAG: диагностика отрисовки на время разработки (docs/09-diagnostics.md). Вырезать перед релизом.
+        dcfg = self.cfg.get("diag") or {}
+        self.diag = diag.Session(dcfg, config.state_dir() / "sway.log") if dcfg.get("enabled") else None
 
     # ---------- окно ----------
     def do_activate(self):
@@ -165,6 +169,8 @@ class SlimhubApp(Gtk.Application):
         if not self.args.windowed:
             win.fullscreen()
         self.window = win
+        if self.diag:  # DIAG
+            self.diag.attach(self, win, view)
         view.load_uri("slimhub://app/index.html")
         win.present()
         view.grab_focus()
@@ -173,6 +179,8 @@ class SlimhubApp(Gtk.Application):
     def do_shutdown(self):
         self.collector.stop_ev.set()
         self.weather_feed.stop()
+        if self.diag:  # DIAG
+            self.diag.stop()
         self.idle.stop()
         self.pool.shutdown(wait=False, cancel_futures=True)
         Gtk.Application.do_shutdown(self)
@@ -182,7 +190,8 @@ class SlimhubApp(Gtk.Application):
         return {
             "native": True,
             "version": __version__,
-            "restarted": actions.consume_restart(),  # перезапуск из лаунчера: приветствие скажет об этом
+            "restarted": actions.consume_restart(),
+            "diag": bool(self.diag),  # DIAG: включает diag.js  # перезапуск из лаунчера: приветствие скажет об этом
             "settings": config.load_settings(),
             "wallpapers": config.list_wallpapers(),
             "sysinfo": {"host": socket.gethostname(), "os": stats.os_name(), "ip": stats.local_ip(),
@@ -230,6 +239,8 @@ class SlimhubApp(Gtk.Application):
         return False
 
     def on_load_changed(self, view, event):
+        if self.diag:  # DIAG
+            self.diag.event("webkit.load", event=event.value_nick)
         if event == WebKit.LoadEvent.FINISHED:
             self.ready = True
             # Всё, что пришло, пока страница грузилась (погода, а при перезагрузке и остальное), отдаём сразу.
@@ -239,26 +250,55 @@ class SlimhubApp(Gtk.Application):
 
     def on_crash(self, view, reason):
         log.error("Процесс WebKit завершился (%s), перезагружаю страницу", reason)
+        if self.diag:  # DIAG
+            self.diag.event("webkit.crash", reason=getattr(reason, "value_nick", str(reason)))
         self.ready = False
         GLib.timeout_add_seconds(1, lambda: (view.reload(), False)[1])
 
-    # ---------- отладка ----------
-    def dump_debug(self):
-        """Действие debug-dump: состояние окна GTK и интерфейса (window.slimhubDebug) в журнал."""
-        win = self.window
-        gtk = {}
-        if win is not None:
-            gtk = {"visible": win.get_visible(), "mapped": win.get_mapped(), "active": win.is_active(),
-                   "fullscreen": win.is_fullscreen(), "size": [win.get_width(), win.get_height()]}
-            if hasattr(win, "is_suspended"):  # GTK 4.12+: окно скрыто композитором (другой рабочий стол)
-                gtk["suspended"] = win.is_suspended()
-        log.warning("DEBUG gtk=%s ready=%s", _json(gtk), self.ready)
+    # ---------- DIAG: отладка (вырезать перед релизом, docs/09-diagnostics.md) ----------
+    def gtk_state(self) -> dict:
+        win, view = self.window, self.view
+        if win is None:
+            return {}
+        st = {"visible": win.get_visible(), "mapped": win.get_mapped(), "active": win.is_active(),
+              "fullscreen": win.is_fullscreen(), "size": [win.get_width(), win.get_height()], "ready": self.ready}
+        if hasattr(win, "is_suspended"):  # GTK 4.12+: окно скрыто композитором (другой рабочий стол)
+            st["suspended"] = win.is_suspended()
+        if view is not None:
+            st["view"] = {"size": [view.get_width(), view.get_height()], "scale": view.get_scale_factor(),
+                          "opacity": view.get_opacity(), "loading": view.is_loading()}
+            st["window_opacity"] = win.get_opacity()
+        renderer = win.get_renderer() if win.get_realized() else None
+        st["renderer"] = type(renderer).__name__ if renderer else None
+        return st
+
+    def dump_debug(self, incident: str | None = None):
+        """Действие debug-dump: состояние окна GTK и интерфейса (window.slimhubDebug) в журнал или в папку инцидента."""
+        log.warning("DEBUG gtk=%s", _json(self.gtk_state()))
         # Ответ приходит обычным сообщением моста (cmd_debugDump). Читать результат через
         # evaluate_javascript_finish нельзя: в WebKitGTK 6 это роняет процесс (segfault в libjavascriptcoregtk).
-        self.js("window.slimhubDebug && window.Slimhub && window.Slimhub.call('debugDump', {ui: window.slimhubDebug()})")
+        self.js("window.slimhubDebug && window.Slimhub && window.Slimhub.call('debugDump', {ui: window.slimhubDebug(), incident: "
+                + _json(incident) + "})")
 
     def cmd_debugDump(self, a):
-        log.warning("DEBUG ui=%s", str(a.get("ui"))[:6000])
+        text = str(a.get("ui"))
+        if self.diag and a.get("incident") and self.diag.ui_dump(a.get("incident"), text):
+            return {"ok": True}
+        log.warning("DEBUG ui=%s", text[:6000])
+        return {"ok": True}
+
+    def cmd_diagEvent(self, a):
+        """События интерфейса (diag.js) в журнал диагностики."""
+        if self.diag:
+            data = a.get("data") if isinstance(a.get("data"), dict) else {}
+            self.diag.event("ui." + str(a.get("kind") or "?")[:40], **{str(k)[:40]: v for k, v in data.items()})
+        return {"ok": True}
+
+    def cmd_diagSnapshot(self, a):
+        """Ручной инцидент из интерфейса (F9)."""
+        if not self.diag:
+            return {"ok": False, "error": "диагностика выключена (config.json → diag.enabled)"}
+        GLib.idle_add(lambda: (self.diag.snapshot(str(a.get("reason") or "manual")), False)[1])
         return {"ok": True}
 
     # ---------- мост ----------
@@ -377,9 +417,13 @@ def main(argv=None) -> int:
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
     # Снимок состояния окна и интерфейса в журнал — действие D-Bus «debug-dump» (docs/08-troubleshooting.md).
     # Не сигнал: SIGUSR1 занят сборщиком мусора JavaScriptCore, перехват роняет процесс.
-    act = Gio.SimpleAction.new("debug-dump", None)
+    act = Gio.SimpleAction.new("debug-dump", None)  # DIAG
     act.connect("activate", lambda *_: app.dump_debug())
     app.add_action(act)
+    # DIAG: ручной инцидент снаружи: gdbus … ActivateAction diag-snapshot [] {}
+    snap = Gio.SimpleAction.new("diag-snapshot", None)
+    snap.connect("activate", lambda *_: app.diag.snapshot("dbus") if app.diag else log.warning("DIAG выключена"))
+    app.add_action(snap)
     return app.run([sys.argv[0]])
 
 
