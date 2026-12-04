@@ -51,6 +51,7 @@ class Collector(threading.Thread):
         self.cfg = app.cfg
         self.stop_ev = threading.Event()
         self.kick_ev = threading.Event()
+        self.paused = threading.Event()  # экран завершения: опросы остановлены, пока команда питания не ушла
         self.cpu = stats.CpuMeter()
         self.next = {}
         self.cache = {"inet": False, "vpn": vpn.STATE_UNKNOWN, "storage": {"kind": "none"}}
@@ -70,6 +71,10 @@ class Collector(threading.Thread):
     def run(self):
         iv = self.cfg["intervals"]
         while not self.stop_ev.is_set():
+            if self.paused.is_set():
+                self.kick_ev.wait(0.5)
+                self.kick_ev.clear()
+                continue
             now = time.monotonic()
             try:
                 if self.due("internet", iv["internet"], now):
@@ -109,12 +114,21 @@ class SlimhubApp(Gtk.Application):
         self.idle = actions.IdleManager(self.cfg["idle"])
         self.collector = Collector(self)
         self.window = None
+        # Последние значения живых данных: страница, загрузившаяся позже (или перезагрузившаяся после сбоя WebKit),
+        # получает их сразу, а не ждёт следующего опроса.
+        self.last: dict = {}
+        # Погода грузится в своём потоке с самого старта приложения, раньше окна и страницы.
+        self.weather_feed = weather.WeatherFeed(lambda d: self.push("weather", d), config.cache_dir() / "weather.json")
+        st = config.load_settings() or {}
+        if isinstance(st.get("city"), str) and st["city"].strip():
+            self.weather_feed.set_target(st["city"], st.get("units") or "C")
 
     # ---------- окно ----------
     def do_activate(self):
         if self.window:
             self.window.present()
             return
+        self.weather_feed.start()  # первым делом: запрос идёт, пока создаётся окно и грузится страница
         ctx = WebKit.WebContext.get_default()
         ctx.register_uri_scheme("slimhub", self.on_scheme)
         sec = ctx.get_security_manager()
@@ -158,6 +172,7 @@ class SlimhubApp(Gtk.Application):
 
     def do_shutdown(self):
         self.collector.stop_ev.set()
+        self.weather_feed.stop()
         self.idle.stop()
         self.pool.shutdown(wait=False, cancel_futures=True)
         Gtk.Application.do_shutdown(self)
@@ -167,6 +182,7 @@ class SlimhubApp(Gtk.Application):
         return {
             "native": True,
             "version": __version__,
+            "restarted": actions.consume_restart(),  # перезапуск из лаунчера: приветствие скажет об этом
             "settings": config.load_settings(),
             "wallpapers": config.list_wallpapers(),
             "sysinfo": {"host": socket.gethostname(), "os": stats.os_name(), "ip": stats.local_ip(),
@@ -216,6 +232,9 @@ class SlimhubApp(Gtk.Application):
     def on_load_changed(self, view, event):
         if event == WebKit.LoadEvent.FINISHED:
             self.ready = True
+            # Всё, что пришло, пока страница грузилась (погода, а при перезагрузке и остальное), отдаём сразу.
+            for kind, data in list(self.last.items()):
+                self.js("window.slimhub&&window.slimhub.push(" + _json(kind) + "," + _json(data) + ")")
             self.collector.kick()
 
     def on_crash(self, view, reason):
@@ -250,6 +269,7 @@ class SlimhubApp(Gtk.Application):
     def push(self, kind: str, data):
         """Потокобезопасная отправка данных в интерфейс."""
         def do():
+            self.last[kind] = data
             if self.ready:
                 self.js("window.slimhub&&window.slimhub.push(" + _json(kind) + "," + _json(data) + ")")
             return False
@@ -300,6 +320,23 @@ class SlimhubApp(Gtk.Application):
             return {"ok": True}
         return actions.power(action, self.cfg["power"])
 
+    # --- экран завершения: этапы подготовки (JS вызывает их перед командой power) ---
+    def cmd_closeApps(self, a):
+        """Закрыть окна программ (кроме лаунчера), чтобы они сохранили данные до выключения."""
+        return actions.close_app_windows((APP_ID,))
+
+    def cmd_stopBackground(self, a):
+        """Остановить фоновые опросы и таймер выключения экрана."""
+        self.collector.paused.set()
+        self.idle.stop()
+        return {"ok": True}
+
+    def cmd_resumeBackground(self, a):
+        """Откат stopBackground, если команда питания не прошла и лаунчер остаётся на экране."""
+        self.collector.paused.clear()
+        self.collector.kick()
+        return {"ok": True}
+
     def cmd_vpn(self, a):
         loc = a.get("location")
         res = vpn.switch(self.cfg["vpn"], bool(a.get("on")), loc if isinstance(loc, str) else None)
@@ -313,8 +350,8 @@ class SlimhubApp(Gtk.Application):
         city = (a.get("city") or "").strip()
         if not city:
             return {"ok": False, "error": "город не задан"}
-        res = weather.current(city, "F" if a.get("units") == "F" else "C")
-        self.push("weather", res)
+        # Результат придёт событием weather от WeatherFeed; тот же город повторно не запрашивается.
+        self.weather_feed.set_target(city, "F" if a.get("units") == "F" else "C")
         return {"ok": True}
 
     def cmd_setIdle(self, a):

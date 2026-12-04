@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 import uuid
 
 log = logging.getLogger(__name__)
@@ -146,10 +147,77 @@ def open_tile(tile: dict, browser: dict, kiosk: dict | None = None) -> dict:
         return {"ok": False, "error": str(e)}
 
 
+# ---------------- завершение ----------------
+
+def app_windows(tree: dict, skip_app_ids: tuple[str, ...] = ()) -> list[dict]:
+    """Окна программ в дереве `swaymsg -t get_tree` (кроме перечисленных app_id): [{id, app_id, name}]."""
+    out: list[dict] = []
+
+    def walk(node):
+        if node.get("type") in ("con", "floating_con") and node.get("pid"):
+            app_id = node.get("app_id") or (node.get("window_properties") or {}).get("class") or ""
+            if app_id not in skip_app_ids:
+                out.append({"id": node.get("id"), "app_id": app_id, "name": node.get("name") or ""})
+        for ch in (node.get("nodes") or []) + (node.get("floating_nodes") or []):
+            walk(ch)
+
+    walk(tree)
+    return out
+
+
+def close_app_windows(skip_app_ids: tuple[str, ...], timeout: float = 4.0) -> dict:
+    """Просит закрыть все окна программ (кроме лаунчера) и ждёт, пока они исчезнут.
+    Так браузеры и плееры успевают сохранить сессию до выключения или перезагрузки сервера."""
+    if not sway_available():
+        return {"ok": True, "closed": 0, "left": 0}
+
+    def current() -> list[dict]:
+        out = swaymsg("-t", "get_tree")
+        try:
+            return app_windows(json.loads(out), skip_app_ids) if out else []
+        except ValueError:
+            return []
+
+    first = current()
+    for w in first:
+        swaymsg(f"[con_id={int(w['id'])}] kill")
+    deadline = time.monotonic() + timeout
+    left = first
+    while left and time.monotonic() < deadline:
+        time.sleep(0.2)
+        left = current()
+    return {"ok": True, "closed": len(first) - len(left), "left": len(left)}
+
+
+def restart_mark_path() -> str:
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "slimhub-restarted")
+
+
+def mark_restart() -> None:
+    """Метка «лаунчер перезапущен по запросу»: новая копия покажет это на экране приветствия."""
+    try:
+        with open(restart_mark_path(), "w"):
+            pass
+    except OSError as e:
+        log.warning("не удалось записать метку перезапуска: %s", e)
+
+
+def consume_restart(max_age: float = 60.0) -> bool:
+    """True, если метка есть и свежая; метка при этом удаляется."""
+    path = restart_mark_path()
+    try:
+        fresh = time.time() - os.path.getmtime(path) <= max_age
+        os.unlink(path)
+        return fresh
+    except OSError:
+        return False
+
+
 # ---------------- питание ----------------
 
 def power(action: str, cfg: dict) -> dict:
     if action == "relaunch":
+        mark_restart()
         unit = cfg.get("relaunch_unit") or "slimhub.service"
         if os.environ.get("INVOCATION_ID") and shutil.which("systemctl"):
             # Запущены службой systemd: она нас и перезапустит.

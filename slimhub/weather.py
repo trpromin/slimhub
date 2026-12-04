@@ -2,10 +2,17 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
+import threading
+import time
 import urllib.parse
 import urllib.request
+from typing import Callable
 
 from slimhub import __version__
+
+log = logging.getLogger(__name__)
 
 UA = "Slimhub/" + __version__ + " (+https://github.com/trpromin/slimhub)"
 _geo_cache: dict[str, tuple[float, float, str]] = {}
@@ -61,3 +68,126 @@ def current(city: str, units: str = "C") -> dict:
         return {"ok": True, "temp": cur["temperature_2m"], "code": code, "text": text, "icon": icon, "city": name}
     except (OSError, ValueError, KeyError) as e:
         return {"ok": False, "error": "нет связи с Open-Meteo" if isinstance(e, OSError) else "ошибка данных"}
+
+
+class WeatherFeed(threading.Thread):
+    """Фоновая загрузка погоды, которая не зависит от того, готов ли интерфейс.
+
+    Почему отдельный поток, а не запрос из интерфейса:
+      · стартует вместе с приложением, до создания окна и загрузки страницы, поэтому к моменту показа лаунчера
+        погода часто уже есть;
+      · при сбое (сеть после загрузки сервера поднимается не сразу, DNS, сбой Open-Meteo) повторяет попытки
+        с нарастающей паузой, а не ждёт следующего обновления через 30 минут;
+      · последнее удачное значение хранится на диске: сразу после запуска показывается оно (не старше STALE_MAX),
+        а свежее приходит следом;
+      · если обновление не удалось, а старое значение есть, оно остаётся на экране.
+    Результат уходит через publish(dict) в формате current(), плюс cached/age для значения с диска.
+    """
+
+    RETRY = (3, 6, 12, 24, 48, 60)   # паузы после неудачных попыток, с; дальше каждые 60 с
+    REFRESH = 30 * 60                # обновление после успеха, с
+    STALE_MAX = 6 * 3600             # значение с диска старше показывать нельзя
+    MIN_GAP = 2.0                    # повторный запрос того же города при сбое не чаще, с
+
+    def __init__(self, publish: Callable[[dict], None], cache_path, fetch: Callable[[str, str], dict] = None,
+                 retry=None, refresh=None, min_gap=None, clock: Callable[[], float] = time.time):
+        super().__init__(daemon=True, name="slimhub-weather")
+        self.publish = publish
+        self.cache_path = cache_path
+        self.fetch = fetch or current
+        self.retry = tuple(retry) if retry is not None else self.RETRY
+        self.refresh = refresh if refresh is not None else self.REFRESH
+        self.min_gap = self.MIN_GAP if min_gap is None else min_gap
+        self.last_try = 0.0
+        self.clock = clock
+        self.target: tuple[str, str] | None = None
+        self.good: dict | None = None      # последний удачный результат для текущей цели
+        self.failing = False
+        self.lock = threading.Lock()
+        self.wake = threading.Event()
+        self.stop_ev = threading.Event()
+
+    # ---- цель: город и единицы ----
+    @staticmethod
+    def _norm(city: str, units: str) -> tuple[str, str]:
+        return (city or "").strip(), "F" if units == "F" else "C"
+
+    def set_target(self, city: str, units: str = "C") -> None:
+        """Город или единицы заданы или изменены. Тот же город: повтор запроса только если сейчас сбой."""
+        tgt = self._norm(city, units)
+        with self.lock:
+            changed = tgt != self.target
+            if changed:
+                self.target = tgt
+                self.good = None
+                self.failing = False
+            # Тот же город при сбое: интерфейс при старте просит погоду сразу после нас, лишний мгновенный повтор не нужен.
+            if changed or (self.failing and self.clock() - self.last_try >= self.min_gap):
+                self.wake.set()
+
+    def stop(self) -> None:
+        self.stop_ev.set()
+        self.wake.set()
+
+    # ---- кэш на диске ----
+    def _load_cache(self, tgt) -> dict | None:
+        try:
+            with open(self.cache_path, encoding="utf-8") as f:
+                c = json.load(f)
+            age = self.clock() - float(c["time"])
+            if (c["city"].lower(), c["units"]) == (tgt[0].lower(), tgt[1]) and 0 <= age <= self.STALE_MAX and c["data"].get("ok"):
+                return {**c["data"], "cached": True, "age": int(age)}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        return None
+
+    def _save_cache(self, tgt, data: dict) -> None:
+        try:
+            os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
+            tmp = str(self.cache_path) + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"city": tgt[0], "units": tgt[1], "time": self.clock(), "data": data}, f, ensure_ascii=False)
+            os.replace(tmp, self.cache_path)
+        except OSError as e:
+            log.warning("кэш погоды не записан: %s", e)
+
+    # ---- цикл ----
+    def run(self) -> None:
+        shown_target = None
+        attempts = 0
+        while not self.stop_ev.is_set():
+            with self.lock:
+                tgt = self.target
+            if not tgt or not tgt[0]:                      # город не задан: ждём
+                self.wake.wait(); self.wake.clear()
+                continue
+            self.wake.clear()
+            if tgt != shown_target:
+                shown_target, attempts = tgt, 0
+                cached = self._load_cache(tgt)
+                if cached:
+                    with self.lock:
+                        self.good = cached
+                    self.publish(cached)                    # сразу: пока идёт запрос, видно прошлое значение
+            self.last_try = self.clock()
+            res = self.fetch(tgt[0], tgt[1])
+            with self.lock:
+                if tgt != self.target:                     # пока шёл запрос, город сменили: результат устарел
+                    continue
+                if res.get("ok"):
+                    self.good, self.failing = res, False
+                else:
+                    self.failing = True
+                good = self.good
+            if res.get("ok"):
+                self._save_cache(tgt, res)
+                self.publish(res)
+                attempts = 0
+                pause = self.refresh
+            else:
+                log.warning("погода: %s", res.get("error"))
+                if good is None and attempts == 0:         # показать нечего: интерфейс узнает об ошибке и не ждёт зря
+                    self.publish(res)
+                pause = self.retry[min(attempts, len(self.retry) - 1)]
+                attempts += 1
+            self.wake.wait(pause)

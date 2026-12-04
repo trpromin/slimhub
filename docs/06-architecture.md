@@ -79,9 +79,12 @@ Python выполняет команду в пуле потоков и отве�
 | `open` | `{tile}` | Открыть ярлык (см. выше) |
 | `listApps` | — | Программы из `.desktop`-файлов: `{apps: [{name, sub, icon, target}]}` |
 | `power` | `{action: relaunch \| reboot \| poweroff}` | Питание |
+| `closeApps` | — | Экран завершения: просит закрыть окна программ (кроме лаунчера) и ждёт до 4 с; `{ok, closed, left}` |
+| `stopBackground` | — | Экран завершения: остановить фоновые опросы и `swayidle` |
+| `resumeBackground` | — | Откат `stopBackground`, если команда питания не прошла |
 | `vpn` | `{on: bool, location?}` | Подключить или отключить VPN через службу slimhub-vpn |
 | `vpnLocations` | — | Доступные места AdGuard VPN с пингом: `{ok, locations:[{iso,country,city,ping,connect}], premium_hidden}` |
-| `weather` | `{city, units}` | Запросить погоду, результат придёт событием `weather` |
+| `weather` | `{city, units}` | Задать город и единицы для `WeatherFeed`; результат придёт событием `weather`. Тот же город повторно не запрашивается |
 | `setIdle` | `{screenOff: секунды}` | Перезапустить swayidle с новым таймаутом (0 — выключить) |
 
 ### События (Python → JS)

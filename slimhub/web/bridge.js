@@ -71,6 +71,9 @@
         { name: 'Bluetooth', sub: 'blueman', icon: 'apps', target: 'blueman-manager' }
       ] }),
       power: a => ({ ok: true, demo: true }),
+      closeApps: () => ({ ok: true, closed: 0, left: 0 }),
+      stopBackground: () => ({ ok: true }),
+      resumeBackground: () => ({ ok: true }),
       vpn: a => {
         if (st.fault === 'vpnlogin') return { ok: false, error: 'вход в AdGuard VPN не выполнен' };
         st.vpn = !!a.on; if (a.on && a.location) st.loc = String(a.location).toUpperCase();

@@ -248,13 +248,33 @@
       this.setState({ tiles: a });
     }
     patch(i, p) { const a = [...this.state.tiles]; a[i] = { ...a[i], ...p }; this.setState({ tiles: a }); }
+    // Сохранить настройки сразу, не дожидаясь отложенной записи (400 мс после последнего изменения).
+    flushSettings() {
+      clearTimeout(this.saveT);
+      const out = {};
+      PERSIST.forEach(k => { out[k] = this.state[k]; });
+      return S.call('saveSettings', out);
+    }
+    // Выключение, перезагрузка, перезапуск: экран завершения не меньше двух секунд, под ним идёт подготовка,
+    // команда питания уходит после неё (подробнее в splash.js).
     power(action) {
       this.setState({ confirm: null });
       this.closeSettings();
-      S.call('power', { action }).then(r => {
-        if (!r || !r.ok) this.notify('Не выполнено: ' + ((r && r.error) || 'ошибка'));
-        else if (r.demo) this.notify('Готово (в демо-режиме ничего не выполняется)');
-      });
+      const fail = r => this.notify('Не выполнено: ' + ((r && r.error) || 'ошибка'));
+      const sp = window.SlimhubSplash;
+      if (!sp) {
+        S.call('power', { action }).then(r => { if (!r || !r.ok) fail(r); else if (r.demo) this.notify('Готово (в демо-режиме ничего не выполняется)'); });
+        return;
+      }
+      sp.exit(action, {
+        tasks: [
+          () => this.flushSettings(),
+          () => (action === 'relaunch' ? null : S.call('closeApps', {})),   // при перезапуске приложения остаются работать
+          () => S.call('stopBackground', {})
+        ],
+        final: () => S.call('power', { action }),
+        onFail: () => { S.call('resumeBackground', {}); S.call('setIdle', { screenOff: this.state.screenOff }); }
+      }).then(r => { if (!r || !r.ok) fail(r); });
     }
     toggleVpn() {
       const st = this.state.stats, v = (st && st.vpn) || {}, vs = v.state;
@@ -984,6 +1004,7 @@ ${s.toasts.length > 0 ? html`
   }, true);
   fit();
   render(html`<${App}/>`, stage);
+  if (window.SlimhubSplash) window.SlimhubSplash.step('cfg');   // интерфейс собран, настройки применены
 
   // Отладка: снимок состояния интерфейса для журнала. Вызывается действием D-Bus (команда — в docs/08-troubleshooting.md),
   // результат — journalctl --user -u slimhub -n 5 | grep DEBUG
@@ -1007,7 +1028,7 @@ ${s.toasts.length > 0 ? html`
     return JSON.stringify({
       visibility: document.visibilityState, hasFocus: document.hasFocus(), idle: a ? a.idle : null,
       viewport: [window.innerWidth, window.innerHeight], stageTransform: stage.style.transform,
-      body: desc(document.body), stage: desc(stage), dimOverlay: desc(dimEl), state,
+      body: desc(document.body), stage: desc(stage), splash: desc(document.getElementById('splash')), dimOverlay: desc(dimEl), state,
       center: document.elementsFromPoint(window.innerWidth / 2, window.innerHeight / 2).slice(0, 6).map(desc),
       animCount: anims.length, anims: anims.slice(0, 12)
     });

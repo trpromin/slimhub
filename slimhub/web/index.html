@@ -9,10 +9,32 @@
 </head>
 <body>
 <div id="stage"></div>
+<!-- Экраны приветствия и завершения (splash.js). Разметка статична: заставка видна с первого кадра,
+     пока загружаются скрипты и данные. -->
+<div id="splash" class="on" role="status" aria-live="polite">
+  <div id="spIn">
+    <div class="sp-mark">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="sp-trk" cx="60" cy="60" r="52"/>
+        <circle class="sp-arc" id="spArc" cx="60" cy="60" r="52"/>
+        <rect class="sp-gl" x="35" y="38" width="50" height="32" rx="6"/>
+        <path class="sp-gl" d="M60 70v8M47 80h26"/>
+        <circle class="sp-dot" cx="60" cy="54" r="3.4"/>
+      </svg>
+    </div>
+    <div class="sp-word"><span>slim</span><i>hub</i></div>
+    <div class="sp-hello" id="spHello"></div>
+    <div class="sp-stat" id="spStat"></div>
+    <div class="sp-chips" id="spChips"></div>
+    <div class="sp-meta" id="spMeta"></div>
+  </div>
+  <div id="spBlack"></div>
+</div>
 <script src="vendor/preact-htm.umd.js"></script>
 <script src="defaults.js"></script>
 <script src="icons.js"></script>
 <script src="bridge.js"></script>
+<script src="splash.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
