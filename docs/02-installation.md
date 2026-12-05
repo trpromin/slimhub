@@ -41,6 +41,9 @@ sudo reboot
    и без блока sway при входе не запустился бы.
 6. Правило polkit `/etc/polkit-1/rules.d/50-slimhub.rules`: перезагрузка и выключение без пароля.
 7. Добавляет пользователя в группу `docker` (для списка контейнеров). После установки нужен перелогин или перезагрузка.
+8. HDMI-CEC: пакеты `v4l-utils`, `inputattach`, `ir-keytable`, служба `slimhub-cec@.service` и правило udev
+   `/etc/udev/rules.d/70-slimhub-cec.rules`. Адаптер Pulse-Eight можно подключить в любой момент — служба запустится сама
+   (см. [Интеграции](05-integrations.md#пульт-телевизора-hdmi-cec)). Отключается `--no-cec`.
 
 ### Параметры
 
@@ -59,6 +62,7 @@ sudo reboot
 | `--no-jellyfin` | Не ставить Flatpak и клиент Jellyfin Desktop (сервер это не затрагивает) |
 | `--no-runtipi` | Не ставить Runtipi (`/opt/runtipi`, порты 80/443) |
 | `--no-immich` | Не разворачивать Immich (`/opt/immich`, порт 2283, образы около 6 ГБ) |
+| `--no-cec` | Не настраивать HDMI-CEC: пульт телевизора через USB-адаптер Pulse-Eight ([Интеграции](05-integrations.md#пульт-телевизора-hdmi-cec)) |
 | `--no-jellyfin-server` | Не разворачивать Jellyfin Server (`/opt/jellyfin`, порт 8096). Например, если Jellyfin ставится через Runtipi |
 | `--software-cursor` / `--no-software-cursor` | Программный курсор мыши (`WLR_NO_HARDWARE_CURSORS=1` в `/etc/slimhub/sway.env`). В виртуальных машинах включается сам: аппаратный курсор там часто не виден. `--no-software-cursor` отключает |
 | `--no-health-log` | Не ставить журналирование: по умолчанию `slimhub-health.timer` каждые 30 с пишет в журнал нагрузку, PSI и steal (`journalctl -t slimhub-health`), а журнал systemd хранится на диске (до 300 МБ). См. [Решение проблем](08-troubleshooting.md) |

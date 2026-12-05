@@ -1,0 +1,12 @@
+[Unit]
+Description=Slimhub: HDMI-CEC, пульт телевизора через Pulse-Eight (%I)
+Documentation=file:///opt/slimhub/docs/05-integrations.md
+# Запускается правилом udev 70-slimhub-cec.rules при подключении адаптера и останавливается при отключении.
+BindsTo=dev-%i.device
+After=dev-%i.device
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/slimhub-cec %I
+Restart=on-failure
+RestartSec=5

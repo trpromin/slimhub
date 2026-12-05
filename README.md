@@ -15,6 +15,8 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
   in the background; `Home` brings you back.
 - **Live system panel** — CPU load and temperature, memory, system disk, ZFS or mdadm RAID health,
   LAN/Wi-Fi link, internet reachability, AdGuard VPN status and toggle, Docker container list.
+- **TV remote over HDMI-CEC** — with a Pulse-Eight USB-CEC adapter the TV remote drives the launcher and apps;
+  the adapter is detected automatically when plugged in.
 - **Screen care** — dims after inactivity (with a clock overlay), turns the display off via DPMS (`swayidle`),
   never during video playback.
 - **Themes and wallpapers** — three color themes, built-in backgrounds, your own images.

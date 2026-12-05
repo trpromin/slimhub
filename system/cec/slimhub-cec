@@ -1,0 +1,167 @@
+#!/bin/bash
+# slimhub-cec — HDMI-CEC через USB-адаптер Pulse-Eight: пульт телевизора управляет лаунчером и Ubuntu.
+#
+# Запускается сам: правило udev (70-slimhub-cec.rules) при подключении адаптера стартует
+# slimhub-cec@ttyACM0.service, при отключении служба останавливается. Вручную:
+#   systemctl status 'slimhub-cec@*'      journalctl -u 'slimhub-cec@*'
+#
+# Что делает:
+#   1. inputattach --pulse8-cec /dev/ttyACMx — драйвер ядра pulse8-cec, появляется /dev/cecN
+#   2. физический адрес CEC — из EDID телевизора (разъём HDMI, через который идёт адаптер)
+#   3. cec-ctl --playback — сервер регистрируется у ТВ как проигрыватель, кнопки пульта
+#      приходят в ядро (RC passthrough) и становятся обычными клавишами
+#   4. своя раскладка кнопок /etc/slimhub/cec-keymap.toml: OK → Enter, «Назад» → Back, …
+#      (стандартная раскладка ядра даёт KEY_OK и KEY_EXIT, которые sway и браузер не понимают)
+#   5. cec-follower отвечает на запросы ТВ (состояние меню, питание): без этого часть ТВ не шлёт кнопки
+#   6. следит за EDID: ТВ включили позже или переключили вход — физический адрес обновляется
+# Настройки: /etc/slimhub/cec.conf.
+set -uo pipefail
+
+TTY_NAME="${1:?usage: slimhub-cec ttyACM0}"
+TTY="/dev/$TTY_NAME"
+CONF=/etc/slimhub/cec.conf
+KEYMAP=/etc/slimhub/cec-keymap.toml
+
+OSD_NAME=Slimhub
+CONNECTOR=auto
+PHYS_ADDR=auto
+ACTIVE_SOURCE=1
+WAKE_TV=0
+FOLLOWER=1
+# shellcheck disable=SC1090
+[ -r "$CONF" ] && . "$CONF"
+
+log()  { echo "slimhub-cec: $*"; }
+warn() { echo "slimhub-cec: $*" >&2; }
+
+for c in inputattach cec-ctl ir-keytable python3; do
+  command -v "$c" >/dev/null 2>&1 || { warn "нет программы $c (sudo apt install v4l-utils inputattach ir-keytable)"; exit 1; }
+done
+[ -c "$TTY" ] || { warn "нет устройства $TTY"; exit 1; }
+
+pids=()
+cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; }
+trap cleanup EXIT
+trap 'exit 0' TERM INT
+
+# ---------- 1. драйвер ----------
+log "подключаю адаптер $TTY к драйверу pulse8-cec"
+inputattach --pulse8-cec "$TTY" &
+pids+=($!)
+
+find_cec() {
+  local d
+  for d in /dev/cec[0-9]*; do
+    [ -c "$d" ] || continue
+    if cec-ctl -d "$d" 2>/dev/null | grep -qE 'Driver Name[[:space:]]*:[[:space:]]*pulse8-cec'; then echo "$d"; return 0; fi
+  done
+  return 1
+}
+DEV=""
+for _ in $(seq 1 60); do   # драйвер опрашивает адаптер несколько секунд
+  DEV="$(find_cec)" && break
+  kill -0 "${pids[0]}" 2>/dev/null || { warn "inputattach завершился: адаптер не ответил"; exit 1; }
+  sleep 0.5
+done
+[ -n "$DEV" ] || { warn "устройство CEC от pulse8-cec не появилось за 30 с"; exit 1; }
+log "устройство $DEV"
+
+# ---------- 2. физический адрес ----------
+pick_connector() {
+  local s
+  if [ "$CONNECTOR" != "auto" ]; then echo "/sys/class/drm/$CONNECTOR"; return; fi
+  for s in /sys/class/drm/card*-HDMI-A-*/status; do
+    [ "$(cat "$s" 2>/dev/null)" = "connected" ] && { dirname "$s"; return; }
+  done
+  # ТВ выключен из розетки или кабель не вставлен: берём первый HDMI, адрес появится позже
+  for s in /sys/class/drm/card*-HDMI-A-*; do [ -d "$s" ] && { echo "$s"; return; }; done
+}
+# Физический адрес из EDID: блок CEA-861, Vendor-Specific Data Block HDMI (OUI 00-0C-03), байты 4–5.
+phys_from_edid() {
+  python3 -I - "$1" <<'PY'
+import sys
+try:
+    e = open(sys.argv[1], 'rb').read()
+except OSError:
+    sys.exit(1)
+for n in range(1, len(e) // 128):
+    blk = e[n * 128:(n + 1) * 128]
+    if blk[0] != 0x02:
+        continue
+    end, i = blk[2], 4
+    while i < end and i < 127:
+        tag, ln = blk[i] >> 5, blk[i] & 31
+        if tag == 3 and ln >= 5 and blk[i + 1:i + 4] == b'\x03\x0c\x00':
+            a, b = blk[i + 4], blk[i + 5]
+            print('%x.%x.%x.%x' % (a >> 4, a & 15, b >> 4, b & 15))
+            sys.exit(0)
+        i += 1 + ln
+sys.exit(1)
+PY
+}
+CONN_DIR="$(pick_connector)"
+current_pa() {
+  if [ "$PHYS_ADDR" != "auto" ]; then echo "$PHYS_ADDR"; return 0; fi
+  [ -n "$CONN_DIR" ] && phys_from_edid "$CONN_DIR/edid"
+}
+
+# ---------- 3. регистрация у ТВ ----------
+PA="$(current_pa)" || PA=""
+if [ -z "$PA" ]; then
+  warn "физический адрес не найден в EDID (${CONN_DIR:-нет HDMI}); пока 1.0.0.0, обновлю, когда ТВ ответит. Задать вручную: PHYS_ADDR в $CONF"
+  PA=1.0.0.0
+fi
+log "регистрируюсь как проигрыватель «$OSD_NAME», физический адрес $PA (${CONN_DIR##*/})"
+cec-ctl -d "$DEV" -s --playback -o "$OSD_NAME" -p "$PA" >/dev/null || { warn "cec-ctl: не удалось настроить $DEV"; exit 1; }
+
+announce() {
+  [ "$WAKE_TV" = "1" ] && cec-ctl -d "$DEV" -s -t 0 --image-view-on >/dev/null 2>&1
+  [ "$ACTIVE_SOURCE" = "1" ] && cec-ctl -d "$DEV" -s --active-source phys-addr="$1" >/dev/null 2>&1
+  return 0
+}
+announce "$PA"
+
+# ---------- 4. раскладка кнопок ----------
+# Устройство пульта (/sys/class/rc/rcN) у адаптера то же родительское устройство, что и у /dev/cecN.
+# Запасной путь — единственное rc-устройство с протоколом cec.
+rc_of_cec() {
+  local parent rc
+  parent="$(readlink -f "/sys/class/cec/${DEV##*/}/device" 2>/dev/null)"
+  for rc in /sys/class/rc/rc*; do
+    [ -n "$parent" ] && [ "$(readlink -f "$rc/device" 2>/dev/null)" = "$parent" ] && { basename "$rc"; return; }
+  done
+  for rc in /sys/class/rc/rc*; do
+    grep -qw 'cec' "$rc/protocols" 2>/dev/null && { basename "$rc"; return; }
+  done
+}
+load_keymap() {
+  local rc
+  [ -r "$KEYMAP" ] || { warn "нет $KEYMAP — остаются коды ядра (KEY_OK, KEY_EXIT)"; return; }
+  for _ in $(seq 1 20); do rc="$(rc_of_cec)"; [ -n "$rc" ] && break; sleep 0.5; done
+  [ -n "$rc" ] || { warn "устройство ввода пульта не найдено (ir-keytable)"; return; }
+  ir-keytable -s "$rc" -c -w "$KEYMAP" >/dev/null 2>&1 && log "раскладка кнопок $KEYMAP → $rc" || warn "ir-keytable: раскладка не загружена"
+}
+# Правило udev ir-keytable загружает стандартную раскладку при появлении устройства — дожидаемся его.
+udevadm settle -t 10 2>/dev/null
+load_keymap
+
+# ---------- 5. ответы на запросы ТВ ----------
+if [ "$FOLLOWER" = "1" ] && command -v cec-follower >/dev/null 2>&1; then
+  cec-follower -d "$DEV" >/dev/null &
+  pids+=($!)
+fi
+
+# ---------- 6. слежение ----------
+# Каждые 10 с: живы ли процессы, не сменился ли физический адрес (ТВ включили, переставили кабель).
+while :; do
+  for p in "${pids[@]}"; do
+    kill -0 "$p" 2>/dev/null || { warn "процесс $p завершился (адаптер отключён?)"; exit 1; }
+  done
+  sleep 10 & wait $!
+  NEW="$(current_pa)" || NEW=""
+  if [ -n "$NEW" ] && [ "$NEW" != "$PA" ]; then
+    log "физический адрес изменился: $PA → $NEW"
+    PA="$NEW"
+    cec-ctl -d "$DEV" -s -p "$PA" >/dev/null 2>&1 && announce "$PA"
+  fi
+done

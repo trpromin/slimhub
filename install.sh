@@ -31,6 +31,7 @@ JELLYFIN=1
 RUNTIPI=1
 IMMICH=1
 JELLYFIN_SERVER=1
+CEC=1
 
 usage() {
   cat <<EOF
@@ -51,6 +52,7 @@ usage() {
   --no-jellyfin-server  не разворачивать Jellyfin Server в Docker (порт 8096)
   --no-runtipi        не устанавливать Runtipi (магазин приложений, порты 80/443)
   --no-immich         не разворачивать Immich в Docker (порт 2283, нужно ~6 ГБ места)
+  --no-cec            не настраивать HDMI-CEC (пульт телевизора через USB-адаптер Pulse-Eight)
   --software-render   программная отрисовка лаунчера, GTK и WebKit без GPU (для виртуальных машин)
   --software-cursor   программный курсор мыши, если курсор не виден (в виртуальных машинах включается сам)
   --no-software-cursor  не включать программный курсор даже в виртуальной машине
@@ -80,6 +82,7 @@ while [ $# -gt 0 ]; do
     --no-runtipi) RUNTIPI=0 ;;
     --no-immich) IMMICH=0 ;;
     --no-jellyfin-server) JELLYFIN_SERVER=0 ;;
+    --no-cec) CEC=0 ;;
     --media-dir) echo "!! --media-dir больше не нужен: Jellyfin видит /mnt, /srv и /media целиком" >&2; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage; exit 2 ;;
@@ -140,6 +143,8 @@ if [ "$APT" -eq 1 ]; then
   fi
   [ "$JELLYFIN_SERVER" -eq 1 ] && PKGS+=(intel-gpu-tools)
   [ "$JELLYFIN" -eq 1 ] && PKGS+=(flatpak)
+  # HDMI-CEC: cec-ctl и cec-follower (v4l-utils), inputattach для Pulse-Eight, ir-keytable для раскладки пульта
+  [ "$CEC" -eq 1 ] && PKGS+=(v4l-utils inputattach ir-keytable)
   apt-get install -y --no-install-recommends "${PKGS[@]}"
   if [ "$FIREFOX" -eq 1 ] && ! command -v firefox >/dev/null 2>&1; then
     say "Устанавливаю Firefox (snap)"
@@ -306,6 +311,28 @@ else
   fi
   rm -f /etc/systemd/system/slimhub-health.timer /etc/systemd/system/slimhub-health.service /usr/local/sbin/slimhub-health \
         /etc/systemd/journald.conf.d/slimhub.conf
+fi
+
+# HDMI-CEC: пульт телевизора через USB-адаптер Pulse-Eight. Адаптер распознаётся сам: правило udev
+# при подключении запускает slimhub-cec@ttyACMx.service, при отключении служба останавливается.
+if [ "$CEC" -eq 1 ]; then
+  say "HDMI-CEC: служба запустится сама при подключении адаптера Pulse-Eight"
+  install -Dm755 "$REPO/system/cec/slimhub-cec" /usr/local/sbin/slimhub-cec
+  install -Dm644 "$REPO/system/cec/slimhub-cec@.service" /etc/systemd/system/slimhub-cec@.service
+  install -Dm644 "$REPO/system/cec/70-slimhub-cec.rules" /etc/udev/rules.d/70-slimhub-cec.rules
+  install -Dm644 "$REPO/system/cec/cec-keymap.toml" "$ETC/cec-keymap.toml"
+  [ -f "$ETC/cec.conf" ] || install -Dm644 "$REPO/system/cec/cec.conf" "$ETC/cec.conf"
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    udevadm control --reload 2>/dev/null || true
+    # адаптер уже подключён — запустить службу сейчас (повторная установка перезапускает её с новыми файлами)
+    systemctl try-restart 'slimhub-cec@*.service' 2>/dev/null || true
+    udevadm trigger --action=add --subsystem-match=tty --sysname-match='ttyACM*' 2>/dev/null || true
+  fi
+else
+  systemctl stop 'slimhub-cec@*.service' 2>/dev/null || true
+  rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules "$ETC/cec-keymap.toml"
+  udevadm control --reload 2>/dev/null || true
 fi
 
 # Программная отрисовка (виртуальные машины)

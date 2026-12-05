@@ -1,0 +1,55 @@
+# Slimhub: кнопки пульта телевизора (HDMI-CEC) → клавиши, понятные sway, лаунчеру и браузерам.
+# Коды CEC — «UI Command» из стандарта (cec-ctl --help-remote-control-passthrough).
+# Стандартная раскладка ядра (/lib/udev/rc_keymaps/cec.toml) даёт KEY_OK и KEY_EXIT, которых нет в раскладке xkb.
+# Файл перезаписывается при обновлении (install.sh). Свои изменения — в копии, путь KEYMAP в /etc/slimhub/cec.conf.
+[[protocols]]
+name = "slimhub-cec"
+protocol = "cec"
+[protocols.scancodes]
+# навигация
+0x00 = "KEY_ENTER"        # Select / OK
+0x01 = "KEY_UP"
+0x02 = "KEY_DOWN"
+0x03 = "KEY_LEFT"
+0x04 = "KEY_RIGHT"
+0x0d = "KEY_BACK"         # Back / Return / Exit → «Назад» (XF86Back)
+0x2b = "KEY_ENTER"        # Enter на цифровом блоке
+# меню
+0x09 = "KEY_HOMEPAGE"     # Root Menu / Home → лаунчер (привязка sway XF86HomePage)
+0x0a = "KEY_COMPOSE"      # Setup Menu → настройки лаунчера (клавиша Menu)
+0x0b = "KEY_COMPOSE"      # Contents Menu
+0x11 = "KEY_COMPOSE"      # Media Context-sensitive Menu
+# листание
+0x30 = "KEY_PAGEUP"       # Channel Up
+0x31 = "KEY_PAGEDOWN"     # Channel Down
+# цифры
+0x20 = "KEY_0"
+0x21 = "KEY_1"
+0x22 = "KEY_2"
+0x23 = "KEY_3"
+0x24 = "KEY_4"
+0x25 = "KEY_5"
+0x26 = "KEY_6"
+0x27 = "KEY_7"
+0x28 = "KEY_8"
+0x29 = "KEY_9"
+# воспроизведение
+0x44 = "KEY_PLAYPAUSE"    # Play
+0x46 = "KEY_PLAYPAUSE"    # Pause
+0x60 = "KEY_PLAYPAUSE"    # Play Function
+0x61 = "KEY_PLAYPAUSE"    # Pause-Play Function
+0x45 = "KEY_STOPCD"       # Stop
+0x64 = "KEY_STOPCD"       # Stop Function
+0x48 = "KEY_REWIND"
+0x49 = "KEY_FASTFORWARD"
+0x4b = "KEY_NEXTSONG"     # Forward (следующий)
+0x4c = "KEY_PREVIOUSSONG" # Backward (предыдущий)
+# громкость (если ТВ передаёт её устройству)
+0x41 = "KEY_VOLUMEUP"
+0x42 = "KEY_VOLUMEDOWN"
+0x43 = "KEY_MUTE"
+# цветные кнопки: F1 синяя, F2 красная (открывает настройки лаунчера), F3 зелёная, F4 жёлтая
+0x71 = "KEY_F1"
+0x72 = "KEY_F2"
+0x73 = "KEY_F3"
+0x74 = "KEY_F4"

@@ -29,6 +29,9 @@ rm -f /etc/chromium-browser/policies/managed/slimhub.json /etc/chromium/policies
 systemctl disable --now slimhub-health.timer >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/slimhub-health.timer /etc/systemd/system/slimhub-health.service /usr/local/sbin/slimhub-health
 rm -f /etc/systemd/journald.conf.d/slimhub.conf
+systemctl stop 'slimhub-cec@*.service' >/dev/null 2>&1 || true
+rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules
+udevadm control --reload 2>/dev/null || true
 rm -f /etc/systemd/system/getty@tty1.service.d/slimhub-autologin.conf
 rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
 systemctl daemon-reload 2>/dev/null || true
