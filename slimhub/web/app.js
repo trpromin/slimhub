@@ -160,7 +160,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -212,7 +212,7 @@
       this.state = {
         ...base,
         now: new Date(), openId: null, settings: false, tab: 'tiles', dimmed: false, preview: false, ci: 0,
-        powerOpen: false,
+        powerOpen: false, langOpen: false,
         // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
         addOpen: false, aKind: 'app', aSel: null, aName: '', aSub: '', aIcon: 'apps', aUrl: '', aMode: 'app', aErr: '', aDrop: false,
         confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, ctOpen: false, setClosing: false, ctClosing: false,
@@ -303,6 +303,7 @@
       if (s.addOpen) { this.setState({ addOpen: false }); return true; }    // без добавления
       if (s.vpnHelp) { this.setState({ vpnHelp: false }); return true; }
       if (s.vpnPick) { this.setState({ vpnPick: false }); return true; }
+      if (s.langOpen) { this.setState({ langOpen: false }); return true; }
       if (s.powerOpen) { this.setState({ powerOpen: false }); return true; }
       if (s.ctOpen) { this.toggleCt(); return true; }
       if (s.settings) { this.closeSettings(); return true; }
@@ -403,9 +404,10 @@
       if (!s.city || !s.city.trim()) return;
       S.call('weather', { city: s.city.trim(), units: s.units });
     }
-    // Переключатель языка (Настройки → Система): интерфейс перерисовывается сразу, язык сохраняется в settings.json,
+    // Переключатель языка (Настройки → Экран → «Язык интерфейса», окно выбора): интерфейс перерисовывается сразу, язык сохраняется в settings.json,
     // ядро Python переключает свои сообщения и название погоды.
     setLang(code) {
+      this.setState({ langOpen: false });
       if (code === window.SlimhubI18n.lang && this.state.language === code) return;
       window.SlimhubI18n.set(code);
       this.setState({ language: code });
@@ -1143,6 +1145,21 @@ ${s.powerOpen ? html`
     </div>
   </div>` : null}
 
+${s.langOpen ? html`
+  <div data-modal="langOpen" onClick=${() => this.setState({ langOpen: false })} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${T('Язык интерфейса')} onClick=${e => e.stopPropagation()} style="width: 340px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Язык интерфейса')}</span>
+      <div role="radiogroup" aria-label=${T('Язык интерфейса')} style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
+        <button class="btn" onClick=${() => this.setState({ langOpen: false })}>${T('Отмена')}</button>
+        ${window.SlimhubI18n.languages.map(l => html`
+          <button class="btn" role="radio" aria-checked=${window.SlimhubI18n.lang === l[0] ? 'true' : 'false'} onClick=${() => this.setLang(l[0])}
+            style=${'display: flex; justify-content: space-between; align-items: center;' + (window.SlimhubI18n.lang === l[0] ? ' border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : '')}>
+            <span>${l[1]}</span>${window.SlimhubI18n.lang === l[0] ? html`<span aria-hidden="true">✓</span>` : null}
+          </button>`)}
+      </div>
+    </div>
+  </div>` : null}
+
 ${s.vpnHelp ? this.renderVpnHelp() : null}
 
 ${s.vpnPick ? this.renderVpnPick() : null}
@@ -1378,8 +1395,7 @@ ${s.toasts.length > 0 ? html`
       const tabs = [['tiles', T('Ярлыки')], ['screen', T('Экран')], ['weather', T('Погода и время')], ['system', T('Система')]];
       const close = () => this.closeSettings();
       const hiddenRt = this.hiddenRuntipi();
-      const curLang = window.SlimhubI18n.lang;
-      const langOpts = window.SlimhubI18n.languages.map(l => ({ label: l[1], cls: curLang === l[0] ? 'pill on' : 'pill', pick: () => this.setLang(l[0]) }));
+      const curLangName = (window.SlimhubI18n.languages.find(l => l[0] === window.SlimhubI18n.lang) || ['', ''])[1];
       return html`
   <div onClick=${close} style=${'position: absolute; inset: 0; background: rgba(0,0,0,.5); animation: ' + (s.setClosing ? 'fadeOut .3s ease both' : 'fade .25s both')}></div>
   <div data-modal="settings" role="dialog" aria-label=${T('Настройки')} style=${'position: absolute; top: 0; right: 0; bottom: 0; width: 600px; background: rgba(6,7,10,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-left: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; animation: ' + (s.setClosing ? 'slideOut .3s cubic-bezier(.4,0,1,1) both' : 'slide .35s cubic-bezier(.2,.8,.2,1) both')}>
@@ -1472,6 +1488,11 @@ ${s.toasts.length > 0 ? html`
         </div>
         ${toggleRow(T('Часы на затемнённом экране'), T('Время и погода поверх затемнения.'), s.clockOnDim, flip('clockOnDim', T('Часы на затемнённом экране скрыты'), T('Часы на затемнённом экране показаны')))}
         <button class="btn" onClick=${() => { clearTimeout(this.pv); this.setState({ dimmed: true, preview: true }); this.pv = setTimeout(() => this.setState({ dimmed: false, preview: false }), 4000); }} style="align-self: flex-start; display: flex; align-items: center; gap: 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>${T('Предпросмотр на 4 с')}</button>
+        </section>
+        <section class="grp"><span class="gh">${T('Язык интерфейса')}</span>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ langOpen: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Язык интерфейса')}</span><span style="color: #8B98A7">${curLangName} ›</span>
+          </button>
         </section>` : null}
 
       ${s.tab === 'weather' ? html`
@@ -1486,10 +1507,6 @@ ${s.toasts.length > 0 ? html`
         <span style="font-size: 13px; color: #8B98A7">${T('Погода от Open-Meteo, обновляется каждые 30 минут.')}${s.weather && !s.weather.ok ? T(' Сейчас: {err}.', { err: s.weather.error || T('нет данных') }) : ''}</span>` : null}
 
       ${s.tab === 'system' ? html`
-        <section class="grp"><span class="gh">${T('Язык интерфейса')}</span>
-          <div data-nav-row role="radiogroup" aria-label=${T('Язык интерфейса')} style="display: flex; gap: 8px; flex-wrap: wrap">${pills(langOpts)}</div>
-          <span style="font-size: 13px; color: #8B98A7">${T('Язык применяется сразу. Часть окон переведена не полностью.')}</span>
-        </section>
         <section class="grp"><span class="gh">${T('Состояние сервера')}</span>
           ${sys.meters.map(m => html`
             <div style="display: flex; flex-direction: column; gap: 8px">
@@ -1565,7 +1582,7 @@ ${s.toasts.length > 0 ? html`
     const a = window.__slimhubApp, st = (a && a.state) || {};
     const state = {};
     ['dimmed', 'preview', 'dimAfter', 'dimLevel', 'clockOnDim', 'settings', 'setClosing', 'openId', 'powerOpen', 'confirm',
-      'ctOpen', 'ctClosing', 'vpnHelp', 'vpnPick', 'addOpen', 'tileEdit', 'bg', 'bgDim', 'theme'].forEach(k => { state[k] = st[k]; });
+      'ctOpen', 'ctClosing', 'vpnHelp', 'vpnPick', 'langOpen', 'addOpen', 'tileEdit', 'bg', 'bgDim', 'theme'].forEach(k => { state[k] = st[k]; });
     const desc = el => {
       if (!el || !el.tagName) return null;
       const cs = getComputedStyle(el);
