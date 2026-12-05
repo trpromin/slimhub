@@ -58,9 +58,9 @@
       return { ok: true, temp: s && s.units === 'F' ? 39 : 4, code: 3, text: 'облачно', icon: 'cloud', city: (s && s.city) || 'Берлин' };
     }
     // Приложения Runtipi (в лаунчере — из меток контейнеров runtipi.managed / runtipi.appurn): ярлыки появляются сами.
+    // Установлен только Jellyfin: он займёт место примера «Кино», примеры «Фото» и «Музыка» останутся.
     const runtipi = [
-      { urn: 'jellyfin:migrated', id: 'jellyfin', name: 'Jellyfin', sub: 'A media server for your home collection', url: 'http://localhost:8091', running: true, logo: null },
-      { urn: 'immich:migrated', id: 'immich', name: 'Immich', sub: 'Photo and video backup solution', url: 'http://localhost:8128', running: true, logo: null }
+      { urn: 'jellyfin:migrated', id: 'jellyfin', name: 'Jellyfin', sub: 'A media server for your home collection', url: 'http://localhost:8091', running: true, categories: ['media'] }
     ];
     setTimeout(() => { emit('stats', stats()); emit('containers', { ok: true, list: containers, runtipi }); }, 50);
     setInterval(() => emit('stats', stats()), 3000);

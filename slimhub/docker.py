@@ -1,10 +1,8 @@
 """Список контейнеров Docker через UNIX-сокет (без docker CLI и сторонних библиотек)."""
 from __future__ import annotations
 
-import base64
 import http.client
 import json
-import mimetypes
 import os
 import re
 import socket
@@ -60,32 +58,8 @@ def parse_containers(items: list[dict]) -> list[dict]:
     return out
 
 
-_logo_cache: dict[str, tuple[float, str | None]] = {}
-
-
-def _logo_data_uri(path: str) -> str | None:
-    """Значок приложения как data: URI (кэш по времени изменения файла). Больше 512 КБ — не берём."""
-    try:
-        mt = os.path.getmtime(path)
-    except OSError:
-        return None
-    hit = _logo_cache.get(path)
-    if hit and hit[0] == mt:
-        return hit[1]
-    uri = None
-    try:
-        if os.path.getsize(path) <= 512 * 1024:
-            mime = mimetypes.guess_type(path)[0] or "image/jpeg"
-            with open(path, "rb") as f:
-                uri = f"data:{mime};base64," + base64.b64encode(f.read()).decode("ascii")
-    except OSError:
-        uri = None
-    _logo_cache[path] = (mt, uri)
-    return uri
-
-
 def _app_meta(repos: str, store: str, app_id: str) -> dict:
-    """config.json и значок приложения из каталога магазина Runtipi. Нет файла — пустой словарь."""
+    """config.json приложения из каталога магазина Runtipi. Нет файла — пустой словарь."""
     if not re.fullmatch(r"[A-Za-z0-9._-]+", store or "") or not re.fullmatch(r"[A-Za-z0-9._-]+", app_id or ""):
         return {}
     base = os.path.join(repos, store, "apps", app_id)
@@ -95,11 +69,6 @@ def _app_meta(repos: str, store: str, app_id: str) -> dict:
             meta = json.load(f)
     except (OSError, ValueError):
         meta = {}
-    for name in ("logo.jpg", "logo.png", "logo.svg", "logo.webp"):
-        uri = _logo_data_uri(os.path.join(base, "metadata", name))
-        if uri:
-            meta["_logo"] = uri
-            break
     return meta
 
 
@@ -156,7 +125,8 @@ def parse_runtipi(items: list[dict], repos: str, host: str = "localhost") -> lis
             "sub": str(meta.get("short_desc") or "Runtipi")[:80],
             "url": url,
             "running": running,
-            "logo": meta.get("_logo"),
+            # категории магазина (media, music, photography…): по ним лаунчер подбирает свой значок
+            "categories": [str(c) for c in (meta.get("categories") or []) if isinstance(c, str)][:8],
         })
     out.sort(key=lambda a: a["name"].lower())
     return out

@@ -33,17 +33,14 @@ class RuntipiTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def app(self, app_id, cfg, logo=b"\xff\xd8\xffjpeg"):
+    def app(self, app_id, cfg):
         d = os.path.join(self.repos, "migrated", "apps", app_id)
         os.makedirs(os.path.join(d, "metadata"))
         with open(os.path.join(d, "config.json"), "w", encoding="utf-8") as f:
             json.dump(cfg, f)
-        if logo:
-            with open(os.path.join(d, "metadata", "logo.jpg"), "wb") as f:
-                f.write(logo)
 
-    def test_main_service_port_name_logo(self):
-        self.app("immich", {"name": "Immich", "short_desc": "Photo backup", "port": 8128})
+    def test_main_service_port_name_categories(self):
+        self.app("immich", {"name": "Immich", "short_desc": "Photo backup", "port": 8128, "categories": ["data", "photography"]})
         items = [
             ctr("immich:migrated", "immich-redis"),
             ctr("immich:migrated", "immich", ports=[port(8128, 2283, "::"), port(8128, 2283)]),
@@ -55,7 +52,7 @@ class RuntipiTest(unittest.TestCase):
         self.assertEqual(a["sub"], "Photo backup")
         self.assertEqual(a["url"], "http://localhost:8128")   # порт главной службы, а не базы данных
         self.assertTrue(a["running"])
-        self.assertTrue(a["logo"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(a["categories"], ["data", "photography"])
 
     def test_user_port_https_suffix(self):
         self.app("plex", {"name": "Plex", "https": True, "url_suffix": "web"})
@@ -78,13 +75,13 @@ class RuntipiTest(unittest.TestCase):
         (a,) = docker.parse_runtipi(items, self.repos)                   # остановлен — порта нет, но приложение есть
         self.assertEqual((a["url"], a["running"]), (None, False))
         items = [ctr("jellyfin:migrated", "jellyfin", ports=[port(8091, 8096)])]
-        (a,) = docker.parse_runtipi(items, self.repos)                   # нет config.json — имя из id, без значка
-        self.assertEqual((a["name"], a["url"], a["logo"]), ("jellyfin", "http://localhost:8091", None))
+        (a,) = docker.parse_runtipi(items, self.repos)                   # нет config.json — имя из id, без категорий
+        self.assertEqual((a["name"], a["url"], a["categories"]), ("jellyfin", "http://localhost:8091", []))
 
     def test_path_traversal_in_urn_ignored(self):
         items = [ctr("../../etc:migrated", "x", ports=[port(1234, 1)])]
         (a,) = docker.parse_runtipi(items, self.repos)
-        self.assertIsNone(a["logo"])
+        self.assertEqual(a["categories"], [])
         self.assertEqual(a["name"], "../../etc")
 
 

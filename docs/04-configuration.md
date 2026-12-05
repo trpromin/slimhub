@@ -102,8 +102,9 @@
 | `kind` | `app` — программа, `url` — веб-адрес |
 | `target` | Команда (для `app`) или адрес (для `url`) |
 | `mode` | Для `url`: `app` — киоск (своё окно без панелей), `tab` — вкладка Firefox |
+| `ph` | Пример: id приложения в магазине Runtipi. Ярлык этого приложения займёт место примера |
 | `ws` | Рабочий стол sway |
-| `icon` | `film`, `globe`, `photo`, `apps`, `server`, `link`, `term` |
+| `icon` | Значок из набора лаунчера: `film`, `tv`, `music`, `photo`, `book`, `globe`, `download`, `cloud`, `folder`, `doc`, `home`, `shield`, `key`, `chart`, `chat`, `code`, `game`, `spark`, `mail`, `tool`, `apps`, `server`, `link`, `term` (`slimhub/web/icons.js`) |
 | `sub` | Подпись под названием |
 | `visible` | Показывать на главном экране |
 

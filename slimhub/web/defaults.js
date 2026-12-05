@@ -35,15 +35,23 @@ window.SLIMHUB_DEFAULTS = {
   // Ярлыки. kind: app (программа) | url (веб-адрес)
   // app: target — команда запуска, ws — рабочий стол sway.
   // url: target — адрес, mode — app (киоск: своё окно без панелей на своём столе) | tab (вкладка Firefox на столе 2).
-  // icon: film | globe | photo | apps | server | link | term
+  // icon: значок из набора лаунчера (icons.js → tileChoices): film, tv, music, photo, book, globe, download, …
   // Ярлыки приложений Runtipi (Jellyfin, Immich и любые другие) добавляются сами при установке приложения
   // и исчезают при удалении: id 'rt:<приложение>:<магазин>', поле rt. Здесь их нет.
+  // Примеры (поле ph — id приложения в магазине Runtipi): заполняют главный экран, пока приложений мало.
+  // Открывают страницу приложения в магазине Runtipi. Установленное приложение (или любой добавленный ярлык)
+  // занимает место примера: своего, иначе первого. Удалённые примеры не возвращаются (кроме сброса к заводским).
   tiles: [
     { id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin Desktop', kind: 'app', icon: 'film', ws: 3, visible: false, target: 'flatpak run org.jellyfin.JellyfinDesktop' },
+    { id: 'ph-jellyfin', ph: 'jellyfin', name: 'Кино', sub: 'Jellyfin', kind: 'url', mode: 'app', icon: 'film', ws: 7, visible: true, target: 'http://localhost/app-store/migrated/jellyfin' },
+    { id: 'ph-immich', ph: 'immich', name: 'Фото', sub: 'Immich', kind: 'url', mode: 'app', icon: 'photo', ws: 8, visible: true, target: 'http://localhost/app-store/migrated/immich' },
+    { id: 'ph-navidrome', ph: 'navidrome', name: 'Музыка', sub: 'Navidrome', kind: 'url', mode: 'app', icon: 'music', ws: 9, visible: true, target: 'http://localhost/app-store/migrated/navidrome' },
     { id: 'ff', name: 'Браузер', sub: 'Firefox', kind: 'app', icon: 'globe', ws: 2, visible: true, target: 'firefox' },
     { id: 'rt', name: 'Приложения', sub: 'Runtipi', kind: 'url', mode: 'app', icon: 'apps', ws: 5, visible: true, target: 'http://localhost' },
     { id: 'ck', name: 'Сервер', sub: 'Cockpit', kind: 'url', mode: 'app', icon: 'server', ws: 6, visible: true, target: 'https://localhost:9090' }
   ],
   // Ярлыки приложений Runtipi, удалённые пользователем: не добавлять снова, пока приложение установлено.
-  rtHidden: []
+  rtHidden: [],
+  // Примеры уже добавлены (служебное: прежним установкам они добавляются один раз при обновлении).
+  phSeeded: true
 };
