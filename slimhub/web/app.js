@@ -159,7 +159,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['confirm', 'tileEdit', 'vpnHelp', 'vpnPick', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -210,7 +210,9 @@
       this.state = {
         ...base,
         now: new Date(), openId: null, settings: false, tab: 'tiles', dimmed: false, preview: false, ci: 0,
-        powerOpen: false, addMode: null, fName: '', fUrl: '', fTarget: 'app', fErr: '',
+        powerOpen: false,
+        // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
+        addOpen: false, aKind: 'app', aSel: null, aName: '', aSub: '', aIcon: 'apps', aUrl: '', aMode: 'app', aErr: '',
         confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, ctOpen: false, setClosing: false, ctClosing: false,
         stats: null, containers: null, weather: null, apps: null, fault: 'none',
         tileEdit: null, eName: '', eSub: '', eIcon: 'apps', eMode: 'app', eTarget: '', eErr: ''   // окно «Ярлык»
@@ -257,15 +259,12 @@
       const s = this.state;
       if (s.confirm) { this.cancelConfirm(); return true; }
       if (s.tileEdit) { this.setState({ tileEdit: null }); return true; }   // без сохранения
+      if (s.addOpen) { this.setState({ addOpen: false }); return true; }    // без добавления
       if (s.vpnHelp) { this.setState({ vpnHelp: false }); return true; }
       if (s.vpnPick) { this.setState({ vpnPick: false }); return true; }
       if (s.powerOpen) { this.setState({ powerOpen: false }); return true; }
       if (s.ctOpen) { this.toggleCt(); return true; }
-      if (s.settings) {
-        if (s.addMode) this.setState({ addMode: null, fErr: '' });
-        else this.closeSettings();
-        return true;
-      }
+      if (s.settings) { this.closeSettings(); return true; }
       if (s.openId) { this.setState({ openId: null }); return true; }
       // главный экран: с кнопок вверху и внизу — обратно к ярлыкам
       const ae = document.activeElement;
@@ -340,11 +339,7 @@
       // Фокус потерян внутри окна (кнопка исчезла, сменилась вкладка) — на ближайшую к прежнему месту.
       const prevTop = this.topModal(prevState), top = this.topModal();
       MODALS.forEach(k => { if (prevState[k] && !s[k]) delete this.focusMem[k]; });   // закрытое окно забывает фокус
-      if (top === 'settings' && prevTop === 'settings' && prevState.addMode && !s.addMode) {
-        // форма добавления закрыта — фокус на кнопку, которой её открыли
-        const b = this.modalRoot('settings').querySelector('[data-add="' + prevState.addMode + '"]');
-        if (b) focusEl(b);
-      } else if (prevTop !== top) {
+      if (prevTop !== top) {
         if (top && (!prevTop || MODALS.indexOf(top) < MODALS.indexOf(prevTop))) {
           delete this.focusMem[top];
           const root = this.modalRoot(top), els = root ? visibleFocusables(root) : [];
@@ -354,7 +349,8 @@
         const root = this.modalRoot(top), ae = document.activeElement;
         if (root && !(ae && ae !== root && root.contains(ae))) this.restoreFocus(top);
       }
-      if (s.addMode === 'app' && prevState.addMode !== 'app' && !s.apps) this.loadApps();
+      // окно «Новый ярлык» → «Программа»: список установленных программ (один раз за запуск лаунчера)
+      if (s.addOpen && s.aKind === 'app' && !(prevState.addOpen && prevState.aKind === 'app') && !s.apps) this.loadApps();
     }
 
     refreshWeather() {
@@ -371,7 +367,7 @@
     closeSettings() {
       if (!this.state.settings || this.state.setClosing) return;
       this.setState({ setClosing: true });
-      setTimeout(() => this.setState({ settings: false, setClosing: false, addMode: null }), 300);
+      setTimeout(() => this.setState({ settings: false, setClosing: false }), 300);
     }
     toggleCt() {
       if (this.state.ctClosing) return;
@@ -382,7 +378,7 @@
     resetAll() {
       this.idle = 0;
       // rtHidden очищается: ярлыки установленных приложений Runtipi вернутся при следующем опросе Docker
-      this.setState({ tiles: clone(DEFAULTS.tiles), rtHidden: [], showAddTile: DEFAULTS.showAddTile, ci: 0, confirm: null, confirmArg: null, addMode: null });
+      this.setState({ tiles: clone(DEFAULTS.tiles), rtHidden: [], showAddTile: DEFAULTS.showAddTile, ci: 0, confirm: null, confirmArg: null });
       this.rtMissing = {};
       this.notify('Ярлыки сброшены к заводским');
       if (this.state.containers) setTimeout(() => this.syncRuntipi(this.state.containers), 0);
@@ -468,18 +464,42 @@
       });
     }
     nextWs() { return Math.max(3, ...this.state.tiles.map(t => t.ws || 0)) + 1; }
-    addInstalled(a) {
-      const t = { id: 'u' + Date.now(), name: a.name, sub: a.sub, kind: 'app', icon: a.icon || 'apps', ws: this.nextWs(), visible: true, target: a.target };
-      this.setState({ tiles: placeTile(this.state.tiles, t, null), addMode: null });
-      this.notify('Ярлык «' + a.name + '» добавлен');
+    // ---------- окно «Новый ярлык»: программа, веб-адрес, скрытые приложения Runtipi ----------
+    openAdd(kind) {
+      this.idle = 0;
+      this.setState({ addOpen: true, aSel: null, aName: '', aSub: '', aUrl: '', aMode: 'app', aErr: '', ...this.addKindState(kind || 'app') });
     }
-    addUrl() {
-      const s = this.state, name = s.fName.trim(), url = s.fUrl.trim();
-      if (!name) return this.setState({ fErr: 'Введите название' });
-      if (!/^https?:\/\/\S+$/.test(url)) return this.setState({ fErr: 'Адрес должен начинаться с http:// или https://' });
-      const bws = (S.boot.config && S.boot.config.browserWorkspace) || 2;
-      const t = { id: 'u' + Date.now(), name, sub: s.fTarget === 'app' ? 'Киоск' : 'Вкладка Firefox', kind: 'url', mode: s.fTarget, icon: 'link', ws: s.fTarget === 'app' ? this.nextWs() : bws, visible: true, target: url };
-      this.setState({ tiles: placeTile(s.tiles, t, null), addMode: null, fName: '', fUrl: '', fErr: '' });
+    addKindState(kind) { return { aKind: kind, aIcon: kind === 'url' ? 'link' : 'apps', aSel: null, aName: '', aSub: '', aErr: '' }; }
+    // выбор программы из списка заполняет поля; их можно поправить перед добавлением
+    pickApp(a) { this.setState({ aSel: a.target, aName: a.name, aSub: a.sub || '', aIcon: a.icon || 'apps', aErr: '' }); }
+    // Скрытые приложения Runtipi: установлены, но ярлык удалён пользователем (rtHidden).
+    hiddenRuntipi() {
+      const d = this.state.containers;
+      const list = d && d.ok && Array.isArray(d.runtipi) ? d.runtipi : [];
+      return list.filter(a => this.state.rtHidden.includes('rt:' + a.urn));
+    }
+    restoreRuntipi(a) {
+      const id = 'rt:' + a.urn;
+      this.setState({ rtHidden: this.state.rtHidden.filter(x => x !== id) });
+      setTimeout(() => this.syncRuntipi(this.state.containers), 0);   // ярлык создаётся заново по правилам
+      if (!a.url) this.notify('«' + a.name + '» сейчас не запущено: ярлык появится, когда приложение заработает');
+      if (this.hiddenRuntipi().length <= 1) this.setState({ addOpen: false });
+    }
+    addConfirm() {
+      const s = this.state, name = s.aName.trim();
+      if (s.aKind === 'app' && !s.aSel) return this.setState({ aErr: 'Выберите программу в списке' });
+      if (!name) return this.setState({ aErr: 'Введите название' });
+      let t;
+      if (s.aKind === 'app') {
+        t = { id: 'u' + Date.now(), name, sub: s.aSub.trim(), kind: 'app', icon: s.aIcon, ws: this.nextWs(), visible: true, target: s.aSel };
+      } else {
+        const url = s.aUrl.trim();
+        if (!/^https?:\/\/\S+$/.test(url)) return this.setState({ aErr: 'Адрес должен начинаться с http:// или https://' });
+        const bws = (S.boot.config && S.boot.config.browserWorkspace) || 2;
+        const sub = s.aSub.trim() || (s.aMode === 'app' ? 'Киоск' : 'Вкладка Firefox');
+        t = { id: 'u' + Date.now(), name, sub, kind: 'url', mode: s.aMode, icon: s.aIcon, ws: s.aMode === 'app' ? this.nextWs() : bws, visible: true, target: url };
+      }
+      this.setState({ tiles: placeTile(s.tiles, t, null), addOpen: false });
       this.notify('Ярлык «' + name + '» добавлен');
     }
     // ---------- окно «Ярлык»: название, описание, значок, способ открытия, удаление ----------
@@ -754,7 +774,7 @@
       const vis = s.tiles.filter(t => t.visible);
       const citems = [
         ...vis.map(t => ({ name: t.name, sub: tsub(t), icon: t.icon, ph: !!t.ph, act: () => this.openTile(t.id) })),
-        ...(s.showAddTile ? [{ name: 'Добавить', sub: 'новый ярлык', icon: 'add', act: () => this.setState({ settings: true, tab: 'tiles', addMode: 'app' }) }] : [])
+        ...(s.showAddTile ? [{ name: 'Добавить', sub: 'новый ярлык', icon: 'add', act: () => this.openAdd('app') }] : [])
       ];
       const cn = Math.max(citems.length, 1);
       const ci = s.loop ? ((s.ci % cn) + cn) % cn : Math.min(Math.max(s.ci, 0), cn - 1);
@@ -886,7 +906,7 @@ ${s.layout === 'grid' ? html`
       </div>
     </button>`)}
   ${s.showAddTile ? html`
-  <button class="tile" data-nav onClick=${() => this.setState({ settings: true, tab: 'tiles', addMode: 'app' })} style=${'animation-delay: ' + (0.1 + 0.07 * vis.length).toFixed(2) + 's; width: 200px; height: 172px; box-sizing: border-box; border-radius: 22px; border: 1px dashed rgba(255,255,255,.22); background: rgba(0,0,0,.2); color: #B4C0CC; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font: 500 16px Inter, sans-serif'}>
+  <button class="tile" data-nav onClick=${() => this.openAdd('app')} style=${'animation-delay: ' + (0.1 + 0.07 * vis.length).toFixed(2) + 's; width: 200px; height: 172px; box-sizing: border-box; border-radius: 22px; border: 1px dashed rgba(255,255,255,.22); background: rgba(0,0,0,.2); color: #B4C0CC; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font: 500 16px Inter, sans-serif'}>
     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
     Добавить ярлык
   </button>` : null}
@@ -985,6 +1005,8 @@ ${s.powerOpen ? html`
 ${s.vpnHelp ? this.renderVpnHelp() : null}
 
 ${s.vpnPick ? this.renderVpnPick() : null}
+
+${s.addOpen ? this.renderAdd() : null}
 
 ${s.tileEdit ? this.renderTileEdit() : null}
 
@@ -1107,6 +1129,73 @@ ${s.toasts.length > 0 ? html`
   </div>`;
     }
 
+    // Окно «Новый ярлык» — в том же виде, что «Ярлык»: программа из списка, веб-адрес или скрытое приложение Runtipi.
+    renderAdd() {
+      const s = this.state, k = s.aKind;
+      const close = () => this.setState({ addOpen: false });
+      const add = () => this.addConfirm();
+      const enter = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+      const ico = n => html`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(I.tile[n] || I.tile.apps)()}</svg>`;
+      const lbl = 'display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #B4C0CC';
+      const hidden = this.hiddenRuntipi();
+      const kinds = [['app', 'Программа'], ['url', 'Веб-адрес'], ...(hidden.length || k === 'rt' ? [['rt', 'Приложения Runtipi']] : [])];
+      const apps = s.apps;
+      const fields = html`
+      <div style="display: flex; gap: 12px">
+        <label style=${lbl + '; flex: 1'}>Название<input class="in" value=${s.aName} maxlength="40" onInput=${e => this.setState({ aName: e.target.value, aErr: '' })} onKeyDown=${enter}/></label>
+        <label style=${lbl + '; flex: 1.4'}>Описание<input class="in" value=${s.aSub} maxlength="80" onInput=${e => this.setState({ aSub: e.target.value })} onKeyDown=${enter} placeholder="Подпись под названием"/></label>
+      </div>
+      <div style=${lbl}>Значок
+        <div class="icopick">${I.tileChoices.map(c => html`<button class=${'ib' + (s.aIcon === c[0] ? ' on' : '')} aria-label=${'Значок: ' + c[1]} aria-pressed=${s.aIcon === c[0] ? 'true' : 'false'} title=${c[1]} onClick=${() => this.setState({ aIcon: c[0] })}>${ico(c[0])}</button>`)}</div>
+      </div>`;
+      return html`
+  <div data-modal="addOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label="Новый ярлык" onClick=${e => e.stopPropagation()} style="width: 680px; max-height: 680px; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 26px 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">Новый ярлык</span>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">${kinds.map(m => html`<button class=${'pill' + (k === m[0] ? ' on' : '')} onClick=${() => { if (k !== m[0]) this.setState(this.addKindState(m[0])); }}>${m[1]}</button>`)}</div>
+
+      ${k === 'app' ? html`
+        <div style=${lbl}>Программа на сервере
+          <div style="display: flex; flex-direction: column; gap: 8px; max-height: 196px; overflow-y: auto; padding-right: 4px">
+            ${!apps ? html`<span style="font-size: 14px; color: #8B98A7; padding: 6px 2px">Ищу программы…</span>` : null}
+            ${apps && !apps.length ? html`<span style="font-size: 14px; color: #8B98A7; padding: 6px 2px">Программы не найдены.</span>` : null}
+            ${(apps || []).map(a => html`<button key=${a.target} class=${s.aSel === a.target ? 'btn pri' : 'btn'} aria-pressed=${s.aSel === a.target ? 'true' : 'false'} onClick=${() => this.pickApp(a)} style="flex: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left">
+              <span style="display: flex; align-items: center; gap: 10px; min-width: 0"><span style="display: flex; flex: none">${ico(a.icon || 'apps')}</span><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${a.name}</span></span>
+              <span style="flex: none; max-width: 240px; font-size: 13px; opacity: .7; font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${a.sub}</span>
+            </button>`)}
+          </div>
+        </div>
+        ${s.aSel ? fields : html`<span style="font-size: 13px; color: #8B98A7">Выберите программу — название, описание и значок можно будет поправить.</span>`}` : null}
+
+      ${k === 'url' ? html`
+        ${fields}
+        <label style=${lbl}>Адрес<input class="in" value=${s.aUrl} onInput=${e => this.setState({ aUrl: e.target.value, aErr: '' })} onKeyDown=${enter} placeholder="http://localhost:8123"/></label>
+        <div style=${lbl}>Открывать
+          <div style="display: flex; gap: 8px">${[['app', 'Киоск'], ['tab', 'Вкладка Firefox']].map(m => html`<button class=${'pill' + (s.aMode === m[0] ? ' on' : '')} onClick=${() => this.setState({ aMode: m[0] })}>${m[1]}</button>`)}</div>
+        </div>
+        <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">Киоск — отдельное окно без панелей на своём рабочем столе, вкладка — в Firefox на столе 2. Приложения Runtipi добавлять не нужно: их ярлыки появляются сами.</span>` : null}
+
+      ${k === 'rt' ? html`
+        <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">Ярлыки этих приложений вы удаляли. Приложения по-прежнему установлены в Runtipi; ярлык вернётся со значком и названием по умолчанию.</span>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          ${hidden.length ? null : html`<span style="font-size: 14px; color: #8B98A7">Скрытых приложений нет.</span>`}
+          ${hidden.map(a => { const f = autoTile(a, 1); return html`
+            <div key=${a.urn} style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 14px">
+              <span style="display: flex; color: var(--acc-text)">${ico(f.icon)}</span>
+              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">${I.appTitle(a.id, a.name)}</span><span style="font-size: 12px; color: #8B98A7">${f.icon === 'apps' ? f.sub : f.name}${a.url ? '' : ' · не запущено'}</span></span>
+              <button class="btn" onClick=${() => this.restoreRuntipi(a)}>Вернуть</button>
+            </div>`; })}
+        </div>` : null}
+
+      ${s.aErr ? html`<span style="font-size: 13px; color: #FCA5A5">${s.aErr}</span>` : null}
+      <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
+        <button class="btn" onClick=${close}>${k === 'rt' ? 'Закрыть' : 'Отмена'}</button>
+        ${k === 'rt' ? null : html`<button class="btn pri" onClick=${add}>Добавить</button>`}
+      </div>
+    </div>
+  </div>`;
+    }
+
     // Диалог «Страна VPN» (из артефакта): места из adguardvpn-cli list-locations, пинг на кнопке.
     renderVpnPick() {
       const s = this.state, close = () => this.setState({ vpnPick: false });
@@ -1137,7 +1226,7 @@ ${s.toasts.length > 0 ? html`
       const { s, sys, sw, mk, pills, toggleRow, flip, list, icon, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff } = o;
       const tabs = [['tiles', 'Ярлыки'], ['screen', 'Экран'], ['weather', 'Погода и время'], ['system', 'Система']];
       const close = () => this.closeSettings();
-      const apps = s.apps;
+      const hiddenRt = this.hiddenRuntipi();
       return html`
   <div onClick=${close} style=${'position: absolute; inset: 0; background: rgba(0,0,0,.5); animation: ' + (s.setClosing ? 'fadeOut .3s ease both' : 'fade .25s both')}></div>
   <div data-modal="settings" role="dialog" aria-label="Настройки" style=${'position: absolute; top: 0; right: 0; bottom: 0; width: 600px; background: rgba(6,7,10,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-left: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; animation: ' + (s.setClosing ? 'slideOut .3s cubic-bezier(.4,0,1,1) both' : 'slide .35s cubic-bezier(.2,.8,.2,1) both')}>
@@ -1151,31 +1240,11 @@ ${s.toasts.length > 0 ? html`
     <div style="flex: 1; overflow-y: auto; padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 22px">
 
       ${s.tab === 'tiles' ? html`
-        <div style="display: flex; gap: 10px">
-          <button class="btn" data-add="app" onClick=${() => this.setState({ addMode: 'app' })}>+ Программа</button>
-          <button class="btn" data-add="url" onClick=${() => this.setState({ addMode: 'url', fErr: '' })}>+ URL (контейнер, веб-интерфейс)</button>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap">
+          <button class="btn" onClick=${() => this.openAdd('app')}>+ Программа</button>
+          <button class="btn" onClick=${() => this.openAdd('url')}>+ Веб-адрес</button>
+          ${hiddenRt.length ? html`<button class="btn" onClick=${() => this.openAdd('rt')}>Вернуть приложение Runtipi (${hiddenRt.length})</button>` : null}
         </div>
-        ${s.addMode === 'app' ? html`
-          <div style="border: 1px solid rgba(255,255,255,.12); border-radius: 16px; background: #000; padding: 18px; display: flex; flex-direction: column; gap: 10px; animation: up .3s both">
-            <span style="font-weight: 600">Установленные программы</span>
-            <span style="font-size: 13px; color: #8B98A7">Программы, установленные на сервере.</span>
-            <div class="applist">
-              ${!apps ? html`<span style="font-size: 14px; color: #8B98A7">Ищу программы…</span>` : null}
-              ${apps && !apps.length ? html`<span style="font-size: 14px; color: #8B98A7">Программы не найдены.</span>` : null}
-              ${(apps || []).map(a => html`<button key=${a.target} class="btn" onClick=${() => this.addInstalled(a)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; flex: none"><span>${a.name}</span><span style="font-size: 13px; color: #8B98A7; font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px">${a.sub}</span></button>`)}
-            </div>
-            <button class="btn" onClick=${() => this.setState({ addMode: null, fErr: '' })} style="align-self: flex-start">Отмена</button>
-          </div>` : null}
-        ${s.addMode === 'url' ? html`
-          <div style="border: 1px solid rgba(255,255,255,.12); border-radius: 16px; background: #000; padding: 18px; display: flex; flex-direction: column; gap: 12px; animation: up .3s both">
-            <span style="font-weight: 600">Ярлык на веб-интерфейс</span>
-            <label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #B4C0CC">Название<input class="in" value=${s.fName} onInput=${e => this.setState({ fName: e.target.value, fErr: '' })} placeholder="Например, Home Assistant"/></label>
-            <label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #B4C0CC">Адрес<input class="in" value=${s.fUrl} onInput=${e => this.setState({ fUrl: e.target.value, fErr: '' })} placeholder="http://localhost:8123"/></label>
-            <span style="font-size: 14px; color: #B4C0CC">Открывать</span>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([['app', 'Киоск'], ['tab', 'Вкладка Firefox']], s.fTarget, 'fTarget'))}</div>
-            <span style="font-size: 13px; color: #FCA5A5">${s.fErr}</span>
-            <div style="display: flex; gap: 10px"><button class="btn pri" onClick=${() => this.addUrl()}>Добавить</button><button class="btn" onClick=${() => this.setState({ addMode: null, fErr: '' })}>Отмена</button></div>
-          </div>` : null}
         <div style="display: flex; flex-direction: column; gap: 8px">
           ${list.map(r => html`
             <div key=${r.id} style=${'display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px ' + (r.ph ? 'dashed rgba(255,255,255,.22)' : 'solid rgba(255,255,255,.08)') + '; border-radius: 14px; background: #000'}>
@@ -1339,7 +1408,7 @@ ${s.toasts.length > 0 ? html`
     const a = window.__slimhubApp, st = (a && a.state) || {};
     const state = {};
     ['dimmed', 'preview', 'dimAfter', 'dimLevel', 'clockOnDim', 'settings', 'setClosing', 'openId', 'powerOpen', 'confirm',
-      'ctOpen', 'ctClosing', 'vpnHelp', 'vpnPick', 'addMode', 'bg', 'bgDim', 'theme'].forEach(k => { state[k] = st[k]; });
+      'ctOpen', 'ctClosing', 'vpnHelp', 'vpnPick', 'addOpen', 'tileEdit', 'bg', 'bgDim', 'theme'].forEach(k => { state[k] = st[k]; });
     const desc = el => {
       if (!el || !el.tagName) return null;
       const cs = getComputedStyle(el);

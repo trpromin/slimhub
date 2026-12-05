@@ -87,7 +87,7 @@ a{color:var(--acc-text)}a:hover{color:#E6EDF3}
 .rowbtn{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:6px 10px;margin:-6px -10px;border:1px solid transparent;border-radius:10px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;transition:background .2s,border-color .2s}
 .rowbtn:hover,.rowbtn:focus-visible{background:#1C1C1C;border-color:var(--acc);outline:none}
 /* Выбор значка в окне «Ярлык» */
-.icopick{display:grid;grid-template-columns:repeat(12,1fr);gap:8px}
+.icopick{display:grid;grid-template-columns:repeat(13,1fr);gap:7px}
 .icopick .ib{width:100%;height:44px}
 .icopick .ib.on{background:var(--on-bg);border-color:var(--on-bd);color:var(--on-ink)}
 /* Заготовка ярлыка: пунктирная рамка, приглушённый значок */
