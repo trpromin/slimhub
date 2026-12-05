@@ -177,6 +177,11 @@ if [ "$APT" -eq 1 ]; then
   if [ "$COCKPIT" -eq 1 ]; then
     say "Cockpit: https://localhost:9090"
     systemctl enable --now cockpit.socket || warn "не удалось включить cockpit.socket"
+    # Cockpit читает список разделов при запуске сессии: раздел «Сеть» (cockpit-networkmanager) появляется
+    # только в новых сессиях. Перезапуск сбрасывает открытые сессии, чтобы раздел был виден сразу.
+    if dpkg -s cockpit-networkmanager >/dev/null 2>&1; then
+      systemctl restart cockpit.socket cockpit.service 2>/dev/null || true
+    fi
   fi
 
   if [ "$JELLYFIN" -eq 1 ]; then
