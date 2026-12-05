@@ -61,12 +61,18 @@ class TestLanguage(I18nCase):
         self.assertIsNone(i18n.normalize("auto"))
         self.assertIsNone(i18n.normalize("xx"))
 
+    def test_config_default_language(self):
+        from slimhub import config
+        self.assertEqual(config.DEFAULT_CONFIG["language"], "en")
+
     def test_set_language_and_names(self):
+        self.assertEqual(i18n.DEFAULT_LANGUAGE, "en")
         self.assertEqual(i18n.set_language("en"), "en")
         self.assertEqual(i18n.get_language(), "en")
         self.assertEqual(i18n.language_name("de"), "Deutsch")
-        self.assertEqual(i18n.set_language("xx"), "ru")
-        self.assertEqual(i18n.get_language(), "ru")
+        self.assertEqual(i18n.set_language("xx"), "en")
+        self.assertEqual(i18n.get_language(), "en")
+        self.assertEqual(i18n.t("weather.cloudy"), "cloudy")
 
     def test_plural_categories(self):
         self.assertEqual(i18n.plural_category(1, "ru"), "one")

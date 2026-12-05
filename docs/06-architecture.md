@@ -60,8 +60,8 @@ flowchart LR
 {
   "native": true,
   "version": "0.1.0",
-  "language": "ru",
-  "languages": [{ "code": "ru", "name": "Русский" }, { "code": "en", "name": "English" }, { "code": "de", "name": "Deutsch" }],
+  "language": "en",
+  "languages": [{ "code": "en", "name": "English" }, { "code": "ru", "name": "Русский" }, { "code": "de", "name": "Deutsch" }],
   "settings": { "...": "содержимое settings.json или null" },
   "wallpapers": [{ "id": "file:Мой фон.jpg", "name": "Мой фон", "url": "slimhub://wallpaper/..." }],
   "sysinfo": { "host": "mediacenter", "os": "Ubuntu 24.04.1 LTS", "ip": "192.168.1.20", "storage": "ZFS mirror, 2 × 1 ТБ · tank" },
@@ -106,8 +106,9 @@ Python выполняет команду в пуле потоков и отве�
 
 `i18n.py` переводит строки, которые ядро отдаёт интерфейсу: ошибки команд, состояния VPN,
 описания хранилища, погоду, время работы контейнеров. Каталоги лежат в `locales/<язык>.json`
-(плоский словарь «ключ → текст»); русский каталог — исходный и запасной. Язык берётся из
-`config.json → language` или `SLIMHUB_LANG`, значение `auto` — из `LANG` / `LC_ALL`.
+(плоский словарь «ключ → текст»); английский каталог — язык по умолчанию и запасной, русский
+сохранён как исходный каталог интерфейса. Язык берётся из `config.json → language` (по умолчанию
+`en`) или `SLIMHUB_LANG`, значение `auto` — из `LANG` / `LC_ALL`.
 
 Интерфейс пока не переведён: надписи и переключатель языка остаются прежними. В `window.SLIMHUB_BOOT`
 ядро передаёт `language` и список `languages`, чтобы подключить интерфейс следующим шагом.

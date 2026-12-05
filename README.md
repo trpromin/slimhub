@@ -9,10 +9,16 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
 
 ## Features
 
-- **Three menu layouts** — carousel, list, grid; endless scrolling; keyboard / TV-remote navigation.
+- **Three menu layouts** — carousel, list, grid; endless scrolling; deterministic keyboard / TV-remote
+  navigation. Arrows follow logical rows and zones (including settings tabs and grouped controls) instead of
+  jumping to the nearest pixel.
 - **Shortcuts** for installed programs (found via `.desktop` files, incl. Flatpak and Snap) and for any URL —
   as a Firefox tab or a separate chrome-less window. Each app gets its own sway workspace and keeps running
   in the background; `Home` brings you back.
+- **Runtipi integration** — installed apps appear as shortcuts automatically, with launcher-style icons;
+  hidden apps can be restored from the “New tile” dialog.
+- **Shortcut editor** — add programs or web UIs, choose an icon, reorder or hide tiles; placeholders for
+  popular apps fill the home screen until the real app is installed.
 - **Live system panel** — CPU load and temperature, memory, system disk, ZFS or mdadm RAID health,
   LAN/Wi-Fi link, internet reachability, AdGuard VPN status and toggle, Docker container list.
 - **TV remote over HDMI-CEC** — with a Pulse-Eight USB-CEC adapter the TV remote drives the launcher and apps;
@@ -21,6 +27,9 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
   never during video playback.
 - **Themes and wallpapers** — three color themes, built-in backgrounds, your own images.
 - **Power** — restart launcher, reboot, shut down (polkit rule, no password prompt).
+- **Multilingual core** — command errors, VPN states, storage and weather descriptions, and container uptime
+  default to English, with Russian and German available via `config.json → language` or `SLIMHUB_LANG`;
+  the launcher UI itself is currently Russian.
 - **Small footprint** — Python + GTK4 + WebKitGTK, runs natively under the sway compositor; works offline.
 
 ## Quick start
@@ -44,12 +53,14 @@ Full documentation (Russian): [docs/README.md](docs/README.md)
 |---|---|
 | [Overview](docs/01-overview.md) | What Slimhub is and how the screen is organised |
 | [Installation](docs/02-installation.md) | Requirements, `install.sh` options, update, removal |
-| [Usage](docs/03-usage.md) | Remote/keyboard control, shortcuts, every settings tab |
+| [Usage](docs/03-usage.md) | Remote/keyboard control, shortcuts, every settings tab, language |
 | [Configuration](docs/04-configuration.md) | `settings.json`, `config.json`, default shortcuts, sway, 4K, keyboard layout |
 | [Integrations](docs/05-integrations.md) | RAID, Docker, AdGuard VPN, weather, power, display sleep |
-| [Architecture](docs/06-architecture.md) | Components, workspaces, JS ↔ Python bridge, repository layout |
-| [Development](docs/07-development.md) | Demo mode, dev run, tests, changing the UI |
+| [Architecture](docs/06-architecture.md) | Components, workspaces, JS ↔ Python bridge, multilingual core, repository layout |
+| [Development](docs/07-development.md) | Demo mode, dev run, tests, navigation model, adding translations |
 | [Troubleshooting](docs/08-troubleshooting.md) | Logs and common problems |
+| [Diagnostics](docs/09-diagnostics.md) | Render diagnostics and incident logs (development builds) |
+| [Roadmap](docs/10-roadmap.md) | Adaptive scaling and other planned work |
 
 ## License
 

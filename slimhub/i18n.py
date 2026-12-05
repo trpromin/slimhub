@@ -1,14 +1,14 @@
 """Мультиязычность ядра Slimhub.
 
 Каталоги переводов лежат рядом: ``locales/<язык>.json`` — плоский словарь «ключ → текст».
-Русский (``ru``) — исходный язык: его строки взяты из текущего интерфейса и служат запасным
-вариантом, если в выбранном каталоге нужного ключа нет.
+Английский (``en``) — язык по умолчанию и запасной вариант, если в выбранном каталоге нужного
+ключа нет. Русский (``ru``) сохранён как исходный каталог интерфейса.
 
 Выбор языка:
   · явно через ``set_language("en")``;
-  · из переменной окружения ``SLIMHUB_LANG`` (``ru``, ``en``, ``de`` или ``auto``);
+  · из переменной окружения ``SLIMHUB_LANG`` (``en``, ``ru``, ``de`` или ``auto``);
   · значение ``auto`` — по ``LANG`` / ``LC_ALL`` / ``LC_MESSAGES``;
-  · по умолчанию — ``ru``.
+  · по умолчанию — ``en``.
 
 Модуль не зависит от остального пакета и каталогов настроек: его можно копировать рядом
 с отдельной службой (например, slimhub-vpn, см. install-vpn.sh).
@@ -24,9 +24,9 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-DEFAULT_LANGUAGE = "ru"
-LANGUAGES = ("ru", "en", "de")
-LANGUAGE_NAMES = {"ru": "Русский", "en": "English", "de": "Deutsch"}
+DEFAULT_LANGUAGE = "en"
+LANGUAGES = ("en", "ru", "de")
+LANGUAGE_NAMES = {"en": "English", "ru": "Русский", "de": "Deutsch"}
 _LOCALES_DIR = Path(__file__).resolve().parent / "locales"
 _AUTO = {"auto", "system", "default"}
 
@@ -46,7 +46,7 @@ def normalize(code: Any) -> str | None:
 
 
 def detect(preferred: Any = None) -> str:
-    """Первый распознанный язык: preferred → SLIMHUB_LANG → LC_ALL → LC_MESSAGES → LANG → ru."""
+    """Первый распознанный язык: preferred → SLIMHUB_LANG → LC_ALL → LC_MESSAGES → LANG → en."""
     candidates = (
         preferred,
         os.environ.get("SLIMHUB_LANG"),
@@ -62,7 +62,7 @@ def detect(preferred: Any = None) -> str:
 
 
 def set_language(code: Any) -> str:
-    """Сделать язык текущим. ``None`` оставляет как есть; неизвестный код → ``ru``."""
+    """Сделать язык текущим. ``None`` оставляет как есть; неизвестный код → ``en``."""
     global _current
     if code is None:
         return _current
@@ -131,12 +131,12 @@ def _format(text: str, key: str, params: dict[str, Any]) -> str:
 
 
 def tr(lang: Any, key: str, **params: Any) -> str:
-    """Перевод на явно указанный язык (с запасным русским)."""
+    """Перевод на явно указанный язык (с запасным английским)."""
     return _translate(normalize(lang) or DEFAULT_LANGUAGE, key, params)
 
 
 def t(key: str, **params: Any) -> str:
-    """Перевод на текущий язык; запасные варианты — русский каталог и сам ключ."""
+    """Перевод на текущий язык; запасные варианты — английский каталог и сам ключ."""
     return _translate(_current, key, params)
 
 
