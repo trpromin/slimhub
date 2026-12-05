@@ -291,7 +291,9 @@ class SlimhubApp(Gtk.Application):
         """События интерфейса (diag.js) в журнал диагностики."""
         if self.diag:
             data = a.get("data") if isinstance(a.get("data"), dict) else {}
-            self.diag.event("ui." + str(a.get("kind") or "?")[:40], **{str(k)[:40]: v for k, v in data.items()})
+            # ключ "kind" из данных конфликтует с именем параметра event(); переименовываем
+            fields = {("data_kind" if str(k) in ("kind", "self") else str(k)[:40]): v for k, v in data.items()}
+            self.diag.event("ui." + str(a.get("kind") or "?")[:40], **fields)
         return {"ok": True}
 
     def cmd_diagSnapshot(self, a):
