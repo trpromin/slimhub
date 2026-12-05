@@ -38,7 +38,7 @@ done
 
 [ "$(id -u)" -eq 0 ] || die "запустите через sudo: sudo ./install-vpn.sh"
 [[ "$PORT" =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || die "--port: число от 1024 до 65535"
-for f in slimhub/vpnd.py system/vpn/slimhub-vpn-cli system/vpn/sudoers system/vpn/slimhub-vpn.service; do
+for f in slimhub/vpnd.py slimhub/i18n.py slimhub/locales/ru.json system/vpn/slimhub-vpn-cli system/vpn/sudoers system/vpn/slimhub-vpn.service; do
   [ -f "$REPO/$f" ] || die "нет $f — запускайте из папки репозитория slimhub"
 done
 command -v python3 >/dev/null || die "нужен python3"
@@ -94,6 +94,12 @@ rm -f "$SUDO_TMP"
 # ---------- 4. служба ----------
 say "Служба slimhub-vpn (127.0.0.1:$PORT)"
 install -D -m 0644 -o root -g root "$REPO/slimhub/vpnd.py" /usr/local/lib/slimhub-vpn/vpnd.py
+# Переводы сообщений службы: i18n.py и каталоги рядом с vpnd.py (vpnd.py импортирует их при отдельном запуске).
+install -D -m 0644 -o root -g root "$REPO/slimhub/i18n.py" /usr/local/lib/slimhub-vpn/i18n.py
+install -d -m 0755 -o root -g root /usr/local/lib/slimhub-vpn/locales
+for f in "$REPO"/slimhub/locales/*.json; do
+  install -m 0644 -o root -g root "$f" "/usr/local/lib/slimhub-vpn/locales/$(basename "$f")"
+done
 UNIT_TMP="$(mktemp)"
 sed "s/@PORT@/$PORT/" "$REPO/system/vpn/slimhub-vpn.service" > "$UNIT_TMP"
 install -m 0644 -o root -g root "$UNIT_TMP" /etc/systemd/system/slimhub-vpn.service

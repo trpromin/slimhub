@@ -44,6 +44,8 @@ def wallpaper_dir() -> Path:
 
 # Системные параметры по умолчанию. Любой ключ можно переопределить в config.json.
 DEFAULT_CONFIG: dict = {
+    # Язык сообщений ядра: ru | en | de | auto (по LANG/LC_ALL). Пока без переключателя в интерфейсе.
+    "language": "ru",
     "browser": {
         # Команда браузера. Для URL-ярлыков в режиме «вкладка» вызывается: <command> --new-tab <url>
         "command": "firefox",

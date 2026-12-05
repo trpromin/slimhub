@@ -6,6 +6,8 @@ import re
 import shlex
 from pathlib import Path
 
+from slimhub import i18n
+
 
 def app_dirs() -> list[Path]:
     home = Path.home()
@@ -27,7 +29,8 @@ def app_dirs() -> list[Path]:
     return out
 
 
-def parse_desktop(text: str, lang: str = "ru") -> dict | None:
+def parse_desktop(text: str, lang: str | None = None) -> dict | None:
+    lang = i18n.normalize(lang) or i18n.get_language()
     entry: dict[str, str] = {}
     in_main = False
     for line in text.splitlines():

@@ -20,6 +20,7 @@
 
 ```json
 {
+  "language": "ru",
   "browser": {
     "command": "firefox",
     "workspace": 2
@@ -58,6 +59,7 @@
 
 | Ключ | Значение |
 |---|---|
+| `language` | Язык сообщений ядра: `ru` (по умолчанию), `en`, `de`; `auto` — по `LANG` / `LC_ALL`. Переключателя в интерфейсе пока нет |
 | `browser.command` | Браузер для URL-ярлыков «вкладка». Вызывается как `<command> --new-tab <url>` |
 | `browser.workspace` | Рабочий стол браузера. Если меняете, поправьте и `assign [app_id="^firefox$"]` в sway |
 | `kiosk.engine` | Чем открывать киоски: `auto` — Chromium/Chrome, если найден, иначе встроенное окно WebKit; `chromium` — только Chromium/Chrome; `webkit` — только встроенное окно |

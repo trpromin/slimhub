@@ -12,16 +12,23 @@ import os
 import urllib.error
 import urllib.request
 
+from slimhub import i18n
+
 STATES = ("not_installed", "not_logged_in", "connected", "disconnected", "error")
 UNIT = "/etc/systemd/system/slimhub-vpn.service"
-STATE_UNKNOWN = {"state": "error", "installed": True, "logged_in": None, "connected": False,
-                 "location": None, "error": "состояние ещё не получено"}
+
+
+def unknown_state() -> dict:
+    return _state("error", i18n.t("vpn.state_unknown"))
 
 
 def _state(name: str, error: str | None = None) -> dict:
     return {"state": name, "installed": name != "not_installed",
             "logged_in": name in ("connected", "disconnected"), "connected": name == "connected",
             "location": None, "error": error}
+
+
+STATE_UNKNOWN = unknown_state()
 
 
 def _request(cfg: dict, method: str, body: dict | None, timeout: float, path: str = "/api/vpn") -> tuple[int, dict]:
@@ -38,7 +45,7 @@ def _request(cfg: dict, method: str, body: dict | None, timeout: float, path: st
         try:
             return e.code, json.loads(e.read().decode("utf-8"))
         except ValueError:
-            return e.code, {"ok": False, "error": f"служба ответила {e.code}"}
+            return e.code, {"ok": False, "error": i18n.t("vpn.service_status", code=e.code)}
 
 
 def status(cfg: dict) -> dict:
@@ -48,9 +55,9 @@ def status(cfg: dict) -> dict:
     except (OSError, ValueError):
         if not os.path.exists(UNIT):
             return _state("not_installed")
-        return _state("error", "служба slimhub-vpn не отвечает (systemctl status slimhub-vpn)")
+        return _state("error", i18n.t("vpn.service_no_response_hint"))
     if code != 200 or st.get("state") not in STATES:
-        return _state("error", st.get("error") or f"служба ответила {code}")
+        return _state("error", st.get("error") or i18n.t("vpn.service_status", code=code))
     return {k: st.get(k) for k in ("state", "installed", "logged_in", "connected", "location", "error")}
 
 
@@ -59,7 +66,7 @@ def locations(cfg: dict) -> dict:
     try:
         code, res = _request(cfg, "GET", None, timeout=20, path="/api/vpn/locations")
     except (OSError, ValueError):
-        return {"ok": False, "error": "служба slimhub-vpn не отвечает", "locations": []}
+        return {"ok": False, "error": i18n.t("vpn.service_no_response"), "locations": []}
     return {"ok": bool(res.get("ok")) and code == 200, "error": res.get("error"),
             "locations": res.get("locations") or [], "premium_hidden": res.get("premium_hidden") or 0}
 
@@ -71,5 +78,5 @@ def switch(cfg: dict, on: bool, location: str | None = None) -> dict:
     try:
         code, res = _request(cfg, "POST", body, timeout=20)
     except (OSError, ValueError):
-        return {"ok": False, "error": "служба slimhub-vpn не отвечает"}
+        return {"ok": False, "error": i18n.t("vpn.service_no_response")}
     return {"ok": bool(res.get("ok")) and code == 200, "error": res.get("error"), "vpn": res.get("vpn")}

@@ -12,6 +12,8 @@ import sys
 import time
 import uuid
 
+from slimhub import i18n
+
 log = logging.getLogger(__name__)
 
 
@@ -113,11 +115,11 @@ def open_tile(tile: dict, browser: dict, kiosk: dict | None = None) -> dict:
     kind = tile.get("kind")
     target = (tile.get("target") or "").strip()
     if not target:
-        return {"ok": False, "error": "у ярлыка нет команды или адреса"}
+        return {"ok": False, "error": i18n.t("actions.no_target")}
     try:
         if kind == "url":
             if not target.startswith(("http://", "https://")):
-                return {"ok": False, "error": "адрес должен начинаться с http:// или https://"}
+                return {"ok": False, "error": i18n.t("actions.bad_url")}
             if tile.get("mode") == "app":  # киоск: своё окно без панелей на своём рабочем столе
                 ws = int(tile.get("ws") or 0)
                 # fresh: открыть новое окно, даже если на столе уже есть (например, терминал Cockpit).
@@ -125,7 +127,7 @@ def open_tile(tile: dict, browser: dict, kiosk: dict | None = None) -> dict:
                     return {"ok": True, "switched": True}
                 kiosk = kiosk or {}
                 if (kiosk.get("engine") or "auto").lower() == "chromium" and not find_chromium(kiosk):
-                    return {"ok": False, "error": "Chromium или Chrome не найден (config.json → kiosk)"}
+                    return {"ok": False, "error": i18n.t("actions.chromium_missing")}
                 spawn(kiosk_argv(tile, target, kiosk))
                 return {"ok": True}
             ws = int(browser.get("workspace") or 2)
@@ -135,14 +137,14 @@ def open_tile(tile: dict, browser: dict, kiosk: dict | None = None) -> dict:
         # программа
         argv = shlex.split(target)
         if not argv or not shutil.which(argv[0]):
-            return {"ok": False, "error": "программа не найдена: " + (argv[0] if argv else target)}
+            return {"ok": False, "error": i18n.t("actions.program_missing", name=argv[0] if argv else target)}
         ws = int(tile.get("ws") or 0)
         if ws and goto_workspace(ws) and has_windows(ws):
             return {"ok": True, "switched": True}
         spawn(argv)
         return {"ok": True}
     except ValueError as e:
-        return {"ok": False, "error": "неверная команда: " + str(e)}
+        return {"ok": False, "error": i18n.t("actions.bad_command", error=str(e))}
     except OSError as e:
         return {"ok": False, "error": str(e)}
 
@@ -226,14 +228,14 @@ def power(action: str, cfg: dict) -> dict:
             os.execv(sys.executable, [sys.executable, "-P", "-m", "slimhub", *sys.argv[1:]])
         return {"ok": True}
     if action not in ("reboot", "poweroff"):
-        return {"ok": False, "error": "неизвестное действие"}
+        return {"ok": False, "error": i18n.t("actions.unknown_action")}
     try:
         r = subprocess.run(shlex.split(cfg[action]), capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "error": str(e)}
     if r.returncode != 0:
         msg = (r.stderr or r.stdout or "").strip().splitlines()
-        return {"ok": False, "error": (msg[-1] if msg else "нет прав (polkit)")[:160]}
+        return {"ok": False, "error": (msg[-1] if msg else i18n.t("actions.no_permission"))[:160]}
     return {"ok": True}
 
 
@@ -257,7 +259,7 @@ class IdleManager:
         if seconds <= 0:
             return {"ok": True}
         if not shutil.which("swayidle") or not os.environ.get("WAYLAND_DISPLAY"):
-            return {"ok": False, "error": "swayidle недоступен"}
+            return {"ok": False, "error": i18n.t("actions.swayidle_unavailable")}
         cmd = ["swayidle", "-w", "timeout", str(seconds), self.cfg["off"], "resume", self.cfg["on"]]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return {"ok": True}

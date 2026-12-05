@@ -7,6 +7,12 @@ import os
 import re
 import socket
 
+from slimhub import i18n
+
+_TIME_UNITS = {"second": "time.unit.second", "minute": "time.unit.minute", "hour": "time.unit.hour",
+               "day": "time.unit.day", "week": "time.unit.week", "month": "time.unit.month",
+               "year": "time.unit.year"}
+
 
 class _UnixConnection(http.client.HTTPConnection):
     def __init__(self, path: str, timeout: float = 3.0):
@@ -20,16 +26,20 @@ class _UnixConnection(http.client.HTTPConnection):
         self.sock = s
 
 
-def _uptime_ru(status: str) -> str:
+def _uptime(status: str) -> str:
     """'Up 3 days (healthy)' → '3 дн'; 'Up 5 hours' → '5 ч'; 'Up About a minute' → '1 мин'."""
     m = re.match(r"Up\s+(?:About\s+)?(an?|\d+)\s+(second|minute|hour|day|week|month|year)s?", status or "")
     if not m:
         return ""
     n = 1 if m.group(1) in ("a", "an") else int(m.group(1))
-    unit = {"second": "с", "minute": "мин", "hour": "ч", "day": "дн", "week": "нед", "month": "мес", "year": "г"}[m.group(2)]
-    if unit == "с":
-        return "<1 мин"
-    return f"{n} {unit}"
+    if m.group(2) == "second":
+        return i18n.t("time.less_than_minute")
+    return f"{n} {i18n.t(_TIME_UNITS[m.group(2)])}"
+
+
+def _uptime_ru(status: str) -> str:
+    """Прежнее имя; текст зависит от текущего языка (по умолчанию русский)."""
+    return _uptime(status)
 
 
 def _app_name(c: dict) -> str:
@@ -52,7 +62,7 @@ def parse_containers(items: list[dict]) -> list[dict]:
             st = "restart"
         else:
             st = "down"
-        out.append({"name": name, "app": _app_name(c), "state": st, "uptime": _uptime_ru(status) if st == "up" else ""})
+        out.append({"name": name, "app": _app_name(c), "state": st, "uptime": _uptime(status) if st == "up" else ""})
     order = {"down": 0, "restart": 1, "up": 2}
     out.sort(key=lambda x: (x["app"].lower(), order[x["state"]], x["name"]))
     return out
@@ -142,19 +152,19 @@ def containers(sock_path: str, runtipi: dict | None = None) -> dict:
         r = conn.getresponse()
         body = r.read()
     except PermissionError:
-        return {"ok": False, "error": "Нет доступа к сокету Docker: добавьте пользователя в группу docker"}
+        return {"ok": False, "error": i18n.t("docker.socket_permission")}
     except FileNotFoundError:
-        return {"ok": False, "error": "Docker не найден (" + sock_path + ")"}
+        return {"ok": False, "error": i18n.t("docker.not_found", path=sock_path)}
     except OSError as e:
-        return {"ok": False, "error": "Docker недоступен: " + str(e)}
+        return {"ok": False, "error": i18n.t("docker.unavailable", error=str(e))}
     finally:
         conn.close()
     if r.status != 200:
-        return {"ok": False, "error": f"Docker ответил {r.status}"}
+        return {"ok": False, "error": i18n.t("docker.bad_status", status=r.status)}
     try:
         items = json.loads(body)
     except ValueError:
-        return {"ok": False, "error": "Непонятный ответ Docker"}
+        return {"ok": False, "error": i18n.t("docker.bad_response")}
     out = {"ok": True, "list": parse_containers(items)}
     if runtipi and runtipi.get("tiles", True):
         out["runtipi"] = parse_runtipi(items, runtipi.get("repos", "/opt/runtipi/repos"), runtipi.get("host", "localhost"))

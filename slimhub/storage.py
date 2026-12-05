@@ -7,6 +7,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from slimhub import i18n
+
 VDEV_PREFIXES = ("mirror", "raidz", "draid", "spare", "logs", "cache", "special", "dedup", "replacing")
 DEV_STATES = {"ONLINE", "DEGRADED", "FAULTED", "OFFLINE", "UNAVAIL", "REMOVED", "AVAIL", "INUSE"}
 
@@ -185,8 +187,9 @@ def human_disk(n: int) -> str:
     tb = n / 1e12
     if tb >= 0.95:
         v = round(tb, 1)
-        return (str(int(v)) if v == int(v) else str(v).replace(".", ",")) + " ТБ"
-    return str(round(n / 1e9)) + " ГБ"
+        num = str(int(v)) if v == int(v) else str(v).replace(".", i18n.decimal_separator())
+        return num + " " + i18n.t("unit.tb")
+    return str(round(n / 1e9)) + " " + i18n.t("unit.gb")
 
 
 def describe(kind: str, count: int, sizes: list[int], name: str) -> str:
@@ -194,7 +197,7 @@ def describe(kind: str, count: int, sizes: list[int], name: str) -> str:
     if count and sizes and len(set(round(s / 1e10) for s in sizes)) == 1:
         return f"{kind}, {count} × {human_disk(sizes[0])} · {name}"
     if count:
-        return f"{kind}, дисков: {count} · {name}"
+        return f"{kind}, {i18n.t('storage.disks_count', count=count)} · {name}"
     return f"{kind} · {name}"
 
 

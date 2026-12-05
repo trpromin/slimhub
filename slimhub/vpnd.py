@@ -28,9 +28,16 @@ import logging
 import os
 import re
 import subprocess
+import sys
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+try:  # в репозитории и в составе пакета
+    from slimhub import i18n
+except ImportError:  # отдельная установка /usr/local/lib/slimhub-vpn (см. install-vpn.sh)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import i18n
 
 log = logging.getLogger("slimhub-vpn")
 
@@ -96,7 +103,7 @@ def parse_status(rc: int, out: str) -> dict:
         return state("disconnected")
     if rc == 127 or "не установлен" in text:
         return state("not_installed")
-    return state("error", error=first_line(text) or f"adguardvpn-cli status: код {rc}")
+    return state("error", error=first_line(text) or i18n.t("vpn.cli_status_code", code=rc))
 
 
 def parse_locations(out: str) -> tuple[list[dict], int]:
@@ -151,12 +158,12 @@ class Runner:
                 r = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                    timeout=timeout, env=env, close_fds=True)
             except subprocess.TimeoutExpired:
-                return -1, f"нет ответа от adguardvpn-cli за {timeout:g} с"
+                return -1, i18n.t("vpn.cli_timeout", timeout=f"{timeout:g}")
             except OSError as e:
-                return -2, f"не удалось запустить {argv[0]}: {e.strerror}"
+                return -2, i18n.t("vpn.cli_spawn_failed", program=argv[0], error=e.strerror)
         out = (r.stdout or "") + "\n" + (r.stderr or "")
         if self.use_sudo and r.returncode == 1 and "sudo:" in out and "password" in out:
-            return -3, "нет прав sudo для slimhub-vpn-cli (проверьте /etc/sudoers.d/slimhub-vpn)"
+            return -3, i18n.t("vpn.sudo_denied")
         return r.returncode, out
 
     def status(self) -> dict:
@@ -169,7 +176,7 @@ class Runner:
 
     def locations(self) -> tuple[HTTPStatus, dict]:
         if not self.installed():
-            return HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": "adguardvpn-cli не установлен", "locations": []}
+            return HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": i18n.t("vpn.cli_not_installed"), "locations": []}
         rc, out = self.run(["list-locations"], self.action_timeout)
         if rc == -1:
             return HTTPStatus.GATEWAY_TIMEOUT, {"ok": False, "error": out, "locations": []}
@@ -177,15 +184,15 @@ class Runner:
             return HTTPStatus.BAD_GATEWAY, {"ok": False, "error": out, "locations": []}
         text = clean(out)
         if any(s in text for s in NOT_LOGGED_IN):
-            return HTTPStatus.CONFLICT, {"ok": False, "error": "вход в AdGuard VPN не выполнен", "locations": []}
+            return HTTPStatus.CONFLICT, {"ok": False, "error": i18n.t("vpn.not_logged_in"), "locations": []}
         rows, premium = parse_locations(text)
         if rc != 0 or not rows:
-            return HTTPStatus.BAD_GATEWAY, {"ok": False, "error": first_line(text) or f"код {rc}", "locations": []}
+            return HTTPStatus.BAD_GATEWAY, {"ok": False, "error": first_line(text) or i18n.t("vpn.cli_status_code", code=rc), "locations": []}
         return HTTPStatus.OK, {"ok": True, "locations": rows, "premium_hidden": premium, "error": None}
 
     def action(self, action: str, location: str | None) -> tuple[HTTPStatus, dict]:
         if not self.installed():
-            return HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": "adguardvpn-cli не установлен"}
+            return HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": i18n.t("vpn.cli_not_installed")}
         args = [action]
         if action == "connect" and location:
             args += ["-l", location]
@@ -197,11 +204,11 @@ class Runner:
             return HTTPStatus.BAD_GATEWAY, {"ok": False, "error": out}
         text = clean(out)
         if any(s in text for s in NOT_LOGGED_IN):
-            return HTTPStatus.CONFLICT, {"ok": False, "error": "вход в AdGuard VPN не выполнен"}
+            return HTTPStatus.CONFLICT, {"ok": False, "error": i18n.t("vpn.not_logged_in")}
         if action == "disconnect" and "Process is not running" in text:
-            return HTTPStatus.OK, {"ok": True, "note": "VPN уже был отключён"}
+            return HTTPStatus.OK, {"ok": True, "note": i18n.t("vpn.already_disconnected")}
         if rc != 0:
-            return HTTPStatus.BAD_GATEWAY, {"ok": False, "error": first_line(text) or f"код {rc}"}
+            return HTTPStatus.BAD_GATEWAY, {"ok": False, "error": first_line(text) or i18n.t("vpn.cli_status_code", code=rc)}
         return HTTPStatus.OK, {"ok": True}
 
 
@@ -229,10 +236,10 @@ class Handler(BaseHTTPRequestHandler):
         """Защита от запросов из браузера: подмена Host (DNS rebinding) и чужие страницы (Origin)."""
         host = (self.headers.get("Host") or "").strip().lower()
         if host not in self.allowed_hosts:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "неверный Host"})
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": i18n.t("vpnd.bad_host")})
             return False
         if self.headers.get("Origin") is not None:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "запросы из браузера запрещены"})
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": i18n.t("vpnd.browser_forbidden")})
             return False
         return True
 
@@ -245,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
             log.info("locations: %s (%d)", "ok" if res["ok"] else "ошибка", len(res["locations"]))
             return self.send_json(code, res)
         if path != "/api/vpn":
-            return self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "нет такого адреса"})
+            return self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": i18n.t("vpnd.not_found")})
         st = self.runner.status()
         log.info("status: %s", st["state"])
         self.send_json(HTTPStatus.OK, st)
@@ -254,31 +261,31 @@ class Handler(BaseHTTPRequestHandler):
         if not self.guard():
             return
         if self.path.split("?", 1)[0] != "/api/vpn":
-            return self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "нет такого адреса"})
+            return self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": i18n.t("vpnd.not_found")})
         ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
         if ctype != "application/json":
-            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "нужен Content-Type: application/json"})
+            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.content_type_json")})
         try:
             length = int(self.headers.get("Content-Length") or "0")
         except ValueError:
             length = -1
         if length <= 0 or length > MAX_BODY:
-            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "неверная длина тела запроса"})
+            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.bad_body_length")})
         try:
             data = json.loads(self.rfile.read(length).decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
-            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "тело запроса — не JSON"})
+            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.body_not_json")})
         if not isinstance(data, dict) or set(data) - {"action", "location"}:
-            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "допустимы только поля action и location"})
+            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.only_fields")})
         action = data.get("action")
         if action not in ACTIONS:
-            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "action: только connect или disconnect"})
+            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.action_only")})
         location = data.get("location")
         if location is not None and action != "connect":
-            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "location допустим только для connect"})
+            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.location_only_connect")})
         if location is not None:
             if not isinstance(location, str) or not LOCATION_RE.match(location.strip()):
-                return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "location: город, страна или ISO-код латиницей, до 64 символов"})
+                return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.location_invalid")})
             location = location.strip()
         code, res = self.runner.action(action, location)
         res["action"] = action
@@ -292,10 +299,11 @@ class Handler(BaseHTTPRequestHandler):
     do_DELETE = do_PATCH = do_PUT
 
     def method_not_allowed(self):
-        self.send_json(HTTPStatus.METHOD_NOT_ALLOWED, {"ok": False, "error": "только GET и POST"})
+        self.send_json(HTTPStatus.METHOD_NOT_ALLOWED, {"ok": False, "error": i18n.t("vpnd.method_not_allowed")})
 
 
 def main(argv=None) -> int:
+    i18n.set_language(os.environ.get("SLIMHUB_LANG"))
     p = argparse.ArgumentParser(prog="slimhub-vpn", description="Состояние и управление AdGuard VPN (только 127.0.0.1)")
     p.add_argument("--listen", default="127.0.0.1", help="адрес loopback (по умолчанию 127.0.0.1)")
     p.add_argument("--port", type=int, default=7381)
@@ -307,10 +315,10 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     if not ipaddress.ip_address(a.listen).is_loopback:
-        p.error("служба слушает только loopback-адрес (127.0.0.1 или ::1)")
+        p.error(i18n.t("vpnd.loopback_only"))
     for t in (a.status_timeout, a.action_timeout):
         if not 1 <= t <= 30:
-            p.error("таймауты: от 1 до 30 с")
+            p.error(i18n.t("vpnd.timeout_range"))
     Handler.runner = Runner(a.wrapper, a.cli, not a.no_sudo, status_timeout=a.status_timeout, action_timeout=a.action_timeout)
     Handler.allowed_hosts = {f"127.0.0.1:{a.port}", f"localhost:{a.port}", f"[::1]:{a.port}", f"{a.listen}:{a.port}"}
     srv = ThreadingHTTPServer((a.listen, a.port), Handler)

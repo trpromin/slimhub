@@ -10,25 +10,29 @@ import urllib.parse
 import urllib.request
 from typing import Callable
 
-from slimhub import __version__
+from slimhub import __version__, i18n
 
 log = logging.getLogger(__name__)
 
 UA = "Slimhub/" + __version__ + " (+https://github.com/trpromin/slimhub)"
 _geo_cache: dict[str, tuple[float, float, str]] = {}
 
-# Коды WMO → (текст, иконка). https://open-meteo.com/en/docs
+# Коды WMO → (ключ перевода, иконка). https://open-meteo.com/en/docs
 WMO = {
-    0: ("ясно", "clear"), 1: ("малооблачно", "partly"), 2: ("переменная облачность", "partly"), 3: ("облачно", "cloud"),
-    45: ("туман", "fog"), 48: ("изморозь", "fog"),
-    51: ("морось", "rain"), 53: ("морось", "rain"), 55: ("сильная морось", "rain"),
-    56: ("ледяная морось", "rain"), 57: ("ледяная морось", "rain"),
-    61: ("небольшой дождь", "rain"), 63: ("дождь", "rain"), 65: ("ливень", "rain"),
-    66: ("ледяной дождь", "rain"), 67: ("ледяной дождь", "rain"),
-    71: ("небольшой снег", "snow"), 73: ("снег", "snow"), 75: ("сильный снег", "snow"), 77: ("снежная крупа", "snow"),
-    80: ("ливень", "rain"), 81: ("ливень", "rain"), 82: ("сильный ливень", "rain"),
-    85: ("снегопад", "snow"), 86: ("сильный снегопад", "snow"),
-    95: ("гроза", "storm"), 96: ("гроза с градом", "storm"), 99: ("гроза с градом", "storm"),
+    0: ("weather.clear", "clear"), 1: ("weather.mainly_clear", "partly"), 2: ("weather.partly_cloudy", "partly"),
+    3: ("weather.cloudy", "cloud"),
+    45: ("weather.fog", "fog"), 48: ("weather.rime_fog", "fog"),
+    51: ("weather.drizzle", "rain"), 53: ("weather.drizzle", "rain"), 55: ("weather.heavy_drizzle", "rain"),
+    56: ("weather.freezing_drizzle", "rain"), 57: ("weather.freezing_drizzle", "rain"),
+    61: ("weather.light_rain", "rain"), 63: ("weather.rain", "rain"), 65: ("weather.heavy_rain", "rain"),
+    66: ("weather.freezing_rain", "rain"), 67: ("weather.freezing_rain", "rain"),
+    71: ("weather.light_snow", "snow"), 73: ("weather.snow", "snow"), 75: ("weather.heavy_snow", "snow"),
+    77: ("weather.snow_grains", "snow"),
+    80: ("weather.rain_showers", "rain"), 81: ("weather.rain_showers", "rain"),
+    82: ("weather.violent_rain_showers", "rain"),
+    85: ("weather.snow_showers", "snow"), 86: ("weather.heavy_snow_showers", "snow"),
+    95: ("weather.thunderstorm", "storm"), 96: ("weather.thunderstorm_hail", "storm"),
+    99: ("weather.thunderstorm_hail", "storm"),
 }
 
 
@@ -39,10 +43,10 @@ def _get(url: str, timeout: float = 10.0) -> dict:
 
 
 def geocode(city: str) -> tuple[float, float, str] | None:
-    key = city.strip().lower()
+    key = i18n.get_language() + ":" + city.strip().lower()
     if key in _geo_cache:
         return _geo_cache[key]
-    q = urllib.parse.urlencode({"name": city.strip(), "count": 1, "language": "ru", "format": "json"})
+    q = urllib.parse.urlencode({"name": city.strip(), "count": 1, "language": i18n.get_language(), "format": "json"})
     data = _get("https://geocoding-api.open-meteo.com/v1/search?" + q)
     res = (data.get("results") or [None])[0]
     if not res:
@@ -56,7 +60,7 @@ def current(city: str, units: str = "C") -> dict:
     try:
         geo = geocode(city)
         if not geo:
-            return {"ok": False, "error": "город «" + city + "» не найден"}
+            return {"ok": False, "error": i18n.t("weather.city_not_found", city=city)}
         lat, lon, name = geo
         q = {"latitude": lat, "longitude": lon, "current": "temperature_2m,weather_code", "timezone": "auto"}
         if units == "F":
@@ -64,10 +68,12 @@ def current(city: str, units: str = "C") -> dict:
         data = _get("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(q))
         cur = data["current"]
         code = int(cur.get("weather_code", 3))
-        text, icon = WMO.get(code, ("", "cloud"))
+        text_key, icon = WMO.get(code, ("", "cloud"))
+        text = i18n.t(text_key) if text_key else ""
         return {"ok": True, "temp": cur["temperature_2m"], "code": code, "text": text, "icon": icon, "city": name}
     except (OSError, ValueError, KeyError) as e:
-        return {"ok": False, "error": "нет связи с Open-Meteo" if isinstance(e, OSError) else "ошибка данных"}
+        return {"ok": False, "error": i18n.t("weather.no_connection") if isinstance(e, OSError)
+                else i18n.t("weather.data_error")}
 
 
 class WeatherFeed(threading.Thread):
@@ -135,7 +141,8 @@ class WeatherFeed(threading.Thread):
             with open(self.cache_path, encoding="utf-8") as f:
                 c = json.load(f)
             age = self.clock() - float(c["time"])
-            if (c["city"].lower(), c["units"]) == (tgt[0].lower(), tgt[1]) and 0 <= age <= self.STALE_MAX and c["data"].get("ok"):
+            if ((c["city"].lower(), c["units"]) == (tgt[0].lower(), tgt[1]) and 0 <= age <= self.STALE_MAX
+                    and c.get("lang") in (None, i18n.get_language()) and c["data"].get("ok")):
                 return {**c["data"], "cached": True, "age": int(age)}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass
@@ -146,7 +153,8 @@ class WeatherFeed(threading.Thread):
             os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
             tmp = str(self.cache_path) + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"city": tgt[0], "units": tgt[1], "time": self.clock(), "data": data}, f, ensure_ascii=False)
+                json.dump({"city": tgt[0], "units": tgt[1], "lang": i18n.get_language(), "time": self.clock(),
+                           "data": data}, f, ensure_ascii=False)
             os.replace(tmp, self.cache_path)
         except OSError as e:
             log.warning("кэш погоды не записан: %s", e)

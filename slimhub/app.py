@@ -12,6 +12,7 @@ import getpass
 import json
 import logging
 import mimetypes
+import os
 import signal
 import socket
 import sys
@@ -28,7 +29,7 @@ gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
-from slimhub import actions, apps, config, docker, stats, storage, vpn, weather  # noqa: E402
+from slimhub import actions, apps, config, docker, i18n, stats, storage, vpn, weather  # noqa: E402
 from slimhub import diag  # noqa: E402  DIAG: вырезать перед релизом (docs/09-diagnostics.md)
 
 log = logging.getLogger("slimhub")
@@ -55,7 +56,7 @@ class Collector(threading.Thread):
         self.paused = threading.Event()  # экран завершения: опросы остановлены, пока команда питания не ушла
         self.cpu = stats.CpuMeter()
         self.next = {}
-        self.cache = {"inet": False, "vpn": vpn.STATE_UNKNOWN, "storage": {"kind": "none"}}
+        self.cache = {"inet": False, "vpn": vpn.unknown_state(), "storage": {"kind": "none"}}
 
     def due(self, key: str, every: float, now: float) -> bool:
         if now >= self.next.get(key, 0):
@@ -109,6 +110,7 @@ class SlimhubApp(Gtk.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
         self.args = args
         self.cfg = config.load_config()
+        i18n.set_language(os.environ.get("SLIMHUB_LANG") or self.cfg.get("language"))
         self.view: WebKit.WebView | None = None
         self.ready = False
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="slimhub-cmd")
@@ -190,6 +192,8 @@ class SlimhubApp(Gtk.Application):
         return {
             "native": True,
             "version": __version__,
+            "language": i18n.get_language(),
+            "languages": [{"code": c, "name": i18n.language_name(c)} for c in i18n.LANGUAGES],
             "restarted": actions.consume_restart(),
             "diag": bool(self.diag),  # DIAG: включает diag.js  # перезапуск из лаунчера: приветствие скажет об этом
             "settings": config.load_settings(),
@@ -299,7 +303,7 @@ class SlimhubApp(Gtk.Application):
     def cmd_diagSnapshot(self, a):
         """Ручной инцидент из интерфейса (F9)."""
         if not self.diag:
-            return {"ok": False, "error": "диагностика выключена (config.json → diag.enabled)"}
+            return {"ok": False, "error": i18n.t("error.diag_disabled")}
         GLib.idle_add(lambda: (self.diag.snapshot(str(a.get("reason") or "manual")), False)[1])
         return {"ok": True}
 
@@ -330,7 +334,7 @@ class SlimhubApp(Gtk.Application):
             return
         handler = getattr(self, "cmd_" + str(cmd), None)
         if handler is None:
-            GLib.idle_add(self.reply, mid, {"ok": False, "error": "нет команды " + str(cmd)})
+            GLib.idle_add(self.reply, mid, {"ok": False, "error": i18n.t("error.unknown_command", cmd=str(cmd))})
             return
 
         def run():
@@ -391,7 +395,7 @@ class SlimhubApp(Gtk.Application):
     def cmd_weather(self, a):
         city = (a.get("city") or "").strip()
         if not city:
-            return {"ok": False, "error": "город не задан"}
+            return {"ok": False, "error": i18n.t("error.city_not_set")}
         # Результат придёт событием weather от WeatherFeed; тот же город повторно не запрашивается.
         self.weather_feed.set_target(city, "F" if a.get("units") == "F" else "C")
         return {"ok": True}

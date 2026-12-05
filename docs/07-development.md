@@ -56,6 +56,17 @@ python3 -m unittest discover -s tests -v
 3. Если нужен Python — новая команда `cmd_<имя>` в `app.py` и вызов `S.call('<имя>', {...})` в `app.js`,
    плюс обработчик в демо-режиме в `bridge.js`.
 
+### Добавить перевод
+
+1. Ключ и русский текст — в `slimhub/locales/ru.json`, переводы — в `en.json` и `de.json`.
+   Каталоги плоские: `"weather.cloudy": "облачно"`.
+2. В Python: `from slimhub import i18n`, затем `i18n.t("weather.cloudy")`.
+   Подстановки — `i18n.t("weather.city_not_found", city=city)`, числа — `i18n.tn("ключ", n)`.
+3. Неизвестный ключ возвращается как есть, а отсутствующий в выбранном языке — берётся из русского.
+
+Язык выбирается в `config.json → language` (`ru`, `en`, `de`, `auto`) или переменной `SLIMHUB_LANG`.
+Интерфейс (`app.js`) пока не использует переводы — это следующий шаг.
+
 ### Добавить источник данных
 
 Функция в своём модуле (`stats.py`, `storage.py`…), вызов в `Collector.run` (`app.py`) с интервалом,
