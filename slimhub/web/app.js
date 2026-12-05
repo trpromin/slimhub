@@ -241,6 +241,8 @@
       if (el) focusEl(el);
     }
     onFocusIn(e) {
+      // последний ярлык сетки в фокусе: к нему возвращает Home с кнопок вверху и внизу
+      if (e.target.matches && e.target.matches('[data-nav]:not([data-zone])')) this.lastTile = e.target;
       const top = this.topModal(), root = this.modalRoot(top);
       if (root && root.contains(e.target) && e.target !== root)
         this.focusMem[top || 'main'] = { el: e.target, pt: center(e.target.getBoundingClientRect()) };
@@ -253,6 +255,30 @@
     }
     cancelConfirm() {
       this.setState({ confirm: null, confirmArg: null, confirmBack: null, powerOpen: this.state.confirmBack === 'power' });
+    }
+    // Home / «Домой»: вернуться на главный экран и поставить фокус на ярлыки. sway забирает клавишу себе
+    // (переключает на стол 1), поэтому сюда это приходит событием «home» из D-Bus; в браузере (демо) — обычной клавишей.
+    // Открытые окна не закрываются: в окне фокус остаётся на нём.
+    goHome() {
+      this.wake();
+      const s = this.state;
+      if (s.openId) { this.setState({ openId: null }); return; }   // демо: заглушка приложения
+      if (this.topModal()) return;
+      this.focusTiles();
+    }
+    focusTiles() {
+      const stage = this.stageRef;
+      if (!stage) return;
+      const ae = document.activeElement;
+      if (this.state.layout === 'grid') {
+        // сетка: ярлыки — кнопки с data-nav; запомненный ярлык, иначе первый
+        const tiles = Array.from(stage.querySelectorAll('[data-nav]:not([data-zone])')).filter(el => el.getBoundingClientRect().width > 0);
+        const t = tiles.includes(this.lastTile) ? this.lastTile : tiles[0];
+        if (t) focusEl(t);
+        return;
+      }
+      // карусель и список: ярлыки выбираются стрелками без фокуса; уводим фокус с кнопок вверху и внизу
+      if (ae && ae.dataset && ae.dataset.zone) { ae.blur(); delete this.focusMem.main; }
     }
     // «Назад» — на уровень ниже. true, если что-то закрыто.
     back() {
@@ -287,6 +313,7 @@
       S.on('containers', d => { this.setState({ containers: d }); this.syncRuntipi(d); });
       S.on('weather', d => this.setState({ weather: d }));
       S.on('wake', () => this.wake());
+      S.on('home', () => this.goHome());   // Home/«Домой» (sway → D-Bus → лаунчер)
       S.on('notify', d => this.notify(d && d.text ? d.text : String(d)));
       this.onKeyBound = e => this.onKey(e);
       this.wakeBound = () => this.wake();
@@ -652,6 +679,7 @@
         if (!e.repeat) this.back();   // удержание клавиши не закрывает все уровни подряд
         return;
       }
+      if (k === 'Home' && !inInput) { e.preventDefault(); this.goHome(); return; }
       if (k === 'ContextMenu' || k === 'F2') {
         e.preventDefault();
         // Поверх списка контейнеров — закрыть его; под другими окнами настройки не открываем.

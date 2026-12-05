@@ -417,6 +417,11 @@ def main(argv=None) -> int:
     app = SlimhubApp(args)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
+    # Кнопка Home: sway сам переключает на стол 1 и не передаёт клавишу окну, поэтому о нажатии лаунчер узнаёт
+    # от sway через действие D-Bus «home» (system/sway.conf) и ставит фокус на ярлыки главного экрана.
+    home = Gio.SimpleAction.new("home", None)
+    home.connect("activate", lambda *_: app.push("home", {}))
+    app.add_action(home)
     # Снимок состояния окна и интерфейса в журнал — действие D-Bus «debug-dump» (docs/08-troubleshooting.md).
     # Не сигнал: SIGUSR1 занят сборщиком мусора JavaScriptCore, перехват роняет процесс.
     act = Gio.SimpleAction.new("debug-dump", None)  # DIAG
