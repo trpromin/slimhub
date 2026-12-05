@@ -20,8 +20,10 @@ a{color:var(--acc-text)}a:hover{color:#E6EDF3}
 @keyframes blink{50%{opacity:.2}}
 .glass{background:rgba(0,0,0,.32)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .tile{animation:up .6s cubic-bezier(.2,.8,.2,1) backwards;transition:transform .25s,background .25s,border-color .25s;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-.tile:hover,.tile:focus-visible{transform:translateY(-6px) scale(1.04);background:rgba(0,0,0,.72)!important;border-color:var(--acc)!important;outline:none}
-.nb .tile,.nb .tile:hover,.nb .tile:focus-visible,.nb .ctile,.nb .ctile:hover,.nb .ctile:focus-visible{border-color:transparent!important}
+.tile:hover,.tile:focus-visible{transform:translateY(-6px) scale(1.04);background:rgba(0,0,0,.9)!important;border-color:var(--acc)!important;outline:none}
+/* фокус ушёл на кнопки меню: выделенный ярлык карусели без рамки и подсветки */
+[data-zf] .ctile:not(:hover):not(:focus-visible){border-color:rgba(255,255,255,.08)!important;background:rgba(0,0,0,.32)!important}
+.nb .tile,.nb .tile:hover,.nb .tile:focus-visible,.nb .ctile,.nb .ctile:hover,.nb .ctile:focus-visible,.nb .tb,.nb .tb:hover,.nb .tb:focus-visible,.nb .wxbox{border-color:transparent!important}
 .colon{animation:blink 1s steps(1) infinite}
 .litem{transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s,color .2s;cursor:pointer;border-radius:14px}
 .litem:hover,.litem:focus-visible{background:rgba(0,0,0,.45)!important;outline:none}
@@ -29,23 +31,23 @@ a{color:var(--acc-text)}a:hover{color:#E6EDF3}
 .gh{font:700 14px Manrope,sans-serif;letter-spacing:.04em;color:var(--acc-text);padding-bottom:12px;margin-bottom:-4px;border-bottom:1px solid rgba(255,255,255,.07)}
 .tab{position:relative;min-height:50px;padding:0 14px;border:none;background:transparent;border-radius:10px 10px 0 0;color:#8B98A7;font:500 16px Inter,sans-serif;cursor:pointer;transition:color .2s,background .2s}
 .tab::after{content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--acc);transform:scaleX(0);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
-.tab:hover,.tab:focus-visible{color:#E6EDF3;background:rgba(255,255,255,.08);outline:none}.tab.on{color:#E6EDF3}.tab.on::after{transform:scaleX(1)}
+.tab:hover,.tab:focus-visible{color:#E6EDF3;background:rgba(255,255,255,.12);outline:none}.tab.on{color:#E6EDF3}.tab.on::after{transform:scaleX(1)}
 .tb{width:56px;height:56px;border-radius:16px;border:1px solid rgba(255,255,255,.08);background:rgba(0,0,0,.32);color:#E6EDF3;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:background .25s,border-color .25s,transform .25s}
-.tb:hover,.tb:focus-visible{background:rgba(0,0,0,.72);border-color:var(--acc);outline:none}
+.tb:hover,.tb:focus-visible{background:rgba(0,0,0,.9);border-color:var(--acc);outline:none}
 .ctb{min-height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:transparent;color:#8B98A7;font:400 14px Inter,sans-serif;cursor:pointer;transition:color .2s,border-color .2s,background .2s}
 .ctb:hover,.ctb:focus-visible{color:#E6EDF3;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);outline:none}
 .ctile{transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s,background .25s,border-color .25s;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-.ctile:hover,.ctile:focus-visible{background:rgba(0,0,0,.72)!important;border-color:var(--acc)!important;outline:none}
+.ctile:hover,.ctile:focus-visible{background:rgba(0,0,0,.9)!important;border-color:var(--acc)!important;outline:none}
 .pill{padding:10px 16px;min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#000;color:#C9D4DF;font:500 15px Inter,sans-serif;cursor:pointer}
-.pill{transition:background .2s,border-color .2s,filter .2s}.pill:hover,.pill:focus-visible{background:#1C1C1C;border-color:var(--acc);outline:none}.pill.on:hover,.pill.on:focus-visible{background:var(--on-bg);filter:brightness(1.35)}.pill.on{background:var(--on-bg);border-color:var(--on-bd);color:var(--on-ink)}
+.pill{transition:background .2s,border-color .2s,filter .2s}.pill:hover,.pill:focus-visible{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.4);color:#FFFFFF;outline:none}.pill.on:hover,.pill.on:focus-visible{background:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,.12)),var(--on-bg);border-color:rgba(255,255,255,.4);filter:none;outline:none}.pill.on{background:var(--on-bg);border-color:var(--on-bd);color:var(--on-ink)}
 .sw{flex:none;width:52px;height:30px;border-radius:15px;border:none;background:#000;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);position:relative;cursor:pointer;transition:background .2s}
 .sw::after{content:"";position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:#C9D4DF;transition:transform .2s}
-.sw.on{background:var(--acc);box-shadow:none}.sw.on::after{transform:translateX(22px);background:var(--acc-ink)}.sw:not(.on):hover,.sw:not(.on):focus-visible{background:#1C1C1C;outline:none}.sw.on:hover,.sw.on:focus-visible{filter:brightness(1.25);outline:none}
+.sw.on{background:var(--acc);box-shadow:none}.sw.on::after{transform:translateX(22px);background:var(--acc-ink)}.sw:not(.on):hover,.sw:not(.on):focus-visible{background:rgba(255,255,255,.12);outline:none}.sw.on:hover,.sw.on:focus-visible{filter:brightness(1.15);outline:none}
 .sw:focus-visible{box-shadow:0 0 0 2px var(--acc)}
 .ib{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#000;color:#C9D4DF;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .2s,border-color .2s}
-.ib:hover,.ib:focus-visible{background:#1C1C1C;border-color:var(--acc);outline:none}
+.ib:hover,.ib:focus-visible{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.4);color:#FFFFFF;outline:none}
 .btn{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#000;color:#C9D4DF;font:500 15px Inter,sans-serif;cursor:pointer}
-.btn{transition:background .2s,border-color .2s,filter .2s}.btn:hover,.btn:focus-visible{background:#1C1C1C;border-color:var(--acc);outline:none}.btn.pri:hover,.btn.pri:focus-visible{background:var(--on-bg);filter:brightness(1.35)}.btn.pri{background:var(--on-bg);color:var(--on-ink);border-color:var(--on-bd)}.btn.dng{background:#E11D2A;border-color:#E11D2A;color:#FFFFFF}.btn.dng:hover,.btn.dng:focus-visible{background:#F0303C;border-color:#FFFFFF}
+.btn{transition:background .2s,border-color .2s,filter .2s}.btn:hover,.btn:focus-visible{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.4);color:#FFFFFF;outline:none}.btn.pri:hover,.btn.pri:focus-visible{background:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,.12)),var(--on-bg);border-color:rgba(255,255,255,.4);filter:none;outline:none}.btn.pri{background:var(--on-bg);color:var(--on-ink);border-color:var(--on-bd)}.btn.dng{background:#E11D2A;border-color:#E11D2A;color:#FFFFFF}.btn.dng:hover,.btn.dng:focus-visible{background:#F0303C;border-color:#FFFFFF}
 .in{height:44px;box-sizing:border-box;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.35);color:#E6EDF3;font:400 15px Inter,sans-serif;width:100%}
 .in:focus{outline:2px solid var(--acc);outline-offset:1px}
 .applist{display:flex;flex-direction:column;gap:10px;max-height:300px;overflow-y:auto;padding-right:4px}
@@ -85,11 +87,12 @@ a{color:var(--acc-text)}a:hover{color:#E6EDF3}
 @media (prefers-reduced-motion:reduce){.sp-dot,.sp-chips span.cur::before{animation:none!important}#stage.rv>*{animation:none}}
 /* Строка ярлыка в настройках: название открывает окно «Ярлык» */
 .rowbtn{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:6px 10px;margin:-6px -10px;border:1px solid transparent;border-radius:10px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;transition:background .2s,border-color .2s}
-.rowbtn:hover,.rowbtn:focus-visible{background:#1C1C1C;border-color:var(--acc);outline:none}
+.rowbtn:hover,.rowbtn:focus-visible{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.4);outline:none}
 /* Выбор значка в окне «Ярлык» */
 .icopick{display:grid;grid-template-columns:repeat(13,1fr);gap:7px}
 .icopick .ib{width:100%;height:44px}
 .icopick .ib.on{background:var(--on-bg);border-color:var(--on-bd);color:var(--on-ink)}
+.icopick .ib.on:hover,.icopick .ib.on:focus-visible{background:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,.12)),var(--on-bg);border-color:rgba(255,255,255,.4);filter:none;outline:none}
 /* Заготовка ярлыка: пунктирная рамка, приглушённый значок */
 .phmark{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--acc-text);opacity:.85}
 /* Выпадающий список (выбор программы в окне «Новый ярлык»): поле как .in, список под ним */
@@ -97,5 +100,6 @@ a{color:var(--acc-text)}a:hover{color:#E6EDF3}
 .dd:hover{border-color:rgba(255,255,255,.3)}
 .ddlist{display:flex;flex-direction:column;gap:2px;max-height:236px;overflow-y:auto;padding:4px;border:1px solid rgba(255,255,255,.14);border-radius:10px;background:#0A0A0A}
 .ddi{flex:none;display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:#C9D4DF;font:500 15px Inter,sans-serif;text-align:left;cursor:pointer}
-.ddi:hover,.ddi:focus-visible{background:#1C1C1C;border-color:var(--acc);outline:none}
+.ddi:hover,.ddi:focus-visible{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.4);color:#FFFFFF;outline:none}
 .ddi.on{background:var(--on-bg);color:var(--on-ink)}
+.ddi.on:hover,.ddi.on:focus-visible{background:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,.12)),var(--on-bg);border-color:rgba(255,255,255,.4);filter:none;outline:none}

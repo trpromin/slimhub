@@ -244,6 +244,10 @@
       if (el) focusEl(el);
     }
     onFocusIn(e) {
+      // фокус на кнопках вверху/внизу: выделенный ярлык карусели остаётся на месте, но без рамки выделения (CSS [data-zf])
+      if (this.stageRef && e.target.matches && e.target.matches('[data-nav]') && this.stageRef.contains(e.target)) {
+        if (e.target.matches('[data-zone]')) this.stageRef.setAttribute('data-zf', '1'); else this.stageRef.removeAttribute('data-zf');
+      }
       // последний ярлык сетки в фокусе: к нему возвращает Home с кнопок вверху и внизу
       if (e.target.matches && e.target.matches('[data-nav]:not([data-zone])')) this.lastTile = e.target;
       // сетка: выделение следует за фокусом (Tab, мышь, стрелки)
@@ -920,7 +924,7 @@
           ...c, x: off * 250, sc: a === 0 ? 1.15 : (a === 1 ? 0.9 : 0.78),
           op: a === 0 ? 1 : (a === 1 ? 0.85 : (a === 2 ? 0.45 : 0)), z: 10 - a, pe: a <= 2 ? 'auto' : 'none',
           y: off * 76, ls: a === 0 ? 1 : (a === 1 ? 0.7 : 0.58), lop: a === 0 ? 1 : (a === 1 ? 0.6 : (a === 2 ? 0.28 : 0)), subOp: a === 0 ? 1 : 0,
-          bd: (c.ph ? 'dashed ' : 'solid ') + (a === 0 ? 'var(--acc)' : (c.ph ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.08)')), bg: a === 0 ? 'rgba(0,0,0,.6)' : 'rgba(0,0,0,.32)',
+          bd: (c.ph ? 'dashed ' : 'solid ') + (a === 0 ? 'var(--acc)' : (c.ph ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.08)')), bg: a === 0 ? 'rgba(0,0,0,.9)' : 'rgba(0,0,0,.32)',
           click: () => (off === 0 ? c.act() : this.go(off))
         };
       });
@@ -1011,7 +1015,7 @@
     <div style="font-size: 20px; color: #B4C0CC; text-transform: capitalize">${date}</div>
   </div>
   <div style="display: flex; align-items: center; gap: 20px">
-    <div class="glass" style="height: 56px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 18px 0 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; background: rgba(0,0,0,.32)">
+    <div class="glass wxbox" style="height: 56px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 18px 0 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; background: rgba(0,0,0,.32)">
       <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#DCE4EC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${wIcon()}</svg>
       <div style="display: flex; flex-direction: column">
         <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 20px; line-height: 1.1">${temp}</span>
