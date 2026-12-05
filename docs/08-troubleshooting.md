@@ -146,6 +146,17 @@ Firefox должен работать на столе 2 или запускат�
 установки приложения — перезапустите приложение: `sudo ./runtipi-cli app stop jellyfin:migrated && sudo ./runtipi-cli app start jellyfin:migrated`
 (из `/opt/runtipi`).
 
+**Immich перезапускается, в журнале «Failed to read … /encoded-video/.immich».**
+База Immich помнит, что папки хранилища уже проверялись, а в `/opt/runtipi/media/data/images/immich` маркеров `.immich` нет
+(медиатеку пересоздали при сохранённой базе). Если фото не нужны, сбросьте флаг и перезапустите Immich:
+`sudo docker exec immich_migrated-immich-db-1 sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB -c "delete from system_metadata where key='"'"'system-flags'"'"'"'`,
+затем `sudo docker restart immich_migrated-immich-1`. Если фото нужны — восстановите хранилище. При переустановке очищайте
+базу (`/opt/runtipi/app-data/migrated/immich`) и хранилище Immich вместе. `install.sh` предупреждает об этой ситуации.
+
+**Файловый менеджер (Quantum) отвечает 403 при создании файлов и папок, даже у администратора.**
+Контейнер работает от uid 1000, а `/opt/runtipi/media` принадлежит root. Повторный запуск `install.sh` выставляет владельца
+каталогам медиатеки, вручную: `sudo chown -R 1000:1000 /opt/runtipi/media`.
+
 **Jellyfin не видит фильмы.**
 Jellyfin из Runtipi видит общую медиатеку `/opt/runtipi/media/data` как `/media/data`. Положите фильмы в
 `/opt/runtipi/media/data/movies` и т. п. и добавьте медиатеку с путём `/media/data/movies`. Проверьте, что RAID

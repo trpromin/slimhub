@@ -54,3 +54,9 @@ if [ -n "$USER_NAME" ] && id "$USER_NAME" >/dev/null 2>&1; then
   fi
 fi
 echo "Slimhub удалён. Пакеты и группа docker не менялись."
+# Данные Runtipi (базы приложений и медиатека) не удаляются. Immich хранит в базе признак «папки хранилища проверены»,
+# поэтому базу (app-data/*/immich) и хранилище (media/data/images/immich) удаляйте только вместе, иначе после
+# переустановки Immich не запустится («Failed to read … /.immich», см. docs/08-troubleshooting.md).
+if ls -d /opt/runtipi/app-data/*/immich >/dev/null 2>&1; then
+  echo "Внимание: данные Immich в /opt/runtipi сохранены. Не удаляйте базу или хранилище Immich по отдельности." >&2
+fi
