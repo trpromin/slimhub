@@ -21,8 +21,6 @@ a{color:var(--acc-text)}a:hover{color:#E6EDF3}
 .glass{background:rgba(0,0,0,.32)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .tile{animation:up .6s cubic-bezier(.2,.8,.2,1) backwards;transition:transform .25s,background .25s,border-color .25s;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .tile:hover,.tile:focus-visible{transform:translateY(-6px) scale(1.04);background:rgba(0,0,0,.72)!important;border-color:var(--acc)!important;outline:none}
-/* рамка только у выделенного ярлыка; остальные без обводки */
-.tile:not(:hover):not(:focus-visible){border-color:transparent!important}
 .nb .tile,.nb .tile:hover,.nb .tile:focus-visible,.nb .ctile,.nb .ctile:hover,.nb .ctile:focus-visible{border-color:transparent!important}
 .colon{animation:blink 1s steps(1) infinite}
 .litem{transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s,color .2s;cursor:pointer;border-radius:14px}
