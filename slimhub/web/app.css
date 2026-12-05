@@ -92,3 +92,10 @@ a{color:var(--acc-text)}a:hover{color:#E6EDF3}
 .icopick .ib.on{background:var(--on-bg);border-color:var(--on-bd);color:var(--on-ink)}
 /* Заготовка ярлыка: пунктирная рамка, приглушённый значок */
 .phmark{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--acc-text);opacity:.85}
+/* Выпадающий список (выбор программы в окне «Новый ярлык»): поле как .in, список под ним */
+.dd{display:flex;align-items:center;gap:10px;text-align:left;cursor:pointer;color:#E6EDF3}
+.dd:hover{border-color:rgba(255,255,255,.3)}
+.ddlist{display:flex;flex-direction:column;gap:2px;max-height:236px;overflow-y:auto;padding:4px;border:1px solid rgba(255,255,255,.14);border-radius:10px;background:#0A0A0A}
+.ddi{flex:none;display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:#C9D4DF;font:500 15px Inter,sans-serif;text-align:left;cursor:pointer}
+.ddi:hover,.ddi:focus-visible{background:#1C1C1C;border-color:var(--acc);outline:none}
+.ddi.on{background:var(--on-bg);color:var(--on-ink)}
