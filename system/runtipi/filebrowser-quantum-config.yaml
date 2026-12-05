@@ -1,0 +1,5 @@
+# slimhub-managed — файл создан install.sh. Источник файлов: медиатека Runtipi (/opt/runtipi/media на сервере).
+server:
+  sources:
+    - path: "/runtipi/media"
+      name: "Медиатека"

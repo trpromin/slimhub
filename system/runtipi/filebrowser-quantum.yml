@@ -1,0 +1,11 @@
+# slimhub-managed — файл создан install.sh и обновляется им. Свой вариант: удалите эту строку, тогда install.sh его не тронет.
+# Runtipi накладывает этот файл поверх docker-compose приложения filebrowser-quantum (user-config).
+# Файловый менеджер открывается сразу на медиатеке Runtipi (/opt/runtipi/media — RAID или отдельный диск), а не на
+# корне приложения Runtipi: там создавать папки нельзя, и лежат базы и настройки всех приложений (app-data, user-config).
+# Настройки менеджера — в slimhub-config.yaml рядом (адрес: FILEBROWSER_CONFIG), общие для всех обновлений приложения.
+services:
+  filebrowser-quantum:
+    environment:
+      FILEBROWSER_CONFIG: /home/filebrowser/slimhub-config.yaml
+    volumes:
+      - ${ROOT_FOLDER_HOST}/user-config/@STORE@/filebrowser-quantum/slimhub-config.yaml:/home/filebrowser/slimhub-config.yaml:ro

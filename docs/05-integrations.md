@@ -406,6 +406,17 @@ sudo ./runtipi-cli app stop jellyfin:migrated && sudo ./runtipi-cli app start je
 Другим приложениям видеокарта не нужна. Если понадобится (например, Frigate), создайте такой же файл
 для него вручную.
 
+### Файловый менеджер (filebrowser-quantum)
+
+В магазине Runtipi по умолчанию корень менеджера — `/runtipi` внутри контейнера: папки `media` (RAID),
+`app-data` и `user-config`. Сам `/runtipi` принадлежит root, там нельзя создавать папки (отказ 403), а в `app-data`
+лежат базы всех приложений. `install.sh` заранее кладёт `user-config` для `filebrowser-quantum`: источником
+становится только медиатека (`/runtipi/media`, на сервере `/opt/runtipi/media`), и папки создаются прямо в корне RAID.
+Настройка живёт в `user-config/<магазин>/filebrowser-quantum/` (`docker-compose.yml` и `slimhub-config.yaml`) и
+не теряется при обновлении приложения. Приложение, которое уже было установлено до этого, перезапустите
+в Runtipi (остановить и запустить). Свои источники и параметры — в `slimhub-config.yaml` (удалите строку
+`slimhub-managed`, и `install.sh` файл не тронет).
+
 ### Jellyfin: медиатеки
 
 Откройте ярлык Jellyfin, пройдите первичную настройку и добавьте медиатеки: **Панель управления → Медиатеки →

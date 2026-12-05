@@ -322,6 +322,19 @@ if [ "$RUNTIPI" -eq 1 ] && [ -d /opt/runtipi ]; then
   else
     warn "нет /dev/dri/renderD128 — приложения Runtipi будут перекодировать видео без видеокарты (виртуальная машина?)"
   fi
+  # Файловый менеджер (filebrowser-quantum): корнем делаем медиатеку Runtipi, а не /runtipi целиком — там нельзя
+  # создавать папки и лежат базы и настройки приложений. Файлы действуют после установки приложения.
+  STORES="$(find /opt/runtipi/repos -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null)"
+  [ -n "$STORES" ] || STORES=migrated
+  for store in $STORES; do
+    fd="/opt/runtipi/user-config/$store/filebrowser-quantum"
+    if [ ! -f "$fd/docker-compose.yml" ] || grep -q 'slimhub-managed' "$fd/docker-compose.yml"; then
+      install -d "$fd"
+      sed "s/@STORE@/$store/g" "$REPO/system/runtipi/filebrowser-quantum.yml" > "$fd/docker-compose.yml"
+      install -m644 "$REPO/system/runtipi/filebrowser-quantum-config.yaml" "$fd/slimhub-config.yaml"
+      chmod 644 "$fd/docker-compose.yml"
+    fi
+  done
 fi
 
 # Медиатека Runtipi на отдельном диске или RAID (строка /opt/runtipi/media в /etc/fstab, см. docs/05-integrations.md):
