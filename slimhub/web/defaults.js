@@ -1,6 +1,9 @@
 /* Заводские настройки лаунчера. Отсюда же берётся «Сбросить ярлыки к заводским».
    Сохранённые настройки пользователя лежат в ~/.config/slimhub/settings.json и перекрывают эти значения. */
 window.SLIMHUB_DEFAULTS = {
+  // Язык интерфейса: '' — из config.json / системы (SLIMHUB_LANG, LANG), иначе en | ru | de
+  language: '',
+
   // Главный экран
   layout: 'carousel',      // carousel | list | grid
   loop: true,              // бесконечная прокрутка (карусель и список)

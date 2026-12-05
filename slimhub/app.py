@@ -110,7 +110,9 @@ class SlimhubApp(Gtk.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
         self.args = args
         self.cfg = config.load_config()
-        i18n.set_language(os.environ.get("SLIMHUB_LANG") or self.cfg.get("language"))
+        # Приоритет: SLIMHUB_LANG → язык, выбранный в настройках интерфейса → config.json
+        saved_lang = (config.load_settings() or {}).get("language")
+        i18n.set_language(os.environ.get("SLIMHUB_LANG") or saved_lang or self.cfg.get("language"))
         self.view: WebKit.WebView | None = None
         self.ready = False
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="slimhub-cmd")
@@ -351,6 +353,14 @@ class SlimhubApp(Gtk.Application):
     def cmd_saveSettings(self, a):
         config.save_settings(a)
         return {"ok": True}
+
+    def cmd_setLanguage(self, a):
+        """Переключатель языка в настройках: сообщения ядра (ошибки, погода) сразу на новом языке."""
+        code = i18n.normalize(a.get("language"))
+        if code is None:
+            return {"ok": False, "error": i18n.t("error.bad_language")}
+        i18n.set_language(code)
+        return {"ok": True, "language": code}
 
     def cmd_open(self, a):
         tile = a.get("tile") or {}

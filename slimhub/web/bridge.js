@@ -11,6 +11,7 @@
 (function () {
   const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.slimhub;
   const native = !!handler;
+  const T = (window.SlimhubI18n && window.SlimhubI18n.T) || (x => x);   // демо-тексты по-русски, T() — на язык интерфейса
   const listeners = {};
   const pending = new Map();
   let seq = 0;
@@ -53,9 +54,9 @@
       ['immich-machine-learning', 'Immich', 'restart', ''], ['immich-postgres', 'Immich', 'up', '3 дн'],
       ['immich-redis', 'Immich', 'up', '3 дн'], ['runtipi', 'Runtipi', 'up', '5 дн'],
       ['runtipi-reverse-proxy', 'Runtipi', 'up', '5 дн'], ['runtipi-db', 'Runtipi', 'up', '5 дн']
-    ].map(r => ({ name: r[0], app: r[1], state: r[2], uptime: r[3] }));
+    ].map(r => ({ name: r[0], app: r[1], state: r[2], get uptime() { return T(r[3]); } }));
     function weather(s) {
-      return { ok: true, temp: s && s.units === 'F' ? 39 : 4, code: 3, text: 'облачно', icon: 'cloud', city: (s && s.city) || 'Берлин' };
+      return { ok: true, temp: s && s.units === 'F' ? 39 : 4, code: 3, text: T('облачно'), icon: 'cloud', city: (s && s.city) || 'Берлин' };
     }
     // Приложения Runtipi (в лаунчере — из меток контейнеров runtipi.managed / runtipi.appurn): ярлыки появляются сами.
     // Установлен только Jellyfin: он займёт место примера «Кино», примеры «Фото» и «Музыка» останутся.
@@ -70,9 +71,9 @@
       saveSettings: a => { try { localStorage.setItem(storeKey, JSON.stringify(a)); } catch (e) { /* без хранилища */ } return { ok: true }; },
       open: a => ({ ok: true }),
       listApps: () => ({ ok: true, apps: [
-        { name: 'mpv', sub: 'Видеоплеер', icon: 'film', target: 'mpv --player-operation-mode=pseudo-gui' },
-        { name: 'Терминал', sub: 'foot', icon: 'term', target: 'foot' },
-        { name: 'Звук', sub: 'pavucontrol', icon: 'apps', target: 'pavucontrol' },
+        { name: 'mpv', get sub() { return T('Видеоплеер'); }, icon: 'film', target: 'mpv --player-operation-mode=pseudo-gui' },
+        { get name() { return T('Терминал'); }, sub: 'foot', icon: 'term', target: 'foot' },
+        { get name() { return T('Звук'); }, sub: 'pavucontrol', icon: 'apps', target: 'pavucontrol' },
         { name: 'Bluetooth', sub: 'blueman', icon: 'apps', target: 'blueman-manager' }
       ] }),
       power: a => ({ ok: true, demo: true }),
@@ -80,12 +81,12 @@
       stopBackground: () => ({ ok: true }),
       resumeBackground: () => ({ ok: true }),
       vpn: a => {
-        if (st.fault === 'vpnlogin') return { ok: false, error: 'вход в AdGuard VPN не выполнен' };
+        if (st.fault === 'vpnlogin') return { ok: false, error: T('вход в AdGuard VPN не выполнен') };
         st.vpn = !!a.on; if (a.on && a.location) st.loc = String(a.location).toUpperCase();
         setTimeout(() => emit('stats', stats()), 300); return { ok: true };
       },
       vpnLocations: () => new Promise(res => setTimeout(() => res(st.fault === 'vpnlogin'
-        ? { ok: false, error: 'вход в AdGuard VPN не выполнен', locations: [] }
+        ? { ok: false, error: T('вход в AdGuard VPN не выполнен'), locations: [] }
         : { ok: true, locations: demoLocs, premium_hidden: 41 }), 600)),
       weather: a => { setTimeout(() => emit('weather', weather(a)), 200); return { ok: true }; },
       setIdle: () => ({ ok: true })
@@ -113,13 +114,13 @@
     call(cmd, args) {
       if (!native) {
         const h = demo.handlers[cmd];
-        return Promise.resolve(h ? h(args || {}) : { ok: false, error: 'нет команды ' + cmd });
+        return Promise.resolve(h ? h(args || {}) : { ok: false, error: T('нет команды {cmd}', { cmd }) });
       }
       const id = ++seq;
       return new Promise(resolve => {
         pending.set(id, resolve);
         handler.postMessage({ id, cmd, args: args || {} });
-        setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve({ ok: false, error: 'нет ответа от службы' }); } }, 30000);
+        setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve({ ok: false, error: T('нет ответа от службы') }); } }, 30000);
       });
     }
   };

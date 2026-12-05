@@ -18,6 +18,7 @@
   const root = document.getElementById('splash');
   if (!root) return;
   const S = window.Slimhub || { native: false, boot: {}, on() {} };
+  const T = window.SlimhubI18n ? window.SlimhubI18n.T : (x, p) => (p ? x.replace(/\{(\w+)\}/g, (m, k) => p[k]) : x);   // тексты хранятся по-русски, T() переводит при показе
   const MIN = 2000, HOLD = 350, MAX_WELCOME = 9000, TASK_LIMIT = 9000, C = 326.73;
   const THEMES = { red: ['#C91D28', '#FF6B73', '#FF4B55', '201,29,40'], teal: ['#5EEAD4', '#5EEAD4', '#5EEAD4', '94,234,212'], blue: ['#2F6FEB', '#7DB0FF', '#7DB0FF', '47,111,235'] };
   const $ = id => document.getElementById(id);
@@ -63,9 +64,9 @@
     root.classList.remove('bo');
     root.classList.add('on');
     blocking = true;
-    $('spHello').textContent = hello;
+    $('spHello').textContent = T(hello);
     $('spMeta').textContent = meta;
-    chipsEl.innerHTML = steps.map(s => '<span>' + s.chip + '</span>').join('');
+    chipsEl.innerHTML = steps.map(s => '<span>' + T(s.chip) + '</span>').join('');
     // t0 — первый отрисованный кадр видимой страницы (см. frame), а не запуск скрипта: окно может появиться
     // на экране позже, и тогда минимум MIN прошёл бы, пока заставку никто не видел.
     run = { kind, steps: steps.map(s => ({ ...s, done: false })), t0: null, last: 0, disp: 0, phase: 'work', doneAt: 0 };
@@ -87,9 +88,9 @@
     arc.style.strokeDashoffset = r.kind === 'welcome' ? C * (1 - r.disp) : C * r.disp;
     if (r.phase === 'work' || r.phase === 'final') {
       const n = vis.filter(Boolean).length;
-      stat.innerHTML = '<b>' + (r.steps[Math.max(0, cur)].label) + '…</b> · ' + n + ' из ' + N;
+      stat.innerHTML = '<b>' + T(r.steps[Math.max(0, cur)].label) + '…</b> · ' + T('{a} из {b}', { a: n, b: N });
     } else {
-      stat.innerHTML = '<b>' + (r.kind === 'welcome' ? 'Готово' : r.exitInfo.title) + '</b>';
+      stat.innerHTML = '<b>' + (r.kind === 'welcome' ? T('Готово') : T(r.exitInfo.title)) + '</b>';
     }
   }
 
@@ -182,8 +183,8 @@
 
   function exit(action, opts) {
     const info = EXIT[action];
-    if (!info) return Promise.resolve({ ok: false, error: 'неизвестное действие' });
-    if (run && run.kind === 'exit') return Promise.resolve({ ok: false, error: 'уже выполняется' });
+    if (!info) return Promise.resolve({ ok: false, error: T('неизвестное действие') });
+    if (run && run.kind === 'exit') return Promise.resolve({ ok: false, error: T('уже выполняется') });
     opts = opts || {};
     const tasks = opts.tasks || [];
     const steps = [
@@ -193,10 +194,10 @@
       { id: 'cmd', label: info.last, chip: info.chip }
     ];
     return new Promise(resolve => {
-      const r = show('exit', info.bye, info.title + (host ? ' · ' + host : ''), steps);
+      const r = show('exit', info.bye, T(info.title) + (host ? ' · ' + host : ''), steps);
       r.action = action; r.exitInfo = info; r.resolve = resolve; r.onFail = opts.onFail;
       r.final = opts.final || (() => ({ ok: true }));
-      $('spBlack').textContent = info.black;
+      $('spBlack').textContent = T(info.black);
       // Этапы подготовки идут по очереди; сбой или долгий ответ одного не задерживает остальные.
       const limit = ms => new Promise(res => setTimeout(res, ms));
       (async () => {

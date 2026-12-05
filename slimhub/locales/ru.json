@@ -67,6 +67,7 @@
   "actions.swayidle_unavailable": "swayidle недоступен",
 
   "error.unknown_command": "нет команды {cmd}",
+  "error.bad_language": "неизвестный язык",
   "error.city_not_set": "город не задан",
   "error.diag_disabled": "диагностика выключена (config.json → diag.enabled)",
 

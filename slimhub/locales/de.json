@@ -67,6 +67,7 @@
   "actions.swayidle_unavailable": "swayidle ist nicht verfügbar",
 
   "error.unknown_command": "unbekannter Befehl {cmd}",
+  "error.bad_language": "Unbekannte Sprache",
   "error.city_not_set": "Stadt nicht angegeben",
   "error.diag_disabled": "Diagnose ist deaktiviert (config.json → diag.enabled)",
 
