@@ -92,6 +92,14 @@ def zfs_info(pool: str = "") -> dict | None:
             used, total = u, u + a
         except ValueError:
             pass
+    if not total:  # zfs list не дал данных (датасет не смонтирован при деградации) — берём ёмкость пула
+        zp = _run(["zpool", "list", "-Hp", "-o", "alloc,size", name])
+        if zp:
+            try:
+                u, t = (int(x) for x in zp.split()[:2])
+                used, total = u, t
+            except ValueError:
+                pass
     devs = st["devices"]
     ok_devs = sum(1 for _, s in devs if s == "ONLINE")
     sizes = [s for s in (_dev_size(d) for d, _ in devs) if s]
@@ -119,11 +127,13 @@ def parse_mdstat(text: str) -> list[dict]:
         nxt = lines[i + 1] if i + 1 < len(lines) else ""
         counts = re.search(r"\[(\d+)/(\d+)\]", nxt)
         total, working = (int(counts.group(1)), int(counts.group(2))) if counts else (len(members), len(members))
+        blk = re.search(r"(\d+)\s+blocks", nxt)
         recovering = i + 2 < len(lines) and re.search(r"(recovery|resync|reshape)\s*=", lines[i + 2]) is not None
         arrays.append({
             "name": name, "active": active == "active", "level": level or "",
             "members": [mm[0] for mm in members if not mm[1]],
             "total": total, "working": working, "recovering": recovering,
+            "size": int(blk.group(1)) * 1024 if blk else 0,
         })
     return arrays
 
@@ -148,13 +158,16 @@ def mdadm_info(name: str = "", mount: str = "") -> dict | None:
         return None
     arr = next((a for a in arrays if a["name"] == name), arrays[0])
     mnt = mount or _mount_of(arr["name"])
-    used = total = 0
+    used: int | None = None  # None — заполнение неизвестно (массив не смонтирован)
+    total = 0
     if mnt:
         try:
             u = shutil.disk_usage(mnt)
             used, total = u.total - u.free, u.total
         except OSError:
             pass
+    if not total:  # массив не смонтирован или недоступен — хотя бы ёмкость из mdstat
+        total = arr.get("size", 0)
     sizes = [s for s in (_dev_size(m) for m in arr["members"]) if s]
     ok = arr["active"] and arr["working"] == arr["total"]
     return {
@@ -185,6 +198,9 @@ def describe(kind: str, count: int, sizes: list[int], name: str) -> str:
     return f"{kind} · {name}"
 
 
+_last: dict[str, tuple[int, int]] = {}
+
+
 def storage_info(cfg: dict) -> dict:
     t = (cfg.get("type") or "auto").lower()
     name = cfg.get("name") or ""
@@ -193,4 +209,12 @@ def storage_info(cfg: dict) -> dict:
         res = zfs_info(name)
     if res is None and t in ("auto", "mdadm"):
         res = mdadm_info(name, cfg.get("mount") or "")
-    return res or {"kind": "none"}
+    if not res:
+        return {"kind": "none"}
+    # Деградация не должна обнулять объём: если сейчас данных нет — берём последние известные.
+    last = _last.get(res["kind"] + ":" + res["name"])
+    if res["total"] and res["used"] is not None:
+        _last[res["kind"] + ":" + res["name"]] = (res["used"], res["total"])
+    elif last and res["used"] is None:
+        res["used"], res["total"] = last
+    return res

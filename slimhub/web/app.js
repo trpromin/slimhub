@@ -756,7 +756,7 @@
         meter('Процессор', cpuVal, st.cpu),
         meter('Память', num(st.ram.used / GiB, 1) + ' из ' + Math.round(st.ram.total / GiB) + ' ГБ', rp),
         meter('Системный диск', 'занято ' + usedOf(st.sys.used, st.sys.total), sp),
-        meter('RAID-хранилище', hasSto ? 'занято ' + usedOf(sto.used, sto.total) : 'не найдено', dp)
+        meter('RAID-хранилище', !hasSto ? 'не найдено' : (sto.used == null ? (sto.total ? 'объём ' + gb(sto.total) + ', заполнение неизвестно' : 'заполнение неизвестно') : 'занято ' + usedOf(sto.used, sto.total)), dp)
       ];
       let raidStatus, raidText, raidColor;
       if (!hasSto) { raidStatus = 'не настроен'; raidText = 'нет'; raidColor = GREY; }
