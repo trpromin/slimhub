@@ -368,13 +368,16 @@ T=$(mktemp -d); sudo mount /dev/md0 $T
 sudo rsync -a /opt/runtipi/media/ $T/
 sudo chown -R 1000:1000 $T && sudo chown root:root $T/lost+found
 sudo umount $T
-echo "UUID=$(sudo blkid -s UUID -o value /dev/md0) /opt/runtipi/media ext4 defaults,nofail,x-systemd.device-timeout=30s 0 2" | sudo tee -a /etc/fstab
+echo "UUID=$(sudo blkid -s UUID -o value /dev/md0) /opt/runtipi/media ext4 defaults,nofail,x-systemd.device-timeout=120s 0 2" | sudo tee -a /etc/fstab
 sudo systemctl daemon-reload && sudo mount /opt/runtipi/media
 cd /opt/runtipi && sudo ./runtipi-cli restart
 sudo ./install.sh --no-apt      # из папки Slimhub: Docker будет стартовать после подключения медиатеки
 ```
 
 - `nofail` — если массив не собрался, сервер всё равно загрузится (приложения увидят пустую папку);
+- `x-systemd.device-timeout=120s` — **не уменьшайте**. Если один диск RAID1 неисправен, массив запускается деградированным только
+  через 30 секунд ожидания (`mdadm-last-resort@md0.timer`). При таймауте 30 с монтирование отменяется за секунду до запуска
+  массива, и приложения пишут на системный SSD. `install.sh` сам заменяет `device-timeout=30s` на `120s` в строке медиатеки;
 - `install.sh` видит строку `/opt/runtipi/media` в fstab и ставит `/etc/systemd/system/docker.service.d/slimhub-media.conf`:
   Docker запускается после подключения диска, иначе приложения записали бы файлы на системный SSD под точкой подключения;
 - владелец 1000 — пользователь ТВ и пользователь внутри контейнеров linuxserver.io (`PUID=1000`): приложения могут

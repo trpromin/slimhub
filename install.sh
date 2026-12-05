@@ -362,6 +362,13 @@ fi
 # Медиатека Runtipi на отдельном диске или RAID (строка /opt/runtipi/media в /etc/fstab, см. docs/05-integrations.md):
 # Docker должен стартовать после подключения, иначе приложения запишут файлы на системный диск под точкой подключения.
 if findmnt --fstab /opt/runtipi/media >/dev/null 2>&1; then
+  # Деградированный RAID1 (один диск неисправен) запускается только через 30 с (mdadm-last-resort). Таймаут устройства в fstab
+  # не меньше этого, иначе монтирование отменяется за секунду до запуска массива и приложения пишут на системный диск.
+  if grep -qE '^[^#]*[[:space:]]/opt/runtipi/media[[:space:]].*x-systemd\.device-timeout=([0-9]|[12][0-9]|30)s' /etc/fstab; then
+    cp -a /etc/fstab /etc/fstab.slimhub-bak
+    sed -i -E '/^[^#]*[[:space:]]\/opt\/runtipi\/media[[:space:]]/ s/x-systemd\.device-timeout=([0-9]|[12][0-9]|30)s/x-systemd.device-timeout=120s/' /etc/fstab
+    say "fstab: таймаут ожидания медиатеки увеличен до 120 с (копия: /etc/fstab.slimhub-bak) — нужно для деградированного RAID"
+  fi
   install -Dm644 "$REPO/system/runtipi/docker-after-media.conf" /etc/systemd/system/docker.service.d/slimhub-media.conf
   [ -d /run/systemd/system ] && systemctl daemon-reload
   findmnt /opt/runtipi/media >/dev/null 2>&1 || warn "медиатека /opt/runtipi/media есть в fstab, но не подключена: sudo mount /opt/runtipi/media"
