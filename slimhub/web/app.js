@@ -1037,14 +1037,14 @@ ${s.layout === 'grid' ? html`
   ${gridRows.map((row, ri) => html`
     <div key=${'gr' + ri} data-nav-row style="display: flex; justify-content: center; gap: 28px; width: 100%">
       ${row.map(({ t, add, i }) => add ? html`
-        <button key="add" class="tile" data-nav data-nav-index=${i} tabindex=${i === ci ? 0 : -1}
+        <button key="add" class=${i === ci ? "tile sel" : "tile"} data-nav data-nav-index=${i} tabindex=${i === ci ? 0 : -1}
           onFocus=${() => { if (this.state.ci !== i) this.setState({ ci: i }); }}
           onClick=${() => this.openAdd('app')}
           style=${'animation-delay: ' + (0.1 + 0.07 * i).toFixed(2) + 's; width: 200px; height: 172px; box-sizing: border-box; border-radius: 22px; border: 1px dashed rgba(255,255,255,.22); background: rgba(0,0,0,.2); color: #B4C0CC; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font: 500 16px Inter, sans-serif'}>
           <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           ${T('Добавить ярлык')}
         </button>` : html`
-        <button key=${t.id} class="tile" data-nav data-nav-index=${i} tabindex=${i === ci ? 0 : -1}
+        <button key=${t.id} class=${i === ci ? "tile sel" : "tile"} data-nav data-nav-index=${i} tabindex=${i === ci ? 0 : -1}
           onFocus=${() => { if (this.state.ci !== i) this.setState({ ci: i }); }}
           onClick=${() => this.openTile(t.id)}
           style=${'animation-delay: ' + (0.1 + 0.07 * i).toFixed(2) + 's; width: 200px; height: 172px; box-sizing: border-box; border-radius: 22px; border: 1px ' + (t.ph ? 'dashed rgba(255,255,255,.22)' : 'solid rgba(255,255,255,.08)') + '; background: rgba(0,0,0,.32); color: #E6EDF3; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 20px; text-align: left; font-family: Inter, sans-serif'}>
