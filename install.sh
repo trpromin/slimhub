@@ -32,6 +32,7 @@ RUNTIPI=1
 IMMICH=1
 JELLYFIN_SERVER=1
 CEC=1
+WIFI=1
 
 usage() {
   cat <<EOF
@@ -53,6 +54,7 @@ usage() {
   --no-runtipi        не устанавливать Runtipi (магазин приложений, порты 80/443)
   --no-immich         не разворачивать Immich в Docker (порт 2283, нужно ~6 ГБ места)
   --no-cec            не настраивать HDMI-CEC (пульт телевизора через USB-адаптер Pulse-Eight)
+  --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi в Cockpit)
   --software-render   программная отрисовка лаунчера, GTK и WebKit без GPU (для виртуальных машин)
   --software-cursor   программный курсор мыши, если курсор не виден (в виртуальных машинах включается сам)
   --no-software-cursor  не включать программный курсор даже в виртуальной машине
@@ -83,6 +85,7 @@ while [ $# -gt 0 ]; do
     --no-immich) IMMICH=0 ;;
     --no-jellyfin-server) JELLYFIN_SERVER=0 ;;
     --no-cec) CEC=0 ;;
+    --no-wifi) WIFI=0 ;;
     --media-dir) echo "!! --media-dir больше не нужен: Jellyfin видит /mnt, /srv и /media целиком" >&2; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage; exit 2 ;;
@@ -140,6 +143,18 @@ if [ "$APT" -eq 1 ]; then
   if [ "$COCKPIT" -eq 1 ]; then
     PKGS+=(cockpit cockpit-storaged)
     systemctl is-active --quiet NetworkManager 2>/dev/null && PKGS+=(cockpit-networkmanager)
+  fi
+  # Wi-Fi: если есть адаптер, ставим NetworkManager, но только для Wi-Fi — проводная сеть остаётся
+  # у systemd-networkd (netplan), SSH и Docker не затрагиваются. Подключение к сети — в Cockpit → «Сеть».
+  WIFI_IF="$(for d in /sys/class/net/*/wireless; do [ -d "$d" ] && basename "$(dirname "$d")"; done 2>/dev/null | head -1 || true)"
+  if [ "$WIFI" -eq 1 ] && [ -n "$WIFI_IF" ]; then
+    # Настройка кладётся до установки пакета: NetworkManager запускается сразу после установки
+    # и без неё попытался бы взять и проводной интерфейс.
+    install -Dm644 "$REPO/system/networkmanager-wifi-only.conf" /etc/NetworkManager/conf.d/90-slimhub-wifi-only.conf
+    PKGS+=(network-manager)
+    [ "$COCKPIT" -eq 1 ] && PKGS+=(cockpit-networkmanager)
+  elif [ "$WIFI" -eq 1 ]; then
+    say "Адаптер Wi-Fi не найден — NetworkManager не ставлю (появится адаптер — запустите install.sh снова)"
   fi
   [ "$JELLYFIN_SERVER" -eq 1 ] && PKGS+=(intel-gpu-tools)
   [ "$JELLYFIN" -eq 1 ] && PKGS+=(flatpak)

@@ -279,12 +279,29 @@ Tailscale или WireGuard.
 |---|---|---|
 | `cockpit` | Обзор, журналы, службы, терминал, пользователи | Всегда (если нет `--no-cockpit`) |
 | `cockpit-storaged` | Раздел «Хранилище»: диски, разделы, mdadm-массивы, SMART | Всегда |
-| `cockpit-networkmanager` | Раздел «Сеть» | Только если работает NetworkManager |
+| `cockpit-networkmanager` | Раздел «Сеть», подключение к Wi-Fi | Если есть адаптер Wi-Fi (вместе с NetworkManager) или NetworkManager уже работает |
 
 Пакета `cockpit-networkd` в Ubuntu нет. Раздел «Сеть» в Cockpit управляет только NetworkManager, а Ubuntu Server
-по умолчанию настраивает сеть через netplan и systemd-networkd. На таком сервере раздел показал бы
-«NetworkManager не запущен», поэтому модуль не ставится; сеть настраивается в `/etc/netplan/*.yaml`.
-Если переведёте сервер на NetworkManager (`renderer: NetworkManager` в netplan), повторите `sudo ./install.sh`.
+по умолчанию настраивает сеть через netplan и systemd-networkd.
+
+### Wi-Fi
+
+Если на сервере есть адаптер Wi-Fi, `install.sh` ставит NetworkManager и `cockpit-networkmanager`, но отдаёт
+NetworkManager **только Wi-Fi** (`/etc/NetworkManager/conf.d/90-slimhub-wifi-only.conf`,
+`unmanaged-devices=*,except:type:wifi`). Проводная сеть остаётся у systemd-networkd (netplan): SSH, Docker и мосты
+контейнеров не затрагиваются. Файл кладётся до установки пакета, поэтому при первом запуске NetworkManager
+проводной интерфейс не берёт. Отключить: `--no-wifi`. Адаптер подключили позже — запустите `sudo ./install.sh` снова.
+
+Подключение: Cockpit → «Сеть» → интерфейс Wi-Fi → выбрать сеть, ввести пароль. NetworkManager сохраняет подключение
+в netplan (`/etc/netplan/90-NM-*.yaml`) и подключается к сети сам после перезагрузки. Без браузера:
+
+```bash
+nmcli device wifi list
+sudo nmcli device wifi connect "Имя сети" --ask
+nmcli device status          # проводной интерфейс — «unmanaged», Wi-Fi — «connected»
+```
+
+Если подключены и кабель, и Wi-Fi, основным остаётся кабель: у его маршрута меньше метрика.
 
 Пулы ZFS модуль дисков не показывает: их состояние видно в лаунчере (Настройки → Система) и командой `zpool status`.
 Для работы с файлами через браузер есть отдельный модуль `cockpit-files` (`sudo apt install cockpit-files`).
