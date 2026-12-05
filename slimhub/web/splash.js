@@ -66,8 +66,9 @@
     $('spHello').textContent = hello;
     $('spMeta').textContent = meta;
     chipsEl.innerHTML = steps.map(s => '<span>' + s.chip + '</span>').join('');
-    const t0 = performance.now();
-    run = { kind, steps: steps.map(s => ({ ...s, done: false })), t0, last: t0, disp: 0, phase: 'work', doneAt: 0 };
+    // t0 — первый отрисованный кадр видимой страницы (см. frame), а не запуск скрипта: окно может появиться
+    // на экране позже, и тогда минимум MIN прошёл бы, пока заставку никто не видел.
+    run = { kind, steps: steps.map(s => ({ ...s, done: false })), t0: null, last: 0, disp: 0, phase: 'work', doneAt: 0 };
     raf = requestAnimationFrame(tick);
     if (window.SlimhubDiag) window.SlimhubDiag.event('splash.show', { kind });  // DIAG
     return run;
@@ -105,6 +106,12 @@
   function frame(now) {
     const r = run;
     if (!r) return;
+    if (r.t0 === null) {
+      // requestAnimationFrame срабатывает, когда страница рисуется; невидимую страницу не считаем
+      if (document.visibilityState !== 'visible') { raf = requestAnimationFrame(tick); return; }
+      r.t0 = r.last = now;
+      if (window.SlimhubDiag) window.SlimhubDiag.event('splash.firstFrame', { kind: r.kind });  // DIAG
+    }
     const t = now - r.t0, dt = Math.min(0.1, (now - r.last) / 1000);
     r.last = now;
     const N = r.steps.length, real = r.steps.filter(s => s.done).length;
