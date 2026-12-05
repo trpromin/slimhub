@@ -920,7 +920,7 @@
           ...c, x: off * 250, sc: a === 0 ? 1.15 : (a === 1 ? 0.9 : 0.78),
           op: a === 0 ? 1 : (a === 1 ? 0.85 : (a === 2 ? 0.45 : 0)), z: 10 - a, pe: a <= 2 ? 'auto' : 'none',
           y: off * 76, ls: a === 0 ? 1 : (a === 1 ? 0.7 : 0.58), lop: a === 0 ? 1 : (a === 1 ? 0.6 : (a === 2 ? 0.28 : 0)), subOp: a === 0 ? 1 : 0,
-          bd: (c.ph ? 'dashed ' : 'solid ') + (a === 0 ? 'var(--acc)' : (c.ph ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.08)')), bg: a === 0 ? 'rgba(0,0,0,.6)' : 'rgba(0,0,0,.32)',
+          bd: (c.ph ? 'dashed ' : 'solid ') + (a === 0 ? 'var(--acc)' : 'transparent'), bg: a === 0 ? 'rgba(0,0,0,.6)' : 'rgba(0,0,0,.32)',
           click: () => (off === 0 ? c.act() : this.go(off))
         };
       });
