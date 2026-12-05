@@ -770,7 +770,7 @@ ${s.toasts.length > 0 ? html`
       <span style="font-size: 15px; color: #B4C0CC; line-height: 1.5">Вход выполняется один раз на сервере. В лаунчере пароль не вводится, он только показывает состояние VPN.</span>
       <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 2px">
         ${step('1. Откройте терминал на сервере: кнопкой ниже или по ssh с другого компьютера', 'ssh ' + h.sshUser + '@' + h.host)}
-        ${step('2. Выполните вход. Программа покажет ссылку: откройте её на телефоне или компьютере и войдите в аккаунт AdGuard', h.login)}
+        ${step('2. Выполните вход. Программа покажет ссылку с кодом: откройте её на телефоне или компьютере (клавишу b не нажимайте — на сервере браузера нет) и подтвердите вход в аккаунт AdGuard. Терминал не закрывайте, пока не появится сообщение об успешном входе', h.login)}
         ${step('3. Проверьте, что вход выполнен', h.status)}
       </div>
       <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">Служба VPN работает от отдельного пользователя <span style="font-family: ui-monospace, monospace; color: #C9D4DF">${h.serviceUser}</span> и хранит вход в /var/lib/slimhub-vpn, а не в вашей домашней папке. Поэтому входите именно этой командой (нужен пароль sudo), а не просто adguardvpn-cli login.</span>

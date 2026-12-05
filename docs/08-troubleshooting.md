@@ -116,6 +116,10 @@ Firefox должен работать на столе 2 или запускат�
 **VPN «не установлен».**
 `ls /opt/adguardvpn_cli/adguardvpn-cli` и `systemctl status slimhub-vpn`. Установка: `sudo ./install-vpn.sh`.
 
+**Вход AdGuard VPN: «Opening link in browser...» и ничего не происходит.**
+На сервере нет браузера для root. Не нажимайте `b`: откройте ссылку `https://auth.adguard.io/device_code?user_code=…`
+из терминала на телефоне или компьютере и подтвердите код, терминал оставьте открытым.
+
 **VPN «нет входа».**
 `sudo slimhub-vpn-cli login`, затем `sudo slimhub-vpn-cli status`. Обычный `adguardvpn-cli login` от своего
 пользователя не подходит: служба хранит вход в `/var/lib/slimhub-vpn`.
