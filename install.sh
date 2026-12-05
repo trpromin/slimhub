@@ -189,7 +189,7 @@ if [ "$APT" -eq 1 ]; then
     flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo       && flatpak install --system -y flathub org.jellyfin.JellyfinDesktop       || warn "Jellyfin Desktop не установлен: sudo flatpak install flathub org.jellyfin.JellyfinDesktop"
   fi
 
-  # AdGuard VPN: adguardvpn-cli и служба состояния slimhub-vpn (127.0.0.1:7381). VPN не подключается.
+  # AdGuard VPN: adguardvpn-cli и служба состояния slimhub-vpn (127.0.0.1:7381). Если вход выполнен, служба подключает VPN при старте.
   if [ "$VPN" -eq 1 ]; then
     say "AdGuard VPN (install-vpn.sh)"
     "$REPO/install-vpn.sh" || warn "AdGuard VPN не настроен: sudo ./install-vpn.sh (см. docs/05-integrations.md)"
@@ -333,6 +333,28 @@ if [ "$RUNTIPI" -eq 1 ] && [ -d /opt/runtipi ]; then
       sed "s/@STORE@/$store/g" "$REPO/system/runtipi/filebrowser-quantum.yml" > "$fd/docker-compose.yml"
       install -m644 "$REPO/system/runtipi/filebrowser-quantum-config.yaml" "$fd/slimhub-config.yaml"
       chmod 644 "$fd/docker-compose.yml"
+    fi
+  done
+
+  # Права на медиатеку: Runtipi создаёт её как root:root 755, а filebrowser-quantum работает от uid 1000 и получает
+  # 403 при создании файлов и папок. Меняем владельца только у каталогов root (верхние уровни, без файлов:
+  # на большой медиатеке полный обход долгий). Если медиатека в fstab, но не подключена — не трогаем точку подключения.
+  MEDIA=/opt/runtipi/media
+  if [ -d "$MEDIA" ] && { ! findmnt --fstab "$MEDIA" >/dev/null 2>&1 || findmnt "$MEDIA" >/dev/null 2>&1; }; then
+    find "$MEDIA" -xdev -maxdepth 3 -type d -user 0 -exec chown 1000:1000 {} + 2>/dev/null || true
+    chmod 775 "$MEDIA" 2>/dev/null || true
+  fi
+
+  # Immich: база помнит проверку папок хранилища (system_metadata.system-flags), а при пустом хранилище маркеров
+  # .immich нет, и Immich падает с «Failed to read … /.immich». Бывает, если медиатеку пересоздали, а базу оставили.
+  # Базу здесь не меняем — только предупреждаем и показываем лечение.
+  for store in $STORES; do
+    idb="/opt/runtipi/app-data/$store/immich/data/db"
+    iup="$MEDIA/data/images/immich"
+    if [ -d "$idb" ] && [ -n "$(ls -A "$idb" 2>/dev/null)" ] && [ -d "$iup" ] && [ ! -e "$iup/encoded-video/.immich" ]; then
+      warn "Immich ($store): база данных есть, а в хранилище $iup нет маркеров .immich — Immich может не запуститься."
+      warn "  Если фото не нужны: docker exec immich_${store}-immich-db-1 sh -c 'psql -U \$POSTGRES_USER -d \$POSTGRES_DB -c \"delete from system_metadata where key='\\''system-flags'\\''\"' и перезапустить Immich;"
+      warn "  если нужны — восстановите хранилище. При переустановке очищайте базу и хранилище Immich вместе (docs/08-troubleshooting.md)."
     fi
   done
 fi

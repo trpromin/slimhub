@@ -30,6 +30,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -212,6 +213,35 @@ class Runner:
         return HTTPStatus.OK, {"ok": True}
 
 
+def autoconnect(runner: Runner, location: str | None, attempts: int = 6, delay: float = 10.0,
+                sleep=time.sleep) -> str:
+    """Подключить VPN при старте службы, если AdGuard VPN настроен (установлен и выполнен вход).
+
+    Не настроен (нет программы или входа) — ничего не делаем. Уже подключён — не трогаем.
+    Сеть при загрузке может подняться позже службы, поэтому несколько попыток с паузой.
+    Возвращает итоговое состояние (для журнала и тестов).
+    """
+    st = {"state": "error"}
+    for i in range(attempts):
+        st = runner.status()
+        if st["state"] in ("not_installed", "not_logged_in"):
+            log.info("автоподключение пропущено: AdGuard VPN не настроен (%s)", st["state"])
+            return st["state"]
+        if st["state"] == "connected":
+            log.info("автоподключение: VPN уже подключён")
+            return "connected"
+        if st["state"] == "disconnected":
+            code, res = runner.action("connect", location)
+            st = runner.status()
+            log.info("автоподключение: %s → %s", "ok" if res.get("ok") else "ошибка", st["state"])
+            if st["state"] == "connected":
+                return "connected"
+        if i < attempts - 1:
+            sleep(delay)
+    log.warning("автоподключение не удалось: %s", st["state"])
+    return st["state"]
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "slimhub-vpn"
     sys_version = ""
@@ -310,6 +340,9 @@ def main(argv=None) -> int:
     p.add_argument("--wrapper", default="/usr/local/sbin/slimhub-vpn-cli")
     p.add_argument("--cli", default="/opt/adguardvpn_cli/adguardvpn-cli", help="путь к adguardvpn-cli (проверка установки)")
     p.add_argument("--no-sudo", action="store_true", help="вызывать обёртку напрямую (служба уже от root или проверка)")
+    p.add_argument("--no-autoconnect", action="store_true",
+                   help="не подключать VPN при старте службы (по умолчанию подключается, если вход выполнен)")
+    p.add_argument("--location", help="место для автоподключения (город, страна или ISO-код); по умолчанию — выбор программы")
     p.add_argument("--status-timeout", type=float, default=8.0)
     p.add_argument("--action-timeout", type=float, default=10.0)
     a = p.parse_args(argv)
@@ -321,8 +354,14 @@ def main(argv=None) -> int:
             p.error(i18n.t("vpnd.timeout_range"))
     Handler.runner = Runner(a.wrapper, a.cli, not a.no_sudo, status_timeout=a.status_timeout, action_timeout=a.action_timeout)
     Handler.allowed_hosts = {f"127.0.0.1:{a.port}", f"localhost:{a.port}", f"[::1]:{a.port}", f"{a.listen}:{a.port}"}
+    if a.location is not None:
+        a.location = a.location.strip()
+        if not LOCATION_RE.match(a.location):
+            p.error(i18n.t("vpnd.location_invalid"))
     srv = ThreadingHTTPServer((a.listen, a.port), Handler)
     srv.daemon_threads = True
+    if not a.no_autoconnect:
+        threading.Thread(target=autoconnect, args=(Handler.runner, a.location), daemon=True).start()
     log.info("слушаю http://%s:%d/api/vpn (пользователь %s)", a.listen, a.port, os.environ.get("USER") or os.getuid())
     try:
         srv.serve_forever()

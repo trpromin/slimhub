@@ -159,6 +159,18 @@ class TestService(unittest.TestCase):
         code, r = runner.action("connect", None)
         self.assertEqual((int(code), r["ok"]), (503, False))
 
+    def test_autoconnect(self):
+        runner = vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False, status_timeout=3, action_timeout=3)
+        nosleep = lambda s: None
+        self.set_state("nologin")
+        self.assertEqual(vpnd.autoconnect(runner, None, sleep=nosleep), "not_logged_in")
+        self.assertEqual((self.wrapper.parent / "state").read_text().strip(), "nologin")
+        self.set_state("disconnected")
+        self.assertEqual(vpnd.autoconnect(runner, None, sleep=nosleep), "connected")
+        self.assertEqual(vpnd.autoconnect(runner, None, sleep=nosleep), "connected")
+        runner = vpnd.Runner(str(self.wrapper), "/nonexistent/adguardvpn-cli", use_sudo=False)
+        self.assertEqual(vpnd.autoconnect(runner, None, sleep=nosleep), "not_installed")
+
     def test_launcher_client(self):
         self.set_state("connected")
         st = vpn.status(self.cfg)
