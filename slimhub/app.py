@@ -97,7 +97,7 @@ class Collector(threading.Thread):
                         "vpn": self.cache["vpn"],
                     })
                 if self.due("containers", iv["containers"], now):
-                    self.app.push("containers", docker.containers(self.cfg["docker"]["socket"]))
+                    self.app.push("containers", docker.containers(self.cfg["docker"]["socket"], self.cfg.get("runtipi")))
             except Exception:  # noqa: BLE001 — сбор данных не должен ронять лаунчер
                 log.exception("Ошибка сбора данных")
             self.kick_ev.wait(0.5)

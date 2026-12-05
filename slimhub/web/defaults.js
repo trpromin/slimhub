@@ -36,12 +36,14 @@ window.SLIMHUB_DEFAULTS = {
   // app: target — команда запуска, ws — рабочий стол sway.
   // url: target — адрес, mode — app (киоск: своё окно без панелей на своём столе) | tab (вкладка Firefox на столе 2).
   // icon: film | globe | photo | apps | server | link | term
+  // Ярлыки приложений Runtipi (Jellyfin, Immich и любые другие) добавляются сами при установке приложения
+  // и исчезают при удалении: id 'rt:<приложение>:<магазин>', поле rt. Здесь их нет.
   tiles: [
-    { id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin Desktop', kind: 'app', icon: 'film', ws: 3, visible: true, target: 'flatpak run org.jellyfin.JellyfinDesktop' },
+    { id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin Desktop', kind: 'app', icon: 'film', ws: 3, visible: false, target: 'flatpak run org.jellyfin.JellyfinDesktop' },
     { id: 'ff', name: 'Браузер', sub: 'Firefox', kind: 'app', icon: 'globe', ws: 2, visible: true, target: 'firefox' },
-    { id: 'im', name: 'Фото', sub: 'Immich', kind: 'url', mode: 'app', icon: 'photo', ws: 4, visible: true, target: 'http://localhost:2283' },
     { id: 'rt', name: 'Приложения', sub: 'Runtipi', kind: 'url', mode: 'app', icon: 'apps', ws: 5, visible: true, target: 'http://localhost' },
-    { id: 'ck', name: 'Сервер', sub: 'Cockpit', kind: 'url', mode: 'app', icon: 'server', ws: 6, visible: true, target: 'https://localhost:9090' },
-    { id: 'jw', name: 'Медиатека', sub: 'Jellyfin, админка', kind: 'url', mode: 'app', icon: 'link', ws: 7, visible: true, target: 'http://localhost:8096' }
-  ]
+    { id: 'ck', name: 'Сервер', sub: 'Cockpit', kind: 'url', mode: 'app', icon: 'server', ws: 6, visible: true, target: 'https://localhost:9090' }
+  ],
+  // Ярлыки приложений Runtipi, удалённые пользователем: не добавлять снова, пока приложение установлено.
+  rtHidden: []
 };

@@ -306,69 +306,122 @@ nmcli device status          # проводной интерфейс — «unman
 Пулы ZFS модуль дисков не показывает: их состояние видно в лаунчере (Настройки → Система) и командой `zpool status`.
 Для работы с файлами через браузер есть отдельный модуль `cockpit-files` (`sudo apt install cockpit-files`).
 
-## Jellyfin Server
+## Приложения Runtipi: Jellyfin, Immich и другие
 
-Сервер медиатеки работает в Docker по той же схеме, что Immich: свой `docker-compose.yml` в `/opt/jellyfin`.
-`install.sh` разворачивает его, если не указан `--no-jellyfin-server`. Веб-интерфейс и приложения — порт 8096,
-ярлык «Медиатека» в лаунчере ведёт на `http://localhost:8096`.
+Серверные приложения ставятся в **Runtipi** — магазине приложений (ярлык «Приложения», `http://localhost`).
+Отдельно `install.sh` их больше не разворачивает. Лаунчер сам следит за установленными приложениями:
 
-### Что где лежит
+- **установили приложение** — через несколько секунд на главном экране появляется ярлык с его названием
+  и значком, он открывается киоском по адресу `http://localhost:<порт>`;
+- **сменили порт** в настройках приложения — ярлык откроет новый адрес;
+- **остановили** приложение — ярлык остаётся;
+- **удалили** приложение из Runtipi — ярлык исчезает через минуту (за минуту Runtipi успевает пересоздать
+  контейнеры при обновлении, и ярлык с вашими настройками не пропадает);
+- **удалили ярлык** в настройках лаунчера — он не вернётся, пока приложение установлено. Вернуть: удалить
+  и снова установить приложение или «Сбросить ярлыки к заводским».
 
-| Путь на хосте | В контейнере | Что |
-|---|---|---|
-| `/opt/jellyfin/docker-compose.yml` | — | Описание сервиса. Повторный `install.sh` его не перезаписывает |
-| `/opt/jellyfin/docker-compose.override.yml` | — | Проброс `/dev/dri` и группа `render`. Создаётся, только если есть `/dev/dri/renderD128` |
-| `/opt/jellyfin/.env` | — | `PUID`, `PGID`, `TZ`, `CACHE_DIR`, `RENDER_GID` |
-| `/opt/jellyfin/config` | `/config` | Настройки и база библиотек (системный SSD) |
-| `/opt/jellyfin/cache` | `/cache` | Кэш: временные файлы транскодирования, обложки, миниатюры (SSD) |
-| `/mnt`, `/srv`, `/media` | те же пути, **только чтение** | Корни дисков: всё, что смонтировано внутри, видно Jellyfin |
+Приложения без веб-интерфейса (базы данных, служебные) ярлыков не получают. Отключить автоматические ярлыки:
+`"runtipi": {"tiles": false}` в `~/.config/slimhub/config.json`.
 
-Контейнер работает от имени пользователя ТВ (`PUID`/`PGID`), не от root.
+Как лаунчер узнаёт приложения: Runtipi ставит на контейнеры метки `runtipi.managed=true` и
+`runtipi.appurn=<приложение>:<магазин>`. Лаунчер читает их через сокет Docker (каждые 5 с, вместе со списком
+контейнеров), порт берёт у главного контейнера (служба compose с именем приложения), название, описание и значок —
+из каталога магазина `/opt/runtipi/repos/<магазин>/apps/<приложение>/` (`config.json`, `metadata/logo.jpg`).
 
-### Медиатеки: выбор папок в веб-интерфейсе
+Порты по умолчанию: Jellyfin — 8091, Immich — 8128, Plex — 32400.
 
-Отдельный путь к медиатеке при установке не задаётся. Jellyfin видит корни дисков `/mnt`, `/srv` и `/media`
-под теми же путями, что на сервере, и папки выбираются мышкой или пультом:
+### Медиатека: общая папка на RAID
 
-1. Откройте ярлык «Медиатека» (`http://localhost:8096`) → **Панель управления → Медиатеки → Добавить медиатеку**.
-2. Выберите тип (фильмы, сериалы, музыка) и нажмите **«+»** у «Папки».
-3. Перейдите в нужную папку, например `/mnt/raid/Фильмы`, и сохраните.
+Приложения Runtipi хранят фильмы, музыку, фото и загрузки в общей папке **`/opt/runtipi/media`**. Её используют
+36 приложений магазина, каждое видит свою часть:
 
-Смонтируйте RAID внутри одного из корней: `/mnt/raid` (mdadm или ZFS с `mountpoint=/mnt/raid`), `/srv/…`
-или `/media/…`. Пул ZFS по умолчанию монтируется в `/<имя пула>` (например, `/tank`) — этого пути Jellyfin
-не видит. Перенесите его: `sudo zfs set mountpoint=/mnt/tank tank`.
+| Папка | Приложения |
+|---|---|
+| `media/data/movies`, `tv`, `music`, `books`, `comics`, `podcasts` | Jellyfin, Plex, Emby (`/media/data`), Navidrome (`music`), Kavita, Audiobookshelf… |
+| `media/data/images/immich` | Immich: загруженные фото и видео |
+| `media/data/images` | PhotoPrism |
+| `media/torrents`, `media/downloads`, `media/usenet` | qBittorrent, Transmission, Sonarr, Radarr… |
 
-Диски, смонтированные после запуска Jellyfin (USB-диск, RAID после обслуживания), появляются в контейнере
-сами — для корней включено распространение монтирований (`propagation: rslave`).
+Поэтому диски подключаются **один раз для всех приложений**: RAID или отдельный диск монтируется прямо
+в `/opt/runtipi/media`. Отдельные файлы для каждого приложения не нужны, будущие приложения тоже видят диск.
 
-Всё подключено только для чтения: Jellyfin не может удалить или испортить файлы. Поэтому в настройках медиатек
-не включайте сохранение обложек и NFO «рядом с медиафайлами»: они хранятся в `/config`.
-
-Нужна ещё папка вне этих корней — добавьте её в `volumes` в `docker-compose.yml` по образцу (`source` и `target`
-одинаковые, `read_only: true`) и выполните `cd /opt/jellyfin && sudo docker compose up -d`.
-
-**Переход с прошлой версии.** Раньше Jellyfin видел одну папку (`MEDIA_DIR` из `.env`) как `/media`.
-Если `docker-compose.yml` не меняли вручную, `install.sh` заменит его новым (старый сохранится рядом как
-`docker-compose.yml.before-roots.<дата>`) и перезапустит контейнер. Медиатеки, добавленные из `/media/…`,
-после этого укажите заново по путям сервера. Строка `MEDIA_DIR` в `.env` больше не используется.
-Если файл меняли вручную, установщик его не трогает.
-
-### Аппаратное транскодирование Intel Quick Sync (QSV)
-
-Встроенная графика i3-9100 — Intel UHD 630 (Coffee Lake, поколение Gen 9.5). Официальный образ Jellyfin уже
-содержит драйверы Intel и OpenCL, на хосте ставить ничего не нужно.
-
-**1. Проверить устройство и группу на хосте:**
+Подключение RAID mdadm `/dev/md0` (**форматирование стирает всё на массиве**, проверьте, что он пуст: `sudo wipefs -n /dev/md0`):
 
 ```bash
-ls -l /dev/dri                              # должен быть renderD128
-getent group render | cut -d: -f3           # GID группы render, он записан в .env как RENDER_GID
+sudo mkfs.ext4 -L media -m 1 /dev/md0
+T=$(mktemp -d); sudo mount /dev/md0 $T
+# перенести структуру папок Runtipi (и файлы, если уже есть)
+sudo rsync -a /opt/runtipi/media/ $T/
+sudo chown -R 1000:1000 $T && sudo chown root:root $T/lost+found
+sudo umount $T
+echo "UUID=$(sudo blkid -s UUID -o value /dev/md0) /opt/runtipi/media ext4 defaults,nofail,x-systemd.device-timeout=30s 0 2" | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload && sudo mount /opt/runtipi/media
+cd /opt/runtipi && sudo ./runtipi-cli restart
+sudo ./install.sh --no-apt      # из папки Slimhub: Docker будет стартовать после подключения медиатеки
 ```
+
+- `nofail` — если массив не собрался, сервер всё равно загрузится (приложения увидят пустую папку);
+- `install.sh` видит строку `/opt/runtipi/media` в fstab и ставит `/etc/systemd/system/docker.service.d/slimhub-media.conf`:
+  Docker запускается после подключения диска, иначе приложения записали бы файлы на системный SSD под точкой подключения;
+- владелец 1000 — пользователь ТВ и пользователь внутри контейнеров linuxserver.io (`PUID=1000`): приложения могут
+  писать, а файлы можно копировать по SSH/SFTP от имени пользователя ТВ.
+
+Если медиатека осталась на системном диске, `install.sh` об этом предупреждает.
+
+### Аппаратное ускорение видео (/dev/dri)
+
+Доступ к видеокарте Runtipi задаёт только для отдельного контейнера, глобального способа нет. Видеокарта нужна
+лишь приложениям, которые перекодируют видео, поэтому `install.sh` заранее кладёт файлы `user-config`
+для **Jellyfin, Plex, Emby и Immich** (если есть `/dev/dri/renderD128`):
+
+```yaml
+# /opt/runtipi/user-config/migrated/jellyfin/docker-compose.yml (шаблон: system/runtipi/user-config-dri.yml)
+services:
+  jellyfin:
+    devices:
+      - /dev/dri:/dev/dri
+```
+
+Runtipi накладывает такой файл поверх docker-compose приложения при установке и перезапуске. Пока приложение
+не установлено, файл ничего не делает. `migrated` — имя стандартного магазина Runtipi. Файлы с меткой
+`slimhub-managed` `install.sh` обновляет; чтобы добавить свои настройки (тома, переменные), удалите строку
+с меткой — тогда файл ваш. Приложение уже было установлено до появления файла — перезапустите его:
+
+```bash
+cd /opt/runtipi
+sudo ./runtipi-cli app stop jellyfin:migrated && sudo ./runtipi-cli app start jellyfin:migrated
+```
+
+Другим приложениям видеокарта не нужна. Если понадобится (например, Frigate), создайте такой же файл
+для него вручную.
+
+### Jellyfin: медиатеки
+
+Откройте ярлык Jellyfin, пройдите первичную настройку и добавьте медиатеки: **Панель управления → Медиатеки →
+Добавить медиатеку** → папка `/media/data/movies` (фильмы), `/media/data/tv` (сериалы), `/media/data/music`
+(музыка). Это `/opt/runtipi/media/data/…` на сервере. Клиент Jellyfin Desktop (ярлык «Кинотеатр») при первом
+запуске спросит адрес сервера: `http://localhost:8091`.
+
+### Jellyfin: аппаратное транскодирование Intel Quick Sync (QSV)
+
+Встроенная графика i3-9100 — Intel UHD 630 (Coffee Lake, поколение Gen 9.5). Образ Jellyfin уже содержит
+драйверы Intel, на хосте ставить ничего не нужно.
+
+**1. Проверить устройство на хосте и в контейнере:**
+
+```bash
+ls -l /dev/dri                                                   # должен быть renderD128
+sudo docker ps --filter label=runtipi.appurn=jellyfin:migrated --format '{{.Names}}'   # имя контейнера
+sudo docker exec -it <контейнер> ls -l /dev/dri
+```
+
+Устройство в контейнер пробрасывает файл `user-config` (см. выше). Образы linuxserver.io, на которых в Runtipi
+работают Jellyfin, Plex и Emby, сами добавляют пользователя контейнера в группу устройства.
 
 **2. Проверить кодеки внутри контейнера:**
 
 ```bash
-sudo docker exec -it jellyfin /usr/lib/jellyfin-ffmpeg/vainfo
+sudo docker exec -it <контейнер> /usr/lib/jellyfin-ffmpeg/vainfo
 ```
 
 В списке должны быть `VAProfileH264…`, `VAProfileHEVCMain`, `VAProfileHEVCMain10` с `VAEntrypointVLD` (декодирование)
@@ -404,37 +457,22 @@ sudo intel_gpu_top
 Загрузка движка **Video** означает, что QSV декодирует и кодирует, **VideoEnhance** — масштабирование и tone mapping.
 В журнале транскодирования (Панель управления → Журналы, файл `FFmpeg.Transcode-…`) должны встречаться `qsv` или `vaapi`.
 
-### Jellyfin через Runtipi вместо отдельного compose
+### Immich
 
-Runtipi тоже может поставить Jellyfin. Тогда установите Slimhub с `--no-jellyfin-server`, иначе оба займут порт 8096.
-Пробросить `/dev/dri` в приложение Runtipi можно своим compose-файлом в `user-config`:
+Фото и видео с телефонов сохраняются в `/opt/runtipi/media/data/images/immich` (на RAID, если медиатека на нём),
+база данных — в `/opt/runtipi/app-data/migrated/immich` на системном SSD. Аппаратное перекодирование видео
+включается в Immich: **Администрирование → Настройки → Перекодирование видео → Аппаратное ускорение → Quick Sync**.
+Приложение на телефоне: адрес сервера `http://<IP сервера>:8128`.
 
-```yaml
-# /opt/runtipi/user-config/migrated/jellyfin/docker-compose.yml
-services:
-  jellyfin:
-    devices:
-      - /dev/dri:/dev/dri
-    group_add:
-      - "992"          # GID группы render: getent group render | cut -d: -f3
-    volumes:
-      - /mnt:/mnt:ro
-```
+### Kodi и другие плееры
 
-```bash
-cd /opt/runtipi
-sudo ./runtipi-cli app stop jellyfin:migrated
-sudo ./runtipi-cli app start jellyfin:migrated
-```
-
-`migrated` — имя стандартного магазина приложений. Свои файлы в `user-config` переживают обновления Runtipi,
-а стандартные файлы приложений перезаписываются. Документация Runtipi показывает такой переопределяющий файл
-на примере `volumes`; `devices` и `group_add` задаются в том же блоке `services`. Проверьте результат командой
-`sudo docker exec -it <контейнер jellyfin> ls -l /dev/dri`.
+Kodi — плеер для экрана, а не сервер, в магазине Runtipi его нет. Он ставится как обычная программа
+(`sudo flatpak install flathub tv.kodi.Kodi`) и добавляется в лаунчер через «+ Программа». Медиатеку Kodi
+находит по пути `/opt/runtipi/media/data`.
 
 ## Jellyfin Desktop
 
-Ярлык «Кинотеатр» по умолчанию запускает Flatpak-версию нового клиента Jellyfin Desktop (плеер на mpv,
+Ярлык «Кинотеатр» (по умолчанию скрыт: включите его в Настройки → Ярлыки) запускает Flatpak-версию нового клиента Jellyfin Desktop (плеер на mpv,
 аппаратное декодирование, прямой вывод звука на ресивер):
 
 ```bash

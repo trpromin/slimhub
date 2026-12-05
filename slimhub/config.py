@@ -82,6 +82,14 @@ DEFAULT_CONFIG: dict = {
     "docker": {
         "socket": "/var/run/docker.sock",
     },
+    "runtipi": {
+        # Ярлыки для приложений, установленных в Runtipi (появляются и исчезают сами).
+        "tiles": True,
+        # Каталог магазинов приложений: <repos>/<магазин>/apps/<приложение>/config.json и metadata/logo.jpg.
+        "repos": "/opt/runtipi/repos",
+        # Адрес, по которому лаунчер открывает приложение: http://<host>:<порт>.
+        "host": "localhost",
+    },
     "network": {
         # Узлы для проверки интернета (TCP-подключение).
         "check_hosts": ["1.1.1.1:443", "9.9.9.9:443", "8.8.8.8:443"],

@@ -28,9 +28,11 @@ sudo reboot
 1. Ставит пакеты: `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-webkit-6.0`, `sway`, `swayidle`, `foot`,
    `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`, `docker-compose-v2`, `cockpit`, `cockpit-storaged` (и `cockpit-networkmanager`, если работает NetworkManager), `intel-gpu-tools`, `flatpak`
    Firefox и Chromium (snap), если их ещё нет. Chromium нужен для [киосков](05-integrations.md#киоск). Затем: включает Cockpit, ставит Jellyfin Desktop (Flatpak), AdGuard VPN через `install-vpn.sh`,
-   запускает установщик Runtipi (`/opt/runtipi`), Immich (`/opt/immich`) и Jellyfin Server (`/opt/jellyfin`, видит диски `/mnt`, `/srv`, `/media` только для чтения) в Docker.
+   запускает установщик Runtipi (`/opt/runtipi`). Jellyfin, Immich и другие серверные приложения ставятся в Runtipi,
+   лаунчер сам добавляет их ярлыки; `install.sh` заранее готовит им доступ к видеокарте (`user-config`) и проверяет,
+   где лежит медиатека ([Интеграции](05-integrations.md#приложения-runtipi-jellyfin-immich-и-другие)).
    Каждый шаг отключается своим `--no-…`.
-   Установка из интернета выполняется скриптами runtipi.io и AdGuard, Immich — файлами официального релиза.
+   Установка из интернета выполняется скриптами runtipi.io и AdGuard.
 2. Копирует программу в `/opt/slimhub`, создаёт команды `/usr/local/bin/slimhub` и `/usr/local/bin/slimhub-webapp`.
 3. Устанавливает службу `slimhub.service` (systemd --user) и конфигурацию sway `/etc/slimhub/sway.conf`.
 4. Записывает `~/.config/sway/config` со строкой `include /etc/slimhub/sway.conf` и автозапуском Firefox.
@@ -62,11 +64,10 @@ sudo reboot
 | `--no-cockpit` | Не ставить Cockpit (веб-панель, `https://localhost:9090`) |
 | `--no-vpn` | Не запускать `install-vpn.sh` (AdGuard VPN CLI и служба `slimhub-vpn`). Его можно запустить отдельно |
 | `--no-jellyfin` | Не ставить Flatpak и клиент Jellyfin Desktop (сервер это не затрагивает) |
-| `--no-runtipi` | Не ставить Runtipi (`/opt/runtipi`, порты 80/443) |
-| `--no-immich` | Не разворачивать Immich (`/opt/immich`, порт 2283, образы около 6 ГБ) |
+| `--no-runtipi` | Не ставить Runtipi (`/opt/runtipi`, порты 80/443) и не готовить `user-config` для его приложений |
+| `--no-immich`, `--no-jellyfin-server` | Устарели и ничего не делают: Jellyfin и Immich ставятся в Runtipi |
 | `--no-cec` | Не настраивать HDMI-CEC: пульт телевизора через USB-адаптер Pulse-Eight ([Интеграции](05-integrations.md#пульт-телевизора-hdmi-cec)) |
 | `--no-wifi` | Не ставить NetworkManager для Wi-Fi. По умолчанию ставится, только если есть адаптер Wi-Fi, и управляет только Wi-Fi ([Интеграции](05-integrations.md#wi-fi)) |
-| `--no-jellyfin-server` | Не разворачивать Jellyfin Server (`/opt/jellyfin`, порт 8096). Например, если Jellyfin ставится через Runtipi |
 | `--software-cursor` / `--no-software-cursor` | Программный курсор мыши (`WLR_NO_HARDWARE_CURSORS=1` в `/etc/slimhub/sway.env`). В виртуальных машинах включается сам: аппаратный курсор там часто не виден. `--no-software-cursor` отключает |
 | `--no-health-log` | Не ставить журналирование: по умолчанию `slimhub-health.timer` каждые 30 с пишет в журнал нагрузку, PSI и steal (`journalctl -t slimhub-health`), а журнал systemd хранится на диске (до 300 МБ). См. [Решение проблем](08-troubleshooting.md) |
 | `--software-render` | Программная отрисовка лаунчера для виртуальных машин (VMware, VirtualBox): GTK через cairo (`GSK_RENDERER=cairo`), WebKit через Mesa llvmpipe (`LIBGL_ALWAYS_SOFTWARE=1`), без виртуального 3D-GPU. Около 5% ядра в простое |
@@ -101,7 +102,7 @@ sudo ./uninstall.sh --purge    # плюс настройки пользоват�
 | Что | Зачем | Где описано |
 |---|---|---|
 | Jellyfin Desktop (Flatpak) | Ярлык «Кинотеатр» по умолчанию: `flatpak run org.jellyfin.JellyfinDesktop` | [Интеграции](05-integrations.md#jellyfin-desktop) |
-| Docker + Runtipi, Jellyfin Server, Immich | Сервисы, на которые ведут ярлыки. Ставятся `install.sh` | [Интеграции](05-integrations.md#jellyfin-server) |
+| Docker + Runtipi | Магазин приложений: Jellyfin, Immich и др. Runtipi ставит `install.sh`, приложения — вы в Runtipi | [Интеграции](05-integrations.md#приложения-runtipi-jellyfin-immich-и-другие) |
 | ZFS (`zfsutils-linux`) или mdadm | Хранилище данных, статус RAID | [Интеграции](05-integrations.md#raid) |
 | AdGuard VPN | Статус и переключатель VPN. `sudo ./install-vpn.sh`, вход `sudo slimhub-vpn-cli login` | [Интеграции](05-integrations.md#adguard-vpn) |
 | Cockpit | Ярлык «Сервер» (`https://localhost:9090`) | — |

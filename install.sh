@@ -29,8 +29,6 @@ COCKPIT=1
 VPN=1
 JELLYFIN=1
 RUNTIPI=1
-IMMICH=1
-JELLYFIN_SERVER=1
 CEC=1
 WIFI=1
 
@@ -50,9 +48,7 @@ usage() {
   --no-cockpit        не устанавливать Cockpit (веб-панель сервера, порт 9090)
   --no-vpn            не устанавливать AdGuard VPN (adguardvpn-cli и служба slimhub-vpn, см. install-vpn.sh)
   --no-jellyfin       не устанавливать клиент Jellyfin Desktop (Flatpak)
-  --no-jellyfin-server  не разворачивать Jellyfin Server в Docker (порт 8096)
-  --no-runtipi        не устанавливать Runtipi (магазин приложений, порты 80/443)
-  --no-immich         не разворачивать Immich в Docker (порт 2283, нужно ~6 ГБ места)
+  --no-runtipi        не устанавливать Runtipi (магазин приложений: Jellyfin, Immich и др., порты 80/443)
   --no-cec            не настраивать HDMI-CEC (пульт телевизора через USB-адаптер Pulse-Eight)
   --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi в Cockpit)
   --software-render   программная отрисовка лаунчера, GTK и WebKit без GPU (для виртуальных машин)
@@ -82,8 +78,8 @@ while [ $# -gt 0 ]; do
     --no-vpn) VPN=0 ;;
     --no-jellyfin) JELLYFIN=0 ;;
     --no-runtipi) RUNTIPI=0 ;;
-    --no-immich) IMMICH=0 ;;
-    --no-jellyfin-server) JELLYFIN_SERVER=0 ;;
+    # Jellyfin Server и Immich больше не разворачиваются отдельно — ставятся в Runtipi
+    --no-immich|--no-jellyfin-server) echo "!! $1 больше не нужен: Jellyfin и Immich ставятся в Runtipi" >&2 ;;
     --no-cec) CEC=0 ;;
     --no-wifi) WIFI=0 ;;
     --media-dir) echo "!! --media-dir больше не нужен: Jellyfin видит /mnt, /srv и /media целиком" >&2; shift ;;
@@ -156,7 +152,8 @@ if [ "$APT" -eq 1 ]; then
   elif [ "$WIFI" -eq 1 ]; then
     say "Адаптер Wi-Fi не найден — NetworkManager не ставлю (появится адаптер — запустите install.sh снова)"
   fi
-  [ "$JELLYFIN_SERVER" -eq 1 ] && PKGS+=(intel-gpu-tools)
+  # intel_gpu_top: проверка, что Jellyfin/Plex/Immich перекодируют видео на видеокарте
+  [ "$RUNTIPI" -eq 1 ] && PKGS+=(intel-gpu-tools)
   [ "$JELLYFIN" -eq 1 ] && PKGS+=(flatpak)
   # HDMI-CEC: cec-ctl и cec-follower (v4l-utils), inputattach для Pulse-Eight, ir-keytable для раскладки пульта
   [ "$CEC" -eq 1 ] && PKGS+=(v4l-utils inputattach ir-keytable)
@@ -209,61 +206,6 @@ if [ "$APT" -eq 1 ]; then
     ( cd /opt/runtipi && docker compose up -d --force-recreate )       || warn "Runtipi не перезапущен: cd /opt/runtipi && sudo docker compose up -d --force-recreate"
   fi
 
-  # Immich: официальный docker-compose проекта, веб-интерфейс на http://localhost:2283
-  if [ "$IMMICH" -eq 1 ] && [ ! -f /opt/immich/docker-compose.yml ]; then
-    say "Immich (Docker), каталог /opt/immich"
-    ( install -d /opt/immich/library /opt/immich/postgres && cd /opt/immich       && curl -fsSL -o docker-compose.yml https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml       && curl -fsSL -o .env https://github.com/immich-app/immich/releases/latest/download/example.env       && sed -i -e "s|^UPLOAD_LOCATION=.*|UPLOAD_LOCATION=/opt/immich/library|"                 -e "s|^DB_DATA_LOCATION=.*|DB_DATA_LOCATION=/opt/immich/postgres|"                 -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' 
-')|" .env       && chmod 600 .env       && docker compose up -d )       || warn "Immich не запущен: смотрите /opt/immich, docker compose logs"
-  fi
-
-  # Jellyfin Server: свой docker-compose в /opt/jellyfin по аналогии с Immich.
-  # Конфигурация и кэш — на системном SSD. Корни дисков /mnt, /srv, /media подключены только для чтения:
-  # папки медиатек выбираются в веб-интерфейсе Jellyfin. /dev/dri — для Intel QSV.
-  if [ "$JELLYFIN_SERVER" -eq 1 ]; then
-    JF=/opt/jellyfin
-    # sha256 docker-compose.yml из прошлой версии Slimhub (одна папка MEDIA_DIR → /media).
-    JF_OLD_COMPOSE=63a8c4f969e4de34e340ab1b89b58aa964efa2d1b77be9652845f06f5c6d6a2b
-    install -d /mnt /srv /media
-    if [ ! -f "$JF/docker-compose.yml" ]; then
-      say "Jellyfin Server (Docker), каталог $JF; диски /mnt, /srv, /media — только чтение"
-      JF_UID="$(id -u "$USER_NAME")"; JF_GID="$(id -g "$USER_NAME")"
-      TZ_NAME="$(timedatectl show -p Timezone --value 2>/dev/null || true)"
-      [ -n "$TZ_NAME" ] || TZ_NAME="$(cat /etc/timezone 2>/dev/null || echo Etc/UTC)"
-      install -d -o "$JF_UID" -g "$JF_GID" "$JF/config" "$JF/cache"
-      install -m644 "$REPO/system/jellyfin/docker-compose.yml" "$JF/docker-compose.yml"
-      RENDER_GID="$(getent group render | cut -d: -f3 || true)"
-      {
-        echo "# Jellyfin Server (Slimhub). После правки: cd $JF && sudo docker compose up -d"
-        echo "PUID=$JF_UID"
-        echo "PGID=$JF_GID"
-        echo "TZ=$TZ_NAME"
-        echo "CACHE_DIR=$JF/cache"
-        echo "RENDER_GID=${RENDER_GID:-0}"
-      } > "$JF/.env"
-      if [ -e /dev/dri/renderD128 ] && [ -n "$RENDER_GID" ]; then
-        install -m644 "$REPO/system/jellyfin/docker-compose.gpu.yml" "$JF/docker-compose.override.yml"
-      else
-        warn "нет /dev/dri/renderD128 или группы render — Jellyfin без аппаратного транскодирования (виртуальная машина?)"
-      fi
-      if ( cd "$JF" && docker compose up -d ); then
-        say "Jellyfin: http://localhost:8096 — медиатеки добавляйте из папок /mnt, /srv или /media"
-      else
-        warn "Jellyfin не запущен: смотрите $JF, docker compose logs"
-      fi
-    elif [ "$(sha256sum "$JF/docker-compose.yml" | cut -d' ' -f1)" = "$JF_OLD_COMPOSE" ]; then
-      # Файл от прошлой версии и не изменён вручную: переводим на корни дисков, старый сохраняем.
-      JF_BAK="$JF/docker-compose.yml.before-roots.$(date +%Y%m%d-%H%M%S)"
-      cp -a "$JF/docker-compose.yml" "$JF_BAK"
-      install -m644 "$REPO/system/jellyfin/docker-compose.yml" "$JF/docker-compose.yml"
-      say "Jellyfin: вместо одной папки подключены /mnt, /srv, /media (старый файл: $JF_BAK)"
-      warn "медиатеки, добавленные в Jellyfin из /media/…, укажите заново по путям сервера (например, /mnt/raid/фильмы)"
-      ( cd "$JF" && docker compose up -d ) || warn "Jellyfin не перезапущен: cd $JF && sudo docker compose up -d"
-    elif cmp -s "$JF/docker-compose.yml" "$REPO/system/jellyfin/docker-compose.yml"; then
-      say "Jellyfin уже настроен ($JF)"
-    else
-      say "Jellyfin: $JF/docker-compose.yml изменён вручную — не трогаю (подключение дисков: docs/05-integrations.md)"
-    fi
-  fi
 fi
 
 # ---------- файлы Slimhub ----------
@@ -348,6 +290,44 @@ else
   systemctl stop 'slimhub-cec@*.service' 2>/dev/null || true
   rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules "$ETC/cec-keymap.toml"
   udevadm control --reload 2>/dev/null || true
+fi
+
+# Jellyfin, Immich и другие серверные приложения ставятся в Runtipi (веб-интерфейс «Приложения»),
+# лаунчер сам добавляет ярлыки установленных приложений. Здесь — только подготовка, работающая из коробки:
+#  - аппаратное ускорение видео (Intel Quick Sync / VA-API, /dev/dri) для приложений, которые перекодируют
+#    видео: файлы user-config Runtipi (действуют, когда приложение установлено);
+#  - общая медиатека Runtipi /opt/runtipi/media (её используют Jellyfin, Plex, Emby, Immich, Navidrome…):
+#    если это отдельный диск или RAID из fstab, Docker запускается после его подключения.
+if [ "$RUNTIPI" -eq 1 ] && [ -d /opt/runtipi ]; then
+  if [ -e /dev/dri/renderD128 ]; then
+    STORES="$(find /opt/runtipi/repos -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null)"
+    [ -n "$STORES" ] || STORES=migrated   # магазин по умолчанию в Runtipi 4
+    for store in $STORES; do
+      for app in jellyfin plex emby immich; do
+        uc="/opt/runtipi/user-config/$store/$app/docker-compose.yml"
+        # свой файл пользователя (без метки slimhub-managed) не трогаем
+        if [ ! -f "$uc" ] || grep -q 'slimhub-managed' "$uc"; then
+          install -d "$(dirname "$uc")"
+          sed "s/@APP@/$app/g" "$REPO/system/runtipi/user-config-dri.yml" > "$uc"
+          chmod 644 "$uc"
+        fi
+      done
+    done
+    say "Runtipi: аппаратное ускорение видео (/dev/dri) для Jellyfin, Plex, Emby и Immich — включится при установке приложения"
+  else
+    warn "нет /dev/dri/renderD128 — приложения Runtipi будут перекодировать видео без видеокарты (виртуальная машина?)"
+  fi
+fi
+
+# Медиатека Runtipi на отдельном диске или RAID (строка /opt/runtipi/media в /etc/fstab, см. docs/05-integrations.md):
+# Docker должен стартовать после подключения, иначе приложения запишут файлы на системный диск под точкой подключения.
+if findmnt --fstab /opt/runtipi/media >/dev/null 2>&1; then
+  install -Dm644 "$REPO/system/runtipi/docker-after-media.conf" /etc/systemd/system/docker.service.d/slimhub-media.conf
+  [ -d /run/systemd/system ] && systemctl daemon-reload
+  findmnt /opt/runtipi/media >/dev/null 2>&1 || warn "медиатека /opt/runtipi/media есть в fstab, но не подключена: sudo mount /opt/runtipi/media"
+else
+  rm -f /etc/systemd/system/docker.service.d/slimhub-media.conf
+  [ -d /opt/runtipi ] && warn "медиатека Runtipi (/opt/runtipi/media) на системном диске. Перенести на RAID или отдельный диск: docs/05-integrations.md"
 fi
 
 # Программная отрисовка (виртуальные машины)

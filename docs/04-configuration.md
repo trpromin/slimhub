@@ -85,12 +85,16 @@
 «Сбросить ярлыки к заводским». Формат ярлыка:
 
 ```js
-{ id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin Desktop', kind: 'app', icon: 'film', ws: 3, visible: true,
+{ id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin Desktop', kind: 'app', icon: 'film', ws: 3, visible: false,
   target: 'flatpak run org.jellyfin.JellyfinDesktop' }
 
-{ id: 'im', name: 'Фото', sub: 'Immich', kind: 'url', mode: 'tab', icon: 'photo', ws: 2, visible: true,
-  target: 'http://localhost:2283' }
+{ id: 'ha', name: 'Дом', sub: 'Home Assistant', kind: 'url', mode: 'tab', icon: 'link', ws: 2, visible: true,
+  target: 'http://localhost:8123' }
 ```
+
+Ярлыки приложений Runtipi в `defaults.js` не нужны: лаунчер добавляет их сам (id `rt:<приложение>:<магазин>`,
+поле `rt`), см. [Интеграции](05-integrations.md#приложения-runtipi-jellyfin-immich-и-другие).
+Удалённые вручную ярлыки Runtipi запоминаются в `rtHidden`.
 
 | Поле | Значение |
 |---|---|

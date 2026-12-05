@@ -32,6 +32,9 @@ rm -f /etc/systemd/journald.conf.d/slimhub.conf
 systemctl stop 'slimhub-cec@*.service' >/dev/null 2>&1 || true
 rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules
 udevadm control --reload 2>/dev/null || true
+rm -f /etc/systemd/system/docker.service.d/slimhub-media.conf
+# user-config Runtipi для видеокарты: только файлы с меткой slimhub-managed (свои файлы пользователя остаются)
+grep -rl 'slimhub-managed' /opt/runtipi/user-config 2>/dev/null | xargs -r rm -f
 rm -f /etc/systemd/system/getty@tty1.service.d/slimhub-autologin.conf
 rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
 systemctl daemon-reload 2>/dev/null || true

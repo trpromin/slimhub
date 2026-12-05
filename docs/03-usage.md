@@ -56,12 +56,13 @@
 
 | Ярлык | Вид | Цель | Стол |
 |---|---|---|---|
-| Кинотеатр | Программа | `flatpak run org.jellyfin.JellyfinDesktop` | 3 |
+| Кинотеатр (скрыт, включается в Настройки → Ярлыки) | Программа | `flatpak run org.jellyfin.JellyfinDesktop` | 3 |
 | Браузер | Программа | `firefox` | 2 |
-| Фото | Киоск | `http://localhost:2283` (Immich) | 4 |
 | Приложения | Киоск | `http://localhost` (Runtipi) | 5 |
 | Сервер | Киоск | `https://localhost:9090` (Cockpit) | 6 |
-| Медиатека | Киоск | `http://localhost:8096` (Jellyfin, админка) | 7 |
+
+Ярлыки приложений Runtipi (Jellyfin, Immich и любых других) появляются сами после установки приложения
+и исчезают после удаления, см. [Интеграции](05-integrations.md#приложения-runtipi-jellyfin-immich-и-другие).
 
 Изменить заводской набор — см. [Настройка → Заводские ярлыки](04-configuration.md#заводские-ярлыки).
 

@@ -33,7 +33,7 @@ flowchart LR
 | Киоск | Chromium/Chrome `--app` или `slimhub/webapp.py` | Окно без панелей для веб-ярлыков в режиме «Киоск» |
 
 Лаунчер работает нативно, не в Docker: ему нужен прямой доступ к Wayland, `/dev/dri`, sway IPC, `/proc`,
-`zpool`/`mdstat` и `systemctl`. Docker остаётся для сервисов (Jellyfin, Immich, Runtipi).
+`zpool`/`mdstat` и `systemctl`. Docker остаётся для сервисов: Runtipi и его приложения (Jellyfin, Immich и др.).
 
 ## Рабочие столы
 
@@ -42,8 +42,8 @@ flowchart LR
 | 1 | Лаунчер | `assign [app_id="^io\.github\.trpromin\.slimhub$"] workspace number 1` |
 | 2 | Firefox, всегда в фоне | `assign [app_id="^firefox$"] workspace number 2`, `exec firefox` в `~/.config/sway/config` |
 | 3 | Jellyfin Desktop | Поле `ws` ярлыка |
-| 4–7 | Киоски заводских ярлыков: Immich, Runtipi, Cockpit, Jellyfin | Поле `ws` ярлыка |
-| 8+ | Добавленные программы и киоски | Следующий свободный номер при добавлении ярлыка |
+| 5–6 | Киоски заводских ярлыков: Runtipi, Cockpit | Поле `ws` ярлыка |
+| 7+ | Добавленные программы, киоски и ярлыки приложений Runtipi | Следующий свободный номер при добавлении ярлыка |
 
 Открытие ярлыка-программы: `swaymsg workspace number N`; если на столе уже есть окно — всё, иначе запуск
 `systemd-run --user --scope -- <команда>`. Окно появляется на текущем (только что выбранном) столе.
@@ -111,7 +111,8 @@ slimhub/
 │   ├── sway.conf                 конфигурация sway → /etc/slimhub/sway.conf
 │   ├── polkit.rules.in           шаблон правила polkit для перезагрузки и выключения
 │   ├── chromium-policy.json      политика Chromium/Chrome для киосков
-│   ├── jellyfin/                 docker-compose Jellyfin Server и override с /dev/dri → /opt/jellyfin
+│   ├── runtipi/                  user-config Runtipi с /dev/dri, порядок запуска Docker после медиатеки
+│   ├── cec/                      HDMI-CEC: служба, правило udev, раскладка пульта
 │   └── vpn/                      обёртка slimhub-vpn-cli, правило sudo, unit slimhub-vpn.service
 ├── slimhub/                      пакет Python → /opt/slimhub/slimhub
 │   ├── app.py                    окно GTK4 + WebKitGTK, схема slimhub://, мост, сбор данных

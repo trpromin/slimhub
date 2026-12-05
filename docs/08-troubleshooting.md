@@ -139,16 +139,23 @@ Firefox должен работать на столе 2 или запускат�
 Настройка «Выключать экран после» не «Никогда»; `pgrep -a swayidle` показывает процесс. Пока играет видео,
 экран не гаснет — это так задумано.
 
-**Jellyfin: транскодирование нагружает процессор, а не графику.**
-Проверьте по шагам [Интеграции → Jellyfin Server](05-integrations.md#аппаратное-транскодирование-intel-quick-sync-qsv):
-есть ли `/opt/jellyfin/docker-compose.override.yml`, видно ли устройство в контейнере
-(`sudo docker exec -it jellyfin ls -l /dev/dri`), совпадает ли `RENDER_GID` в `.env` с `getent group render`,
-показывает ли `vainfo` профили. После правки `.env`: `cd /opt/jellyfin && sudo docker compose up -d`.
+**Jellyfin (или Plex, Emby, Immich): транскодирование нагружает процессор, а не графику.**
+Проверьте по шагам [Интеграции → Jellyfin: QSV](05-integrations.md#jellyfin-аппаратное-транскодирование-intel-quick-sync-qsv):
+есть ли `/opt/runtipi/user-config/migrated/jellyfin/docker-compose.yml`, видно ли устройство в контейнере
+(`sudo docker exec -it <контейнер> ls -l /dev/dri`), показывает ли `vainfo` профили. Если файл появился после
+установки приложения — перезапустите приложение: `sudo ./runtipi-cli app stop jellyfin:migrated && sudo ./runtipi-cli app start jellyfin:migrated`
+(из `/opt/runtipi`).
 
 **Jellyfin не видит фильмы.**
-Jellyfin видит только `/mnt`, `/srv` и `/media` (те же пути, что на сервере). Проверьте, что диск смонтирован
-внутри одного из них (`findmnt /mnt/raid`), а пул ZFS не остался в `/<имя пула>`. Внутри контейнера:
-`sudo docker exec jellyfin ls /mnt`. Файлы должны быть доступны для чтения пользователю ТВ (`PUID` в `.env`).
+Jellyfin из Runtipi видит общую медиатеку `/opt/runtipi/media/data` как `/media/data`. Положите фильмы в
+`/opt/runtipi/media/data/movies` и т. п. и добавьте медиатеку с путём `/media/data/movies`. Проверьте, что RAID
+подключён (`findmnt /opt/runtipi/media`) и файлы доступны пользователю 1000 (`ls -ln`).
+
+**Ярлык приложения Runtipi не появился.**
+Ярлык появляется, когда у приложения есть опубликованный порт (приложение запущено) и веб-интерфейс.
+Проверьте метки: `docker ps --filter label=runtipi.managed=true --format '{{.Names}} {{.Ports}}'`. Если ярлык
+удаляли вручную, он не вернётся, пока приложение установлено: «Сбросить ярлыки к заводским» или переустановка
+приложения. Пользователь ТВ должен быть в группе `docker` (иначе лаунчер не видит контейнеры).
 
 **Высокое потребление памяти.**
 Firefox в фоне занимает больше лаунчера. Закомментируйте `exec firefox` в `~/.config/sway/config` —
