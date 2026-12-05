@@ -63,12 +63,37 @@
       return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && el.closest('[aria-hidden="true"]') === null;
     });
   }
-  function moveLinear(root, dir) {
+  // Линейный переход по порядку в DOM. wrap — по кругу (для Tab).
+  function moveLinear(root, dir, wrap) {
+    const els = visibleFocusables(root);
+    if (!els.length) return false;
+    const i = els.indexOf(document.activeElement);
+    let j;
+    if (i < 0) j = dir < 0 ? els.length - 1 : 0;
+    else if (wrap) j = (i + dir + els.length) % els.length;
+    else j = Math.min(els.length - 1, Math.max(0, i + dir));
+    if (j === i) return false;
+    focusEl(els[j]);
+    return true;
+  }
+  const center = r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  // Ближайший к точке элемент: куда вернуть фокус, если запомненный элемент исчез.
+  function nearestTo(els, pt) {
+    let best = null, bestD = Infinity;
+    for (const el of els) {
+      const c = center(el.getBoundingClientRect()), d = Math.hypot(c.x - pt.x, c.y - pt.y);
+      if (d < bestD) { bestD = d; best = el; }
+    }
+    return best;
+  }
+  // Стрелки в окне: по положению кнопок на экране, у края — линейно (конец строки → следующая строка).
+  function moveInModal(root, key) {
     const els = visibleFocusables(root);
     if (!els.length) return;
-    const i = els.indexOf(document.activeElement);
-    const j = i < 0 ? 0 : Math.min(els.length - 1, Math.max(0, i + dir));
-    focusEl(els[j]);
+    if (!els.includes(document.activeElement)) { focusEl(els[0]); return; }
+    const best = spatialPick(els, document.activeElement, key);
+    if (best) { focusEl(best); return; }
+    moveLinear(root, key === 'ArrowUp' || key === 'ArrowLeft' ? -1 : 1);
   }
   // Фокус без прокрутки сцены; видимость обеспечиваем только внутри своей прокручиваемой панели.
   function focusEl(el) {
@@ -90,10 +115,33 @@
     if (!els.length) return false;
     const cur = document.activeElement;
     if (!els.includes(cur)) { focusEl(els[0]); return true; }
+    const best = spatialPick(els, cur, key);
+    if (best) { focusEl(best); return true; }
+    return false;
+  }
+  function scrollParent(el) {
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const oy = getComputedStyle(p).overflowY;
+      if (oy === 'auto' || oy === 'scroll') return p;
+    }
+    return null;
+  }
+  // Элемент спрятан прокруткой своей панели (центр за её краем).
+  function clipped(el, sp) {
+    if (!sp) return false;
+    const c = center(el.getBoundingClientRect()), r = sp.getBoundingClientRect();
+    return c.y < r.top || c.y > r.bottom || c.x < r.left || c.x > r.right;
+  }
+  function spatialPick(els, cur, key) {
     const c = cur.getBoundingClientRect(), cx = c.left + c.width / 2, cy = c.top + c.height / 2;
+    const curSp = scrollParent(cur);
     let best = null, bestD = Infinity;
     for (const el of els) {
       if (el === cur) continue;
+      // Спрятанные прокруткой элементы доступны только изнутри той же панели (чтобы прокручивать её стрелками),
+      // иначе прокрученный под заголовок пункт оказывается «рядом» с вкладками.
+      const sp = scrollParent(el);
+      if (sp !== curSp && clipped(el, sp)) continue;
       const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
       const dx = x - cx, dy = y - cy;
       const ok = { ArrowLeft: dx < -4, ArrowRight: dx > 4, ArrowUp: dy < -4, ArrowDown: dy > 4 }[key];
@@ -103,9 +151,16 @@
       const d = along + across * 2.5;
       if (d < bestD) { bestD = d; best = el; }
     }
-    if (best) { focusEl(best); return true; }
-    return false;
+    return best;
   }
+
+  // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
+  // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
+  const MODALS = ['confirm', 'vpnHelp', 'vpnPick', 'powerOpen', 'ctOpen', 'settings'];
+  // «Назад»: Esc, Backspace (не в поле ввода), кнопки «Назад»/«Выход» пульта (XF86Back → BrowserBack и др.).
+  const BACK_KEYS = ['Escape', 'Backspace', 'BrowserBack', 'GoBack', 'Back', 'Exit'];
+  const BACK_CODES = [166, 461, 10009];   // BrowserBack; Back на пультах webOS и Tizen
+  const isBackKey = e => BACK_KEYS.includes(e.key) || BACK_CODES.includes(e.keyCode);
 
   class App extends Component {
     constructor(props) {
@@ -119,10 +174,63 @@
         ...base,
         now: new Date(), openId: null, settings: false, tab: 'tiles', dimmed: false, preview: false, ci: 0,
         powerOpen: false, addMode: null, fName: '', fUrl: '', fTarget: 'app', fErr: '',
-        confirm: null, confirmArg: null, toasts: [], vpnHelp: false, vpnPick: false, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, ctOpen: false, setClosing: false, ctClosing: false,
+        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, ctOpen: false, setClosing: false, ctClosing: false,
         stats: null, containers: null, weather: null, apps: null, fault: 'none'
       };
       this.stageRef = null;
+      this.focusMem = {};   // окно (или 'main') → { el, pt }: где был фокус, куда вернуть
+    }
+
+    // ---------- окна и фокус ----------
+    topModal(s = this.state) { return MODALS.find(k => s[k]) || null; }
+    modalRoot(name) {
+      if (!this.stageRef) return null;
+      return name ? this.stageRef.querySelector('[data-modal="' + name + '"]') : this.stageRef;
+    }
+    // Фокус в окно name: на запомненный элемент, если исчез — на ближайший к его месту, иначе на первый.
+    // Для главного экрана (name = null) только возврат на запомненное: без фокуса там работает карусель.
+    restoreFocus(name) {
+      const root = this.modalRoot(name);
+      if (!root) return;
+      const mem = this.focusMem[name || 'main'];
+      const els = visibleFocusables(root);
+      if (mem && mem.el.isConnected && els.includes(mem.el)) return focusEl(mem.el);
+      if (!name) return;
+      const el = mem ? nearestTo(els, mem.pt) : els[0];
+      if (el) focusEl(el);
+    }
+    onFocusIn(e) {
+      const top = this.topModal(), root = this.modalRoot(top);
+      if (root && root.contains(e.target) && e.target !== root)
+        this.focusMem[top || 'main'] = { el: e.target, pt: center(e.target.getBoundingClientRect()) };
+    }
+    // На главном экране снятие фокуса (возврат к ярлыкам) — забыть кнопку, чтобы после окна не вернуться на неё.
+    onFocusOut(e) {
+      // Кнопка закрывающегося окна при удалении тоже даёт focusout — её не считаем.
+      const t = e.target;
+      if (!e.relatedTarget && !this.topModal() && t.isConnected && !t.closest('[data-modal]')) delete this.focusMem.main;
+    }
+    cancelConfirm() {
+      this.setState({ confirm: null, confirmArg: null, confirmBack: null, powerOpen: this.state.confirmBack === 'power' });
+    }
+    // «Назад» — на уровень ниже. true, если что-то закрыто.
+    back() {
+      const s = this.state;
+      if (s.confirm) { this.cancelConfirm(); return true; }
+      if (s.vpnHelp) { this.setState({ vpnHelp: false }); return true; }
+      if (s.vpnPick) { this.setState({ vpnPick: false }); return true; }
+      if (s.powerOpen) { this.setState({ powerOpen: false }); return true; }
+      if (s.ctOpen) { this.toggleCt(); return true; }
+      if (s.settings) {
+        if (s.addMode) this.setState({ addMode: null, fErr: '' });
+        else this.closeSettings();
+        return true;
+      }
+      if (s.openId) { this.setState({ openId: null }); return true; }
+      // главный экран: с кнопок вверху и внизу — обратно к ярлыкам
+      const ae = document.activeElement;
+      if (ae && ae.dataset && ae.dataset.zone) { ae.blur(); delete this.focusMem.main; return true; }
+      return false;
     }
 
     // ---------- жизненный цикл ----------
@@ -143,6 +251,18 @@
       this.onKeyBound = e => this.onKey(e);
       this.wakeBound = () => this.wake();
       document.addEventListener('keydown', this.onKeyBound);
+      this.onFocusInBound = e => this.onFocusIn(e);
+      document.addEventListener('focusin', this.onFocusInBound);
+      this.onFocusOutBound = e => this.onFocusOut(e);
+      document.addEventListener('focusout', this.onFocusOutBound);
+      // Кнопка «Назад» мыши и аэромыши-пульта (button 3).
+      this.onMouseBackBound = e => {
+        if (e.button !== 3) return;
+        e.preventDefault();
+        if (e.type === 'mouseup') { this.wake(); this.back(); }
+      };
+      window.addEventListener('mousedown', this.onMouseBackBound);
+      window.addEventListener('mouseup', this.onMouseBackBound);
       window.addEventListener('pointermove', this.wakeBound, { passive: true });
       window.addEventListener('pointerdown', this.wakeBound, { passive: true });
       window.addEventListener('focus', this.wakeBound);
@@ -154,6 +274,10 @@
       clearInterval(this.timer); clearInterval(this.weatherTimer);
       clearTimeout(this.pv); clearTimeout(this.saveT); clearTimeout(this.wT);
       document.removeEventListener('keydown', this.onKeyBound);
+      document.removeEventListener('focusin', this.onFocusInBound);
+      document.removeEventListener('focusout', this.onFocusOutBound);
+      window.removeEventListener('mousedown', this.onMouseBackBound);
+      window.removeEventListener('mouseup', this.onMouseBackBound);
     }
     componentDidUpdate(prev, prevState) {
       const s = this.state;
@@ -171,13 +295,24 @@
         clearTimeout(this.wT);
         this.wT = setTimeout(() => this.refreshWeather(), prevState.city !== s.city ? 1500 : 100);
       }
-      // Фокус на первую кнопку открывшегося окна — для пульта и клавиатуры.
-      const opened = (k) => !prevState[k] && s[k];
-      if (opened('confirm') || opened('powerOpen') || opened('ctOpen') || opened('settings') || opened('vpnHelp') || opened('vpnPick')) {
-        setTimeout(() => {
-          const root = this.stageRef && this.stageRef.querySelector('[data-modal="top"]');
-          if (root) { const els = visibleFocusables(root); if (els.length) focusEl(els[0]); }
-        }, 60);
+      // Фокус для пульта и клавиатуры. Открылось окно поверх — первая кнопка нового окна (сразу, без задержки,
+      // чтобы Enter не попал в кнопку под окном). Закрылось — фокус туда, где он был в окне ниже.
+      // Фокус потерян внутри окна (кнопка исчезла, сменилась вкладка) — на ближайшую к прежнему месту.
+      const prevTop = this.topModal(prevState), top = this.topModal();
+      MODALS.forEach(k => { if (prevState[k] && !s[k]) delete this.focusMem[k]; });   // закрытое окно забывает фокус
+      if (top === 'settings' && prevTop === 'settings' && prevState.addMode && !s.addMode) {
+        // форма добавления закрыта — фокус на кнопку, которой её открыли
+        const b = this.modalRoot('settings').querySelector('[data-add="' + prevState.addMode + '"]');
+        if (b) focusEl(b);
+      } else if (prevTop !== top) {
+        if (top && (!prevTop || MODALS.indexOf(top) < MODALS.indexOf(prevTop))) {
+          delete this.focusMem[top];
+          const root = this.modalRoot(top), els = root ? visibleFocusables(root) : [];
+          if (els.length) focusEl(els[0]);
+        } else this.restoreFocus(top);
+      } else if (top) {
+        const root = this.modalRoot(top), ae = document.activeElement;
+        if (root && !(ae && ae !== root && root.contains(ae))) this.restoreFocus(top);
       }
       if (s.addMode === 'app' && prevState.addMode !== 'app' && !s.apps) this.loadApps();
     }
@@ -337,25 +472,31 @@
       const s = this.state, k = e.key, stage = this.stageRef;
       if (s.dimmed && !s.preview) { this.wake(); e.preventDefault(); return; }
       this.wake();
-      const inInput = e.target && e.target.tagName === 'INPUT';
-      const isBack = k === 'Escape' || k === 'BrowserBack' || k === 'GoBack' || (k === 'Backspace' && !inInput);
-      if (isBack) {
+      const inInput = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
+      // Backspace в поле ввода стирает символ; Esc и кнопки пульта работают как «Назад» везде.
+      if (isBackKey(e) && !(k === 'Backspace' && inInput)) {
         e.preventDefault();
-        if (s.confirm) return this.setState({ confirm: null });
-        if (s.vpnHelp) return this.setState({ vpnHelp: false });
-        if (s.vpnPick) return this.setState({ vpnPick: false });
-        if (s.powerOpen) return this.setState({ powerOpen: false });
-        if (s.ctOpen) return this.toggleCt();
-        if (s.settings) return this.closeSettings();
-        if (s.openId) return this.setState({ openId: null });
+        if (!e.repeat) this.back();   // удержание клавиши не закрывает все уровни подряд
         return;
       }
-      if (k === 'ContextMenu' || k === 'F2') { e.preventDefault(); if (!s.settings) this.setState({ settings: true, tab: 'tiles' }); return; }
-      const modal = stage && stage.querySelector('[data-modal="top"]');
+      if (k === 'ContextMenu' || k === 'F2') {
+        e.preventDefault();
+        // Поверх списка контейнеров — закрыть его; под другими окнами настройки не открываем.
+        const t = this.topModal();
+        if (!t || t === 'ctOpen') this.setState({ settings: true, tab: 'tiles', ctOpen: false, ctClosing: false });
+        return;
+      }
+      const top = this.topModal(), modal = top && this.modalRoot(top);
       if (modal) {
+        const ae = document.activeElement, inside = ae && ae !== modal && modal.contains(ae);
+        // Фокус ещё не в окне (или ушёл за него) — первое нажатие только переводит фокус в окно,
+        // чтобы Enter не сработал на кнопке под затемнением.
+        if (!inside && (k === 'Enter' || k === ' ' || k === 'Tab' || k.startsWith('Arrow'))) {
+          e.preventDefault(); this.restoreFocus(top); return;
+        }
+        if (k === 'Tab') { e.preventDefault(); moveLinear(modal, e.shiftKey ? -1 : 1, true); return; }   // Tab не выходит из окна
         if (inInput && (k === 'ArrowLeft' || k === 'ArrowRight')) return;
-        if (k === 'ArrowUp' || k === 'ArrowLeft') { e.preventDefault(); moveLinear(modal, -1); }
-        if (k === 'ArrowDown' || k === 'ArrowRight') { e.preventDefault(); moveLinear(modal, 1); }
+        if (k.startsWith('Arrow')) { e.preventDefault(); moveInModal(modal, k); }
         return;
       }
       if (s.openId) { if (k === 'Enter' || k === 'Home') { e.preventDefault(); this.setState({ openId: null }); } return; }
@@ -514,9 +655,9 @@
         if (s.confirm === 'reset') { this.resetAll(); return; }
         this.power(s.confirm);
       };
-      const askRelaunch = () => this.setState({ confirm: 'relaunch', powerOpen: false });
-      const askReboot = () => this.setState({ confirm: 'reboot', powerOpen: false });
-      const askOff = () => this.setState({ confirm: 'poweroff', powerOpen: false });
+      // Из меню питания: «Отмена»/«Назад» в подтверждении возвращает в меню питания (на уровень ниже).
+      const ask = c => () => this.setState({ confirm: c, confirmBack: this.state.powerOpen ? 'power' : null, powerOpen: false });
+      const askRelaunch = ask('relaunch'), askReboot = ask('reboot'), askOff = ask('poweroff');
 
       // контейнеры
       const stCol = { up: GREEN, restart: ORANGE, down: RED };
@@ -648,6 +789,7 @@ ${s.layout === 'list' ? html`
   <div style="display: flex; gap: 18px; align-items: center">
     <span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">← → ↑ ↓</b> выбор</span>
     <span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">Enter</b> открыть</span>
+    <span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">⌫</b> назад</span>
     <span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">Home</b> вернуться сюда</span>
   </div>` : null}
   ${s.showStatus ? html`
@@ -666,6 +808,24 @@ ${cur ? this.renderDemoApp(cur, bws) : null}
 
 ${s.settings ? this.renderSettings({ s, sys, sw, mk, pills, toggleRow, flip, list, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff }) : null}
 
+${s.ctOpen ? html`
+  <div onClick=${() => this.toggleCt()} style=${'position: absolute; inset: 0; background: rgba(0,0,0,.5); animation: ' + (s.ctClosing ? 'fadeOut .3s ease both' : 'fade .25s both')}></div>
+  <div data-modal="ctOpen" role="dialog" aria-label="Контейнеры" style=${'position: absolute; right: 56px; bottom: 94px; width: 500px; max-height: 560px; overflow-y: auto; box-sizing: border-box; background: rgba(6,7,10,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; animation: ' + (s.ctClosing ? 'upOut .3s cubic-bezier(.8,0,.8,.2) both' : 'up .3s cubic-bezier(.2,.8,.2,1) both')}>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 20px">Контейнеры Docker</span>
+      <button class="ib" aria-label="Свернуть список" onClick=${() => this.toggleCt()} style="width: 40px; height: 40px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6 6-6M6 12l6 6 6-6"/></svg></button>
+    </div>
+    ${ct.map(c => html`
+      <div key=${c.name} style="display: grid; grid-template-columns: minmax(0, 1fr) 90px 150px; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.06); font-size: 14px">
+        <span style="font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${c.name}</span>
+        <span style="color: #8B98A7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${c.app}</span>
+        <span style=${'color: ' + c.color}>● ${c.state}</span>
+      </div>`)}
+    ${ctData && !ctData.ok ? html`<span style="font-size: 14px; color: #FCA5A5; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.06)">${ctData.error || 'Сокет Docker недоступен'}</span>` : null}
+    ${ctData && ctData.ok && !ct.length ? html`<span style="font-size: 14px; color: #8B98A7; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.06)">Контейнеров нет</span>` : null}
+    <span style="font-size: 12px; color: #6B7785; margin-top: 6px">Из сокета Docker, обновление каждые 5 с.${S.native ? '' : ' В демо-режиме список и статусы — пример.'}</span>
+  </div>` : null}
+
 <div onClick=${() => this.wake()} style=${`position: absolute; inset: 0; background: rgba(3,5,8,${(s.dimLevel / 100).toFixed(2)}); opacity: ${s.dimmed ? 1 : 0}; pointer-events: ${s.dimmed ? 'auto' : 'none'}; transition: opacity 1.2s ease; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px`}>
   ${s.clockOnDim ? html`
     <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 140px; line-height: 1; color: #C9D4DF">${hh}:${mm}</span>
@@ -674,7 +834,7 @@ ${s.settings ? this.renderSettings({ s, sys, sw, mk, pills, toggleRow, flip, lis
 </div>
 
 ${s.powerOpen ? html`
-  <div data-modal=${s.confirm ? '' : 'top'} onClick=${() => this.setState({ powerOpen: false })} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+  <div data-modal="powerOpen" onClick=${() => this.setState({ powerOpen: false })} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div role="dialog" aria-label="Питание" onClick=${e => e.stopPropagation()} style="width: 340px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">Питание</span>
       <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
@@ -691,33 +851,15 @@ ${s.vpnHelp ? this.renderVpnHelp() : null}
 ${s.vpnPick ? this.renderVpnPick() : null}
 
 ${s.confirm ? html`
-  <div data-modal="top" style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+  <div data-modal="confirm" style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div role="alertdialog" aria-label=${conf[0]} style="width: 480px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${conf[0]}</span>
       <span style="font-size: 15px; color: #B4C0CC; line-height: 1.5">${conf[1]}</span>
       <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px">
-        <button class="btn" onClick=${() => this.setState({ confirm: null })}>Отмена</button>
+        <button class="btn" onClick=${() => this.cancelConfirm()}>Отмена</button>
         <button class=${conf[3]} onClick=${doConfirm}>${conf[2]}</button>
       </div>
     </div>
-  </div>` : null}
-
-${s.ctOpen ? html`
-  <div onClick=${() => this.toggleCt()} style=${'position: absolute; inset: 0; background: rgba(0,0,0,.5); animation: ' + (s.ctClosing ? 'fadeOut .3s ease both' : 'fade .25s both')}></div>
-  <div data-modal=${s.confirm || s.settings ? '' : 'top'} role="dialog" aria-label="Контейнеры" style=${'position: absolute; right: 56px; bottom: 94px; width: 500px; max-height: 560px; overflow-y: auto; box-sizing: border-box; background: rgba(6,7,10,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; animation: ' + (s.ctClosing ? 'upOut .3s cubic-bezier(.8,0,.8,.2) both' : 'up .3s cubic-bezier(.2,.8,.2,1) both')}>
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px">
-      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 20px">Контейнеры Docker</span>
-      <button class="ib" aria-label="Свернуть список" onClick=${() => this.toggleCt()} style="width: 40px; height: 40px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6 6-6M6 12l6 6 6-6"/></svg></button>
-    </div>
-    ${ct.map(c => html`
-      <div key=${c.name} style="display: grid; grid-template-columns: minmax(0, 1fr) 90px 150px; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.06); font-size: 14px">
-        <span style="font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${c.name}</span>
-        <span style="color: #8B98A7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${c.app}</span>
-        <span style=${'color: ' + c.color}>● ${c.state}</span>
-      </div>`)}
-    ${ctData && !ctData.ok ? html`<span style="font-size: 14px; color: #FCA5A5; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.06)">${ctData.error || 'Сокет Docker недоступен'}</span>` : null}
-    ${ctData && ctData.ok && !ct.length ? html`<span style="font-size: 14px; color: #8B98A7; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.06)">Контейнеров нет</span>` : null}
-    <span style="font-size: 12px; color: #6B7785; margin-top: 6px">Из сокета Docker, обновление каждые 5 с.${S.native ? '' : ' В демо-режиме список и статусы — пример.'}</span>
   </div>` : null}
 
 ${s.toasts.length > 0 ? html`
@@ -764,7 +906,7 @@ ${s.toasts.length > 0 ? html`
       const code = 'font-family: ui-monospace, monospace; font-size: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); border-radius: 10px; padding: 10px 14px; user-select: text; -webkit-user-select: text';
       const step = (t, c) => html`<div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 14px; color: #8B98A7">${t}</span><span style=${code}>${c}</span></div>`;
       return html`
-  <div data-modal=${this.state.confirm ? '' : 'top'} onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+  <div data-modal="vpnHelp" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div role="dialog" aria-label="Вход в AdGuard VPN" onClick=${e => e.stopPropagation()} style="width: 560px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">Вход в AdGuard VPN</span>
       <span style="font-size: 15px; color: #B4C0CC; line-height: 1.5">Вход выполняется один раз на сервере. В лаунчере пароль не вводится, он только показывает состояние VPN.</span>
@@ -793,7 +935,7 @@ ${s.toasts.length > 0 ? html`
           ${ping !== undefined ? html`<span style=${'flex: none; font-size: 13px; font-variant-numeric: tabular-nums; color: ' + pingColor(ping)}>${ping == null ? '—' : ping + ' мс'}</span>` : null}
         </button>`;
       return html`
-  <div data-modal=${s.confirm ? '' : 'top'} onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+  <div data-modal="vpnPick" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div role="dialog" aria-label="Страна VPN" onClick=${e => e.stopPropagation()} style="width: 440px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">Страна VPN</span>
       <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px; max-height: 480px; overflow-y: auto; padding-right: 4px">
@@ -810,13 +952,12 @@ ${s.toasts.length > 0 ? html`
 
     renderSettings(o) {
       const { s, sys, sw, mk, pills, toggleRow, flip, list, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff } = o;
-      const top = !s.confirm && !s.powerOpen;
       const tabs = [['tiles', 'Ярлыки'], ['screen', 'Экран'], ['weather', 'Погода и время'], ['system', 'Система']];
       const close = () => this.closeSettings();
       const apps = s.apps;
       return html`
   <div onClick=${close} style=${'position: absolute; inset: 0; background: rgba(0,0,0,.5); animation: ' + (s.setClosing ? 'fadeOut .3s ease both' : 'fade .25s both')}></div>
-  <div data-modal=${top && !s.ctOpen ? 'top' : ''} role="dialog" aria-label="Настройки" style=${'position: absolute; top: 0; right: 0; bottom: 0; width: 600px; background: rgba(6,7,10,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-left: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; animation: ' + (s.setClosing ? 'slideOut .3s cubic-bezier(.4,0,1,1) both' : 'slide .35s cubic-bezier(.2,.8,.2,1) both')}>
+  <div data-modal="settings" role="dialog" aria-label="Настройки" style=${'position: absolute; top: 0; right: 0; bottom: 0; width: 600px; background: rgba(6,7,10,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-left: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; animation: ' + (s.setClosing ? 'slideOut .3s cubic-bezier(.4,0,1,1) both' : 'slide .35s cubic-bezier(.2,.8,.2,1) both')}>
     <div style="display: flex; justify-content: space-between; align-items: center; padding: 26px 28px 14px">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 28px">Настройки</span>
       <button class="ib" aria-label="Свернуть настройки" onClick=${close}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
@@ -828,8 +969,8 @@ ${s.toasts.length > 0 ? html`
 
       ${s.tab === 'tiles' ? html`
         <div style="display: flex; gap: 10px">
-          <button class="btn" onClick=${() => this.setState({ addMode: 'app' })}>+ Программа</button>
-          <button class="btn" onClick=${() => this.setState({ addMode: 'url', fErr: '' })}>+ URL (контейнер, веб-интерфейс)</button>
+          <button class="btn" data-add="app" onClick=${() => this.setState({ addMode: 'app' })}>+ Программа</button>
+          <button class="btn" data-add="url" onClick=${() => this.setState({ addMode: 'url', fErr: '' })}>+ URL (контейнер, веб-интерфейс)</button>
         </div>
         ${s.addMode === 'app' ? html`
           <div style="border: 1px solid rgba(255,255,255,.12); border-radius: 16px; background: #000; padding: 18px; display: flex; flex-direction: column; gap: 10px; animation: up .3s both">
