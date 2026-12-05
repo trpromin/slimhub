@@ -4,6 +4,8 @@
   const { html } = window.htmPreact;
 
   const tile = {
+    // медиасервер: сервер с кнопкой воспроизведения (Jellyfin, Plex, Emby)
+    mediaserver: () => html`<rect x="3" y="3" width="18" height="11" rx="2"/><path d="M10.5 6.2v4.6l3.8-2.3z"/><rect x="3" y="16" width="18" height="5" rx="1.5"/><path d="M7 18.5h.01M11 18.5h6"/>`,
     film: () => html`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>`,
     tv: () => html`<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>`,
     music: () => html`<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>`,
@@ -33,16 +35,30 @@
 
   // Значки для выбора в окне «Ярлык» (порядок показа) и подписи к ним.
   const tileChoices = [
-    ['film', 'Кино'], ['tv', 'Сериалы, ТВ'], ['music', 'Музыка'], ['photo', 'Фото'], ['book', 'Книги'],
+    ['mediaserver', 'Медиасервер'], ['film', 'Кино'], ['tv', 'Сериалы, ТВ'], ['music', 'Музыка'], ['photo', 'Фото'], ['book', 'Книги'],
     ['globe', 'Браузер, сеть'], ['download', 'Загрузки'], ['cloud', 'Облако'], ['folder', 'Файлы'], ['doc', 'Документы'],
     ['home', 'Умный дом'], ['shield', 'Защита'], ['key', 'Пароли'], ['chart', 'Мониторинг'], ['chat', 'Общение'],
     ['code', 'Разработка'], ['game', 'Игры'], ['spark', 'ИИ'], ['mail', 'Почта'], ['tool', 'Утилиты'],
     ['apps', 'Приложения'], ['server', 'Сервер'], ['link', 'Ссылка'], ['term', 'Терминал']
   ];
 
+  // Вид приложения Runtipi по его значку — название ярлыка (или подпись, если таких приложений несколько).
+  // Коротко: название в плитке должно помещаться в одну строку (до ~13 букв).
+  const appSub = {
+    mediaserver: 'Медиасервер', film: 'Кино', tv: 'Сериалы и ТВ', music: 'Музыка', photo: 'Фото и видео', book: 'Библиотека',
+    globe: 'Веб-сервис', download: 'Загрузки', cloud: 'Облако', folder: 'Файлы', doc: 'Документы',
+    home: 'Умный дом', shield: 'Защита сети', key: 'Пароли', chart: 'Мониторинг', chat: 'Общение',
+    code: 'Разработка', game: 'Игры', spark: 'ИИ', mail: 'Почта', tool: 'Утилита',
+    apps: 'Приложение Runtipi', server: 'Сервер', link: 'Веб-сервис', term: 'Терминал'
+  };
+  // Полное название приложения для подписи, если в магазине оно короче принятого («Jellyfin» → «Jellyfin Server»).
+  const APP_TITLE = { jellyfin: 'Jellyfin Server', plex: 'Plex Media Server', emby: 'Emby Server' };
+  const appTitle = (id, name) => APP_TITLE[id] || name || id;
+
   // Значок для приложения Runtipi: сначала по id (известные приложения), затем по категории магазина.
   const BY_APP = {
-    film: 'jellyfin plex emby radarr overseerr jellyseerr ombi bazarr kodi stremio',
+    mediaserver: 'jellyfin plex emby',
+    film: 'radarr overseerr jellyseerr ombi bazarr kodi stremio',
     tv: 'sonarr tvheadend threadfin xteve tdarr',
     music: 'navidrome lidarr airsonic-advanced funkwhale beets koel jellyfin-vue-music',
     photo: 'immich photoprism librephotos piwigo lychee pigallery2',
@@ -85,5 +101,5 @@
     storm: () => html`<path d="M7 15h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 15z"/><path d="M13 15l-2 3.5h3L12 22"/>`
   };
 
-  window.SlimhubIcons = { tile, tileChoices, appIcon, weather };
+  window.SlimhubIcons = { tile, tileChoices, appIcon, appSub, appTitle, weather };
 })();

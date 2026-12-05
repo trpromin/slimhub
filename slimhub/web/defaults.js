@@ -43,8 +43,8 @@ window.SLIMHUB_DEFAULTS = {
   // занимает место примера: своего, иначе первого. Удалённые примеры не возвращаются (кроме сброса к заводским).
   tiles: [
     { id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin Desktop', kind: 'app', icon: 'film', ws: 3, visible: false, target: 'flatpak run org.jellyfin.JellyfinDesktop' },
-    { id: 'ph-jellyfin', ph: 'jellyfin', name: 'Кино', sub: 'Jellyfin', kind: 'url', mode: 'app', icon: 'film', ws: 7, visible: true, target: 'http://localhost/app-store/migrated/jellyfin' },
-    { id: 'ph-immich', ph: 'immich', name: 'Фото', sub: 'Immich', kind: 'url', mode: 'app', icon: 'photo', ws: 8, visible: true, target: 'http://localhost/app-store/migrated/immich' },
+    { id: 'ph-jellyfin', ph: 'jellyfin', name: 'Медиасервер', sub: 'Jellyfin Server', kind: 'url', mode: 'app', icon: 'mediaserver', ws: 7, visible: true, target: 'http://localhost/app-store/migrated/jellyfin' },
+    { id: 'ph-immich', ph: 'immich', name: 'Фото и видео', sub: 'Immich', kind: 'url', mode: 'app', icon: 'photo', ws: 8, visible: true, target: 'http://localhost/app-store/migrated/immich' },
     { id: 'ph-navidrome', ph: 'navidrome', name: 'Музыка', sub: 'Navidrome', kind: 'url', mode: 'app', icon: 'music', ws: 9, visible: true, target: 'http://localhost/app-store/migrated/navidrome' },
     { id: 'ff', name: 'Браузер', sub: 'Firefox', kind: 'app', icon: 'globe', ws: 2, visible: true, target: 'firefox' },
     { id: 'rt', name: 'Приложения', sub: 'Runtipi', kind: 'url', mode: 'app', icon: 'apps', ws: 5, visible: true, target: 'http://localhost' },

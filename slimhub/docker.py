@@ -109,9 +109,12 @@ def parse_runtipi(items: list[dict], repos: str, host: str = "localhost") -> lis
                     break
         meta = _app_meta(repos, store, app_id)
         running = any((c.get("State") or "").lower() == "running" for c in cs)
-        if meta.get("no_gui") or (port is None and running):
-            continue   # нет веб-интерфейса
-        url = None     # остановлено: Docker не показывает порт — лаунчер оставит ярлык как есть
+        # Без веб-интерфейса — только если главная служба работает, а порта нет. Главная служба остановлена,
+        # перезапускается или падает (например, Immich без базы) — порта тоже нет, но ярлык должен остаться.
+        main_up = (main.get("State") or "").lower() == "running" if main else running
+        if meta.get("no_gui") or (port is None and main_up):
+            continue
+        url = None     # не работает: Docker не показывает порт — лаунчер оставит ярлык как есть
         if port is not None:
             scheme = "https" if meta.get("https") else "http"
             suffix = meta.get("url_suffix") or ""

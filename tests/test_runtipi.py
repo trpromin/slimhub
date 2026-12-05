@@ -78,6 +78,16 @@ class RuntipiTest(unittest.TestCase):
         (a,) = docker.parse_runtipi(items, self.repos)                   # нет config.json — имя из id, без категорий
         self.assertEqual((a["name"], a["url"], a["categories"]), ("jellyfin", "http://localhost:8091", []))
 
+    def test_main_service_crashing_keeps_app(self):
+        # Immich: база и redis работают, главная служба перезапускается без порта — приложение не «без интерфейса»
+        items = [
+            ctr("immich:migrated", "immich", state="restarting"),
+            ctr("immich:migrated", "immich-db", ports=[]),
+            ctr("immich:migrated", "immich-redis"),
+        ]
+        (a,) = docker.parse_runtipi(items, self.repos)
+        self.assertEqual((a["urn"], a["url"]), ("immich:migrated", None))
+
     def test_path_traversal_in_urn_ignored(self):
         items = [ctr("../../etc:migrated", "x", ports=[port(1234, 1)])]
         (a,) = docker.parse_runtipi(items, self.repos)

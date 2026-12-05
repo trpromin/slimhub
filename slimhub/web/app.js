@@ -161,8 +161,16 @@
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
   const MODALS = ['confirm', 'tileEdit', 'vpnHelp', 'vpnPick', 'powerOpen', 'ctOpen', 'settings'];
 
-  // Подпись ярлыка приложения по его значку: «Кино», «Загрузки», «Мониторинг»… (для «Приложения» — Runtipi).
-  const iconLabel = k => (k === 'apps' ? 'Runtipi' : ((I.tileChoices.find(c => c[0] === k) || [])[1] || 'Runtipi'));
+  // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
+  //   значок — в стиле лаунчера (по id, иначе по категории магазина);
+  //   название — что это за сервис («Медиасервер», «Фото и видео», «Загрузки»…);
+  //   подпись — само приложение («Jellyfin Server», «Immich»).
+  // Если у двух установленных приложений одинаковый вид (Jellyfin и Plex — оба «Медиасервер»), название —
+  // имя приложения, а вид уходит в подпись, чтобы ярлыки различались. sameKind — сколько приложений этого вида.
+  function autoTile(a, sameKind) {
+    const icon = I.appIcon(a.id, a.categories), kind = I.appSub[icon] || I.appSub.apps, title = I.appTitle(a.id, a.name);
+    return icon === 'apps' || sameKind > 1 ? { icon, name: title, sub: kind } : { icon, name: kind, sub: title };
+  }
 
   // Новый ярлык занимает место заготовки: своей (ph совпадает с id приложения Runtipi), иначе первой.
   // Заготовок нет — в конец списка. Видимость и место в карусели берутся у заготовки.
@@ -170,11 +178,8 @@
     let i = appId ? tiles.findIndex(x => x.ph === appId) : -1;
     if (i < 0) i = tiles.findIndex(x => x.ph);
     if (i < 0) return [...tiles, t];
-    const ph = tiles[i];
-    // своя заготовка: понятное название («Кино»), а имя приложения — в подпись
-    const own = appId && ph.ph === appId ? { name: ph.name, sub: t.name, icon: ph.icon } : {};
     const out = [...tiles];
-    out[i] = { ...t, ...own, visible: ph.visible };
+    out[i] = { ...t, visible: tiles[i].visible };
     return out;
   }
   // «Назад»: Esc, Backspace (не в поле ввода), кнопки «Назад»/«Выход» пульта (XF86Back → BrowserBack и др.).
@@ -399,17 +404,21 @@
         if (now - since < GRACE) return true;
         delete this.rtMissing[t.id]; changed = true;
         return false;
-      }).map(t => {
+      });
+      // сколько установленных приложений каждого вида (одинаковые виды различаются по имени приложения)
+      const kinds = {};
+      d.runtipi.forEach(a => { const k = I.appIcon(a.id, a.categories); kinds[k] = (kinds[k] || 0) + 1; });
+      const auto = a => autoTile(a, kinds[I.appIcon(a.id, a.categories)]);
+      tiles = tiles.map(t => {
         const a = t.rt && byId.get(t.id);
         if (!a) return t;
         let n = t;
         if (a.url && t.target !== a.url) n = { ...n, target: a.url };
-        // Ярлыки прошлой версии: общий значок «Приложения» и английское описание из Runtipi —
-        // заменяем на значок в стиле лаунчера и короткую подпись. Правленные в окне «Ярлык» (edited) не трогаем.
+        // Не правленный вручную ярлык (edited) всегда соответствует приложению: значок, название, подпись.
+        // Так обновляются и ярлыки прошлых версий (значок «Приложения», английское описание из магазина).
         if (!t.edited) {
-          const ic = I.appIcon(a.id, a.categories);
-          if (t.icon === 'apps' && ic !== 'apps') n = { ...n, icon: ic };
-          if (t.sub === a.sub) n = { ...n, sub: iconLabel(n.icon) };
+          const f = auto(a);
+          if (f.icon !== t.icon || f.name !== t.name || f.sub !== t.sub) n = { ...n, ...f };
         }
         if (n !== t) changed = true;
         return n;
@@ -417,12 +426,9 @@
       let ws = this.nextWs();
       for (const [id, a] of byId) {
         if (!a.url || tiles.some(t => t.id === id) || s.rtHidden.includes(id)) continue;
-        // значок в стиле лаунчера: по id приложения, иначе по категории магазина Runtipi;
-        // подпись — короткое название вида («Кино», «Загрузки»), а не английское описание из магазина
-        const ic = I.appIcon(a.id, a.categories);
-        const t = { id, rt: a.urn, name: a.name, sub: iconLabel(ic), kind: 'url', mode: 'app', icon: ic, ws: ws++, visible: true, target: a.url };
+        const t = { id, rt: a.urn, ...auto(a), kind: 'url', mode: 'app', ws: ws++, visible: true, target: a.url };
         tiles = placeTile(tiles, t, a.id);
-        added.push(a.name); changed = true;
+        added.push(t.name); changed = true;
       }
       // Заготовка приложения, которое уже установлено (его ярлык есть или удалён пользователем), больше не нужна.
       const installed = new Set(d.runtipi.map(a => a.id));
