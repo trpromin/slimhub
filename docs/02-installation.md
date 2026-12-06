@@ -46,7 +46,7 @@ sudo reboot
 8. HDMI-CEC: пакеты `v4l-utils`, `inputattach`, `ir-keytable`, служба `slimhub-cec@.service` и правило udev
    `/etc/udev/rules.d/70-slimhub-cec.rules`. Адаптер Pulse-Eight можно подключить в любой момент — служба запустится сама
    (см. [Интеграции](05-integrations.md#пульт-телевизора-hdmi-cec)). Отключается `--no-cec`.
-9. Wi-Fi: если есть адаптер, ставит `network-manager` и `cockpit-networkmanager`; NetworkManager управляет только Wi-Fi,
+9. Wi-Fi: USB-адаптер в режиме «диска» (Realtek `0bda:1a2b`) переключает в режим Wi-Fi (`usb-modeswitch` и правило udev). Если есть адаптер, ставит `network-manager` и `cockpit-networkmanager`; NetworkManager управляет только Wi-Fi,
    проводная сеть остаётся у netplan/systemd-networkd. Подключение к сети — в Cockpit → «Сеть» ([Интеграции](05-integrations.md#wi-fi)).
 
 ### Параметры

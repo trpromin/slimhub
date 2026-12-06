@@ -30,7 +30,7 @@ systemctl disable --now slimhub-health.timer >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/slimhub-health.timer /etc/systemd/system/slimhub-health.service /usr/local/sbin/slimhub-health
 rm -f /etc/systemd/journald.conf.d/slimhub.conf
 systemctl stop 'slimhub-cec@*.service' >/dev/null 2>&1 || true
-rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules
+rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules /etc/udev/rules.d/39-slimhub-wifi-modeswitch.rules
 udevadm control --reload 2>/dev/null || true
 rm -f /etc/systemd/system/docker.service.d/slimhub-media.conf
 # user-config Runtipi для видеокарты: только файлы с меткой slimhub-managed (свои файлы пользователя остаются)

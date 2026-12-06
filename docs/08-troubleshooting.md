@@ -17,6 +17,17 @@
 
 ## Типичные проблемы
 
+**После полного выключения пропал USB-адаптер Wi-Fi (`lsusb` показывает «Realtek … DISK» или «Driver CDROM Mode», `0bda:1a2b`).**
+Адаптер теряет питание и просыпается «флешкой» с драйверами для Windows, интерфейса Wi-Fi нет. Нужен `usb-modeswitch`:
+`sudo ./install.sh` ставит его и правило `/etc/udev/rules.d/39-slimhub-wifi-modeswitch.rules` (из `system/wifi/`), когда видит такой
+адаптер. Вручную переключить сейчас: `sudo usb_modeswitch -v 0bda -p 1a2b -K`; через 2–3 секунды `lsusb` покажет `0bda:b851`
+(802.11ax WLAN Adapter) и появится интерфейс `wlx…`. Другая модель — добавьте строку с её idVendor/idProduct в то же правило.
+
+**VPN не включается сам после обрыва сети.**
+Служба `slimhub-vpn` проверяет VPN раз в 15 с и подключает его, если он выключился сам (журнал: `journalctl -u slimhub-vpn`,
+строки «поддержание VPN»). Если VPN выключен кнопкой в лаунчере, служба его не включает. Не подключается совсем — нужен вход:
+`sudo slimhub-vpn-cli login`.
+
 **После перезагрузки чёрный экран с курсором или консоль.**
 Проверьте автовход: `systemctl cat getty@tty1` (должен быть `--autologin ИМЯ`), блок `# >>> slimhub >>>`
 в `~/.profile` (и в `~/.bash_profile`/`~/.bash_login`, если они есть: bash читает только первый из них), журнал `~/.local/state/slimhub/sway.log`. Запуск вручную на tty1: `sway`.

@@ -140,6 +140,25 @@ if [ "$APT" -eq 1 ]; then
     PKGS+=(cockpit cockpit-storaged)
     systemctl is-active --quiet NetworkManager 2>/dev/null && PKGS+=(cockpit-networkmanager)
   fi
+  # USB-адаптер Wi-Fi в режиме «флешки» (Realtek 0bda:1a2b после полного выключения питания): интерфейса Wi-Fi
+  # нет, пока адаптер не переключён. Ставим usb-modeswitch с правилом udev (оно же переключает адаптер
+  # при каждом включении) и переключаем сейчас, чтобы ниже адаптер нашёлся.
+  if [ "$WIFI" -eq 1 ]; then
+    for d in /sys/bus/usb/devices/*; do
+      [ -r "$d/idVendor" ] && [ "$(cat "$d/idVendor"):$(cat "$d/idProduct")" = "0bda:1a2b" ] && WIFI_DISK=1
+    done
+    if [ "${WIFI_DISK:-0}" -eq 1 ]; then
+      say "USB-адаптер Wi-Fi в режиме диска (0bda:1a2b): ставлю usb-modeswitch и переключаю"
+      apt-get install -y --no-install-recommends usb-modeswitch usb-modeswitch-data
+      install -Dm644 "$REPO/system/wifi/39-slimhub-wifi-modeswitch.rules" /etc/udev/rules.d/39-slimhub-wifi-modeswitch.rules
+      udevadm control --reload 2>/dev/null || true
+      usb_modeswitch -v 0bda -p 1a2b -K >/dev/null 2>&1 || warn "usb_modeswitch не сработал — переподключите адаптер"
+      for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        ls -d /sys/class/net/*/wireless >/dev/null 2>&1 && break
+        sleep 1
+      done
+    fi
+  fi
   # Wi-Fi: если есть адаптер, ставим NetworkManager, но только для Wi-Fi — проводная сеть остаётся
   # у systemd-networkd (netplan), SSH и Docker не затрагиваются. Подключение к сети — в Cockpit → «Сеть».
   WIFI_IF="$(for d in /sys/class/net/*/wireless; do [ -d "$d" ] && basename "$(dirname "$d")"; done 2>/dev/null | head -1 || true)"

@@ -213,33 +213,67 @@ class Runner:
         return HTTPStatus.OK, {"ok": True}
 
 
-def autoconnect(runner: Runner, location: str | None, attempts: int = 6, delay: float = 10.0,
-                sleep=time.sleep) -> str:
-    """Подключить VPN при старте службы, если AdGuard VPN настроен (установлен и выполнен вход).
+class Keeper:
+    """Держит VPN подключённым: запускает `connect`, когда он выключился сам (обрыв сети, перезагрузка,
+    туннель остановился), а не по просьбе пользователя.
 
-    Не настроен (нет программы или входа) — ничего не делаем. Уже подключён — не трогаем.
-    Сеть при загрузке может подняться позже службы, поэтому несколько попыток с паузой.
-    Возвращает итоговое состояние (для журнала и тестов).
+    Раз в `interval` секунд смотрит статус. Только `disconnected` — повод подключаться: при `error`
+    (например, нет сети и программа не отвечает) ждём, чтобы не перебить работающий туннель.
+    Не настроен (нет программы или входа) — ничего не делаем, но проверяем дальше: вход могут выполнить позже.
+    После неудачного подключения пауза растёт вдвое (до `max_backoff`) и сбрасывается при успехе.
+    Выключение через POST /api/vpn (`disconnect`) снимает `wanted`: пока пользователь снова не нажмёт
+    «подключить», служба VPN не включает. После перезапуска службы или загрузки системы `wanted` снова True.
     """
-    st = {"state": "error"}
-    for i in range(attempts):
-        st = runner.status()
-        if st["state"] in ("not_installed", "not_logged_in"):
-            log.info("автоподключение пропущено: AdGuard VPN не настроен (%s)", st["state"])
-            return st["state"]
-        if st["state"] == "connected":
-            log.info("автоподключение: VPN уже подключён")
-            return "connected"
-        if st["state"] == "disconnected":
-            code, res = runner.action("connect", location)
-            st = runner.status()
-            log.info("автоподключение: %s → %s", "ok" if res.get("ok") else "ошибка", st["state"])
-            if st["state"] == "connected":
-                return "connected"
-        if i < attempts - 1:
-            sleep(delay)
-    log.warning("автоподключение не удалось: %s", st["state"])
-    return st["state"]
+
+    def __init__(self, runner: "Runner", location: str | None, interval: float = 15.0,
+                 max_backoff: float = 120.0, sleep=time.sleep):
+        self.runner, self.location = runner, location
+        self.interval, self.max_backoff, self.sleep = interval, max_backoff, sleep
+        self.wanted = True
+        self.fails = 0
+        self._last = None
+
+    def _note(self, msg: str, *args, level=logging.INFO):
+        """В журнал — только когда что-то изменилось, иначе строка каждые 15 с."""
+        key = msg % args
+        if key != self._last:
+            self._last = key
+            log.log(level, "%s", key)
+
+    def step(self) -> str:
+        """Одна проверка; возвращает состояние после неё."""
+        st = self.runner.status()
+        state = st["state"]
+        if state in ("not_installed", "not_logged_in"):
+            self._note("поддержание VPN: пропуск, AdGuard VPN не настроен (%s)", state)
+            self.fails = 0
+        elif state == "connected":
+            if self._last is not None:
+                self._note("поддержание VPN: подключён")
+            self.fails = 0
+        elif state == "disconnected" and self.wanted:
+            code, res = self.runner.action("connect", self.location)
+            state = self.runner.status()["state"]
+            if state == "connected":
+                self.fails = 0
+                self._last = None
+                log.info("поддержание VPN: подключён заново")
+            else:
+                self.fails += 1
+                self._note("поддержание VPN: подключить не удалось (%s), попытка %d", "ok" if res.get("ok") else "ошибка",
+                           self.fails, level=logging.WARNING)
+        return state
+
+    def delay(self) -> float:
+        return min(self.interval * (2 ** self.fails), self.max_backoff) if self.fails else self.interval
+
+    def run(self):
+        while True:
+            try:
+                self.step()
+            except Exception:  # noqa: BLE001 — цикл не должен умирать из-за одной ошибки
+                log.exception("поддержание VPN: сбой проверки")
+            self.sleep(self.delay())
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -247,6 +281,7 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ""
     runner: Runner
     allowed_hosts: set[str]
+    keeper: "Keeper | None" = None
 
     # Журнал: только метод, путь и код ответа.
     def log_message(self, fmt, *args):
@@ -260,7 +295,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # клиент не дождался ответа (долгий status при пропавшей сети) — не ошибка службы
 
     def guard(self) -> bool:
         """Защита от запросов из браузера: подмена Host (DNS rebinding) и чужие страницы (Origin)."""
@@ -317,6 +355,9 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(location, str) or not LOCATION_RE.match(location.strip()):
                 return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.location_invalid")})
             location = location.strip()
+        # Намерение запоминаем до команды: пока она идёт, Keeper не должен «чинить» то, что просит пользователь.
+        if self.keeper is not None:
+            self.keeper.wanted = action == "connect"
         code, res = self.runner.action(action, location)
         res["action"] = action
         res["vpn"] = self.runner.status()
@@ -341,7 +382,7 @@ def main(argv=None) -> int:
     p.add_argument("--cli", default="/opt/adguardvpn_cli/adguardvpn-cli", help="путь к adguardvpn-cli (проверка установки)")
     p.add_argument("--no-sudo", action="store_true", help="вызывать обёртку напрямую (служба уже от root или проверка)")
     p.add_argument("--no-autoconnect", action="store_true",
-                   help="не подключать VPN при старте службы (по умолчанию подключается, если вход выполнен)")
+                   help="не подключать VPN сам (по умолчанию служба подключает и переподключает его, если вход выполнен)")
     p.add_argument("--location", help="место для автоподключения (город, страна или ISO-код); по умолчанию — выбор программы")
     p.add_argument("--status-timeout", type=float, default=8.0)
     p.add_argument("--action-timeout", type=float, default=10.0)
@@ -361,7 +402,8 @@ def main(argv=None) -> int:
     srv = ThreadingHTTPServer((a.listen, a.port), Handler)
     srv.daemon_threads = True
     if not a.no_autoconnect:
-        threading.Thread(target=autoconnect, args=(Handler.runner, a.location), daemon=True).start()
+        Handler.keeper = Keeper(Handler.runner, a.location)
+        threading.Thread(target=Handler.keeper.run, daemon=True).start()
     log.info("слушаю http://%s:%d/api/vpn (пользователь %s)", a.listen, a.port, os.environ.get("USER") or os.getuid())
     try:
         srv.serve_forever()

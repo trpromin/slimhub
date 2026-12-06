@@ -1538,7 +1538,7 @@ ${s.toasts.length > 0 ? html`
             <span style="font-size: 14px; color: #B4C0CC">${T('Проверить оповещения (только в демо-режиме)')}</span>
             <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['vpnlogin', T('VPN: нет входа')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
           </div>` : null}
-          <span style="font-size: 13px; color: #8B98A7">${T('Данные обновляются каждые 3 с. Проблемы с RAID и сетью видны и внизу главного экрана.')}</span>
+          <span style="font-size: 13px; color: #8B98A7">${T('Данные обновляются автоматически.')}</span>
         </section>
         <section class="grp"><span class="gh">${T('Информация о сервере')}</span>
           <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px 18px; font-size: 14px">
