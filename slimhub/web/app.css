@@ -21,13 +21,14 @@ a{color:var(--acc-text)}a:hover{color:#E6EDF3}
 .glass{background:rgba(0,0,0,.32)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .tile{animation:up .6s cubic-bezier(.2,.8,.2,1) backwards;transition:transform .25s,background .25s,border-color .25s;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .tile:hover,.tile:focus-visible,.tile.sel{transform:translateY(-6px) scale(1.04);background:rgba(0,0,0,.9)!important;border-color:var(--acc)!important;outline:none}
-/* фокус ушёл на кнопки меню: выделенный ярлык карусели без рамки и подсветки */
-[data-zf] .tile.sel:not(:hover):not(:focus-visible){transform:none;border-color:rgba(255,255,255,.08)!important;background:rgba(0,0,0,.32)!important}
-[data-zf] .ctile:not(:hover):not(:focus-visible){border-color:rgba(255,255,255,.08)!important;background:rgba(0,0,0,.32)!important}
+/* фокус на кнопках вверху/внизу: выделенный ярлык без рамки и подсветки (только пока фокус действительно там) */
+body:has([data-zone]:focus) .tile.sel:not(:hover):not(:focus-visible){transform:none;border-color:rgba(255,255,255,.08)!important;background:rgba(0,0,0,.32)!important}
+body:has([data-zone]:focus) .ctile:not(:hover):not(:focus-visible){border-color:rgba(255,255,255,.08)!important;background:rgba(0,0,0,.32)!important;translate:none}
+body:has([data-zone]:focus) .litem.sel:not(:hover):not(:focus-visible){background:transparent!important}
 .nb .tile,.nb .tile:hover,.nb .tile:focus-visible,.nb .tile.sel,.nb .ctile,.nb .ctile:hover,.nb .ctile:focus-visible,.nb .tb,.nb .tb:hover,.nb .tb:focus-visible,.nb .wxbox{border-color:transparent!important}
 .colon{animation:blink 1s steps(1) infinite}
 .litem{transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s,color .2s;cursor:pointer;border-radius:14px}
-.litem:hover,.litem:focus-visible{background:rgba(0,0,0,.45)!important;outline:none}
+.litem:hover,.litem:focus-visible,.litem.sel{background:rgba(0,0,0,.45)!important;outline:none}
 .grp{display:flex;flex-direction:column;gap:18px;padding:18px 20px 20px;border:1px solid rgba(255,255,255,.07);border-radius:16px;background:#000}
 .gh{font:700 14px Manrope,sans-serif;letter-spacing:.04em;color:var(--acc-text);padding-bottom:12px;margin-bottom:-4px;border-bottom:1px solid rgba(255,255,255,.07)}
 .tab{position:relative;min-height:50px;padding:0 14px;border:none;background:transparent;border-radius:10px 10px 0 0;color:#8B98A7;font:500 16px Inter,sans-serif;cursor:pointer;transition:color .2s,background .2s}
@@ -37,8 +38,8 @@ a{color:var(--acc-text)}a:hover{color:#E6EDF3}
 .tb:hover,.tb:focus-visible{background:rgba(0,0,0,.9);border-color:var(--acc);outline:none}
 .ctb{min-height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:transparent;color:#8B98A7;font:400 14px Inter,sans-serif;cursor:pointer;transition:color .2s,border-color .2s,background .2s}
 .ctb:hover,.ctb:focus-visible{color:#E6EDF3;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);outline:none}
-.ctile{transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s,background .25s,border-color .25s;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-.ctile:hover,.ctile:focus-visible{background:rgba(0,0,0,.9)!important;border-color:var(--acc)!important;outline:none}
+.ctile{transition:transform .45s cubic-bezier(.2,.8,.2,1),translate .25s,opacity .45s,background .25s,border-color .25s;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.ctile:hover,.ctile:focus-visible,.ctile.sel{background:rgba(0,0,0,.9)!important;border-color:var(--acc)!important;translate:0 -6px;outline:none}
 .pill{padding:10px 16px;min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#000;color:#C9D4DF;font:500 15px Inter,sans-serif;cursor:pointer}
 .pill{transition:background .2s,border-color .2s,filter .2s}.pill:hover,.pill:focus-visible{background:rgba(255,255,255,.1);border-color:var(--acc);outline:none}.pill.on:hover,.pill.on:focus-visible{background:var(--on-bg);filter:brightness(1.35)}.pill.on{background:var(--on-bg);border-color:var(--on-bd);color:var(--on-ink)}
 .sw{flex:none;width:52px;height:30px;border-radius:15px;border:none;background:#000;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);position:relative;cursor:pointer;transition:background .2s}

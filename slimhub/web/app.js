@@ -244,10 +244,7 @@
       if (el) focusEl(el);
     }
     onFocusIn(e) {
-      // фокус на кнопках вверху/внизу: выделенный ярлык карусели остаётся на месте, но без рамки выделения (CSS [data-zf])
-      if (this.stageRef && e.target.matches && e.target.matches('[data-nav]') && this.stageRef.contains(e.target)) {
-        if (e.target.matches('[data-zone]')) this.stageRef.setAttribute('data-zf', '1'); else this.stageRef.removeAttribute('data-zf');
-      }
+      // фокус на кнопках вверху/внизу гасит выделенный ярлык — это делает CSS (:has([data-zone]:focus)), по реальному фокусу
       // последний ярлык сетки в фокусе: к нему возвращает Home с кнопок вверху и внизу
       if (e.target.matches && e.target.matches('[data-nav]:not([data-zone])')) this.lastTile = e.target;
       // сетка: выделение следует за фокусом (Tab, мышь, стрелки)
@@ -358,6 +355,16 @@
       window.addEventListener('mouseup', this.onMouseBackBound);
       window.addEventListener('pointermove', this.wakeBound, { passive: true });
       window.addEventListener('pointerdown', this.wakeBound, { passive: true });
+      // Клик мышью в пустое место главного экрана снимает фокус с кнопки вверху/внизу: WebKitGTK сам его не снимает,
+      // и стрелки продолжали бы ходить по кнопкам, а выделенный ярлык оставался погашенным.
+      this.onPointerEmptyBound = e => {
+        if (e.button !== 0 || this.topModal()) return;
+        const ae = document.activeElement;
+        if (!ae || !ae.dataset || !ae.dataset.zone) return;
+        if (e.target.closest && e.target.closest('button,input,a,[tabindex]')) return;
+        ae.blur(); delete this.focusMem.main;
+      };
+      window.addEventListener('pointerdown', this.onPointerEmptyBound);
       window.addEventListener('focus', this.wakeBound);
       S.call('setIdle', { screenOff: this.state.screenOff });
       this.refreshWeather();
@@ -371,6 +378,7 @@
       document.removeEventListener('focusout', this.onFocusOutBound);
       window.removeEventListener('mousedown', this.onMouseBackBound);
       window.removeEventListener('mouseup', this.onMouseBackBound);
+      window.removeEventListener('pointerdown', this.onPointerEmptyBound);
     }
     componentDidUpdate(prev, prevState) {
       const s = this.state;
@@ -1030,7 +1038,7 @@
         if (s.loop) { off = ((off % cn) + cn) % cn; if (off > cn / 2) off -= cn; }
         const a = Math.abs(off);
         return {
-          ...c, x: off * 250, sc: a === 0 ? 1.15 : (a === 1 ? 0.9 : 0.78),
+          ...c, cur: a === 0, x: off * 250, sc: a === 0 ? 1.15 : (a === 1 ? 0.9 : 0.78),
           op: a === 0 ? 1 : (a === 1 ? 0.85 : (a === 2 ? 0.45 : 0)), z: 10 - a, pe: a <= 2 ? 'auto' : 'none',
           y: off * 76, ls: a === 0 ? 1 : (a === 1 ? 0.7 : 0.58), lop: a === 0 ? 1 : (a === 1 ? 0.6 : (a === 2 ? 0.28 : 0)), subOp: a === 0 ? 1 : 0,
           bd: (c.ph ? 'dashed ' : 'solid ') + (a === 0 ? 'var(--acc)' : (c.ph ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.08)')), bg: a === 0 ? 'rgba(0,0,0,.9)' : 'rgba(0,0,0,.32)',
@@ -1171,7 +1179,7 @@ ${s.layout === 'grid' ? html`
 ${s.layout === 'carousel' ? html`
   <div onWheel=${onWheel} style="position: absolute; top: 292px; left: 0; right: 0; height: 300px; animation: fade .6s both">
     ${carousel.map((c, i) => html`
-      <button key=${'c' + i} class="ctile" data-tile-index=${i} tabindex=${i === ci ? 0 : -1} onClick=${c.click} aria-label=${c.name} style=${`position: absolute; top: 40px; left: 50%; margin-left: -110px; width: 220px; height: 190px; box-sizing: border-box; border-radius: 24px; border: 1px ${c.bd}; background: ${c.bg}; color: #E6EDF3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font-family: Inter, sans-serif; transform: translateX(${c.x}px) scale(${c.sc}); opacity: ${c.op}; z-index: ${c.z}; pointer-events: ${c.pe}`}>
+      <button key=${'c' + i} class=${c.cur ? "ctile sel" : "ctile"} data-tile-index=${i} tabindex=${i === ci ? 0 : -1} onClick=${c.click} aria-label=${c.name} style=${`position: absolute; top: 40px; left: 50%; margin-left: -110px; width: 220px; height: 190px; box-sizing: border-box; border-radius: 24px; border: 1px ${c.bd}; background: ${c.bg}; color: #E6EDF3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font-family: Inter, sans-serif; transform: translateX(${c.x}px) scale(${c.sc}); opacity: ${c.op}; z-index: ${c.z}; pointer-events: ${c.pe}`}>
         <span style="width: 64px; height: 64px; border-radius: 18px; background: var(--acc-soft); color: var(--acc-text); display: flex; align-items: center; justify-content: center">${pic(c, 34)}</span>
         <span style="display: flex; flex-direction: column; align-items: center; gap: 3px">
           <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 21px">${c.name}</span>
@@ -1187,7 +1195,7 @@ ${s.layout === 'list' ? html`
   <div onWheel=${onWheel} style="position: absolute; top: 190px; left: 56px; width: 720px; height: 440px; animation: fade .6s both">
     <span aria-hidden="true" style="position: absolute; left: 0; top: 196px; width: 4px; height: 48px; border-radius: 2px; background: var(--acc)"></span>
     ${carousel.map((c, i) => html`
-      <button key=${'l' + i} class="litem" data-tile-index=${i} tabindex=${i === ci ? 0 : -1} onClick=${c.click} style=${`position: absolute; left: 24px; top: 190px; height: 60px; display: flex; align-items: center; gap: 18px; padding: 0 12px; border: none; background: transparent; color: #E6EDF3; text-align: left; font-family: Inter, sans-serif; transform-origin: left center; transform: translateY(${c.y}px) scale(${c.ls}); opacity: ${c.lop}; pointer-events: ${c.pe}`}>
+      <button key=${'l' + i} class=${c.cur ? "litem sel" : "litem"} data-tile-index=${i} tabindex=${i === ci ? 0 : -1} onClick=${c.click} style=${`position: absolute; left: 24px; top: 190px; height: 60px; display: flex; align-items: center; gap: 18px; padding: 0 12px; border: none; background: transparent; color: #E6EDF3; text-align: left; font-family: Inter, sans-serif; transform-origin: left center; transform: translateY(${c.y}px) scale(${c.ls}); opacity: ${c.lop}; pointer-events: ${c.pe}`}>
         <span style="width: 48px; height: 48px; flex: none; border-radius: 14px; background: var(--acc-soft); color: var(--acc-text); display: flex; align-items: center; justify-content: center">${pic(c, 26)}</span>
         <span style="display: flex; align-items: baseline; gap: 16px; white-space: nowrap">
           <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 38px; letter-spacing: -.5px">${c.name}</span>
