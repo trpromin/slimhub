@@ -78,6 +78,15 @@ class RuntipiTest(unittest.TestCase):
         (a,) = docker.parse_runtipi(items, self.repos)                   # нет config.json — имя из id, без категорий
         self.assertEqual((a["name"], a["url"], a["categories"]), ("jellyfin", "http://localhost:8091", []))
 
+    def test_dns_ports_are_not_the_web_port(self):
+        # AdGuard Home: Docker перечисляет порты в любом порядке, ярлык должен вести на веб-порт, а не на DNS (53/853)
+        web, dns, dot = port(8104, 80), port(53, 53), port(853, 853)
+        for ports in ([dns, dot, web], [web, dns, dot], [dot, web, dns], [dns, dot, port(8104, 80, "::")]):
+            (a,) = docker.parse_runtipi([ctr("adguard:migrated", "adguard", ports=ports)], self.repos)
+            self.assertEqual(a["url"], "http://localhost:8104")
+        # только DNS (веб-интерфейса нет) — порта нет, ярлык не создаётся
+        self.assertEqual(docker.parse_runtipi([ctr("pihole:migrated", "pihole", ports=[dns, dot])], self.repos), [])
+
     def test_main_service_crashing_keeps_app(self):
         # Immich: база и redis работают, главная служба перезапускается без порта — приложение не «без интерфейса»
         items = [

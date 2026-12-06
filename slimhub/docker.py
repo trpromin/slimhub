@@ -82,16 +82,28 @@ def _app_meta(repos: str, store: str, app_id: str) -> dict:
     return meta
 
 
+# Внутренние порты служб, которые не открываются в браузере: DNS (AdGuard Home, Pi-hole), почта, базы данных.
+# Такой порт нельзя выбирать адресом ярлыка, даже если Docker перечислил его первым (порядок в списке не определён).
+NON_WEB_PORTS = {22, 25, 53, 67, 68, 110, 123, 143, 389, 465, 587, 636, 853, 993, 995,
+                 1883, 3306, 5353, 5432, 6379, 8883, 27017}
+WEB_PORT_RANK = {80: 0, 8080: 1, 443: 2, 3000: 3}
+
+
 def _published_port(c: dict) -> int | None:
-    """Опубликованный на хосте TCP-порт контейнера (первый, предпочтительно на всех адресах)."""
+    """Опубликованный на хосте TCP-порт веб-интерфейса контейнера.
+
+    Порты служб без веб-интерфейса (DNS, почта, базы данных) пропускаются. Из остальных выбирается порт на всех
+    адресах, затем по внутреннему порту (80, 8080, 443, 3000), затем меньший. Только DNS-порты — порта нет (None).
+    """
     best = None
     for p in c.get("Ports") or []:
-        if p.get("Type") != "tcp" or not p.get("PublicPort"):
+        if p.get("Type") != "tcp" or not p.get("PublicPort") or p.get("PrivatePort") in NON_WEB_PORTS:
             continue
-        if p.get("IP") in ("0.0.0.0", "::", "", None):
-            return int(p["PublicPort"])
-        best = best or int(p["PublicPort"])
-    return best
+        key = (p.get("IP") not in ("0.0.0.0", "::", "", None),
+               WEB_PORT_RANK.get(p.get("PrivatePort"), 9), int(p["PublicPort"]))
+        if best is None or key < best[0]:
+            best = (key, int(p["PublicPort"]))
+    return best[1] if best else None
 
 
 def parse_runtipi(items: list[dict], repos: str, host: str = "localhost") -> list[dict]:
