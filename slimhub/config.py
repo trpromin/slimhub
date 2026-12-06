@@ -81,6 +81,12 @@ DEFAULT_CONFIG: dict = {
         "login_command": "sudo slimhub-vpn-cli login",
         "status_command": "sudo slimhub-vpn-cli status",
     },
+    "raid": {
+        # Помощник мастера RAID (install.sh, system/raid): создание массива и замена диска.
+        "helper": "/usr/local/sbin/slimhub-raid",
+        # Куда подключается новый массив: общая папка медиатеки Runtipi.
+        "mount": "/opt/runtipi/media",
+    },
     "docker": {
         "socket": "/var/run/docker.sock",
     },
@@ -117,6 +123,7 @@ DEFAULT_CONFIG: dict = {
         "stats": 3,
         "containers": 5,
         "vpn": 10,
+        "raid": 20,
         "internet": 20,
     },
 }

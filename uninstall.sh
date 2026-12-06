@@ -32,6 +32,9 @@ rm -f /etc/systemd/journald.conf.d/slimhub.conf
 systemctl stop 'slimhub-cec@*.service' >/dev/null 2>&1 || true
 rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules /etc/udev/rules.d/39-slimhub-wifi-modeswitch.rules
 udevadm control --reload 2>/dev/null || true
+# Мастер RAID: удаляются только помощник и правило sudo. Созданные массивы, fstab и mdadm.conf не трогаются.
+rm -f /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid
+rm -rf /usr/local/lib/slimhub-raid
 if [ -f /etc/systemd/resolved.conf.d/slimhub-no-stub.conf ]; then
   rm -f /etc/systemd/resolved.conf.d/slimhub-no-stub.conf
   ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf

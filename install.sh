@@ -32,6 +32,7 @@ RUNTIPI=1
 CEC=1
 WIFI=1
 FREE_DNS_PORT=0
+RAID=1
 
 usage() {
   cat <<EOF
@@ -52,6 +53,7 @@ usage() {
   --no-runtipi        не устанавливать Runtipi (магазин приложений: Jellyfin, Immich и др., порты 80/443)
   --no-cec            не настраивать HDMI-CEC (пульт телевизора через USB-адаптер Pulse-Eight)
   --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi в Cockpit)
+  --no-raid           не ставить мастер RAID (создание массива и замена диска в настройках лаунчера, помощник slimhub-raid)
   --free-dns-port     освободить порт 53 (отключить заглушку systemd-resolved): нужно для AdGuard Home и Pi-hole из Runtipi
   --software-render   программная отрисовка лаунчера, GTK и WebKit без GPU (для виртуальных машин)
   --software-cursor   программный курсор мыши, если курсор не виден (в виртуальных машинах включается сам)
@@ -85,6 +87,7 @@ while [ $# -gt 0 ]; do
     --no-cec) CEC=0 ;;
     --no-wifi) WIFI=0 ;;
     --free-dns-port) FREE_DNS_PORT=1 ;;
+    --no-raid) RAID=0 ;;
     --media-dir) echo "!! --media-dir больше не нужен: Jellyfin видит /mnt, /srv и /media целиком" >&2; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage; exit 2 ;;
@@ -174,6 +177,8 @@ if [ "$APT" -eq 1 ]; then
   elif [ "$WIFI" -eq 1 ]; then
     say "Адаптер Wi-Fi не найден — NetworkManager не ставлю (появится адаптер — запустите install.sh снова)"
   fi
+  # Мастер RAID: mdadm (массивы), smartmontools (проверка нового диска перед заменой), rsync (перенос медиатеки на массив)
+  [ "$RAID" -eq 1 ] && PKGS+=(mdadm smartmontools rsync)
   # intel_gpu_top: проверка, что Jellyfin/Plex/Immich перекодируют видео на видеокарте
   [ "$RUNTIPI" -eq 1 ] && PKGS+=(intel-gpu-tools)
   [ "$JELLYFIN" -eq 1 ] && PKGS+=(flatpak)
@@ -436,6 +441,28 @@ if [ -d /etc/apparmor.d ] && command -v apparmor_parser >/dev/null 2>&1; then
     install -Dm644 "$REPO/system/apparmor-bwrap" /etc/apparmor.d/slimhub-bwrap
     apparmor_parser -r /etc/apparmor.d/slimhub-bwrap || warn "не удалось загрузить профиль AppArmor bwrap"
   fi
+fi
+
+# ---------- мастер RAID ----------
+# Лаунчер читает состояние дисков сам, а создание массива и замену диска выполняет только помощник slimhub-raid
+# от root через sudo (правило ниже — на два действия). Помощник копируется в каталог root: пользователь его не изменит.
+if [ "$RAID" -eq 1 ]; then
+  say "Мастер RAID: помощник slimhub-raid и правило sudo для $USER_NAME"
+  [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
+  install -D -m 0644 -o root -g root "$REPO/slimhub/raidctl.py" /usr/local/lib/slimhub-raid/raidctl.py
+  install -D -m 0755 -o root -g root "$REPO/system/raid/slimhub-raid" /usr/local/sbin/slimhub-raid
+  RAID_SUDO="$(mktemp)"
+  sed "s/@USER@/$USER_NAME/" "$REPO/system/raid/sudoers" > "$RAID_SUDO"
+  if visudo -cf "$RAID_SUDO" >/dev/null 2>&1; then
+    install -m 0440 -o root -g root "$RAID_SUDO" /etc/sudoers.d/slimhub-raid
+  else
+    warn "visudo отклонил правило sudo для мастера RAID — мастер сможет только показывать диски"
+  fi
+  rm -f "$RAID_SUDO"
+  command -v mdadm >/dev/null 2>&1 || warn "mdadm не установлен — мастер RAID не сможет создавать массивы (sudo apt install mdadm)"
+else
+  rm -f /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid
+  rm -rf /usr/local/lib/slimhub-raid
 fi
 
 # ---------- sway для пользователя ----------

@@ -32,6 +32,34 @@
     const demoLocs = [['DE', 'Germany', 'Frankfurt', 24], ['NL', 'Netherlands', 'Amsterdam', 31], ['CH', 'Switzerland', 'Zurich', 38],
       ['FR', 'France', 'Paris', 42], ['PL', 'Poland', 'Warsaw', 47], ['SE', 'Sweden', 'Stockholm', 55], ['GB', 'United Kingdom', 'London', 58],
       ['US', 'United States', 'New York', 104]].map(r => ({ iso: r[0], country: r[1], city: r[2], ping: r[3], connect: r[2] }));
+    // Мастер RAID в демо: условные диски, массив создаётся «по шагам»; при неисправности «RAID деградирован» есть массив с одним диском.
+    const GB9 = 1e9, raid = { arrays: [], job: null, added: false };
+    const dDisk = (name, model, size, extra) => Object.assign({ name, path: '/dev/' + name, size, model, serial: 'DEMO-' + name.toUpperCase(), tran: 'sata', rotational: true,
+      partitions: [], eligible: true, reason: null, reason_text: '', has_data: [] }, extra || {});
+    const raidDisks = () => [
+      dDisk('sda', 'Samsung SSD 870', 256 * GB9, { eligible: false, reason: 'mounted', reason_text: T('используется системой (есть подключённые разделы)') }),
+      dDisk('sdb', 'TOSHIBA MQ01ABD100', 1000 * GB9), dDisk('sdc', 'TOSHIBA MQ01ABD100', 1000 * GB9),
+      dDisk('sdd', 'WDC WD20EZRZ', 2000 * GB9, { has_data: ['ntfs'] })
+    ].map(d => (raid.arrays.some(a => a.members.includes(d.name))
+      ? Object.assign(d, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }) : d));
+    const raidInfo = () => {
+      const disks = raidDisks(), degraded = st.fault === 'raid' && !raid.added;
+      const arrays = raid.arrays.map(a => Object.assign({}, a, { degraded: false }));
+      if (st.fault === 'raid' && !raid.arrays.length) arrays.push({ name: 'md0', level: 'raid1', size: 1000 * GB9, raid_disks: 2, active: raid.added ? 2 : 1, degraded: !raid.added,
+        recovering: raid.added, progress: raid.added ? 37 : null, mount: '/opt/runtipi/media', members: ['sda'] });
+      const free = disks.filter(d => d.eligible).map(d => d.name);
+      return { ok: true, mdadm: true, installed: true, mount: '/opt/runtipi/media', disks, arrays, free,
+        replace: degraded ? [{ array: 'md0', disk: 'sdb' }] : [], job: raid.job };
+    };
+    const raidHint = () => { const i = raidInfo(); return { arrays: i.arrays.length, degraded: i.arrays.some(a => a.degraded), replace: i.replace.length, free: i.free.length,
+      rebuilding: (i.arrays.find(a => a.recovering) || {}).progress ?? null, busy: !!(raid.job && raid.job.state === 'running'), installed: true }; };
+    const raidRun = (kind, ids, result) => {
+      raid.job = { kind, state: 'running', steps: ids.map(id => ({ id, status: 'wait' })), result: null, error: null };
+      ids.forEach((id, i) => setTimeout(() => {
+        raid.job.steps.forEach((s, j) => { s.status = j < i ? 'ok' : j === i ? 'run' : 'wait'; });
+        if (i === ids.length - 1) setTimeout(() => { raid.job.steps.forEach(s => { s.status = 'ok'; }); raid.job.state = 'done'; raid.job.result = result(); }, 1200);
+      }, 600 + i * 1200));
+    };
     const storeKey = 'slimhub.settings';
     function stats() {
       st.cpu = Math.max(4, Math.min(92, Math.round(st.cpu + (Math.random() - 0.5) * 14)));
@@ -44,6 +72,7 @@
         storage: { kind: 'zfs', name: 'tank', used: 884 * 2 ** 30, total: 931 * 2 ** 30, ok: f !== 'raid', devices: f === 'raid' ? 1 : 2, devicesTotal: 2 },
         lan: { up: lan, wireless: false, speed: 1000 },
         inet,
+        raid: raidHint(),
         vpn: f === 'vpnlogin'
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }
           : { state: st.vpn ? 'connected' : 'disconnected', installed: true, logged_in: true, connected: st.vpn, location: st.vpn ? st.loc : null, error: null }
@@ -88,6 +117,32 @@
       vpnLocations: () => new Promise(res => setTimeout(() => res(st.fault === 'vpnlogin'
         ? { ok: false, error: T('вход в AdGuard VPN не выполнен'), locations: [] }
         : { ok: true, locations: demoLocs, premium_hidden: 41 }), 600)),
+      raidInfo: () => raidInfo(),
+      raidPlan: a => {
+        const ds = raidDisks().filter(d => (a.disks || []).includes(d.name)), n = ds.length, m = Math.min(...ds.map(d => d.size));
+        const min = { '1': 2, '5': 3, '6': 4, '10': 4 };
+        const levels = ['1', '5', '6', '10'].map(l => {
+          const ok = n >= min[l] && (l !== '1' || n <= 4);
+          return { level: l, ok, reason: ok ? null : (n < min[l] ? 'too_few_disks' : 'too_many_disks'), min: min[l],
+            capacity: ok ? { '1': m, '5': m * (n - 1), '6': m * (n - 2), '10': m * n / 2 }[l] : 0, tolerance: ok ? { '1': n - 1, '5': 1, '6': 2, '10': 1 }[l] : 0 };
+        });
+        const sizes = ds.map(d => d.size);
+        return { ok: true, levels, uneven: n > 0 && (Math.max(...sizes) - m) / Math.max(...sizes) > 0.05, has_data: ds.filter(d => d.has_data.length).map(d => d.name), wasted: sizes.reduce((x, y) => x + y, 0) - m * n };
+      },
+      raidCreate: a => {
+        raidRun('create', ['wipe', 'array', 'format', 'copy', 'config', 'initramfs', 'mount', 'docker'], () => {
+          const cap = a.level === '1' ? 1000 * GB9 : 2000 * GB9;
+          raid.arrays = [{ name: 'md0', level: 'raid' + a.level, size: cap, raid_disks: a.disks.length, active: a.disks.length, degraded: false, recovering: true, progress: 2, mount: '/opt/runtipi/media', members: a.disks }];
+          return { array: 'md0', level: a.level, mount: '/opt/runtipi/media', capacity: cap, disks: a.disks };
+        });
+        return { ok: true };
+      },
+      raidAdd: a => {
+        if (a.disk === 'sdd' && !a.ignoreSmart) return { ok: false, code: 'smart_bad', error: T('диск sdd с признаками износа (SMART: нестабильные сектора)') };
+        raidRun('add', ['check', 'clean', 'add'], () => { raid.added = true; return { array: a.array, disk: a.disk }; });
+        return { ok: true };
+      },
+      raidJob: () => ({ ok: true, job: raid.job }),
       weather: a => { setTimeout(() => emit('weather', weather(a)), 200); return { ok: true }; },
       setIdle: () => ({ ok: true })
     };

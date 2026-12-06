@@ -1,0 +1,6 @@
+# Slimhub: пользователь лаунчера может запускать от root только помощника мастера RAID и только эти два действия.
+# Помощник сам проверяет каждый диск заново (не системный, не смонтирован, не в другом массиве) и отказывает при сомнениях.
+# Состояние дисков лаунчер читает без sudo. Устанавливается в /etc/sudoers.d/slimhub-raid (0440) после проверки visudo -c.
+Cmnd_Alias SLIMHUB_RAID = /usr/local/sbin/slimhub-raid create *, \
+                          /usr/local/sbin/slimhub-raid add *
+@USER@ ALL=(root) NOPASSWD: SLIMHUB_RAID

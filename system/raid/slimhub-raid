@@ -1,0 +1,4 @@
+#!/bin/sh
+# slimhub-raid — запускает помощника мастера RAID (raidctl.py) от root. Устанавливается в /usr/local/sbin (root:root 0755).
+# -I: изолированный режим Python — без PYTHONPATH, пользовательских каталогов и текущей папки в путях импорта.
+exec /usr/bin/python3 -I /usr/local/lib/slimhub-raid/raidctl.py "$@"

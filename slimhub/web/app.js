@@ -160,7 +160,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -215,7 +215,7 @@
         powerOpen: false, langOpen: false,
         // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
         addOpen: false, aKind: 'app', aSel: null, aName: '', aSub: '', aIcon: 'apps', aUrl: '', aMode: 'app', aErr: '', aDrop: false,
-        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, ctOpen: false, setClosing: false, ctClosing: false,
+        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, ctOpen: false, setClosing: false, ctClosing: false,
         stats: null, containers: null, weather: null, apps: null, fault: 'none',
         tileEdit: null, eName: '', eSub: '', eIcon: 'apps', eMode: 'app', eTarget: '', eErr: ''   // окно «Ярлык»
       };
@@ -307,6 +307,7 @@
       if (s.addOpen) { this.setState({ addOpen: false }); return true; }    // без добавления
       if (s.vpnHelp) { this.setState({ vpnHelp: false }); return true; }
       if (s.vpnPick) { this.setState({ vpnPick: false }); return true; }
+      if (s.raidOpen) { this.raidBack(); return true; }
       if (s.langOpen) { this.setState({ langOpen: false }); return true; }
       if (s.powerOpen) { this.setState({ powerOpen: false }); return true; }
       if (s.ctOpen) { this.toggleCt(); return true; }
@@ -328,7 +329,13 @@
         if (s.dimAfter > 0 && this.idle >= s.dimAfter && !s.dimmed && !s.confirm) next.dimmed = true;
         this.setState(next);
       }, 1000);
-      S.on('stats', d => this.setState({ stats: d }));
+      S.on('stats', d => {
+        // Появился новый диск для замены в деградировавшем RAID — сказать один раз, пока такой диск не пропадёт
+        const rp = d && d.raid && d.raid.replace > 0;
+        if (rp && !this.raidNotified) this.notify(T('Найден новый диск: его можно добавить в RAID (Настройки → Система → Диски и RAID)'));
+        this.raidNotified = !!rp;
+        this.setState({ stats: d });
+      });
       S.on('containers', d => { this.setState({ containers: d }); this.syncRuntipi(d); });
       S.on('weather', d => this.setState({ weather: d }));
       S.on('wake', () => this.wake());
@@ -357,7 +364,7 @@
       this.weatherTimer = setInterval(() => this.refreshWeather(), 30 * 60 * 1000);
     }
     componentWillUnmount() {
-      clearInterval(this.timer); clearInterval(this.weatherTimer);
+      clearInterval(this.timer); clearInterval(this.weatherTimer); clearInterval(this.raidTimer);
       clearTimeout(this.pv); clearTimeout(this.saveT); clearTimeout(this.wT);
       document.removeEventListener('keydown', this.onKeyBound);
       document.removeEventListener('focusin', this.onFocusInBound);
@@ -683,6 +690,66 @@
       }
     }
 
+    // ---------- мастер RAID: создание массива на новых дисках и замена вышедшего из строя ----------
+    // Состояние дисков приходит от raidInfo (лаунчер читает его без прав root), изменения делает помощник slimhub-raid.
+    openRaid() {
+      this.setState({ raidOpen: true, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null });
+      this.raidRefresh();
+      clearInterval(this.raidTimer);
+      this.raidTimer = setInterval(() => this.raidRefresh(), 3000);
+    }
+    closeRaid() {
+      const s = this.state;
+      if (s.raidStep === 'run' && s.raidJob && s.raidJob.state === 'running') return this.notify(T('Дождитесь окончания операции'));
+      clearInterval(this.raidTimer); this.raidTimer = null;
+      this.setState({ raidOpen: false });
+    }
+    // «Назад» в окне RAID: на шаг выше, с главного экрана — закрыть
+    raidBack() {
+      const s = this.state, up = { pick: 'home', level: 'pick', confirm: 'level', addConfirm: 'home' }[s.raidStep];
+      if (up) this.setState({ raidStep: up, raidErr: '', raidForce: false }); else this.closeRaid();
+    }
+    raidRefresh() {
+      S.call('raidInfo', {}).then(r => {
+        if (!this.state.raidOpen || !r || r.ok === false) return;
+        const upd = { raidInfo: r };
+        if (r.job) {
+          upd.raidJob = r.job;
+          if (r.job.state === 'running' && this.state.raidStep !== 'run') upd.raidStep = 'run';   // операция уже идёт (окно открыто заново)
+        }
+        const free = new Set(r.free || []);
+        upd.raidSel = this.state.raidSel.filter(n => free.has(n));   // вынутый диск снимается с выбора
+        this.setState(upd);
+      });
+    }
+    raidTogglePick(name) {
+      const sel = this.state.raidSel;
+      this.setState({ raidSel: sel.includes(name) ? sel.filter(n => n !== name) : [...sel, name], raidErr: '' });
+    }
+    raidToLevels() {
+      const disks = this.state.raidSel;
+      S.call('raidPlan', { disks }).then(r => {
+        if (!r || !r.ok) return this.setState({ raidErr: (r && r.error) || T('ошибка') });
+        const first = (r.levels || []).find(l => l.ok);
+        this.setState({ raidPlan: r, raidStep: 'level', raidLevel: first ? first.level : null, raidErr: '' });
+      });
+    }
+    raidStartCreate() {
+      const s = this.state;
+      S.call('raidCreate', { level: s.raidLevel, disks: s.raidSel }).then(r => {
+        if (r && r.ok) this.setState({ raidStep: 'run', raidJob: null, raidErr: '' }, () => this.raidRefresh());
+        else this.setState({ raidErr: (r && r.error) || T('ошибка') });
+      });
+    }
+    raidAskAdd(array, disk) { this.setState({ raidStep: 'addConfirm', raidTarget: { array, disk }, raidErr: '', raidForce: false }); }
+    raidStartAdd(force) {
+      const t = this.state.raidTarget;
+      S.call('raidAdd', { array: t.array, disk: t.disk, ignoreSmart: !!force }).then(r => {
+        if (r && r.ok) this.setState({ raidStep: 'run', raidJob: null, raidErr: '' }, () => this.raidRefresh());
+        else this.setState({ raidErr: (r && r.error) || T('ошибка'), raidForce: !!(r && r.code === 'smart_bad') });
+      });
+    }
+
     openVpnTerm() {
       this.setState({ vpnHelp: false });
       const ck = this.state.tiles.find(t => t.id === 'ck');
@@ -823,7 +890,7 @@
         return {
           meters: ['Процессор', 'Память', 'Системный диск', 'RAID-хранилище'].map(l => meter(l, '…', 0)),
           statuses: [{ label: 'RAID', text: '…', color: GREY }, { label: T('Локальная сеть'), text: '…', color: GREY }, { label: T('Интернет'), text: '…', color: GREY }],
-          raidText: '…', raidColor: GREY, netText: '…', netColor: GREY, vpnText: '…', vpnColor: GREY, vpnSub: '…', vpnShort: '…', vpnBtn: '…', vpnOn: false
+          raidText: '…', raidColor: GREY, netText: '…', netColor: GREY, vpnText: '…', vpnColor: GREY, vpnSub: '…', vpnShort: '…', vpnBtn: '…', vpnOn: false, raidSub: '…', raidAttn: false
         };
       }
       const cpuVal = st.cpu + ' %' + (st.cpuTemp != null ? ' · ' + st.cpuTemp + ' °C' : '');
@@ -855,6 +922,14 @@
       const same = sel && curLoc && [sel.city, sel.iso, sel.connect].some(x => x && String(x).toLowerCase() === curLoc);
       const vpnCountry = same ? countryRu(sel.iso, sel.country) : (vpn.location ? titleCase(vpn.location) : '');
       const vpnWhere = same ? countryRu(sel.iso, sel.country) + (sel.city ? ', ' + sel.city : '') : vpnCountry;
+      // Подсказка у кнопки «Диски и RAID»: что сейчас стоит сделать
+      const rh = st.raid || {};
+      const raidSub = rh.rebuilding != null ? T('Перестройка массива: {p} %', { p: Math.round(rh.rebuilding) })
+        : rh.degraded && rh.replace > 0 ? T('Найден новый диск для замены')
+        : rh.degraded ? T('Массив деградирован: вставьте новый диск')
+        : (!rh.arrays && rh.free >= 2) ? T('Найдены свободные диски: {n}', { n: rh.free })
+        : T('Создание массива и замена дисков');
+      const raidAttn = !!(rh.degraded && rh.replace > 0) || (!rh.arrays && rh.free >= 2);
       const kind = st.lan && st.lan.wireless ? 'Wi-Fi' : 'LAN';
       const statuses = [
         { label: 'RAID', text: raidStatus, color: raidColor },
@@ -862,7 +937,7 @@
         { label: T('Интернет'), text: inet ? T('доступен') + (vpn.connected ? ' · ' + T('через VPN') + (vpnCountry ? ' (' + vpnCountry + ')' : '') : '') : T('нет доступа'), color: inet ? GREEN : ORANGE }
       ];
       return {
-        meters, statuses, raidText, raidColor,
+        meters, statuses, raidText, raidColor, raidSub, raidAttn,
         netText: !lan ? T('нет сети') : (!inet ? T('нет интернета') : T('в сети')), netColor: !lan ? RED : (!inet ? ORANGE : GREEN),
         vpnText: vs === 'connected' && vpnWhere ? T('подключён') + ' · ' + vpnWhere : (VPN_TXT[vs] ? T(VPN_TXT[vs]) : '…'), vpnColor: VPN_COL[vs] || GREY,
         vpnShort: vs === 'connected' ? (vpnCountry || T('подключён')) : (VPN_TXT[vs] ? T(VPN_TXT[vs]) : '…'),
@@ -1099,7 +1174,7 @@ ${s.layout === 'list' ? html`
   <div style="display: flex; gap: 18px; align-items: center; margin-left: auto">
     <span>${T('Сеть')} <span style=${'color: ' + sys.netColor}>● ${sys.netText}</span></span>
     <span>VPN <span style=${'color: ' + sys.vpnColor}>● ${sys.vpnShort}</span></span>
-    <span>RAID <span style=${'color: ' + sys.raidColor}>● ${sys.raidText}</span></span>
+    <span style=${sys.raidAttn || sys.raidColor === RED ? 'cursor: pointer' : ''} onClick=${() => { if (sys.raidAttn || sys.raidColor === RED) this.openRaid(); }}>RAID <span style=${'color: ' + sys.raidColor}>● ${sys.raidText}</span></span>
     <button class="ctb" data-nav data-zone="bottom" onClick=${() => this.toggleCt()}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
       ${T('Контейнеры')} · ${ctSummary}
@@ -1167,6 +1242,7 @@ ${s.langOpen ? html`
 ${s.vpnHelp ? this.renderVpnHelp() : null}
 
 ${s.vpnPick ? this.renderVpnPick() : null}
+${s.raidOpen ? this.renderRaid() : null}
 
 ${s.addOpen ? this.renderAdd() : null}
 
@@ -1394,6 +1470,150 @@ ${s.toasts.length > 0 ? html`
   </div>`;
     }
 
+    renderRaid() {
+      const s = this.state, info = s.raidInfo, job = s.raidJob, step = s.raidStep;
+      const close = () => this.closeRaid(), back = () => this.raidBack();
+      const running = step === 'run' && job && job.state === 'running';
+      const LVL = { '1': T('RAID 1 · зеркало'), '5': 'RAID 5', '6': 'RAID 6', '10': 'RAID 10' };
+      const hdd = b => {   // размер диска в десятичных единицах, как на наклейке
+        const tb = b / 1e12;
+        if (tb >= 0.95) { const v = Math.round(tb * 10) / 10; return num(v, v % 1 ? 1 : 0) + ' ' + T('ТБ'); }
+        return num(Math.round(b / 1e9), 0) + ' ' + T('ГБ');
+      };
+      const lvlName = l => (LVL[String(l).replace('raid', '')] || String(l).toUpperCase());
+      const sub = (t, c) => html`<span style=${'font-size: 13px; color: ' + (c || '#8B98A7')}>${t}</span>`;
+      const disks = (info && info.disks) || [], byName = n => disks.find(d => d.name === n) || { name: n, size: 0, model: '' };
+      const dlabel = d => (d.model || T('Диск')) + ' · ' + hdd(d.size) + ' · ' + d.name;
+      const dsub = d => [d.serial ? T('сер. № {x}', { x: d.serial }) : '', d.has_data && d.has_data.length ? T('⚠ на диске есть данные: {x}', { x: d.has_data.join(', ') }) : ''].filter(Boolean).join(' · ');
+      const stepNames = { wipe: T('Очистка дисков'), array: T('Создание массива'), format: T('Форматирование ext4'), copy: T('Перенос файлов медиатеки'),
+        config: T('Запись настроек (fstab, mdadm)'), initramfs: T('Обновление загрузчика'), mount: T('Подключение массива'), docker: T('Перезапуск приложений'),
+        check: T('Проверка диска'), clean: T('Подготовка диска'), add: T('Добавление в массив') };
+      const mark = st => st === 'ok' ? html`<span style="color: #4ADE80; width: 20px">✓</span>` : st === 'run' ? html`<span style="color: #F4A261; width: 20px">●</span>`
+        : st === 'error' ? html`<span style="color: #F87171; width: 20px">✕</span>` : html`<span style="color: #8B98A7; width: 20px">○</span>`;
+      const bar = p => html`<div style="height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden"><div style=${'height: 100%; width: ' + Math.max(2, Math.min(100, p)) + '%; border-radius: 4px; background: #4ADE80'}></div></div>`;
+      const err = s.raidErr ? html`<span style="font-size: 14px; color: #FCA5A5; padding: 4px 2px">${s.raidErr}</span>` : null;
+      const btn = (label, cls, fn, dis) => html`<button class=${cls} disabled=${!!dis} onClick=${fn} style="flex: none">${label}</button>`;
+      const diskBtn = (d, picked, fn) => html`
+        <button class=${picked ? 'btn pri' : 'btn'} onClick=${fn} style="display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; flex: none; padding: 10px 18px; height: auto">
+          <span>${picked ? '✓ ' : ''}${dlabel(d)}</span>${dsub(d) ? sub(dsub(d), d.has_data && d.has_data.length ? '#F4A261' : null) : null}
+        </button>`;
+
+      let title = T('Диски и RAID'), body;
+      if (!info && step === 'home') body = html`${sub(T('Читаю состояние дисков…'))}`;
+      else if (step === 'home') {
+        const arrays = info.arrays || [], free = disks.filter(d => d.eligible), rest = disks.filter(d => !d.eligible);
+        const repl = info.replace || [];
+        body = html`
+          ${!info.installed ? html`<span style="font-size: 14px; color: #FCA5A5">${T('Мастер RAID не установлен: sudo ./install.sh')}</span>` : (!info.mdadm ? html`<span style="font-size: 14px; color: #FCA5A5">${T('Не установлен mdadm: sudo apt install mdadm')}</span>` : null)}
+          <span class="gh">${T('Массивы')}</span>
+          ${arrays.length ? arrays.map(a => html`
+            <div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12)">
+              <div style="display: flex; justify-content: space-between; gap: 12px"><span style="font-weight: 600">${a.name} · ${lvlName(a.level)} · ${hdd(a.size)}</span>
+                <span style=${'color: ' + (a.degraded ? '#F87171' : '#4ADE80')}>● ${a.recovering ? T('перестройка') + (a.progress != null ? ' ' + Math.round(a.progress) + ' %' : '') : (a.degraded ? T('деградирован') : T('в норме'))}</span></div>
+              ${sub(T('Дисков: {a} из {b}', { a: a.active, b: a.raid_disks }) + (a.mount ? ' · ' + a.mount : ''))}
+              ${a.recovering && a.progress != null ? bar(a.progress) : null}
+            </div>`) : sub(T('Массивов RAID пока нет.'))}
+          ${repl.map(r => html`${btn(T('Добавить диск {d} в массив {a} вместо вышедшего из строя', { d: r.disk, a: r.array }), 'btn pri', () => this.raidAskAdd(r.array, r.disk))}`)}
+          <span class="gh">${T('Свободные диски')}</span>
+          ${free.length ? free.map(d => html`<div style="padding: 8px 2px; display: flex; flex-direction: column; gap: 2px"><span>${dlabel(d)}</span>${dsub(d) ? sub(dsub(d), d.has_data && d.has_data.length ? '#F4A261' : null) : null}</div>`)
+            : sub(T('Новых дисков нет. Вставьте диск (при необходимости выключите сервер) и подождите несколько секунд.'))}
+          ${rest.length ? html`<span class="gh">${T('Недоступные диски')}</span>${rest.map(d => html`<div style="padding: 6px 2px; display: flex; flex-direction: column; gap: 2px; opacity: .75"><span>${dlabel(d)}</span>${sub(d.reason_text || d.reason)}</div>`)}` : null}
+          ${err}
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px">
+            ${btn(T('Создать массив'), repl.length ? 'btn' : 'btn pri', () => this.setState({ raidStep: 'pick', raidSel: [], raidErr: '' }), !info.installed || !info.mdadm || free.length < 2)}
+            ${btn(T('Закрыть'), 'btn', close)}
+          </div>
+          ${free.length === 1 && !arrays.some(a => a.degraded) ? sub(T('Для массива нужно минимум два свободных диска.')) : null}`;
+      } else if (step === 'pick') {
+        title = T('Выбор дисков');
+        const free = disks.filter(d => d.eligible), n = s.raidSel.length;
+        body = html`
+          ${sub(T('Отметьте диски нового массива. Диски одного размера используются полностью.'))}
+          ${free.map(d => diskBtn(d, s.raidSel.includes(d.name), () => this.raidTogglePick(d.name)))}
+          ${err}
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px">
+            ${btn(T('Далее') + (n ? ' (' + n + ')' : ''), 'btn pri', () => this.raidToLevels(), n < 2)}
+            ${btn(T('Назад'), 'btn', back)}
+          </div>`;
+      } else if (step === 'level') {
+        title = T('Уровень RAID');
+        const plan = s.raidPlan || { levels: [] };
+        const why = l => l.reason === 'too_few_disks' ? T('нужно минимум {n} диска(ов)', { n: l.min }) : (l.reason === 'too_many_disks' ? T('для этого уровня слишком много дисков') : T('диск недоступен'));
+        body = html`
+          ${plan.levels.map(l => html`
+            <button class=${s.raidLevel === l.level ? 'btn pri' : 'btn'} disabled=${!l.ok} onClick=${() => this.setState({ raidLevel: l.level })}
+                    style="display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; flex: none; padding: 10px 18px; height: auto">
+              <span>${s.raidLevel === l.level ? '✓ ' : ''}${lvlName(l.level)}</span>
+              ${sub(l.ok ? T('Объём {c} · можно потерять дисков: {n}', { c: hdd(l.capacity), n: l.tolerance }) : why(l))}
+            </button>`)}
+          ${plan.uneven ? sub(T('Диски разного размера: лишнее место на больших дисках не используется ({x}).', { x: hdd(plan.wasted) }), '#F4A261') : null}
+          ${err}
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px">
+            ${btn(T('Далее'), 'btn pri', () => this.setState({ raidStep: 'confirm', raidErr: '' }), !s.raidLevel)}
+            ${btn(T('Назад'), 'btn', back)}
+          </div>`;
+      } else if (step === 'confirm') {
+        title = T('Создать RAID');
+        const lv = ((s.raidPlan || {}).levels || []).find(l => l.level === s.raidLevel) || {};
+        const chosen = s.raidSel.map(byName), withData = chosen.filter(d => d.has_data && d.has_data.length);
+        body = html`
+          <div style="display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-size: 14px">
+            <span style="color: #8B98A7">${T('Уровень')}</span><span>${lvlName(s.raidLevel)}</span>
+            <span style="color: #8B98A7">${T('Диски')}</span><span>${chosen.map(d => dlabel(d)).join('\n')}</span>
+            <span style="color: #8B98A7">${T('Объём')}</span><span>${hdd(lv.capacity || 0)}</span>
+            <span style="color: #8B98A7">${T('Файловая система')}</span><span>ext4</span>
+            <span style="color: #8B98A7">${T('Папка')}</span><span>${info ? info.mount : ''}</span>
+          </div>
+          <span style="font-size: 14px; color: #FCA5A5; font-weight: 600">${T('Все данные на выбранных дисках будут безвозвратно стёрты.')}</span>
+          ${withData.length ? sub(T('Найдены данные: {x}', { x: withData.map(d => d.name + ' (' + d.has_data.join(', ') + ')').join('; ') }), '#F4A261') : null}
+          ${sub(T('Файлы из папки медиатеки перенесутся на массив, приложения Runtipi перезапустятся на несколько секунд.'))}
+          ${err}
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px">
+            ${btn(T('Создать RAID и стереть диски'), 'btn dng', () => this.raidStartCreate())}
+            ${btn(T('Назад'), 'btn', back)}
+          </div>`;
+      } else if (step === 'addConfirm') {
+        title = T('Замена диска');
+        const t = s.raidTarget || {}, d = byName(t.disk), a = ((info && info.arrays) || []).find(x => x.name === t.array) || {};
+        body = html`
+          <div style="display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-size: 14px">
+            <span style="color: #8B98A7">${T('Массив')}</span><span>${t.array} · ${lvlName(a.level)} · ${hdd(a.size || 0)}</span>
+            <span style="color: #8B98A7">${T('Новый диск')}</span><span>${dlabel(d)}</span>
+          </div>
+          <span style="font-size: 14px; color: #FCA5A5; font-weight: 600">${T('Все данные на новом диске будут стёрты. Данные массива сохранятся: диск перестроится из оставшихся.')}</span>
+          ${d.has_data && d.has_data.length ? sub(T('Найдены данные: {x}', { x: d.has_data.join(', ') }), '#F4A261') : null}
+          ${err}
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px">
+            ${s.raidForce ? btn(T('Всё равно добавить'), 'btn dng', () => this.raidStartAdd(true)) : btn(T('Добавить в массив'), 'btn pri', () => this.raidStartAdd(false))}
+            ${btn(T('Назад'), 'btn', back)}
+          </div>`;
+      } else {   // run
+        title = job && job.kind === 'add' ? T('Замена диска') : T('Создание RAID');
+        const steps = (job && job.steps) || [];
+        const res = job && job.result;
+        const arr = res && ((info && info.arrays) || []).find(a => a.name === res.array);
+        body = html`
+          ${!job ? sub(T('Запускаю…')) : null}
+          <div style="display: flex; flex-direction: column; gap: 8px; font-size: 15px">
+            ${steps.map(x => html`<div style="display: flex; align-items: center; gap: 8px; opacity: ${x.status === 'wait' ? '.55' : '1'}">${mark(x.status)}<span>${stepNames[x.id] || x.id}</span></div>`)}
+          </div>
+          ${job && job.state === 'done' ? html`
+            <span style="font-size: 15px; color: #4ADE80; font-weight: 600">${job.kind === 'add' ? T('Диск добавлен. Массив перестраивается в фоне, работать можно.')
+              : T('Готово: массив {a} ({c}) подключён в {m}.', { a: res.array, c: hdd(res.capacity), m: res.mount })}</span>
+            ${arr && arr.recovering ? html`${bar(arr.progress || 0)}${sub(T('Перестройка: {p} %', { p: Math.round(arr.progress || 0) }))}` : (job.kind === 'create' ? sub(T('Первоначальная синхронизация идёт в фоне: массив уже работает.')) : null)}` : null}
+          ${job && job.state === 'error' ? html`<span style="font-size: 14px; color: #FCA5A5">${job.message || T('ошибка')}</span>` : null}
+          ${running ? sub(T('Не выключайте сервер, пока операция не закончится.'), '#F4A261') : null}
+          <div style="display: flex; gap: 10px; margin-top: 6px">${btn(job && job.state === 'done' ? T('Готово') : T('Закрыть'), 'btn pri', close, running)}</div>`;
+      }
+      return html`
+  <div data-modal="raidOpen" onClick=${running ? null : close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${title} onClick=${e => e.stopPropagation()} style="width: 560px; max-width: 94vw; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${title}</span>
+      <div style="display: flex; flex-direction: column; gap: 10px; max-height: 520px; overflow-y: auto; padding-right: 4px; white-space: pre-line">${body}</div>
+    </div>
+  </div>`;
+    }
+
     renderSettings(o) {
       const { s, sys, sw, mk, pills, toggleRow, flip, list, icon, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff } = o;
       const tabs = [['tiles', T('Ярлыки')], ['screen', T('Экран')], ['weather', T('Погода и время')], ['system', T('Система')]];
@@ -1532,6 +1752,10 @@ ${s.toasts.length > 0 ? html`
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px">
             <span style="font-size: 14px; color: #B4C0CC">${T('Страна подключения')}</span>
             <button class="btn" onClick=${() => this.openVpnPick()}>${sys.vpnBtn}</button>
+          </div>
+          <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
+            <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">${T('Диски и RAID')}</span><span style=${'font-size: 13px; color: ' + (sys.raidAttn ? '#F4A261' : '#8B98A7')}>${sys.raidSub}</span></div>
+            <button class=${sys.raidAttn ? 'btn pri' : 'btn'} onClick=${() => this.openRaid()}>${T('Настроить')}</button>
           </div>
           ${!S.native ? html`
           <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">

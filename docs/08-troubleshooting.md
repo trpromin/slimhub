@@ -17,6 +17,13 @@
 
 ## Типичные проблемы
 
+**Окно «Диски и RAID»: «Мастер RAID не установлен» или «нет права sudo».**
+Выполните `sudo ./install.sh` (без `--no-raid`): он ставит `/usr/local/sbin/slimhub-raid` и правило `/etc/sudoers.d/slimhub-raid` для пользователя лаунчера.
+Проверка: `ls -l /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid`, `sudo -l | grep slimhub-raid`. Журнал операции: `cat /run/slimhub-raid/job.json`.
+
+**Мастер не видит новый диск.** Диск должен быть целым, не смонтированным и не USB (`lsblk -o NAME,SIZE,TRAN,FSTYPE,MOUNTPOINTS`).
+В списке «Недоступные диски» у каждого серого диска указана причина. SATA-диски без горячей замены определяются только после перезагрузки.
+
 **AdGuard Home или Pi-hole из Runtipi не запускаются (контейнер «Created», в логе `failed to bind host port 0.0.0.0:53/tcp: address already in use`).**
 Порт 53 занимает заглушка `systemd-resolved` (`ss -lntup | grep ':53 '` покажет `127.0.0.53`). Освободите его: `sudo ./install.sh --free-dns-port`
 (сервер продолжит резолвить имена через DNS роутера). Затем в Runtipi перезапустите приложение. Если контейнер остался без сети, пересоздайте:

@@ -29,7 +29,7 @@ gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
-from slimhub import actions, apps, config, docker, i18n, stats, storage, vpn, weather  # noqa: E402
+from slimhub import actions, apps, config, docker, i18n, raid, stats, storage, vpn, weather  # noqa: E402
 from slimhub import diag  # noqa: E402  DIAG: вырезать перед релизом (docs/09-diagnostics.md)
 
 log = logging.getLogger("slimhub")
@@ -56,7 +56,7 @@ class Collector(threading.Thread):
         self.paused = threading.Event()  # экран завершения: опросы остановлены, пока команда питания не ушла
         self.cpu = stats.CpuMeter()
         self.next = {}
-        self.cache = {"inet": False, "vpn": vpn.unknown_state(), "storage": {"kind": "none"}}
+        self.cache = {"inet": False, "vpn": vpn.unknown_state(), "raid": {}, "storage": {"kind": "none"}}
 
     def due(self, key: str, every: float, now: float) -> bool:
         if now >= self.next.get(key, 0):
@@ -66,7 +66,7 @@ class Collector(threading.Thread):
 
     def kick(self, *keys: str):
         """Обновить указанные источники немедленно (например, после переключения VPN)."""
-        for k in keys or ("stats", "containers", "vpn", "internet", "storage"):
+        for k in keys or ("stats", "containers", "vpn", "internet", "storage", "raid"):
             self.next[k] = 0
         self.kick_ev.set()
 
@@ -83,6 +83,8 @@ class Collector(threading.Thread):
                     self.cache["inet"] = stats.internet(self.cfg["network"]["check_hosts"])
                 if self.due("vpn", iv["vpn"], now):
                     self.cache["vpn"] = vpn.status(self.cfg["vpn"])
+                if self.due("raid", iv["raid"], now):
+                    self.cache["raid"] = raid.hint(self.cfg["raid"])
                 if self.due("storage", max(iv["stats"], 15), now):
                     self.cache["storage"] = storage.storage_info(self.cfg["storage"])
                 if self.due("stats", iv["stats"], now):
@@ -96,6 +98,7 @@ class Collector(threading.Thread):
                         "lan": stats.lan(),
                         "inet": self.cache["inet"],
                         "vpn": self.cache["vpn"],
+                        "raid": self.cache["raid"],
                     })
                 if self.due("containers", iv["containers"], now):
                     self.app.push("containers", docker.containers(self.cfg["docker"]["socket"], self.cfg.get("runtipi")))
@@ -401,6 +404,36 @@ class SlimhubApp(Gtk.Application):
 
     def cmd_vpnLocations(self, a):
         return vpn.locations(self.cfg["vpn"])
+
+    # ---- мастер RAID: состояние читается без прав root, изменения делает только помощник slimhub-raid ----
+    def cmd_raidInfo(self, a):
+        return raid.info(self.cfg["raid"])
+
+    def cmd_raidPlan(self, a):
+        disks = a.get("disks")
+        if not isinstance(disks, list) or not all(isinstance(x, str) for x in disks):
+            return {"ok": False, "error": i18n.t("error.bad_args")}
+        return raid.plan(disks)
+
+    def cmd_raidCreate(self, a):
+        disks, level = a.get("disks"), a.get("level")
+        if not isinstance(disks, list) or not all(isinstance(x, str) for x in disks) or not isinstance(level, str):
+            return {"ok": False, "error": i18n.t("error.bad_args")}
+        res = raid.create(self.cfg["raid"], level, disks)
+        self.collector.kick("raid", "storage", "stats")
+        return res
+
+    def cmd_raidAdd(self, a):
+        array, disk = a.get("array"), a.get("disk")
+        if not isinstance(array, str) or not isinstance(disk, str):
+            return {"ok": False, "error": i18n.t("error.bad_args")}
+        res = raid.add(self.cfg["raid"], array, disk, bool(a.get("ignoreSmart")))
+        self.collector.kick("raid", "storage", "stats")
+        return res
+
+    def cmd_raidJob(self, a):
+        self.collector.kick("raid", "storage")
+        return {"ok": True, "job": raid.job()}
 
     def cmd_weather(self, a):
         city = (a.get("city") or "").strip()

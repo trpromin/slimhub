@@ -67,6 +67,7 @@ sudo reboot
 | `--no-runtipi` | Не ставить Runtipi (`/opt/runtipi`, порты 80/443) и не готовить `user-config` для его приложений |
 | `--no-immich`, `--no-jellyfin-server` | Устарели и ничего не делают: Jellyfin и Immich ставятся в Runtipi |
 | `--no-cec` | Не настраивать HDMI-CEC: пульт телевизора через USB-адаптер Pulse-Eight ([Интеграции](05-integrations.md#пульт-телевизора-hdmi-cec)) |
+| `--no-raid` | Не ставить мастер RAID (создание массива и замена диска в настройках лаунчера): пакеты `mdadm`, `smartmontools`, `rsync`, помощник `slimhub-raid` и правило sudo ([Интеграции](05-integrations.md#мастер-диски-и-raid-без-cockpit-и-консоли)) |
 | `--free-dns-port` | Освободить порт 53: отключить заглушку `systemd-resolved` (файл `/etc/systemd/resolved.conf.d/slimhub-no-stub.conf`). Нужно, если вы ставите в Runtipi AdGuard Home или Pi-hole, иначе контейнер не запустится ([Диагностика](08-troubleshooting.md)). По умолчанию выключено. `uninstall.sh` возвращает как было |
 | `--no-wifi` | Не ставить NetworkManager для Wi-Fi. По умолчанию ставится, только если есть адаптер Wi-Fi, и управляет только Wi-Fi ([Интеграции](05-integrations.md#wi-fi)) |
 | `--software-cursor` / `--no-software-cursor` | Программный курсор мыши (`WLR_NO_HARDWARE_CURSORS=1` в `/etc/slimhub/sway.env`). В виртуальных машинах включается сам: аппаратный курсор там часто не виден. `--no-software-cursor` отключает |
