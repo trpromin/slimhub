@@ -820,71 +820,45 @@
       }
       if (s.openId) { if (k === 'Enter' || k === 'Home') { e.preventDefault(); this.setState({ openId: null }); } return; }
 
-      // главный экран
-      const ae = document.activeElement;
-      const zone = ae && ae.dataset ? ae.dataset.zone : null; // top | bottom | undefined
-      const list = s.layout === 'list';
-      // Кнопки вверху и внизу: ←/→ по своей зоне, ↑/↓ (в списке также ←) — обратно к ярлыкам.
-      if (zone) {
-        if (k.startsWith('Arrow')) {
-          e.preventDefault();
-          if (zone === 'top') {
-            if (k === 'ArrowDown' || (list && k === 'ArrowLeft')) this.focusTiles();
-            else this.zoneStep('top', k);
-          } else if (k === 'ArrowUp') {
-            this.focusTiles();
-          } else {
-            this.zoneStep('bottom', k);
-          }
-        }
-        return;
+      // главный экран: стрелки — пространственная навигация (nav.js), фокус — единственный источник правды
+      if (k.startsWith('Arrow')) { e.preventDefault(); this.navMove(k); return; }
+      if (k === 'Enter' || k === ' ') {
+        const ae = document.activeElement;
+        // кнопки верхней/нижней зоны и ярлыки сетки нажимаются сами (родное click кнопки)
+        if (ae && ae.matches && ae.matches('[data-zone],[data-nav-index]')) return;
+        e.preventDefault(); if (this.curAct) this.curAct();
       }
-      if (s.layout === 'grid') {
-        if (k.startsWith('Arrow')) { e.preventDefault(); this.gridMove(k); }
-        return;
+    }
+    // Стрелка на главном экране. Группы: top (кнопки вверху), content (ярлыки), bottom (кнопки внизу).
+    // Карусель и список — одна ось: вдоль неё листается выбор, поперёк — выход в верхние/нижние кнопки.
+    navMove(key) {
+      const stage = this.stageRef, dir = SlimNav.KEYS[key];
+      if (!stage || !dir) return;
+      const layout = this.state.layout, list = layout === 'list';
+      const cands = visibleFocusables(stage).filter(el => !el.matches('[data-tile-index]') || el.getAttribute('tabindex') === '0');
+      const cur = stage.querySelector('[data-nav-index].sel, [data-tile-index][tabindex="0"]');
+      let ae = document.activeElement;
+      // Фокуса нет (клик мышью в пустое место, закрытое окно): ставим его на выбранный ярлык и сразу выполняем движение.
+      if (!ae || !cands.includes(ae)) {
+        if (!cur) return;
+        focusEl(cur); ae = cur;
       }
-      const back = list ? 'ArrowUp' : 'ArrowLeft', fwd = list ? 'ArrowDown' : 'ArrowRight';
-      if (k === back) { e.preventDefault(); this.go(-1); }
-      else if (k === fwd) { e.preventDefault(); this.go(1); }
-      else if ((list && k === 'ArrowRight') || (!list && k === 'ArrowUp')) { e.preventDefault(); this.focusZone('top'); }
-      else if (!list && k === 'ArrowDown') { e.preventDefault(); this.focusZone('bottom'); }
-      else if (k === 'Enter' || k === ' ') { e.preventDefault(); if (this.curAct) this.curAct(); }
-    }
-    // Кнопки верхней/нижней зоны: порядок в DOM, без координат.
-    zoneStep(zone, key) {
-      const stage = this.stageRef;
-      if (!stage) return;
-      const items = Array.from(stage.querySelectorAll('[data-zone="' + zone + '"]')).filter(el => el.getBoundingClientRect().width > 0);
-      const i = items.indexOf(document.activeElement);
-      const j = i + ((key === 'ArrowRight' || key === 'ArrowDown') ? 1 : -1);
-      if (j >= 0 && j < items.length) focusEl(items[j]);
-    }
-    focusZone(zone) {
-      const b = this.stageRef && this.stageRef.querySelector('[data-zone="' + zone + '"]');
-      if (b) focusEl(b);
-    }
-    // Сетка: строки и столбцы заданы раскладкой, а не измерением расстояний.
-    gridMove(key) {
-      const s = this.state, cn = Math.max(this.cn || 1, 1), cols = Math.max(this.gridCols || 1, 1);
-      let ci = Math.min(Math.max(this.ciNow != null ? this.ciNow : (s.ci || 0), 0), cn - 1);
-      const row = Math.floor(ci / cols), col = ci % cols;
-      if (key === 'ArrowLeft') {
-        if (col === 0) return;
-        ci -= 1;
-      } else if (key === 'ArrowRight') {
-        if (col >= cols - 1 || ci + 1 >= cn) return;
-        ci += 1;
-      } else if (key === 'ArrowUp') {
-        if (row === 0) { this.focusZone('top'); return; }
-        ci -= cols;
-      } else if (key === 'ArrowDown') {
-        if ((row + 1) * cols >= cn) { this.focusZone('bottom'); return; }
-        ci = Math.min(ci + cols, cn - 1);
-      } else return;
-      this.setState({ ci }, () => {
-        const el = this.stageRef && this.stageRef.querySelector('[data-nav-index="' + ci + '"]');
-        if (el) focusEl(el);
+      if (ae.matches('[data-tile-index]')) {
+        const [prev, next] = list ? ['up', 'down'] : ['left', 'right'];
+        if (dir === prev) { this.go(-1); return; }
+        if (dir === next) { this.go(1); return; }
+      }
+      const exits = {
+        content: Object.assign({ up: 'top', down: 'bottom' }, list ? { right: 'top' } : {}),
+        top: Object.assign({ down: 'content' }, list ? { left: 'content' } : {}),
+        bottom: { up: 'content' }
+      };
+      const to = SlimNav.move(ae, cands, dir, {
+        group: el => el.dataset.zone || 'content',
+        exits,
+        enter: g => (g === 'content' ? cur : null)
       });
+      if (to) focusEl(to);
     }
     go(d) {
       const s = this.state, cn = this.cn || 1;
