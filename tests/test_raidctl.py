@@ -169,6 +169,26 @@ class ArrayParseTest(unittest.TestCase):
         self.assertEqual(st["replace"], [{"array": "md0", "disk": "sdb"}])      # sdc меньше компонента массива
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "нужны симлинки /sys")
+class ReplaceOfferTest(unittest.TestCase):
+    def test_disk_goes_to_the_biggest_array_it_fits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "block").mkdir()
+            for name, kib, dev in (("md0", 976630464, "sda"), ("md1", 9000000, "sdx")):
+                md = root / "block" / name / "md"
+                md.mkdir(parents=True)
+                for k, v in {"level": "raid1", "raid_disks": 2, "component_size": kib, "sync_action": "idle", "array_state": "clean"}.items():
+                    (md / k).write_text(f"{v}\n")
+                d = md / ("dev-" + dev)
+                d.mkdir()
+                (d / "state").write_text("in_sync\n")
+            tree = [disk("sdb", size=1100 * GB), disk("sdc", size=50 * GB), disk("sdd", size=4 * GB)]
+            st = raidctl.scan(tree, root / "block")
+            # sdb подходит обоим массивам — достаётся большему (md0); sdc помещается только в md1; sdd слишком мал
+            self.assertEqual(st["replace"], [{"array": "md0", "disk": "sdb"}, {"array": "md1", "disk": "sdc"}])
+
+
 class CreateTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -195,7 +215,7 @@ class CreateTest(unittest.TestCase):
         cmds = [" ".join(c) for c in r.calls]
         self.assertIn("mdadm --create /dev/md0 --run --level=1 --raid-devices=2 --metadata=1.2 /dev/sdb /dev/sdc", cmds)
         self.assertTrue(any(c.startswith("mkfs.ext4 -F -q -L media -m 1 /dev/md0") for c in cmds))
-        order = [next(i for i, c in enumerate(cmds) if c.startswith(p)) for p in ("wipefs", "mdadm --create", "mkfs.ext4", "mount /dev/md0", "mount " + self.mount)]
+        order = [next(i for i, c in enumerate(cmds) if c.startswith(p)) for p in ("wipefs", "mdadm --create", "mkfs.ext4", "mount /dev/md0", "mount -T " + str(raidctl.FSTAB) + " " + self.mount)]
         self.assertEqual(order, sorted(order))
         self.assertIn(f"UUID=1234-ABCD {self.mount} ext4 defaults,nofail,x-systemd.device-timeout=120s 0 2", raidctl.FSTAB.read_text())
         self.assertIn("UUID=aaaa:bbbb:cccc:dddd", raidctl.MDADM_CONF.read_text())

@@ -294,14 +294,13 @@ def scan(tree: list[dict] | None = None, sys_block: Path | None = None) -> dict:
         if d["name"] in members and d["eligible"]:   # на случай, если lsblk не показал md-потомка
             d["eligible"], d["reason"] = False, "md_member"
     free = [d for d in disks if d["eligible"]]
+    broken = [a for a in arrays if a["degraded"] and not a["recovering"] and a["whole_disk_members"]]
     replace = []
-    for a in arrays:
-        if not a["degraded"] or a["recovering"] or not a["whole_disk_members"]:
-            continue
-        need = a["component_size"] + 8 * 2 ** 20
-        for d in free:
-            if d["size"] >= need:
-                replace.append({"array": a["name"], "disk": d["name"]})
+    for d in free:
+        # Свободный диск предлагается одному массиву: самому большому из тех, в которые он помещается.
+        fits = [a for a in broken if d["size"] >= a["component_size"] + 8 * 2 ** 20]
+        if fits:
+            replace.append({"array": max(fits, key=lambda a: a["component_size"])["name"], "disk": d["name"]})
     return {"ok": True, "mdadm": shutil.which("mdadm") is not None, "disks": disks, "arrays": arrays,
             "free": [d["name"] for d in free], "replace": replace}
 
@@ -517,7 +516,8 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
         step("mount")
         runner.run(["systemctl", "daemon-reload"], check=False, timeout=60)
         Path(mount).mkdir(parents=True, exist_ok=True)
-        runner.run(["mount", mount])
+        # Обычный случай — /etc/fstab. -T нужен только при проверке с подменённым файлом (SLIMHUB_RAID_FSTAB).
+        runner.run(["mount", *(["-T", str(FSTAB)] if str(FSTAB) != "/etc/fstab" else []), mount])
         step("docker")
         restarted = False
         if restart_docker and mount == DEFAULT_MOUNT:
@@ -561,10 +561,8 @@ def _copy_existing(runner: Runner, dev: str, mount: str, owner_uid: int):
 ADD_STEPS = ["check", "clean", "add"]
 
 
-def add(array: str, name: str, runner: Runner, state: dict | None = None, job: Job | None = None,
-        ignore_smart: bool = False) -> dict:
-    """Добавляет новый диск в деградировавший массив вместо сбойного; перестройка идёт в фоне."""
-    state = state or scan()
+def check_add(array: str, name: str, state: dict) -> tuple[dict, dict]:
+    """Можно ли добавить диск в массив: (массив, диск) или RaidError. Вызывается до запуска операции."""
     if not MD_RE.match(array):
         raise RaidError("array_unknown", array=array)
     arr = next((a for a in state["arrays"] if a["name"] == array), None)
@@ -579,6 +577,14 @@ def add(array: str, name: str, runner: Runner, state: dict | None = None, job: J
     (disk,) = _select([name], state)
     if disk["size"] < arr["component_size"] + 8 * 2 ** 20:
         raise RaidError("disk_too_small", disk=name, need=arr["component_size"], size=disk["size"])
+    return arr, disk
+
+
+def add(array: str, name: str, runner: Runner, state: dict | None = None, job: Job | None = None,
+        ignore_smart: bool = False) -> dict:
+    """Добавляет новый диск в деградировавший массив вместо сбойного; перестройка идёт в фоне."""
+    state = state or scan()
+    arr, disk = check_add(array, name, state)
     job = job or Job("add", ADD_STEPS)
     cur = None
     try:
@@ -688,6 +694,7 @@ def main(argv=None) -> int:
                     job.fail(e)
                 raise
         else:
+            check_add(args.array, args.disk, state)          # отказ — сразу в ответе, а не в журнале задачи
             job = Job("add", ADD_STEPS)
             _emit({"ok": True, "started": True})
             _detach_stdout()
