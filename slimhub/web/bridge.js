@@ -73,11 +73,12 @@
       st.cpu = Math.max(4, Math.min(92, Math.round(st.cpu + (Math.random() - 0.5) * 14)));
       st.ram = Math.max(2.4, Math.min(5.5, +(st.ram + (Math.random() - 0.5) * 0.12).toFixed(2)));
       const f = st.fault, lan = f !== 'lan', inet = f !== 'inet' && f !== 'lan';
+      const full = f === 'full';
       return {
-        cpu: st.cpu, cpuTemp: Math.round(38 + st.cpu * 0.32),
-        ram: { used: st.ram * 2 ** 30, total: 16 * 2 ** 30 },
-        sys: { used: 21 * 2 ** 30, total: 128 * 2 ** 30 },
-        storage: { kind: 'zfs', name: 'tank', used: 884 * 2 ** 30, total: 931 * 2 ** 30, ok: f !== 'raid', devices: f === 'raid' ? 1 : 2, devicesTotal: 2 },
+        cpu: st.cpu, cpuTemp: f === 'crit' ? 87 : (f === 'hot' ? 78 : Math.round(38 + st.cpu * 0.32)),
+        ram: { used: (f === 'ram' ? 14.4 : st.ram) * 2 ** 30, total: 16 * 2 ** 30 },
+        sys: { used: (full ? 106 : 21) * 2 ** 30, total: 128 * 2 ** 30 },
+        storage: { kind: 'zfs', name: 'tank', used: (full ? 884 : 576) * 2 ** 30, total: 931 * 2 ** 30, ok: f !== 'raid', devices: f === 'raid' ? 1 : 2, devicesTotal: 2 },
         lan: { up: lan, wireless: false, speed: 1000 },
         inet,
         raid: raidHint(),

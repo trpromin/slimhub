@@ -897,32 +897,38 @@
     sysVals() {
       const s = this.state, st = s.stats;
       const bs = p => (10000 / Math.max(p, 1)).toFixed(1) + '%';
-      const meter = (label, val, p) => ({ label: T(label), val, w: p + '%', bs: bs(p) });
+      // col — цвет значения: оранжевый с порога предупреждения (80 %, 75 °C), красный выше (90 %, 85 °C)
+      const meter = (label, val, p, col) => ({ label: T(label), val, w: p + '%', bs: bs(p), col: col || '#B4C0CC' });
+      const pcol = p => p >= 90 ? RED : (p >= 80 ? ORANGE : null);
       if (!st) {
         return {
           meters: ['Процессор', 'Память', 'Системный диск', 'RAID-хранилище'].map(l => meter(l, '…', 0)),
-          statuses: [{ label: 'RAID', text: '…', color: GREY }, { label: T('Локальная сеть'), text: '…', color: GREY }, { label: T('Интернет'), text: '…', color: GREY }],
-          raidText: '…', raidColor: GREY, netText: '…', netColor: GREY, vpnText: '…', vpnColor: GREY, vpnSub: '…', vpnShort: '…', vpnBtn: '…', vpnOn: false, raidSub: '…', raidAttn: false
+          statuses: [{ label: T('Локальная сеть'), text: '…', color: GREY }, { label: T('Интернет'), text: '…', color: GREY }],
+          attn: [], raidStatus: '…', raidText: '…', raidColor: GREY, netText: '…', netColor: GREY, vpnText: '…', vpnColor: GREY, vpnSub: '…', vpnShort: '…', vpnBtn: '…', vpnOn: false, raidSub: '…', raidAttn: false
         };
       }
       const cpuVal = st.cpu + ' %' + (st.cpuTemp != null ? ' · ' + st.cpuTemp + ' °C' : '');
+      const tc = st.cpuTemp == null ? null : (st.cpuTemp >= 85 ? RED : (st.cpuTemp >= 75 ? ORANGE : null));
       const rp = pct(st.ram.used, st.ram.total), sp = pct(st.sys.used, st.sys.total);
       const sto = st.storage || { kind: 'none' };
       const hasSto = sto.kind && sto.kind !== 'none';
       const dp = hasSto ? pct(sto.used, sto.total) : 0;
       const meters = [
-        meter('Процессор', cpuVal, st.cpu),
-        meter('Память', T('{a} из {b} ГБ', { a: num(st.ram.used / GiB, 1), b: Math.round(st.ram.total / GiB) }), rp),
-        meter('Системный диск', T('занято {x}', { x: usedOf(st.sys.used, st.sys.total) }), sp),
-        meter('RAID-хранилище', !hasSto ? T('не найдено') : (sto.used == null ? (sto.total ? T('объём {x}, заполнение неизвестно', { x: gb(sto.total) }) : T('заполнение неизвестно')) : T('занято {x}', { x: usedOf(sto.used, sto.total) })), dp)
+        meter('Процессор', cpuVal, st.cpu, tc),
+        meter('Память', T('{a} из {b} ГБ', { a: num(st.ram.used / GiB, 1), b: Math.round(st.ram.total / GiB) }), rp, pcol(rp)),
+        meter('Системный диск', T('занято {x}', { x: usedOf(st.sys.used, st.sys.total) }), sp, pcol(sp)),
+        meter('RAID-хранилище', !hasSto ? T('не найдено') : (sto.used == null ? (sto.total ? T('объём {x}, заполнение неизвестно', { x: gb(sto.total) }) : T('заполнение неизвестно')) : T('занято {x}', { x: usedOf(sto.used, sto.total) })), dp, hasSto && sto.used != null ? pcol(dp) : null)
       ];
       let raidStatus, raidText, raidColor;
       if (!hasSto) { raidStatus = T('не настроен'); raidText = T('нет'); raidColor = GREY; }
       else if (sto.ok) {
-        raidStatus = T('в норме') + ' · ' + (sto.devicesTotal === 2 ? T('оба диска') : (sto.devicesTotal ? T('все {n} дисков', { n: sto.devicesTotal }) : sto.kind.toUpperCase()));
+        // «2 диска», «3 диска», «5 дисков»: число, а не «оба»/«все», чтобы запись подходила для любого числа дисков
+        const dn = sto.devicesTotal, dm = dn % 100;
+        const disksTxt = (dm >= 11 && dm <= 14) || dn % 10 === 0 || dn % 10 >= 5 ? T('{n} дисков', { n: dn }) : (dn % 10 === 1 ? T('{n} диск', { n: dn }) : T('{n} диска', { n: dn }));
+        raidStatus = T('в норме') + ' · ' + (dn ? disksTxt : sto.kind.toUpperCase());
         raidText = T('в норме'); raidColor = GREEN;
       } else {
-        raidStatus = T('деградирован') + (sto.devicesTotal ? ' · ' + T('работает {a} из {b} дисков', { a: sto.devices, b: sto.devicesTotal }) : '');
+        raidStatus = T('деградирован') + (sto.devicesTotal ? ' · ' + T('{a} из {b} дисков', { a: sto.devices, b: sto.devicesTotal }) : '');
         raidText = T('деградирован'); raidColor = RED;
       }
       const lan = st.lan && st.lan.up, inet = !!st.inet;
@@ -940,28 +946,44 @@
         : rh.degraded && rh.replace > 0 ? T('Найден новый диск для замены')
         : rh.degraded ? T('Массив деградирован: вставьте новый диск')
         : (!rh.arrays && rh.free >= 2) ? T('Найдены свободные диски: {n}', { n: rh.free })
-        : T('Создание массива и замена дисков');
+        : T('Менеджер хранилища');
       const raidAttn = !!(rh.degraded && rh.replace > 0) || (!rh.arrays && rh.free >= 2);
+      // «Требует внимания»: только то, что решается действием пользователя
+      const attn = [];
+      // Порог включается на отметке, выключается на 5 пунктов ниже: у границы не мигает
+      const was = this.attnOn || (this.attnOn = {});
+      const over = (key, v, th) => (was[key] = v != null && (v >= th || (!!was[key] && v >= th - 5)));
+      if (!(st.lan && st.lan.up)) attn.push({ title: T('Нет сети'), sub: T('Сервер не видит локальную сеть. Проверьте кабель и роутер.') });
+      else if (!st.inet) attn.push({ title: T('Нет интернета'), sub: T('Сеть есть, но выхода в интернет нет. Проверьте роутер и кабель провайдера.') });
+      if (rh.degraded && rh.rebuilding == null) {
+        const repl = rh.replace > 0;
+        attn.push({ title: T('Данные без защиты'), sub: T('Массив работает не на всех дисках.') + ' ' + (repl ? T('Найден новый диск для замены.') : T('Вставьте новый диск.')), btn: repl ? T('Заменить диск') : T('Диски и RAID'), pri: repl, act: 'raid' });
+      }
+      if (vs === 'not_logged_in') attn.push({ title: T('VPN не подключён'), sub: T('Вход в AdGuard VPN не выполнен.'), btn: T('Как войти'), pri: false, act: 'vpn' });
+      const tcrit = over('tempC', st.cpuTemp, 85), twarn = over('tempW', st.cpuTemp, 75);
+      if (tcrit) attn.push({ title: T('Температура процессора близка к критической'), sub: st.cpuTemp + ' °C. ' + T('Снизьте нагрузку и проверьте вентиляцию.') });
+      else if (twarn) attn.push({ title: T('Высокая температура процессора'), sub: st.cpuTemp + ' °C. ' + T('Проверьте вентиляцию, не закрывайте корпус.') });
+      if (over('ram', rp, 80)) attn.push({ title: T('Мало оперативной памяти'), sub: T('Занято {x}.', { x: usedOf(st.ram.used, st.ram.total) }) + ' ' + T('Остановите ненужные контейнеры.'), btn: T('Контейнеры'), act: 'ct' });
+      if (over('sto', hasSto && sto.used != null ? dp : null, 80)) attn.push({ title: T('Хранилище почти заполнено'), sub: T('Занято {x}.', { x: usedOf(sto.used, sto.total) }) + ' ' + T('Освободите место или добавьте диски большего объёма.'), btn: T('Диски и RAID'), act: 'raid' });
+      if (over('sys', sp, 80)) attn.push({ title: T('Системный диск почти заполнен'), sub: T('Занято {x}.', { x: usedOf(st.sys.used, st.sys.total) }) + ' ' + T('Удалите ненужное или очистите журналы.') });
       const kind = st.lan && st.lan.wireless ? 'Wi-Fi' : 'LAN';
       const statuses = [
-        { label: 'RAID', text: raidStatus, color: raidColor },
         { label: T('Локальная сеть'), text: lan ? kind + speedText(st.lan.speed) : kind + ' · ' + T('нет связи'), color: lan ? GREEN : RED },
         { label: T('Интернет'), text: inet ? T('доступен') + (vpn.connected ? ' · ' + T('через VPN') + (vpnCountry ? ' (' + vpnCountry + ')' : '') : '') : T('нет доступа'), color: inet ? GREEN : ORANGE }
       ];
       return {
-        meters, statuses, raidText, raidColor, raidSub, raidAttn,
+        meters, statuses, attn, raidStatus, raidText, raidColor, raidSub, raidAttn,
         netText: !lan ? T('нет сети') : (!inet ? T('нет интернета') : T('в сети')), netColor: !lan ? RED : (!inet ? ORANGE : GREEN),
         vpnText: vs === 'connected' && vpnWhere ? T('подключён') + ' · ' + vpnWhere : (VPN_TXT[vs] ? T(VPN_TXT[vs]) : '…'), vpnColor: VPN_COL[vs] || GREY,
         vpnShort: vs === 'connected' ? (vpnCountry || T('подключён')) : (VPN_TXT[vs] ? T(VPN_TXT[vs]) : '…'),
         vpnBtn: sel ? countryRu(sel.iso, sel.country) + (sel.city ? ' · ' + sel.city : '') : T('Как в прошлый раз'),
         vpnSub: vs === 'connected' ? T('Домашняя сеть работает в обход VPN.')
           : vs === 'disconnected' ? T('Домашняя сеть работает в обход VPN.')
-          : vs === 'not_logged_in' ? T('Вход не выполнен. Как войти — кнопка «?».')
+          : vs === 'not_logged_in' ? T('Нет входа. Как войти — в блоке «Требует внимания».')
           : vs === 'not_installed' ? T('Не установлен. Установка: sudo ./install-vpn.sh')
           : (vpn.error || T('Служба VPN не ответила.')),
         vpnOn: !!vpn.connected,
-        // «?» (как войти) — только пока вход не выполнен: после входа VPN «подключён» или «выключен»
-        vpnHelpBtn: vs !== 'connected' && vs !== 'disconnected'
+        vpnLogin: vs === 'not_logged_in'
       };
     }
 
@@ -1764,6 +1786,11 @@ ${s.toasts.length > 0 ? html`
       const { s, sys, sw, mk, pills, toggleRow, flip, list, icon, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff } = o;
       const tabs = [['tiles', T('Ярлыки')], ['screen', T('Экран')], ['weather', T('Погода и время')], ['system', T('Система')]];
       const close = () => this.closeSettings();
+      const mrow = m => html`
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="font-weight: 600">${m.label}</span><span style=${'color: ' + m.col}>${m.val}</span></div>
+              <div style="height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden"><div style=${'height: 100%; border-radius: 4px; background: linear-gradient(90deg, #4ADE80 0%, #FACC15 50%, #F87171 100%) no-repeat; background-size: ' + m.bs + ' 100%; width: ' + m.w + '; transition: width .6s, background-size .6s'}></div></div>
+            </div>`;
       const hiddenRt = this.hiddenRuntipi();
       const curLangName = (window.SlimhubI18n.languages.find(l => l[0] === window.SlimhubI18n.lang) || ['', ''])[1];
       return html`
@@ -1877,45 +1904,47 @@ ${s.toasts.length > 0 ? html`
         <span style="font-size: 13px; color: #8B98A7">${T('Погода от Open-Meteo, обновляется каждые 30 минут.')}${s.weather && !s.weather.ok ? T(' Сейчас: {err}.', { err: s.weather.error || T('нет данных') }) : ''}</span>` : null}
 
       ${s.tab === 'system' ? html`
-        <section class="grp"><span class="gh">${T('Состояние сервера')}</span>
-          ${sys.meters.map(m => html`
-            <div style="display: flex; flex-direction: column; gap: 8px">
-              <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="font-weight: 600">${m.label}</span><span style="color: #B4C0CC">${m.val}</span></div>
-              <div style="height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden"><div style=${'height: 100%; border-radius: 4px; background: linear-gradient(90deg, #4ADE80 0%, #FACC15 50%, #F87171 100%) no-repeat; background-size: ' + m.bs + ' 100%; width: ' + m.w + '; transition: width .6s, background-size .6s'}></div></div>
+        ${sys.attn.length ? html`
+        <section role="region" aria-label=${T('Требует внимания: {n}', { n: sys.attn.length })} style="border-radius: 16px; border: 1px solid rgba(244,162,97,.5); background: rgba(244,162,97,.08); padding: 16px 20px 6px; display: flex; flex-direction: column">
+          <span style="font: 700 16px Manrope, sans-serif; color: #F4A261; margin-bottom: 6px">${T('Требует внимания: {n}', { n: sys.attn.length })}</span>
+          ${sys.attn.map((a, i) => html`
+            <div data-nav-row style=${'display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0;' + (i ? ' border-top: 1px solid rgba(255,255,255,.08)' : '')}>
+              <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600; font-size: 15px">${a.title}</span><span style="font-size: 13px; color: #8B98A7">${a.sub}</span></div>
+              ${a.btn ? html`<button class=${a.pri ? 'btn pri' : 'btn'} onClick=${() => a.act === 'raid' ? this.openRaid() : (a.act === 'ct' ? this.toggleCt() : this.setState({ vpnHelp: true }))} style="white-space: nowrap">${a.btn}</button>` : null}
             </div>`)}
-          <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
-            ${sys.statuses.map(r => html`
-              <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="color: #8B98A7">${r.label}</span><span style=${'color: ' + r.color}>● ${r.text}</span></div>`)}
-            <button class="btn" onClick=${() => { const ck = s.tiles.find(t => t.id === 'ck'); if (!ck) return this.notify(T('Ярлык Cockpit удалён. Адрес: https://localhost:9090')); this.closeSettings(); this.openTile('ck'); }} style="align-self: flex-start; margin-top: 4px; display: flex; align-items: center; gap: 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>${T('Открыть Cockpit')}</button>
-          </div>
+        </section>` : null}
+        <section class="grp"><span class="gh">${T('Ресурсы')}</span>
+          ${sys.meters.slice(0, 3).map(mrow)}
+        </section>
+        <section class="grp"><span class="gh">${T('Сеть и VPN')}</span>
+          ${sys.statuses.map(r => html`
+            <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="color: #8B98A7">${r.label}</span><span style=${'color: ' + r.color}>● ${r.text}</span></div>`)}
           <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
-            <div style="display: flex; align-items: center; gap: 12px">
-              ${sys.vpnHelpBtn ? html`<button class="ib" aria-label=${T('Как войти в AdGuard VPN')} onClick=${() => this.setState({ vpnHelp: true })} style="width: 36px; height: 36px; border-radius: 50%; font: 700 16px Manrope, sans-serif">?</button>` : null}
-              <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">AdGuard VPN · ${sys.vpnText}</span><span style="font-size: 13px; color: #8B98A7">${sys.vpnSub}</span></div>
-            </div>
-            <button class=${sw(sys.vpnOn)} aria-label="AdGuard VPN" onClick=${() => this.toggleVpn()}></button>
+            <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">AdGuard VPN · ${sys.vpnText}</span><span style=${'font-size: 13px; color: ' + (sys.vpnLogin ? '#F4A261' : '#8B98A7')}>${sys.vpnSub}</span></div>
+            <button class=${sw(sys.vpnOn)} aria-label="AdGuard VPN" onClick=${() => this.toggleVpn()} style=${sys.vpnLogin ? 'opacity: .5' : ''}></button>
           </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px">
+          <div style=${'display: flex; justify-content: space-between; align-items: center; gap: 16px' + (sys.vpnLogin ? '; opacity: .5' : '')}>
             <span style="font-size: 14px; color: #B4C0CC">${T('Страна подключения')}</span>
             <button class="btn" onClick=${() => this.openVpnPick()}>${sys.vpnBtn}</button>
           </div>
-          <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
-            <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">${T('Диски и RAID')}</span><span style=${'font-size: 13px; color: ' + (sys.raidAttn ? '#F4A261' : '#8B98A7')}>${sys.raidSub}</span></div>
-            <button class=${sys.raidAttn ? 'btn pri' : 'btn'} onClick=${() => this.openRaid()}>${T('Настроить')}</button>
-          </div>
-          ${!S.native ? html`
-          <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
-            <span style="font-size: 14px; color: #B4C0CC">${T('Проверить оповещения (только в демо-режиме)')}</span>
-            <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['vpnlogin', T('VPN: нет входа')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
-          </div>` : null}
-          <span style="font-size: 13px; color: #8B98A7">${T('Данные обновляются автоматически.')}</span>
         </section>
-        <section class="grp"><span class="gh">${T('Информация о сервере')}</span>
+        <section class="grp" style=${sys.raidColor === RED ? 'border-color: rgba(248,113,113,.4)' : ''}><span class="gh">${T('Хранилище')}</span>
+          <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="color: #8B98A7">RAID</span><span style=${'color: ' + sys.raidColor}>● ${sys.raidStatus}</span></div>
+          ${mrow(sys.meters[3])}
+          <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
+            <span style=${'font-size: 13px; color: ' + (sys.raidAttn ? '#F4A261' : '#8B98A7')}>${sys.raidSub}</span>
+            <button class=${sys.raidAttn ? 'btn pri' : 'btn'} onClick=${() => this.openRaid()} style="white-space: nowrap">${T('Диски и RAID')}</button>
+          </div>
+        </section>
+        <section class="grp"><span class="gh">${T('Сервер')}</span>
           <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px 18px; font-size: 14px">
             <span style="color: #8B98A7">${T('Хост')}</span><span>${(info.host || '—') + (info.os ? ' · ' + info.os : '')}</span>
             <span style="color: #8B98A7">${T('Адрес')}</span><span>${info.ip || '—'}</span>
-            <span style="color: #8B98A7">${T('Хранилище')}</span><span>${info.storage || T('не найдено')}</span>
             <span style="color: #8B98A7">Slimhub</span><span>${S.boot.version || '—'}</span>
+          </div>
+          <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
+            <span style="font-size: 13px; color: #8B98A7">${T('Веб-панель сервера: сеть, диски, журналы')}</span>
+            <button class="btn" onClick=${() => { const ck = s.tiles.find(t => t.id === 'ck'); if (!ck) return this.notify(T('Ярлык Cockpit удалён. Адрес: https://localhost:9090')); this.closeSettings(); this.openTile('ck'); }} style="display: flex; align-items: center; gap: 10px; white-space: nowrap"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>${T('Открыть Cockpit')}</button>
           </div>
         </section>
         <section class="grp"><span class="gh">${T('Питание')}</span>
@@ -1924,8 +1953,11 @@ ${s.toasts.length > 0 ? html`
             <button class="btn" onClick=${askReboot} style="flex: 1 1 auto; padding: 0 12px; white-space: nowrap">${T('Перезагрузка')}</button>
             <button class="btn dng" onClick=${askOff} style="flex: 1 1 auto; padding: 0 12px; white-space: nowrap">${T('Выключение')}</button>
           </div>
-          <span style="font-size: 13px; color: #8B98A7">${T('Перед каждым действием появится запрос на подтверждение.')}</span>
-        </section>` : null}
+        </section>
+        ${!S.native ? html`
+        <section class="grp"><span class="gh">${T('Проверить оповещения (только в демо-режиме)')}</span>
+          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['vpnlogin', T('VPN: нет входа')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
+        </section>` : null}` : null}
     </div>
   </div>`;
     }
