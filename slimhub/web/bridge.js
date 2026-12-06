@@ -32,24 +32,32 @@
     const demoLocs = [['DE', 'Germany', 'Frankfurt', 24], ['NL', 'Netherlands', 'Amsterdam', 31], ['CH', 'Switzerland', 'Zurich', 38],
       ['FR', 'France', 'Paris', 42], ['PL', 'Poland', 'Warsaw', 47], ['SE', 'Sweden', 'Stockholm', 55], ['GB', 'United Kingdom', 'London', 58],
       ['US', 'United States', 'New York', 104]].map(r => ({ iso: r[0], country: r[1], city: r[2], ping: r[3], connect: r[2] }));
-    // Мастер RAID в демо: условные диски, массив создаётся «по шагам»; при неисправности «RAID деградирован» есть массив с одним диском.
+    // Мастер RAID в демо: условные диски, массив создаётся «по шагам». При неисправности «RAID деградирован» — массив md0 на одном диске,
+    // неисправный sdb (SMART) и новый sdc для замены.
     const GB9 = 1e9, raid = { arrays: [], job: null, added: false };
-    const dDisk = (name, model, size, extra) => Object.assign({ name, path: '/dev/' + name, size, model, serial: 'DEMO-' + name.toUpperCase(), tran: 'sata', rotational: true,
-      partitions: [], eligible: true, reason: null, reason_text: '', has_data: [] }, extra || {});
-    const raidDisks = () => [
-      dDisk('sda', 'Samsung SSD 870', 256 * GB9, { eligible: false, reason: 'mounted', reason_text: T('используется системой (есть подключённые разделы)') }),
-      dDisk('sdb', 'TOSHIBA MQ01ABD100', 1000 * GB9), dDisk('sdc', 'TOSHIBA MQ01ABD100', 1000 * GB9),
-      dDisk('sdd', 'WDC WD20EZRZ', 2000 * GB9, { has_data: ['ntfs'] })
-    ].map(d => (raid.arrays.some(a => a.members.includes(d.name))
-      ? Object.assign(d, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }) : d));
+    const dDisk = (name, port, model, serial, size, extra) => Object.assign({ name, path: '/dev/' + name, size, model, serial, tran: 'sata', port, rotational: true,
+      partitions: [], eligible: true, reason: null, reason_text: '', has_data: [], smart: [], smart_text: '' }, extra || {});
+    const mem = n => ({ name: n, disk: n, whole_disk: true, state: 'in_sync', in_sync: true, faulty: false, spare: false });
+    const raidDisks = () => {
+      if (st.fault === 'raid') {
+        return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }),
+          dDisk('sdb', 2, 'TOSHIBA MQ01ABD1', '787GCPXKT7JE', 1000 * GB9, { smart: ['reallocated', 'pending'], smart_text: T('переназначенные сектора') + ', ' + T('нестабильные сектора') }),
+          dDisk('sdc', 3, 'WDC WD10SPZX', 'WX21A5R4K7QN', 1000 * GB9, raid.added ? { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') } : {})];
+      }
+      const members = raid.arrays.flatMap(a => a.members.map(m => m.disk));
+      return [dDisk('sda', 1, 'Samsung SSD 870', 'S5Y1NX0T', 256 * GB9, { eligible: false, reason: 'mounted', reason_text: T('используется системой (есть подключённые разделы)') }),
+        dDisk('sdb', 2, 'TOSHIBA MQ01ABD1', 'DEMO-SDB', 1000 * GB9), dDisk('sdc', 3, 'WDC WD10SPZX', 'DEMO-SDC', 1000 * GB9),
+        dDisk('sdd', 4, 'WDC WD20EZRZ', 'DEMO-SDD', 2000 * GB9, { has_data: ['ntfs'] })]
+        .map(d => (members.includes(d.name) ? Object.assign(d, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }) : d));
+    };
     const raidInfo = () => {
-      const disks = raidDisks(), degraded = st.fault === 'raid' && !raid.added;
-      const arrays = raid.arrays.map(a => Object.assign({}, a, { degraded: false }));
-      if (st.fault === 'raid' && !raid.arrays.length) arrays.push({ name: 'md0', level: 'raid1', size: 1000 * GB9, raid_disks: 2, active: raid.added ? 2 : 1, degraded: !raid.added,
-        recovering: raid.added, progress: raid.added ? 37 : null, mount: '/opt/runtipi/media', members: ['sda'] });
+      const disks = raidDisks(), faulty = st.fault === 'raid';
+      const arrays = raid.arrays.map(a => Object.assign({}, a));
+      if (faulty && !raid.arrays.length) arrays.push({ name: 'md0', level: 'raid1', size: 1000 * GB9, raid_disks: 2, active: raid.added ? 2 : 1, degraded: !raid.added,
+        recovering: raid.added, progress: raid.added ? 37 : null, eta: raid.added ? 4800 : null, mount: '/opt/runtipi/media', members: [mem('sda')] });
       const free = disks.filter(d => d.eligible).map(d => d.name);
       return { ok: true, mdadm: true, installed: true, mount: '/opt/runtipi/media', disks, arrays, free,
-        replace: degraded ? [{ array: 'md0', disk: 'sdb' }] : [], job: raid.job };
+        replace: faulty && !raid.added ? [{ array: 'md0', disk: 'sdc' }] : [], job: raid.job };
     };
     const raidHint = () => { const i = raidInfo(); return { arrays: i.arrays.length, degraded: i.arrays.some(a => a.degraded), replace: i.replace.length, free: i.free.length,
       rebuilding: (i.arrays.find(a => a.recovering) || {}).progress ?? null, busy: !!(raid.job && raid.job.state === 'running'), installed: true }; };
@@ -132,13 +140,13 @@
       raidCreate: a => {
         raidRun('create', ['wipe', 'array', 'format', 'copy', 'config', 'initramfs', 'mount', 'docker'], () => {
           const cap = a.level === '1' ? 1000 * GB9 : 2000 * GB9;
-          raid.arrays = [{ name: 'md0', level: 'raid' + a.level, size: cap, raid_disks: a.disks.length, active: a.disks.length, degraded: false, recovering: true, progress: 2, mount: '/opt/runtipi/media', members: a.disks }];
+          raid.arrays = [{ name: 'md0', level: 'raid' + a.level, size: cap, raid_disks: a.disks.length, active: a.disks.length, degraded: false, recovering: true, progress: 2, mount: '/opt/runtipi/media', members: a.disks.map(mem) }];
           return { array: 'md0', level: a.level, mount: '/opt/runtipi/media', capacity: cap, disks: a.disks };
         });
         return { ok: true };
       },
       raidAdd: a => {
-        if (a.disk === 'sdd' && !a.ignoreSmart) return { ok: false, code: 'smart_bad', error: T('диск sdd с признаками износа (SMART: нестабильные сектора)') };
+        if (a.disk === 'sdb' && !a.ignoreSmart) return { ok: false, code: 'smart_bad', error: T('диск sdd с признаками износа (SMART: нестабильные сектора)') };
         raidRun('add', ['check', 'clean', 'add'], () => { raid.added = true; return { array: a.array, disk: a.disk }; });
         return { ok: true };
       },

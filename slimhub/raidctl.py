@@ -9,6 +9,7 @@
     sudo как /usr/local/sbin/slimhub-raid и выполняет действия, которые меняют диски:
 
         slimhub-raid scan
+        slimhub-raid smart --disks sdb,sdc              (только чтение: признаки износа по SMART)
         slimhub-raid create --level 1|5|6|10 --disks sdb,sdc[,...] [--mount /opt/runtipi/media] [--owner-uid 1000]
         slimhub-raid add --array md0 --disk sdc [--ignore-smart]
 
@@ -231,6 +232,16 @@ def _parent_disk(sys_block: Path, dev: str) -> str:
     return dev
 
 
+def sata_port(name: str, sys_block: Path | None = None) -> int | None:
+    """Номер SATA-порта диска по пути в /sys (…/ata2/host1/…/sdb → 2). Не SATA (NVMe, USB, loop) — None.
+    Это нумерация Linux (ataN): обычно совпадает с SATA N на плате, но не всегда; надёжнее сверять серийный номер."""
+    try:
+        m = re.search(r"/ata(\d+)/", os.path.realpath((sys_block or SYS_BLOCK) / name) + "/")
+    except OSError:
+        return None
+    return int(m.group(1)) if m else None
+
+
 def read_arrays(sys_block: Path | None = None, mounts_text: str | None = None) -> list[dict]:
     sys_block = sys_block or SYS_BLOCK
     if mounts_text is None:
@@ -271,6 +282,11 @@ def read_arrays(sys_block: Path | None = None, mounts_text: str | None = None) -
         m = re.match(r"^(\d+)\s*/\s*(\d+)$", done)
         if m and int(m.group(2)):
             progress = round(100 * int(m.group(1)) / int(m.group(2)), 1)
+        eta = None
+        speed = _read(md / "sync_speed")
+        mm = re.match(r"^(\d+)\s*/\s*(\d+)$", done)
+        if mm and speed.isdigit() and int(speed) > 0:
+            eta = int((int(mm.group(2)) - int(mm.group(1))) / 2 / int(speed))        # сектора по 512 Б → КиБ → секунды
         size = int(_read(sys_block / name / "size", "0") or 0) * 512
         comp = int(_read(md / "component_size", "0") or 0) * 1024
         arrays.append({
@@ -278,25 +294,33 @@ def read_arrays(sys_block: Path | None = None, mounts_text: str | None = None) -
             "raid_disks": raid_disks, "active": active, "missing": max(0, raid_disks - active),
             "degraded": raid_disks > 0 and active < raid_disks,
             "members": members, "failed": [m["name"] for m in members if m["faulty"]],
-            "recovering": action in ("recover", "resync", "reshape"), "action": action, "progress": progress,
+            "recovering": action in ("recover", "resync", "reshape"), "action": action, "progress": progress, "eta": eta,
             "size": size, "component_size": comp, "mount": mounts.get("/dev/" + name),
             "whole_disk_members": all(m["whole_disk"] for m in members) if members else True,
         })
     return arrays
 
 
-def scan(tree: list[dict] | None = None, sys_block: Path | None = None) -> dict:
-    """Состояние для интерфейса: диски, массивы и куда можно добавить диск."""
+def scan(tree: list[dict] | None = None, sys_block: Path | None = None, smart: dict | None = None) -> dict:
+    """Состояние для интерфейса: диски, массивы и куда можно добавить диск.
+
+    smart — {имя диска: [признаки износа]} от команды `smart` (нужен root, поэтому его передаёт вызывающий):
+    такие диски помечаются и не предлагаются для замены.
+    """
     disks = analyze_disks(tree if tree is not None else lsblk_tree())
+    for d in disks:
+        d["port"] = sata_port(d["name"], sys_block)
+        d["smart"] = list((smart or {}).get(d["name"]) or [])
     arrays = read_arrays(sys_block)
     members = {m["disk"] for a in arrays for m in a["members"]}
     for d in disks:
         if d["name"] in members and d["eligible"]:   # на случай, если lsblk не показал md-потомка
             d["eligible"], d["reason"] = False, "md_member"
     free = [d for d in disks if d["eligible"]]
+    healthy = [d for d in free if not d["smart"]]
     broken = [a for a in arrays if a["degraded"] and not a["recovering"] and a["whole_disk_members"]]
     replace = []
-    for d in free:
+    for d in healthy:
         # Свободный диск предлагается одному массиву: самому большому из тех, в которые он помещается.
         # Диск не меньше компонента — необходимое условие; служебную область (у диска такого же размера она та же) и
         # итоговое решение берёт на себя mdadm: «not large enough» превращается в ошибку disk_too_small при добавлении.
@@ -393,6 +417,13 @@ def smart_problems(path: str, runner: Runner) -> list[str]:
     if nvme.get("critical_warning"):
         out.append("nvme_warning")
     return out
+
+
+def smart_disks(names: list[str], runner: Runner, state: dict | None = None) -> dict:
+    """{диск: [признаки износа]} для перечисленных дисков (только существующие целые диски; нужен root для smartctl)."""
+    state = state or scan()
+    known = {d["name"]: d for d in state["disks"]}
+    return {n: smart_problems(known[n]["path"], runner) for n in names if DISK_RE.match(n) and n in known}
 
 
 def _select(names: list[str], state: dict) -> list[dict]:
@@ -654,6 +685,8 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("scan")
     sub.add_parser("job")
+    sm = sub.add_parser("smart")
+    sm.add_argument("--disks", required=True)
     c = sub.add_parser("create")
     c.add_argument("--level", required=True)
     c.add_argument("--disks", required=True)
@@ -668,6 +701,11 @@ def main(argv=None) -> int:
     try:
         if args.cmd == "scan":
             _emit(scan())
+            return 0
+        if args.cmd == "smart":
+            if os.geteuid() != 0:
+                raise RaidError("need_root")
+            _emit({"ok": True, "smart": smart_disks([x for x in args.disks.split(",") if x], Runner())})
             return 0
         if args.cmd == "job":
             _emit({"ok": True, "job": read_job()})

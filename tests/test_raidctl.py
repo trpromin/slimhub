@@ -192,6 +192,66 @@ class ReplaceOfferTest(unittest.TestCase):
             self.assertEqual(st["replace"], [{"array": "md0", "disk": "sdb"}, {"array": "md1", "disk": "sdc"}])
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "нужны симлинки /sys")
+class PortAndSmartTest(unittest.TestCase):
+    def test_sata_port_from_sys_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "block").mkdir()
+            dev = root / "devices" / "pci0000:00" / "ata2" / "host1" / "target1:0:0" / "block" / "sdb"
+            dev.mkdir(parents=True)
+            (root / "block" / "sdb").symlink_to(dev)
+            nv = root / "devices" / "pci0000:00" / "nvme" / "nvme0" / "nvme0n1"
+            nv.mkdir(parents=True)
+            (root / "block" / "nvme0n1").symlink_to(nv)
+            self.assertEqual(raidctl.sata_port("sdb", root / "block"), 2)
+            self.assertIsNone(raidctl.sata_port("nvme0n1", root / "block"))
+            self.assertIsNone(raidctl.sata_port("sdz", root / "block"))
+
+    def test_rebuild_eta(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            md = root / "block" / "md0" / "md"
+            md.mkdir(parents=True)
+            for k, v in {"level": "raid1", "raid_disks": 2, "component_size": 1000, "sync_action": "recover",
+                         "sync_completed": "2000 / 4000", "sync_speed": 100}.items():
+                (md / k).write_text(f"{v}\n")
+            (a,) = raidctl.read_arrays(root / "block", "")
+            self.assertEqual((a["progress"], a["eta"]), (50.0, 10))     # 2000 секторов = 1000 КиБ при 100 КиБ/с
+
+    def test_smart_marks_disk_and_removes_it_from_replacement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            md = root / "block" / "md0" / "md"
+            md.mkdir(parents=True)
+            for k, v in {"level": "raid1", "raid_disks": 2, "component_size": 1000, "sync_action": "idle"}.items():
+                (md / k).write_text(f"{v}\n")
+            (md / "dev-sda").mkdir()
+            (md / "dev-sda" / "state").write_text("in_sync\n")
+            tree = [disk("sdb"), disk("sdc")]
+            st = raidctl.scan(tree, root / "block", smart={"sdb": ["pending", "reallocated"]})
+            self.assertEqual({d["name"]: d["smart"] for d in st["disks"]}, {"sdb": ["pending", "reallocated"], "sdc": []})
+            self.assertEqual(st["replace"], [{"array": "md0", "disk": "sdc"}])
+            self.assertEqual(st["free"], ["sdb", "sdc"])               # для нового массива диск остаётся доступным (с предупреждением в интерфейсе)
+
+    def test_smart_disks_only_for_real_disks(self):
+        class R(FakeRunner):
+            def run(self, cmd, **kw):
+                self.calls.append(cmd)
+                out = json.dumps({"smart_status": {"passed": True}, "ata_smart_attributes": {"table": [{"id": 197, "raw": {"value": 3}}]}})
+                return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+        state = {"disks": raidctl.analyze_disks([disk("sdb"), disk("sdc")])}
+        orig = raidctl.shutil.which
+        raidctl.shutil.which = lambda n: "/usr/sbin/smartctl" if n == "smartctl" else orig(n)
+        try:
+            r = R()
+            res = raidctl.smart_disks(["sdb", "sdz", "sdb; ls", "/dev/sdc"], r, state)
+        finally:
+            raidctl.shutil.which = orig
+        self.assertEqual(res, {"sdb": ["pending"]})                     # чужие и подозрительные имена отброшены
+        self.assertEqual(len(r.calls), 1)
+
+
 class CreateTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

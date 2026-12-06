@@ -11,6 +11,7 @@ import os
 import select
 import subprocess
 import threading
+import time
 
 from slimhub import i18n, raidctl
 
@@ -56,20 +57,53 @@ def _gb(n: int) -> str:
     return f"{n / 1e9:.0f} " + i18n.t("unit.gb")
 
 
+_smart_cache: dict[str, tuple[float, list[str]]] = {}     # «имя:серийный номер» → (время проверки, признаки износа)
+SMART_TTL = 3600.0        # диск проверяется помощником (sudo) не чаще раза в час
+
+
+def smart_status(cfg: dict, disks: list[dict]) -> dict:
+    """{диск: [признаки износа]} для свободных дисков. Берётся из кеша; непроверенные проверяет помощник (`smart`, только чтение)."""
+    now = time.monotonic()
+    key = lambda d: f"{d['name']}:{d['serial']}"
+    need = [d["name"] for d in disks if d["eligible"] and now - _smart_cache.get(key(d), (-1e9, []))[0] > SMART_TTL]
+    if need and installed(cfg):
+        got: dict = {}
+        try:
+            r = subprocess.run(["sudo", "-n", _helper(cfg), "smart", "--disks", ",".join(need)], stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=45)
+            got = json.loads(r.stdout.splitlines()[0]).get("smart") or {} if r.returncode == 0 and r.stdout else {}
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            got = {}
+        for d in disks:
+            if d["name"] in need:
+                # не получилось (нет sudo, нет smartctl): повторить через пару минут, а не через час
+                stamp = now if d["name"] in got else now - SMART_TTL + 120
+                _smart_cache[key(d)] = (stamp, list(got.get(d["name"]) or []))
+    return {d["name"]: _smart_cache.get(key(d), (0, []))[1] for d in disks if d["eligible"]}
+
+
+def _scan(cfg: dict) -> dict:
+    """Состояние дисков с учётом SMART: диски с признаками износа не предлагаются для замены."""
+    st = raidctl.scan()
+    sm = smart_status(cfg, st["disks"])
+    return raidctl.scan(smart=sm) if any(sm.values()) else st
+
+
 def info(cfg: dict) -> dict:
     """Диски, массивы и ход операции для окна «Диски и RAID»."""
-    st = raidctl.scan()
+    st = _scan(cfg)
     st["installed"] = installed(cfg)
     st["mount"] = (cfg or {}).get("mount") or raidctl.DEFAULT_MOUNT
     for d in st["disks"]:
         d["reason_text"] = _tr("raid.reason." + d["reason"], d["reason"]) if d["reason"] else ""
+        d["smart_text"] = ", ".join(_tr("raid.smart." + x, x) for x in d["smart"])
     st["job"] = job()
     return st
 
 
 def hint(cfg: dict) -> dict:
     """Короткая сводка для строки состояния: деградация, есть ли новый диск для замены, идёт ли перестройка."""
-    st = raidctl.scan()
+    st = _scan(cfg)
     j = raidctl.read_job()
     return {
         "arrays": len(st["arrays"]),
