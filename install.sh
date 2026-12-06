@@ -31,6 +31,7 @@ JELLYFIN=1
 RUNTIPI=1
 CEC=1
 WIFI=1
+FREE_DNS_PORT=0
 
 usage() {
   cat <<EOF
@@ -51,6 +52,7 @@ usage() {
   --no-runtipi        не устанавливать Runtipi (магазин приложений: Jellyfin, Immich и др., порты 80/443)
   --no-cec            не настраивать HDMI-CEC (пульт телевизора через USB-адаптер Pulse-Eight)
   --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi в Cockpit)
+  --free-dns-port     освободить порт 53 (отключить заглушку systemd-resolved): нужно для AdGuard Home и Pi-hole из Runtipi
   --software-render   программная отрисовка лаунчера, GTK и WebKit без GPU (для виртуальных машин)
   --software-cursor   программный курсор мыши, если курсор не виден (в виртуальных машинах включается сам)
   --no-software-cursor  не включать программный курсор даже в виртуальной машине
@@ -82,6 +84,7 @@ while [ $# -gt 0 ]; do
     --no-immich|--no-jellyfin-server) echo "!! $1 больше не нужен: Jellyfin и Immich ставятся в Runtipi" >&2 ;;
     --no-cec) CEC=0 ;;
     --no-wifi) WIFI=0 ;;
+    --free-dns-port) FREE_DNS_PORT=1 ;;
     --media-dir) echo "!! --media-dir больше не нужен: Jellyfin видит /mnt, /srv и /media целиком" >&2; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage; exit 2 ;;
@@ -188,6 +191,21 @@ if [ "$APT" -eq 1 ]; then
     say "Устанавливаю Chromium (snap) для режима киоска"
     if command -v snap >/dev/null 2>&1; then snap install chromium || warn "Chromium не установлен — киоски откроются во встроенном окне WebKit"
     else warn "snap недоступен — установите Chromium или Google Chrome вручную"; fi
+  fi
+fi
+
+# ---------- порт 53 для DNS-сервера в Docker (только по --free-dns-port) ----------
+# В Ubuntu systemd-resolved слушает 127.0.0.53:53, и контейнер AdGuard Home или Pi-hole не может занять порт 53.
+# Сервер продолжает резолвить имена (DNS от роутера), перестаёт слушать только заглушка. Откат: uninstall.sh.
+if [ "$FREE_DNS_PORT" -eq 1 ]; then
+  if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+    say "Освобождаю порт 53: отключаю заглушку systemd-resolved"
+    install -Dm644 "$REPO/system/resolved-no-stub.conf" /etc/systemd/resolved.conf.d/slimhub-no-stub.conf
+    ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
+    systemctl restart systemd-resolved
+    getent hosts ubuntu.com >/dev/null 2>&1 || warn "имена не резолвятся: проверьте DNS на роутере (resolvectl status)"
+  else
+    say "systemd-resolved не работает — порт 53 свободен, ничего менять не нужно"
   fi
 fi
 

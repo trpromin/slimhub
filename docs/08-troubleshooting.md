@@ -17,6 +17,12 @@
 
 ## Типичные проблемы
 
+**AdGuard Home или Pi-hole из Runtipi не запускаются (контейнер «Created», в логе `failed to bind host port 0.0.0.0:53/tcp: address already in use`).**
+Порт 53 занимает заглушка `systemd-resolved` (`ss -lntup | grep ':53 '` покажет `127.0.0.53`). Освободите его: `sudo ./install.sh --free-dns-port`
+(сервер продолжит резолвить имена через DNS роутера). Затем в Runtipi перезапустите приложение. Если контейнер остался без сети, пересоздайте:
+`docker compose --env-file /opt/runtipi/app-data/migrated/<приложение>/app.env --project-name <приложение>_migrated -f /opt/runtipi/apps/migrated/<приложение>/docker-compose.generated.yml up -d --force-recreate`.
+В AdGuard Home затем: Фильтры → DNS-перезаписи → `*.tipi.local` → IP сервера, а в роутере раздайте этот IP как DNS ([Интеграции](05-integrations.md)).
+
 **После полного выключения пропал USB-адаптер Wi-Fi (`lsusb` показывает «Realtek … DISK» или «Driver CDROM Mode», `0bda:1a2b`).**
 Адаптер теряет питание и просыпается «флешкой» с драйверами для Windows, интерфейса Wi-Fi нет. Нужен `usb-modeswitch`:
 `sudo ./install.sh` ставит его и правило `/etc/udev/rules.d/39-slimhub-wifi-modeswitch.rules` (из `system/wifi/`), когда видит такой

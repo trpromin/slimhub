@@ -32,6 +32,11 @@ rm -f /etc/systemd/journald.conf.d/slimhub.conf
 systemctl stop 'slimhub-cec@*.service' >/dev/null 2>&1 || true
 rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules /etc/udev/rules.d/39-slimhub-wifi-modeswitch.rules
 udevadm control --reload 2>/dev/null || true
+if [ -f /etc/systemd/resolved.conf.d/slimhub-no-stub.conf ]; then
+  rm -f /etc/systemd/resolved.conf.d/slimhub-no-stub.conf
+  ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+  systemctl restart systemd-resolved 2>/dev/null || true
+fi
 rm -f /etc/systemd/system/docker.service.d/slimhub-media.conf
 # user-config Runtipi для видеокарты: только файлы с меткой slimhub-managed (свои файлы пользователя остаются)
 grep -rl 'slimhub-managed' /opt/runtipi/user-config 2>/dev/null | xargs -r rm -f
