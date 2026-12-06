@@ -298,7 +298,9 @@ def scan(tree: list[dict] | None = None, sys_block: Path | None = None) -> dict:
     replace = []
     for d in free:
         # Свободный диск предлагается одному массиву: самому большому из тех, в которые он помещается.
-        fits = [a for a in broken if d["size"] >= a["component_size"] + 8 * 2 ** 20]
+        # Диск не меньше компонента — необходимое условие; служебную область (у диска такого же размера она та же) и
+        # итоговое решение берёт на себя mdadm: «not large enough» превращается в ошибку disk_too_small при добавлении.
+        fits = [a for a in broken if d["size"] >= a["component_size"]]
         if fits:
             replace.append({"array": max(fits, key=lambda a: a["component_size"])["name"], "disk": d["name"]})
     return {"ok": True, "mdadm": shutil.which("mdadm") is not None, "disks": disks, "arrays": arrays,
@@ -575,7 +577,7 @@ def check_add(array: str, name: str, state: dict) -> tuple[dict, dict]:
     if not arr["whole_disk_members"]:
         raise RaidError("layout_unsupported", array=array)
     (disk,) = _select([name], state)
-    if disk["size"] < arr["component_size"] + 8 * 2 ** 20:
+    if disk["size"] < arr["component_size"]:
         raise RaidError("disk_too_small", disk=name, need=arr["component_size"], size=disk["size"])
     return arr, disk
 

@@ -20,7 +20,7 @@ export SLIMHUB_RAID_DOCKER_DROPIN=$D/docker.conf SLIMHUB_RAID_STATE=$D/state SLI
 FAIL=0; PASS=0
 ok()  { PASS=$((PASS+1)); echo "  ✓ $*"; }
 bad() { FAIL=$((FAIL+1)); echo "  ✗ $*"; }
-check() { local what=$1; shift; if "$@" >/dev/null 2>&1; then ok "$what"; else bad "$what"; fi; }
+check() { local what=$1; shift; if "$@" >/dev/null 2>&1; then ok "$what"; else bad "$what"; [ -s $D/out.json ] && sed 's/^/      вывод помощника: /' $D/out.json | head -3; fi; }
 
 [ "$(id -u)" -eq 0 ] || { echo "нужен root: sudo bash $0"; exit 2; }
 command -v mdadm >/dev/null || { echo "нет mdadm"; exit 2; }
@@ -74,6 +74,7 @@ for L in "${LEVELS[@]}"; do
   check "массив деградировал: $ACT из $TOT" test "$DEG" = "True"
   check "данные читаются при потере $K дисков" test "$(cat $MP/data/x.txt)" = "данные-$L"
   check "новый файл пишется в деградированный массив" bash -c "echo новое > $MP/data/y.txt && test \"\$(cat $MP/data/y.txt)\" = новое"
+  : > $D/out.json
   check "мастер предлагает замену" bash -c "python3 -I $H scan | python3 -c \"import sys,json;d=json.load(sys.stdin);sys.exit(0 if any(r['array']=='$MD' for r in d['replace']) else 1)\""
 
   for sp in "${SPARES[@]}"; do

@@ -185,6 +185,9 @@ class ReplaceOfferTest(unittest.TestCase):
                 (d / "state").write_text("in_sync\n")
             tree = [disk("sdb", size=1100 * GB), disk("sdc", size=50 * GB), disk("sdd", size=4 * GB)]
             st = raidctl.scan(tree, root / "block")
+            # диск ровно такого размера, как компонент массива, подходит (такой же диск, как вышедший из строя)
+            exact = raidctl.scan([disk("sdz", size=976630464 * 1024)], root / "block")
+            self.assertEqual(exact["replace"], [{"array": "md0", "disk": "sdz"}])
             # sdb подходит обоим массивам — достаётся большему (md0); sdc помещается только в md1; sdd слишком мал
             self.assertEqual(st["replace"], [{"array": "md0", "disk": "sdb"}, {"array": "md1", "disk": "sdc"}])
 
