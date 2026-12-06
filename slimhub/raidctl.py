@@ -36,7 +36,7 @@ from pathlib import Path
 LEVELS = ("1", "5", "6", "10")
 MIN_DISKS = {"1": 2, "5": 3, "6": 4, "10": 4}
 MAX_DISKS = {"1": 4}                      # зеркало из пяти и более дисков смысла не имеет
-MIN_DISK_BYTES = 8 * 10 ** 9
+MIN_DISK_BYTES = int(os.environ.get("SLIMHUB_RAID_MIN_BYTES") or 8 * 10 ** 9)     # переменная — только для проверки на малых loop-файлах; sudo сбрасывает окружение
 MOUNT_PREFIXES = ("/opt/", "/mnt/", "/srv/", "/media/")
 DEFAULT_MOUNT = "/opt/runtipi/media"
 FS_LABEL = "media"
