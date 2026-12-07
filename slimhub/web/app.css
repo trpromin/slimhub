@@ -28,11 +28,12 @@ a{color:var(--acc-text)}a:where(html:not(.kbd) *):hover{color:#E6EDF3}
 /* фокус на кнопках вверху/внизу: выделенный ярлык без рамки и подсветки (только пока фокус действительно там) */
 body:has([data-zone]:focus) .tile.sel:not(:where(html:not(.kbd) *):hover):not(:focus-visible){transform:none;border-color:transparent!important;background:rgba(0,0,0,.32)!important}
 body:has([data-zone]:focus) .ctile:not(:where(html:not(.kbd) *):hover):not(:focus-visible){border-color:transparent!important;background:rgba(0,0,0,.32)!important;translate:none}
-body:has([data-zone]:focus) .litem.sel:not(:where(html:not(.kbd) *):hover):not(:focus-visible){background:transparent!important}
+body:has([data-zone]:focus) .litem.sel:not(:where(html:not(.kbd) *):hover):not(:focus-visible){background:transparent!important;border-color:transparent!important}
 .nb .ctile.sel,.nb .tile,.nb .tile:where(html:not(.kbd) *):hover,.nb .tile:focus-visible,.nb .tile.sel,.nb .ctile,.nb .ctile:where(html:not(.kbd) *):hover,.nb .ctile:focus-visible,.nb .tb,.nb .tb:where(html:not(.kbd) *):hover,.nb .tb:focus-visible,.nb .wxbox{border-color:transparent!important}
 .colon{animation:blink 1s steps(1) infinite}
 .litem{transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s,color .2s;cursor:pointer;border-radius:14px}
 .litem:where(html:not(.kbd) *):hover,.litem:focus-visible,.litem.sel{background:rgba(0,0,0,.45)!important;outline:none}
+.litem:where(html:not(.kbd) *):hover,.litem:focus-visible,.litem.sel{border-color:var(--acc)!important}.nb .litem{border-color:transparent!important}
 .grp{display:flex;flex-direction:column;gap:18px;padding:18px 20px 20px;border:1px solid rgba(255,255,255,.07);border-radius:16px;background:#000}
 .gh{font:700 14px Manrope,sans-serif;letter-spacing:.04em;color:var(--acc-text);padding-bottom:12px;margin-bottom:-4px;border-bottom:1px solid rgba(255,255,255,.07)}
 .tab{position:relative;min-height:50px;padding:0 14px;border:none;background:transparent;border-radius:10px 10px 0 0;color:#8B98A7;font:500 16px Inter,sans-serif;cursor:pointer;transition:color .2s,background .2s}
