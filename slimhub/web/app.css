@@ -150,3 +150,7 @@ body:has([data-zone]:focus) .litem.sel:not(:where(html:not(.kbd) *):hover):not(:
 .rled{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
 .rblk{width:20px;height:20px;border-radius:5px;background:#4ADE80}
 .rblk.p{background:#F4A261}.rblk.m{background:#60A5FA}
+/* Сетка ярлыков листается страницами (app.js: gridPages): лента сдвигается по горизонтали, галочки — по краям окна. */
+.gridtrack{transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+.gpg{position:absolute;top:172px;width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.32);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#E6EDF3;cursor:pointer;transition:background .2s;animation:fade .4s both}
+.gpg:where(html:not(.kbd) *):hover{background:rgba(0,0,0,.6)}

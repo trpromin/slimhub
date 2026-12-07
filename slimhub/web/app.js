@@ -851,7 +851,30 @@
         exits,
         enter: g => (g === 'content' ? cur : null)
       });
-      if (to) focusEl(to);
+      if (to) { focusEl(to); return; }
+      // Край сетки: → в последнем столбце листает вперёд (на первый столбец того же ряда), ← в первом — назад.
+      if (ae.matches('[data-nav-index]') && (dir === 'left' || dir === 'right')) {
+        const per = this.gridPer, cols = this.gridCols, total = this.gridTotal, i = Number(ae.getAttribute('data-nav-index'));
+        const np = Math.floor(i / per) + (dir === 'right' ? 1 : -1);
+        if (np < 0 || np * per >= total) return;
+        const row = Math.floor((i % per) / cols), rows = Math.ceil(Math.min(per, total - np * per) / cols);
+        this.gridFocus(Math.min(np * per + Math.min(row, rows - 1) * cols + (dir === 'right' ? 0 : cols - 1), total - 1));
+      }
+    }
+    // Листание страниц сетки (галочки, колесо): тот же ярлык на соседней странице, а если его там нет — последний.
+    gridPage(d) {
+      const per = this.gridPer, total = this.gridTotal, ci = this.ciNow || 0;
+      const np = Math.floor(ci / per) + d;
+      if (!per || np < 0 || np * per >= total) return false;
+      this.idle = 0;
+      this.gridFocus(Math.min(np * per + (ci % per), total - 1));
+      return true;
+    }
+    gridFocus(i) {
+      this.setState({ ci: i }, () => {
+        const el = this.stageRef && this.stageRef.querySelector('[data-nav-index="' + i + '"]');
+        if (el) focusEl(el);
+      });
     }
     go(d) {
       const s = this.state, cn = this.cn || 1;
@@ -1000,6 +1023,11 @@
       ];
       const gridRows = [];
       for (let i = 0; i < gridItems.length; i += cols) gridRows.push(gridItems.slice(i, i + cols));
+      // Сетка листается страницами по два ряда (8 ярлыков при четырёх колонках); страница — та, где выбранный ярлык.
+      const gridPer = cols * 2, gridPages = [];
+      for (let i = 0; i < gridRows.length; i += 2) gridPages.push(gridRows.slice(i, i + 2));
+      const gp = Math.floor(ci / gridPer);
+      this.gridPer = gridPer; this.gridTotal = gridItems.length;
       const carousel = citems.map((c, i) => {
         let off = i - ci;
         if (s.loop) { off = ((off % cn) + cn) % cn; if (off > cn / 2) off -= cn; }
@@ -1073,6 +1101,8 @@
       const rootStyle = `position: relative; width: 1280px; height: 720px; overflow: hidden; background: #000; color: #E6EDF3; font-family: Inter, sans-serif; text-shadow: 0 1px 3px rgba(0,0,0,.55); --acc: ${th.acc}; --acc-text: ${th.accText}; --acc-ink: ${th.accInk}; --acc-soft: ${th.accSoft}; --on-bg: ${th.onBg}; --on-bd: ${th.onBd}; --on-ink: ${th.onInk}`;
       const onWheel = e => { const now = Date.now(); if (now - (this.lastWheel || 0) < 350) return; this.lastWheel = now; this.go(e.deltaY + e.deltaX > 0 ? 1 : -1); };
 
+      const onGridWheel = e => { const now = Date.now(); if (now - (this.lastWheel || 0) < 450) return; this.lastWheel = now; this.gridPage(e.deltaY + e.deltaX > 0 ? 1 : -1); };
+
       return html`
 <div class=${s.tileBorder ? '' : 'nb'} ref=${el => { this.stageRef = el; }} style=${rootStyle}>
 <div aria-hidden="true" style=${'position: absolute; inset: -2%; transition: opacity .8s; background: ' + bgCss}></div>
@@ -1106,21 +1136,24 @@
 </div>
 
 ${s.layout === 'grid' ? html`
-<div style="position: absolute; top: 196px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 28px; padding: 0 150px">
-  ${gridRows.map((row, ri) => html`
-    <div key=${'gr' + ri} data-nav-row style="display: flex; justify-content: center; gap: 28px; width: 100%">
+<div class="gridwin" onWheel=${onGridWheel} style="position: absolute; top: 184px; left: 0; right: 0; height: 456px; overflow: hidden">
+  <div class="gridtrack" style=${'display: flex; width: 100%; height: 100%; transform: translateX(' + (-gp * 100) + '%)'}>
+  ${gridPages.map((pageRows, pi) => html`
+    <div key=${'gp' + pi} aria-hidden=${pi === gp ? null : 'true'} style="flex: none; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 28px; padding: 12px 150px">
+      ${pageRows.map((row, ri) => html`
+    <div key=${'gr' + pi + '-' + ri} data-nav-row style=${'display: flex; justify-content: flex-start; gap: 28px; flex: none; width: ' + (cols * 228 - 28) + 'px'}>
       ${row.map(({ t, add, i }) => add ? html`
         <button key="add" class=${i === ci ? "tile sel" : "tile"} data-nav data-nav-index=${i} tabindex=${i === ci ? 0 : -1}
           onFocus=${() => { if (this.state.ci !== i) this.setState({ ci: i }); }}
           onClick=${() => this.openAdd('app')}
-          style=${'animation-delay: ' + (0.1 + 0.07 * i).toFixed(2) + 's; width: 200px; height: 172px; box-sizing: border-box; border-radius: 22px; border: 1px dashed rgba(255,255,255,.22); background: rgba(0,0,0,.2); color: #B4C0CC; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font: 500 16px Inter, sans-serif'}>
+          style=${'animation-delay: ' + (0.1 + 0.07 * (i % gridPer)).toFixed(2) + 's; width: 200px; height: 172px; box-sizing: border-box; border-radius: 22px; border: 1px dashed rgba(255,255,255,.22); background: rgba(0,0,0,.2); color: #B4C0CC; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font: 500 16px Inter, sans-serif'}>
           <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           ${T('Добавить ярлык')}
         </button>` : html`
         <button key=${t.id} class=${i === ci ? "tile sel" : "tile"} data-nav data-nav-index=${i} tabindex=${i === ci ? 0 : -1}
           onFocus=${() => { if (this.state.ci !== i) this.setState({ ci: i }); }}
           onClick=${() => this.openTile(t.id)}
-          style=${'animation-delay: ' + (0.1 + 0.07 * i).toFixed(2) + 's; width: 200px; height: 172px; box-sizing: border-box; border-radius: 22px; border: 1px ' + (t.ph ? 'dashed rgba(255,255,255,.22)' : 'solid transparent') + '; background: rgba(0,0,0,.32); color: #E6EDF3; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 20px; text-align: left; font-family: Inter, sans-serif'}>
+          style=${'animation-delay: ' + (0.1 + 0.07 * (i % gridPer)).toFixed(2) + 's; width: 200px; height: 172px; box-sizing: border-box; border-radius: 22px; border: 1px ' + (t.ph ? 'dashed rgba(255,255,255,.22)' : 'solid transparent') + '; background: rgba(0,0,0,.32); color: #E6EDF3; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 20px; text-align: left; font-family: Inter, sans-serif'}>
           <div style="width: 100%; display: flex; justify-content: space-between; align-items: flex-start">
             <span style="width: 52px; height: 52px; border-radius: 14px; background: var(--acc-soft); color: var(--acc-text); display: flex; align-items: center; justify-content: center">${pic(t, 28)}</span>
           </div>
@@ -1130,6 +1163,13 @@ ${s.layout === 'grid' ? html`
           </div>
         </button>`)}
     </div>`)}
+    </div>`)}
+  </div>
+  ${gp > 0 ? html`<div class="gpg" aria-hidden="true" onClick=${() => this.gridPage(-1)} style="left: 70px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></div>` : null}
+  ${gp < gridPages.length - 1 ? html`<div class="gpg" aria-hidden="true" onClick=${() => this.gridPage(1)} style="right: 70px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></div>` : null}
+  ${gridPages.length > 1 ? html`<div aria-hidden="true" style="position: absolute; bottom: 24px; left: 0; right: 0; display: flex; justify-content: center; gap: 8px">
+    ${gridPages.map((_, pi) => html`<span style=${'height: 8px; width: ' + (pi === gp ? 24 : 8) + 'px; border-radius: 4px; background: ' + (pi === gp ? 'var(--acc)' : 'rgba(255,255,255,.3)') + '; transition: width .3s, background .3s'}></span>`)}
+  </div>` : null}
 </div>` : null}
 
 ${s.layout === 'carousel' ? html`
