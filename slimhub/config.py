@@ -44,7 +44,7 @@ def wallpaper_dir() -> Path:
 
 # Системные параметры по умолчанию. Любой ключ можно переопределить в config.json.
 DEFAULT_CONFIG: dict = {
-    # Язык сообщений ядра: en (по умолчанию) | ru | de | auto (по LANG/LC_ALL). Пока без переключателя в интерфейсе.
+    # Язык сообщений ядра: en (по умолчанию) | ru | de | auto (по LANG/LC_ALL). Выбор в настройках лаунчера (settings.json) важнее; SLIMHUB_LANG важнее всего.
     "language": "en",
     "browser": {
         # Команда браузера. Для URL-ярлыков в режиме «вкладка» вызывается: <command> --new-tab <url>

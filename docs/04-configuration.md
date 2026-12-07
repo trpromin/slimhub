@@ -59,7 +59,7 @@
 
 | Ключ | Значение |
 |---|---|
-| `language` | Язык сообщений ядра: `en` (по умолчанию), `ru`, `de`; `auto` — по `LANG` / `LC_ALL`. Переключателя в интерфейсе пока нет |
+| `language` | Язык по умолчанию: `en`, `ru`, `de`; `auto` — по `LANG` / `LC_ALL`. Выбор в Настройки → Экран → «Язык интерфейса» (`language` в `settings.json`) важнее этого ключа, а переменная `SLIMHUB_LANG` важнее всего |
 | `browser.command` | Браузер для URL-ярлыков «вкладка». Вызывается как `<command> --new-tab <url>` |
 | `browser.workspace` | Рабочий стол браузера. Если меняете, поправьте и `assign [app_id="^firefox$"]` в sway |
 | `kiosk.engine` | Чем открывать киоски: `auto` — Chromium/Chrome, если найден, иначе встроенное окно WebKit; `chromium` — только Chromium/Chrome; `webkit` — только встроенное окно |
@@ -106,7 +106,7 @@ Runtipi»); сейчас удалять ярлыки в интерфейсе н�
 | `mode` | Для `url`: `app` — киоск (своё окно без панелей), `tab` — вкладка Firefox |
 | `ph` | Пример: id приложения в магазине Runtipi. Ярлык этого приложения займёт место примера |
 | `ws` | Рабочий стол sway |
-| `icon` | Значок из набора лаунчера: `film`, `tv`, `music`, `photo`, `book`, `globe`, `download`, `cloud`, `folder`, `doc`, `home`, `shield`, `key`, `chart`, `chat`, `code`, `game`, `spark`, `mail`, `tool`, `apps`, `server`, `link`, `term` (`slimhub/web/icons.js`) |
+| `icon` | Значок из набора лаунчера: `mediaserver`, `film`, `tv`, `music`, `photo`, `book`, `globe`, `download`, `cloud`, `folder`, `doc`, `home`, `shield`, `key`, `chart`, `chat`, `code`, `game`, `spark`, `mail`, `tool`, `apps`, `server`, `link`, `term` (`slimhub/web/icons.js`) |
 | `sub` | Подпись под названием |
 | `visible` | Показывать на главном экране |
 

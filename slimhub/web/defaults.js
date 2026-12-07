@@ -1,4 +1,4 @@
-/* Заводские настройки лаунчера. Отсюда же берётся «Сбросить ярлыки к заводским».
+/* Заводские настройки лаунчера.
    Сохранённые настройки пользователя лежат в ~/.config/slimhub/settings.json и перекрывают эти значения. */
 window.SLIMHUB_DEFAULTS = {
   // Язык интерфейса: '' — из config.json / системы (SLIMHUB_LANG, LANG), иначе en | ru | de
@@ -43,7 +43,7 @@ window.SLIMHUB_DEFAULTS = {
   // и исчезают при удалении: id 'rt:<приложение>:<магазин>', поле rt. Здесь их нет.
   // Примеры (поле ph — id приложения в магазине Runtipi): заполняют главный экран, пока приложений мало.
   // Открывают страницу приложения в магазине Runtipi. Установленное приложение (или любой добавленный ярлык)
-  // занимает место примера: своего, иначе первого. Удалённые примеры не возвращаются (кроме сброса к заводским).
+  // занимает место примера: своего, иначе первого. Скрытый пример остаётся в списке (удалять ярлыки в интерфейсе нельзя).
   tiles: [
     { id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin Desktop', kind: 'app', icon: 'film', ws: 3, visible: false, target: 'flatpak run org.jellyfin.JellyfinDesktop' },
     { id: 'ph-jellyfin', ph: 'jellyfin', name: 'Медиасервер', sub: 'Jellyfin Server', kind: 'url', mode: 'app', icon: 'mediaserver', ws: 7, visible: true, target: 'http://localhost/app-store/migrated/jellyfin' },

@@ -43,7 +43,8 @@ flowchart LR
 | 2 | Firefox, всегда в фоне | `assign [app_id="^firefox$"] workspace number 2`, `exec firefox` в `~/.config/sway/config` |
 | 3 | Jellyfin Desktop | Поле `ws` ярлыка |
 | 5–6 | Киоски заводских ярлыков: Runtipi, Cockpit | Поле `ws` ярлыка |
-| 7+ | Добавленные программы, киоски и ярлыки приложений Runtipi | Следующий свободный номер при добавлении ярлыка |
+| 7–9 | Примеры («Медиасервер», «Фото и видео», «Музыка»): страница приложения в магазине Runtipi | Поле `ws` ярлыка |
+| 4, 10+ | Добавленные программы, киоски и ярлыки приложений Runtipi | Следующий свободный номер при добавлении ярлыка |
 
 Открытие ярлыка-программы: `swaymsg workspace number N`; если на столе уже есть окно — всё, иначе запуск
 `systemd-run --user --scope -- <команда>`. Окно появляется на текущем (только что выбранном) столе.
@@ -78,6 +79,7 @@ Python выполняет команду в пуле потоков и отве�
 | Команда | Аргументы | Действие |
 |---|---|---|
 | `saveSettings` | объект настроек | Записать `settings.json` (атомарно) |
+| `setLanguage` | `{language: en \| ru \| de}` | Переключатель языка в настройках: ядро сразу отвечает на новом языке; сам выбор хранится в `settings.json` |
 | `open` | `{tile}` | Открыть ярлык (см. выше) |
 | `listApps` | — | Программы из `.desktop`-файлов: `{apps: [{name, sub, icon, target}]}` |
 | `power` | `{action: relaunch \| reboot \| poweroff}` | Питание |
@@ -88,6 +90,12 @@ Python выполняет команду в пуле потоков и отве�
 | `vpnLocations` | — | Доступные места AdGuard VPN с пингом: `{ok, locations:[{iso,country,city,ping,connect}], premium_hidden}` |
 | `weather` | `{city, units}` | Задать город и единицы для `WeatherFeed`; результат придёт событием `weather`. Тот же город повторно не запрашивается |
 | `setIdle` | `{screenOff: секунды}` | Перезапустить swayidle с новым таймаутом (0 — выключить) |
+| `raidInfo` | — | Диски, массивы и состояние мастера «Диски и RAID» (читается без прав root) |
+| `raidPlan` | `{disks: [имя, …]}` | Какие уровни RAID доступны для выбранных дисков |
+| `raidCreate` | `{level, disks}` | Создать массив: помощник `slimhub-raid create` через sudo |
+| `raidAdd` | `{array, disk, ignoreSmart?}` | Добавить диск в массив (замена): помощник `slimhub-raid add` |
+| `raidJob` | — | Ход текущей операции мастера (`/run/slimhub-raid/job.json`) |
+| `debugDump`, `diagEvent`, `diagSnapshot` | — | Диагностика отрисовки (DIAG, только для разработки): [Диагностика](09-diagnostics.md) |
 
 ### События (Python → JS)
 
@@ -95,9 +103,10 @@ Python выполняет команду в пуле потоков и отве�
 
 | Событие | Период | Данные |
 |---|---|---|
-| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{state,installed,logged_in,connected,location,error}}` |
+| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{state,installed,logged_in,connected,location,error}, raid}` |
 | `containers` | 5 с | `{ok, list:[{name, app, state: up\|restart\|down, uptime}]}` или `{ok:false, error}` |
 | `weather` | 30 мин и по запросу | `{ok, temp, code, text, icon, city}` или `{ok:false, error}` |
+| `home` | по нажатию Home | `{}`: sway перехватывает Home и сообщает лаунчеру через D-Bus; лаунчер закрывает окна и ставит фокус на выбранный ярлык |
 
 Внутри `stats`: интернет проверяется раз в 20 с, VPN раз в 10 с, хранилище раз в 15 с — между проверками
 отправляется последнее значение. Размеры — в байтах.
@@ -110,8 +119,10 @@ Python выполняет команду в пуле потоков и отве�
 сохранён как исходный каталог интерфейса. Язык берётся из `config.json → language` (по умолчанию
 `en`) или `SLIMHUB_LANG`, значение `auto` — из `LANG` / `LC_ALL`.
 
-Интерфейс пока не переведён: надписи и переключатель языка остаются прежними. В `window.SLIMHUB_BOOT`
-ядро передаёт `language` и список `languages`, чтобы подключить интерфейс следующим шагом.
+Интерфейс переводится отдельно, в `slimhub/web/i18n.js` (ключ — русский текст из `T('…')`, словари `en` и `de`).
+Переключатель — Настройки → Экран → «Язык интерфейса»: выбор сохраняется в `settings.json` (ключ `language`) и
+сообщает ядру команду `setLanguage`. Начальный язык: переменная `SLIMHUB_LANG`, затем `language` из `settings.json`,
+затем `config.json`. В `window.SLIMHUB_BOOT` ядро передаёт текущий `language` и список `languages`.
 
 ## Структура репозитория
 
@@ -124,6 +135,12 @@ slimhub/
 │   ├── sway.conf                 конфигурация sway → /etc/slimhub/sway.conf
 │   ├── polkit.rules.in           шаблон правила polkit для перезагрузки и выключения
 │   ├── chromium-policy.json      политика Chromium/Chrome для киосков
+│   ├── apparmor-bwrap            профиль AppArmor для bubblewrap (WebKitGTK)
+│   ├── slimhub-home-on-empty     возврат на стол 1 при закрытии последнего окна
+│   ├── slimhub-health*           журнал нагрузки раз в 30 с (служба и таймер), journald-slimhub.conf
+│   ├── raid/                     помощник slimhub-raid и правило sudo
+│   ├── wifi/, networkmanager-wifi-only.conf   USB Wi-Fi: переключение режима, NetworkManager только для Wi-Fi
+│   ├── resolved-no-stub.conf, software-render.conf   порт 53 (`--free-dns-port`), программная отрисовка
 │   ├── runtipi/                  user-config Runtipi с /dev/dri, порядок запуска Docker после медиатеки
 │   ├── cec/                      HDMI-CEC: служба, правило udev, раскладка пульта
 │   └── vpn/                      обёртка slimhub-vpn-cli, правило sudo, unit slimhub-vpn.service
@@ -133,6 +150,9 @@ slimhub/
 │   ├── actions.py                sway, запуск программ, питание, swayidle
 │   ├── stats.py                  CPU, температура, память, диск, сеть, интернет
 │   ├── storage.py                ZFS и mdadm
+│   ├── raid.py                   мастер RAID: клиент помощника slimhub-raid, состояние дисков и операций
+│   ├── raidctl.py                slimhub-raid: сканирование дисков и (от root) создание массива, замена диска
+│   ├── diag.py                   DIAG: диагностика отрисовки (вырезать перед релизом)
 │   ├── docker.py                 контейнеры через сокет Docker
 │   ├── vpn.py                    клиент службы slimhub-vpn (HTTP 127.0.0.1)
 │   ├── vpnd.py                   служба slimhub-vpn: GET/POST /api/vpn → /usr/local/lib/slimhub-vpn
@@ -144,13 +164,18 @@ slimhub/
 │   └── web/
 │       ├── index.html, app.css   страница и стили (из прототипа)
 │       ├── app.js                интерфейс (Preact + htm)
+│       ├── nav.js                пространственная навигация стрелками (SlimNav)
+│       ├── i18n.js               переводы интерфейса (en, de)
+│       ├── splash.js             экраны приветствия и завершения
+│       ├── diag.js               DIAG: диагностика отрисовки (вырезать перед релизом)
 │       ├── bridge.js             мост и демо-режим
 │       ├── defaults.js           заводские настройки и ярлыки
 │       ├── icons.js              SVG-иконки
 │       ├── fonts/                Inter, Manrope (OFL)
 │       ├── wallpapers/           встроенные заставки
 │       └── vendor/               Preact + htm (MIT)
-├── tests/                        тесты разбора системных данных
+├── tests/                        модульные тесты (разбор данных, VPN, RAID, переводы, погода, Runtipi, DIAG)
+│   └── integration/raid-loop.sh  мастер RAID на loop-устройствах
 └── docs/                         эта документация
 ```
 

@@ -65,7 +65,7 @@ sudo reboot
 | `--no-vpn` | Не запускать `install-vpn.sh` (AdGuard VPN CLI и служба `slimhub-vpn`). Его можно запустить отдельно |
 | `--no-jellyfin` | Не ставить Flatpak и клиент Jellyfin Desktop (сервер это не затрагивает) |
 | `--no-runtipi` | Не ставить Runtipi (`/opt/runtipi`, порты 80/443) и не готовить `user-config` для его приложений |
-| `--no-immich`, `--no-jellyfin-server` | Устарели и ничего не делают: Jellyfin и Immich ставятся в Runtipi |
+| `--no-immich`, `--no-jellyfin-server`, `--media-dir` | Устарели и ничего не делают: Jellyfin и Immich ставятся в Runtipi, а Jellyfin видит `/mnt`, `/srv` и `/media` целиком |
 | `--no-cec` | Не настраивать HDMI-CEC: пульт телевизора через USB-адаптер Pulse-Eight ([Интеграции](05-integrations.md#пульт-телевизора-hdmi-cec)) |
 | `--no-raid` | Не ставить мастер RAID (создание массива и замена диска в настройках лаунчера): пакеты `mdadm`, `smartmontools`, `rsync`, помощник `slimhub-raid` и правило sudo ([Интеграции](05-integrations.md#мастер-диски-и-raid-без-cockpit-и-консоли)) |
 | `--free-dns-port` | Освободить порт 53: отключить заглушку `systemd-resolved` (файл `/etc/systemd/resolved.conf.d/slimhub-no-stub.conf`). Нужно, если вы ставите в Runtipi AdGuard Home или Pi-hole, иначе контейнер не запустится ([Диагностика](08-troubleshooting.md)). По умолчанию выключено. `uninstall.sh` возвращает как было |
@@ -99,7 +99,9 @@ sudo ./uninstall.sh --purge    # плюс настройки пользоват�
 
 Пакеты (sway, WebKitGTK, Firefox) и членство в группе `docker` не меняются.
 
-## Пакеты, которые стоит поставить отдельно
+## Что ставится, а что нужно поставить отдельно
+
+`install.sh` ставит всё, кроме ZFS, если не указан соответствующий `--no-…`. Остальное можно поставить или переустановить вручную:
 
 | Что | Зачем | Где описано |
 |---|---|---|

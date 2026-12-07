@@ -9,15 +9,15 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
 
 ## Features
 
-- **Three menu layouts** — carousel, list, grid; endless scrolling; deterministic keyboard / TV-remote
-  navigation. Arrows follow logical rows and zones (including settings tabs and grouped controls) instead of
+- **Three menu layouts** — carousel, list, grid (paged, 8 tiles per page with edge arrows and page dots);
+  endless scrolling; deterministic keyboard / TV-remote navigation. Arrows follow logical rows and zones (including settings tabs and grouped controls) instead of
   jumping to the nearest pixel.
 - **Shortcuts** for installed programs (found via `.desktop` files, incl. Flatpak and Snap) and for any URL —
   as a Firefox tab or a separate chrome-less window. Each app gets its own sway workspace and keeps running
   in the background; `Home` brings you back.
 - **Runtipi integration** — installed apps appear as shortcuts automatically, with launcher-style icons;
   hidden apps can be restored from the “New tile” dialog.
-- **Shortcut editor** — add programs or web UIs, choose an icon, reorder or hide tiles; placeholders for
+- **Shortcut editor** — add programs or web UIs, choose an icon, reorder or hide tiles (shortcuts are hidden, not deleted); placeholders for
   popular apps fill the home screen until the real app is installed.
 - **Live system panel** — CPU load and temperature, memory, system disk, ZFS or mdadm RAID health,
   LAN/Wi-Fi link, internet reachability, AdGuard VPN status and toggle, Docker container list.
@@ -27,9 +27,9 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
   never during video playback.
 - **Themes and wallpapers** — three color themes, built-in backgrounds, your own images.
 - **Power** — restart launcher, reboot, shut down (polkit rule, no password prompt).
-- **Multilingual core** — command errors, VPN states, storage and weather descriptions, and container uptime
-  default to English, with Russian and German available via `config.json → language` or `SLIMHUB_LANG`;
-  the launcher UI itself is currently Russian.
+- **Multilingual** — the launcher UI and the core messages (command errors, VPN states, storage and weather
+  descriptions, container uptime) are available in English, Russian and German; switch in
+  Settings → Display → Interface language, or set the default with `config.json → language` or `SLIMHUB_LANG`.
 - **Small footprint** — Python + GTK4 + WebKitGTK, runs natively under the sway compositor; works offline.
 
 ## Quick start
