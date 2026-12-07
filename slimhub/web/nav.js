@@ -1,37 +1,62 @@
 /* Slimhub: пространственная навигация стрелками (клавиатура, пульт).
  *
  * Одно правило: стрелка переносит фокус на ближайший по экрану элемент в этом направлении.
- *   · внутри группы — ближайший с пересечением по перпендикулярной оси (←/→: та же строка, ↑/↓: тот же столбец);
- *     для ↑/↓ без пересечения — ближайший сверху/снизу (неполный последний ряд сетки);
+ *   · внутри группы: ←/→ — ближайший в той же строке; ↑/↓ — ближайшая строка сверху/снизу и в ней самый близкий по x;
  *   · из группы выходят только по явной таблице exits (например, ярлыки ↑ → верхние кнопки);
  *   · выход запоминается: обратная стрелка возвращает на тот же элемент, откуда ушли (→ затем ← = на месте).
  * Элементы кладут в группы функцией cfg.group(el); таблица exits: { группа: { направление: группа-назначения } }.
  * cfg.enter(группа, откуда, направление) — необязательно: какой элемент группы взять при входе (иначе ближайший).
+ * cfg.refine(цель, откуда, направление) — необязательно: подменить найденную цель (например, активная кнопка строки).
  */
 (function () {
   const OPP = { left: 'right', right: 'left', up: 'down', down: 'up' };
   const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
   const back = new WeakMap();   // элемент → { dir, from }: куда вернуться, если пойти в сторону dir
 
+  // Положение элемента на экране без учёта прокрутки панелей: прокрученное окно ведёт себя как непрокрученное,
+  // иначе элементы, ушедшие за край панели, становятся недостижимыми стрелками.
   function box(el) {
     const r = el.getBoundingClientRect();
-    return { l: r.left, r: r.right, t: r.top, b: r.bottom, cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2 };
+    let sx = 0, sy = 0;
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { sx += p.scrollLeft; sy += p.scrollTop; }
+    const l = r.left + sx, t = r.top + sy, rr = r.right + sx, b = r.bottom + sy;
+    return { l, r: rr, t, b, cx: (l + rr) / 2, cy: (t + b) / 2 };
   }
 
-  // Ближайший кандидат из cands в направлении dir. strict — только с пересечением по перпендикулярной оси.
-  function best(from, cands, dir, strict) {
-    const a = box(from), horiz = dir === 'left' || dir === 'right';
-    let res = null, bestV = Infinity;
+  // Ближайший кандидат из cands в направлении dir.
+  // ←/→: только в той же строке (пересечение по вертикали), ближайший по горизонтали.
+  // ↑/↓: сначала ближайшая строка (элементы, чьи центры лежат почти на одной высоте), в ней — ближайший по горизонтали.
+  // Так строка с одинокой кнопкой справа (переключатель) не перепрыгивается ради более далёкой строки, совпавшей по x.
+  function best(from, cands, dir) {
+    const a = box(from);
+    if (dir === 'left' || dir === 'right') {
+      let res = null, bestV = Infinity;
+      for (const el of cands) {
+        if (el === from) continue;
+        const b = box(el);
+        const along = dir === 'right' ? b.cx - a.cx : a.cx - b.cx;
+        if (along <= 1 || !(b.t < a.b && b.b > a.t)) continue;
+        const v = along + Math.abs(b.cy - a.cy);
+        if (v < bestV) { bestV = v; res = el; }
+      }
+      return res;
+    }
+    const rows = [];
+    let minAlong = Infinity;
     for (const el of cands) {
       if (el === from) continue;
       const b = box(el);
-      const along = horiz ? (dir === 'right' ? b.cx - a.cx : a.cx - b.cx) : (dir === 'down' ? b.cy - a.cy : a.cy - b.cy);
-      if (along <= 1) continue;
-      const overlap = horiz ? (b.t < a.b && b.b > a.t) : (b.l < a.r && b.r > a.l);
-      if (strict && !overlap) continue;
-      const perp = horiz ? Math.abs(b.cy - a.cy) : Math.abs(b.cx - a.cx);
-      const v = along + perp * (overlap ? 1 : 3);
-      if (v < bestV) { bestV = v; res = el; }
+      const along = dir === 'down' ? b.cy - a.cy : a.cy - b.cy;
+      // «ниже» — не в той же строке: подъём выделенного ярлыка и разница высот кнопок строкой не считаются
+      if (along <= 0.25 * ((a.b - a.t) + (b.b - b.t))) continue;
+      rows.push({ el, b, along });
+      if (along < minAlong) minAlong = along;
+    }
+    let res = null, bestV = Infinity;
+    for (const c of rows) {
+      if (c.along > minAlong + 0.6 * Math.max(a.b - a.t, c.b.b - c.b.t)) continue;
+      const v = Math.abs(c.b.cx - a.cx) + c.along * 0.01;
+      if (v < bestV) { bestV = v; res = c.el; }
     }
     return res;
   }
@@ -52,12 +77,11 @@
     // Обратная стрелка сразу после перехода возвращает туда, откуда пришли (сетка с неполным рядом, выходы из групп).
     const mem = back.get(from);
     let t = null;
-    if (mem && mem.dir === dir && mem.from.isConnected && cands.includes(mem.from) && best(from, [mem.from], dir, false)) {
+    if (mem && mem.dir === dir && mem.from.isConnected && cands.includes(mem.from) && best(from, [mem.from], dir)) {
       t = mem.from;
     } else {
       const same = cands.filter(el => el !== from && cfg.group(el) === g);
-      t = best(from, same, dir, true);
-      if (!t && (dir === 'up' || dir === 'down')) t = best(from, same, dir, false);
+      t = best(from, same, dir);
       if (!t) {
         const to = cfg.exits && cfg.exits[g] && cfg.exits[g][dir];
         if (!to) return null;
@@ -65,6 +89,7 @@
         if (!pool.length) return null;
         t = (cfg.enter && cfg.enter(to, from, dir)) || nearest(from, pool);
       }
+      if (t && cfg.refine) t = cfg.refine(t, from, dir) || t;
     }
     if (t) back.set(t, { dir: OPP[dir], from });
     return t;

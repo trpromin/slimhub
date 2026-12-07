@@ -97,47 +97,27 @@
     }
     return best;
   }
-  // Строки окна: явные [data-nav-row] и одиночные поля — в порядке DOM.
-  // Сосед выбирается по структуре, а не по координатам: шрифт, тема, transform и прокрутка
-  // не меняют поведение стрелок.
-  function navRows(root) {
-    const rows = [], seen = new Map();
-    for (const el of visibleFocusables(root)) {
-      const r = el.closest('[data-nav-row]');
-      if (r && root.contains(r)) {
-        let row = seen.get(r);
-        if (!row) { row = { el: r, items: [] }; seen.set(r, row); rows.push(row); }
-        row.items.push(el);
-      } else {
-        rows.push({ el: null, items: [el] });
-      }
-    }
-    return rows;
-  }
-  // Стрелки в окне: ←/→ внутри строки, ↑/↓ между строками.
-  // В новую строку возвращаемся на её последнюю кнопку, иначе — на активный или первый пункт.
+  // Стрелки в окне: пространственная навигация (nav.js) среди видимых элементов окна.
+  // ←/→ — в пределах строки на экране, ↑/↓ — к ближайшему сверху/снизу. Перенесённый ряд (flex-wrap) — это несколько
+  // строк на экране. В другую строку [data-nav-row] входим на её последнюю кнопку, иначе — на активную (текущее значение).
   function moveInModal(root, key) {
-    const rows = navRows(root);
-    if (!rows.length) return;
+    const dir = SlimNav.KEYS[key];
+    const cands = visibleFocusables(root);
+    if (!dir || !cands.length) return;
     const cur = document.activeElement;
-    let ri = -1, ci = -1;
-    for (let i = 0; i < rows.length; i++) {
-      const j = rows[i].items.indexOf(cur);
-      if (j >= 0) { ri = i; ci = j; break; }
-    }
-    if (ri < 0) { focusEl(rows[0].items[0]); return; }
-    if (key === 'ArrowUp' || key === 'ArrowDown') {
-      const to = ri + (key === 'ArrowDown' ? 1 : -1);
-      if (to < 0 || to >= rows.length) return;
-      const row = rows[to];
-      const last = row.el && row.el.__navLast;
-      const active = row.items.find(el => el.hasAttribute('data-nav-active'));
-      const target = last && row.items.includes(last) ? last : (active || row.items[0]);
-      if (target) focusEl(target);
-      return;
-    }
-    const to = ci + (key === 'ArrowRight' ? 1 : -1);
-    if (to >= 0 && to < rows[ri].items.length) focusEl(rows[ri].items[to]);
+    if (!cands.includes(cur)) { focusEl(cands[0]); return; }
+    const to = SlimNav.move(cur, cands, dir, {
+      group: () => 'm',
+      refine: (t, from, d) => {
+        if (d !== 'up' && d !== 'down') return t;
+        const row = t.closest('[data-nav-row]');
+        if (!row || row === from.closest('[data-nav-row]')) return t;
+        const items = cands.filter(el => row.contains(el));
+        if (row.__navLast && items.includes(row.__navLast)) return row.__navLast;
+        return items.find(el => el.hasAttribute('data-nav-active')) || t;
+      }
+    });
+    if (to) focusEl(to);
   }
   // Фокус без прокрутки сцены; видимость обеспечиваем только внутри своей прокручиваемой панели.
   function focusEl(el) {
