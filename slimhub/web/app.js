@@ -68,6 +68,9 @@
 
   // ---------- клавиатурная навигация ----------
   const FOCUSABLE = 'button:not([disabled]),input,[tabindex="0"]';
+  const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
+  // <html class="kbd">: управление с клавиатуры/пульта, :hover в app.css не подсвечивает.
+  function setKbdMode(on) { document.documentElement.classList.toggle('kbd', on); }
   function visibleFocusables(root) {
     return Array.from(root.querySelectorAll(FOCUSABLE)).filter(el => {
       const r = el.getBoundingClientRect();
@@ -99,7 +102,9 @@
   }
   // Стрелки в окне: пространственная навигация (nav.js) среди видимых элементов окна.
   // ←/→ — в пределах строки на экране, ↑/↓ — к ближайшему сверху/снизу. Перенесённый ряд (flex-wrap) — это несколько
-  // строк на экране. В другую строку [data-nav-row] входим на её последнюю кнопку, иначе — на активную (текущее значение).
+  // строк на экране. ↑/↓ всегда ставят фокус на левый край строки сверху/снизу (leftFirst), с какой бы кнопки
+  // ни шли: путь вниз и вверх одинаков, и фокус не «прилипает» к правому столбцу (переключателям).
+  // Исключение — строка вкладок: фокус на вкладке её открывает, поэтому входим на активную (data-nav-active).
   function moveInModal(root, key) {
     const dir = SlimNav.KEYS[key];
     const cands = visibleFocusables(root);
@@ -108,13 +113,12 @@
     if (!cands.includes(cur)) { focusEl(cands[0]); return; }
     const to = SlimNav.move(cur, cands, dir, {
       group: () => 'm',
+      leftFirst: true,
       refine: (t, from, d) => {
         if (d !== 'up' && d !== 'down') return t;
-        const row = t.closest('[data-nav-row]');
-        if (!row || row === from.closest('[data-nav-row]')) return t;
-        const items = cands.filter(el => row.contains(el));
-        if (row.__navLast && items.includes(row.__navLast)) return row.__navLast;
-        return items.find(el => el.hasAttribute('data-nav-active')) || t;
+        const row = t.closest('[role="tablist"]');
+        if (!row || row.contains(from)) return t;
+        return cands.find(el => row.contains(el) && el.hasAttribute('data-nav-active')) || t;
       }
     });
     if (to) focusEl(to);
@@ -225,16 +229,11 @@
     }
     onFocusIn(e) {
       // фокус на кнопках вверху/внизу гасит выделенный ярлык — это делает CSS (:has([data-zone]:focus)), по реальному фокусу
-      // последний ярлык сетки в фокусе: к нему возвращает Home с кнопок вверху и внизу
-      if (e.target.matches && e.target.matches('[data-nav]:not([data-zone])')) this.lastTile = e.target;
       // сетка: выделение следует за фокусом (Tab, мышь, стрелки)
       if (e.target.matches && e.target.matches('[data-nav-index]')) {
         const i = Number(e.target.getAttribute('data-nav-index'));
         if (Number.isFinite(i) && i !== this.state.ci) this.setState({ ci: i });
       }
-      // строка окна запоминает свою последнюю кнопку: ↑/↓ возвращаются на неё
-      const rowEl = e.target.closest && e.target.closest('[data-nav-row]');
-      if (rowEl) rowEl.__navLast = e.target;
       const top = this.topModal(), root = this.modalRoot(top);
       if (root && root.contains(e.target) && e.target !== root)
         this.focusMem[top || 'main'] = { el: e.target, pt: center(e.target.getBoundingClientRect()) };
@@ -250,28 +249,26 @@
     }
     // Home / «Домой»: вернуться на главный экран и поставить фокус на ярлыки. sway забирает клавишу себе
     // (переключает на стол 1), поэтому сюда это приходит событием «home» из D-Bus; в браузере (демо) — обычной клавишей.
-    // Открытые окна не закрываются: в окне фокус остаётся на нём.
+    // Home всегда ведёт на главный экран к выбранному (центральному) ярлыку: все окна закрываются сразу и без
+    // сохранения, как «Назад». Идущая операция RAID при этом продолжается — окно RAID покажет её, если открыть снова.
     goHome() {
       this.wake();
-      const s = this.state;
-      if (s.openId) { this.setState({ openId: null }); return; }   // демо: заглушка приложения
-      if (this.topModal()) return;
-      this.focusTiles();
+      clearInterval(this.raidTimer); this.raidTimer = null;
+      delete this.focusMem.main;   // не возвращаться на кнопку вверху/внизу, с которой открывали окно
+      this.setState({
+        openId: null,   // демо: заглушка приложения
+        confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
+        vpnHelp: false, vpnPick: false, raidOpen: false, langOpen: false, powerOpen: false,
+        ctOpen: false, ctClosing: false, settings: false, setClosing: false
+      }, () => this.focusTiles());
     }
     focusTiles() {
       const stage = this.stageRef;
       if (!stage) return;
       const ae = document.activeElement;
-      if (this.state.layout === 'grid') {
-        // сетка: ярлыки — кнопки с data-nav; запомненный ярлык, иначе первый
-        const tiles = Array.from(stage.querySelectorAll('[data-nav]:not([data-zone])')).filter(el => el.getBoundingClientRect().width > 0);
-        const t = tiles.includes(this.lastTile) ? this.lastTile : tiles[0];
-        if (t) focusEl(t);
-        return;
-      }
-      // карусель и список: фокус на выбранном ярлыке (roving tabindex), затем — с кнопок вверху и внизу
+      // фокус на выбранном ярлыке: в карусели и списке он в центре, в сетке — выделенный (roving tabindex)
       const i = this.ciNow || 0;
-      const t = stage.querySelector('[data-tile-index="' + i + '"]');
+      const t = stage.querySelector('[data-tile-index="' + i + '"], [data-nav-index="' + i + '"]');
       if (t) { focusEl(t); return; }
       if (ae && ae.dataset && ae.dataset.zone) { ae.blur(); delete this.focusMem.main; }
     }
@@ -316,7 +313,7 @@
       S.on('containers', d => { this.setState({ containers: d }); this.syncRuntipi(d); });
       S.on('weather', d => this.setState({ weather: d }));
       S.on('wake', () => this.wake());
-      S.on('home', () => this.goHome());   // Home/«Домой» (sway → D-Bus → лаунчер)
+      S.on('home', () => { setKbdMode(true); this.goHome(); });   // Home/«Домой» (sway → D-Bus → лаунчер)
       S.on('notify', d => this.notify(d && d.text ? d.text : String(d)));
       this.onKeyBound = e => this.onKey(e);
       this.wakeBound = () => this.wake();
@@ -333,6 +330,26 @@
       };
       window.addEventListener('mousedown', this.onMouseBackBound);
       window.addEventListener('mouseup', this.onMouseBackBound);
+      // Режим ввода (см. app.css): клавиша или пульт — выделение показывает только фокус, подсветка под курсором гаснет;
+      // настоящее движение мыши возвращает её. Сдвиг вёрстки под неподвижным курсором (WebKit шлёт тогда mousemove
+      // с теми же координатами) режим не меняет.
+      this.onKeyModeBound = e => { if (!MODIFIER_KEYS.has(e.key)) setKbdMode(true); };
+      this.onPointerModeBound = e => {
+        const p = this.pointerAt;
+        this.pointerAt = { x: e.screenX, y: e.screenY };
+        if (p && p.x === e.screenX && p.y === e.screenY) return;
+        setKbdMode(false);
+      };
+      document.addEventListener('keydown', this.onKeyModeBound, true);
+      window.addEventListener('pointermove', this.onPointerModeBound, { passive: true });
+      // Нажатая мышью кнопка получает фокус — от неё и продолжают стрелки (WebKit на части платформ кнопки
+      // по клику не фокусирует, и стрелка пошла бы от прежнего, давно покинутого элемента).
+      this.onPointerFocusBound = e => {
+        if (e.button !== 0) return;
+        const el = e.target.closest && e.target.closest(FOCUSABLE);
+        if (el && el !== document.activeElement && this.stageRef && this.stageRef.contains(el)) el.focus({ preventScroll: true });
+      };
+      window.addEventListener('pointerdown', this.onPointerFocusBound);
       window.addEventListener('pointermove', this.wakeBound, { passive: true });
       window.addEventListener('pointerdown', this.wakeBound, { passive: true });
       // Клик мышью в пустое место главного экрана снимает фокус с кнопки вверху/внизу: WebKitGTK сам его не снимает,
@@ -358,6 +375,9 @@
       document.removeEventListener('focusout', this.onFocusOutBound);
       window.removeEventListener('mousedown', this.onMouseBackBound);
       window.removeEventListener('mouseup', this.onMouseBackBound);
+      document.removeEventListener('keydown', this.onKeyModeBound, true);
+      window.removeEventListener('pointermove', this.onPointerModeBound);
+      window.removeEventListener('pointerdown', this.onPointerFocusBound);
       window.removeEventListener('pointerdown', this.onPointerEmptyBound);
     }
     componentDidUpdate(prev, prevState) {
@@ -429,14 +449,6 @@
       if (!this.state.ctOpen) return this.setState({ ctOpen: true });
       this.setState({ ctClosing: true });
       setTimeout(() => this.setState({ ctOpen: false, ctClosing: false }), 300);
-    }
-    resetAll() {
-      this.idle = 0;
-      // rtHidden очищается: ярлыки установленных приложений Runtipi вернутся при следующем опросе Docker
-      this.setState({ tiles: clone(DEFAULTS.tiles), rtHidden: [], showAddTile: DEFAULTS.showAddTile, ci: 0, confirm: null, confirmArg: null });
-      this.rtMissing = {};
-      this.notify(T('Ярлыки сброшены к заводским'));
-      if (this.state.containers) setTimeout(() => this.syncRuntipi(this.state.containers), 0);
     }
     // Ярлыки приложений Runtipi: появились в Docker — добавить, пропали больше чем на минуту — убрать
     // (обновление приложения пересоздаёт контейнеры, и на несколько секунд их нет). Сменился порт — обновить адрес.
@@ -775,7 +787,8 @@
         if (!e.repeat) this.back();   // удержание клавиши не закрывает все уровни подряд
         return;
       }
-      if (k === 'Home' && !inInput) { e.preventDefault(); this.goHome(); return; }
+      // Home — всегда на главный экран, и из поля ввода тоже: на ТВ sway всё равно забирает клавишу себе (событие «home»)
+      if (k === 'Home') { e.preventDefault(); this.goHome(); return; }
       if (k === 'ContextMenu' || k === 'F2') {
         e.preventDefault();
         // Поверх списка контейнеров — закрыть его; под другими окнами настройки не открываем.
@@ -798,7 +811,7 @@
         if (k.startsWith('Arrow')) { e.preventDefault(); moveInModal(modal, k); }
         return;
       }
-      if (s.openId) { if (k === 'Enter' || k === 'Home') { e.preventDefault(); this.setState({ openId: null }); } return; }
+      if (s.openId) { if (k === 'Enter') { e.preventDefault(); this.setState({ openId: null }); } return; }
 
       // главный экран: стрелки — пространственная навигация (nav.js), фокус — единственный источник правды
       if (k.startsWith('Arrow')) { e.preventDefault(); this.navMove(k); return; }
@@ -1008,23 +1021,12 @@
       const isPhoto = ['cinema', 'wave', 'hex'].includes(s.bg) || !!cb;
 
       // подтверждения
-      const delT = s.tiles.find(t => t.id === s.confirmArg);
       const conf = {
-        delete: delT && delT.ph
-          ? [T('Удалить пример «{name}»?', { name: T(delT.name) }), T('Пример больше не появится.'), T('Удалить'), 'btn dng']
-          : [T('Удалить ярлык «{name}»?', { name: delT ? T(delT.name) : '' }), delT && delT.rt
-            ? T('Приложение в Runtipi останется.')
-            : T('Программа на сервере останется.'), T('Удалить'), 'btn dng'],
-        reset: [T('Сбросить ярлыки к заводским?'), T('Добавленные ярлыки и изменения пропадут. Остальные настройки останутся.'), T('Сбросить'), 'btn dng'],
         relaunch: [T('Перезапустить лаунчер?'), T('Открытые приложения продолжат работать.'), T('Перезапустить'), 'btn pri'],
         reboot: [T('Перезагрузить сервер?'), T('Медиатека, фото и сетевые папки будут недоступны около минуты.'), T('Перезагрузить'), 'btn pri'],
         poweroff: [T('Выключить сервер?'), T('Медиатека, фото и сетевые папки станут недоступны. Включить снова — кнопкой на корпусе.'), T('Выключить'), 'btn dng']
       }[s.confirm] || ['', '', '', 'btn'];
-      const doConfirm = () => {
-        if (s.confirm === 'delete') { this.setState({ tiles: s.tiles.filter(t => t.id !== s.confirmArg), confirm: null, confirmArg: null, tileEdit: null, ...(delT && delT.rt ? { rtHidden: [...s.rtHidden, delT.id] } : {}) }); this.notify(T('Ярлык «{name}» удалён', { name: delT ? T(delT.name) : '' })); return; }
-        if (s.confirm === 'reset') { this.resetAll(); return; }
-        this.power(s.confirm);
-      };
+      const doConfirm = () => this.power(s.confirm);
       // Из меню питания: «Отмена»/«Назад» в подтверждении возвращает в меню питания (на уровень ниже).
       const ask = c => () => this.setState({ confirm: c, confirmBack: this.state.powerOpen ? 'power' : null, powerOpen: false });
       const askRelaunch = ask('relaunch'), askReboot = ask('reboot'), askOff = ask('poweroff');
@@ -1056,7 +1058,7 @@
       const cur = s.tiles.find(t => t.id === s.openId);
       const bws = (S.boot.config && S.boot.config.browserWorkspace) || 2;
 
-      const pills = arr => arr.map(o => html`<button class=${o.cls} data-nav-active=${/(^|\s)on(\s|$)/.test(o.cls) ? 'true' : null} onClick=${o.pick}>${o.swatch ? html`<span class="dot" style=${'background: ' + o.swatch}></span>` : null}${o.label}</button>`);
+      const pills = arr => arr.map(o => html`<button class=${o.cls} onClick=${o.pick}>${o.swatch ? html`<span class="dot" style=${'background: ' + o.swatch}></span>` : null}${o.label}</button>`);
       const toggleRow = (title, sub, on, flip, label) => html`
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px">
           <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">${title}</span>${sub ? html`<span style="font-size: 13px; color: #8B98A7">${sub}</span>` : null}</div>
@@ -1346,16 +1348,14 @@ ${s.toasts.length > 0 ? html`
         <label style=${lbl + '; flex: 1.4'}>${T('Описание')}<input class="in" value=${s.eSub} maxlength="80" onInput=${e => this.setState({ eSub: e.target.value })} onKeyDown=${enter} placeholder=${T('Необязательно')}/></label>
       </div>
       <div style=${lbl}>${T('Значок')}
-        <div class="icopick" data-nav-row>${I.tileChoices.map(c => html`<button class=${'ib' + (s.eIcon === c[0] ? ' on' : '')} data-nav-active=${s.eIcon === c[0] ? 'true' : null} aria-label=${T('Значок: {x}', { x: T(c[1]) })} aria-pressed=${s.eIcon === c[0] ? 'true' : 'false'} title=${T(c[1])} onClick=${() => this.setState({ eIcon: c[0] })}>${ico(c[0])}</button>`)}</div>
+        <div class="icopick" data-nav-row>${I.tileChoices.map(c => html`<button class=${'ib' + (s.eIcon === c[0] ? ' on' : '')} aria-label=${T('Значок: {x}', { x: T(c[1]) })} aria-pressed=${s.eIcon === c[0] ? 'true' : 'false'} title=${T(c[1])} onClick=${() => this.setState({ eIcon: c[0] })}>${ico(c[0])}</button>`)}</div>
       </div>
       ${isUrl && !t.ph ? html`<div style=${lbl}>${T('Открывать')}
-        <div data-nav-row style="display: flex; gap: 8px">${modes.map(m => html`<button class=${'pill' + (s.eMode === m[0] ? ' on' : '')} data-nav-active=${s.eMode === m[0] ? 'true' : null} onClick=${() => this.setState({ eMode: m[0] })}>${m[1]}</button>`)}</div>
+        <div data-nav-row style="display: flex; gap: 8px">${modes.map(m => html`<button class=${'pill' + (s.eMode === m[0] ? ' on' : '')} onClick=${() => this.setState({ eMode: m[0] })}>${m[1]}</button>`)}</div>
       </div>` : null}
       ${note ? html`<span style="font-size: 13px; color: #8B98A7; line-height: 1.5; word-break: break-word">${note}</span>` : null}
       ${s.eErr ? html`<span style="font-size: 13px; color: #FCA5A5">${s.eErr}</span>` : null}
-      <div data-nav-row style="display: flex; gap: 10px; align-items: center; margin-top: 4px">
-        <button class="btn dng" onClick=${() => this.setState({ confirm: 'delete', confirmArg: t.id })}>${T('Удалить')}</button>
-        <span style="flex: 1"></span>
+      <div data-nav-row style="display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 4px">
         <button class="btn" onClick=${close}>${T('Отмена')}</button>
         <button class="btn pri" onClick=${save}>${T('Сохранить')}</button>
       </div>
@@ -1380,13 +1380,13 @@ ${s.toasts.length > 0 ? html`
         <label style=${lbl + '; flex: 1.4'}>${T('Описание')}<input class="in" value=${s.aSub} maxlength="80" onInput=${e => this.setState({ aSub: e.target.value })} onKeyDown=${enter} placeholder=${T('Необязательно')}/></label>
       </div>
       <div style=${lbl}>${T('Значок')}
-        <div class="icopick" data-nav-row>${I.tileChoices.map(c => html`<button class=${'ib' + (s.aIcon === c[0] ? ' on' : '')} data-nav-active=${s.aIcon === c[0] ? 'true' : null} aria-label=${T('Значок: {x}', { x: T(c[1]) })} aria-pressed=${s.aIcon === c[0] ? 'true' : 'false'} title=${T(c[1])} onClick=${() => this.setState({ aIcon: c[0] })}>${ico(c[0])}</button>`)}</div>
+        <div class="icopick" data-nav-row>${I.tileChoices.map(c => html`<button class=${'ib' + (s.aIcon === c[0] ? ' on' : '')} aria-label=${T('Значок: {x}', { x: T(c[1]) })} aria-pressed=${s.aIcon === c[0] ? 'true' : 'false'} title=${T(c[1])} onClick=${() => this.setState({ aIcon: c[0] })}>${ico(c[0])}</button>`)}</div>
       </div>`;
       return html`
   <div data-modal="addOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div role="dialog" aria-label=${T('Новый ярлык')} onClick=${e => e.stopPropagation()} style="width: 680px; max-height: 680px; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 26px 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Новый ярлык')}</span>
-      <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${kinds.map(m => html`<button class=${'pill' + (k === m[0] ? ' on' : '')} data-nav-active=${k === m[0] ? 'true' : null} onClick=${() => { if (k !== m[0]) this.setState(this.addKindState(m[0])); }}>${m[1]}</button>`)}</div>
+      <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${kinds.map(m => html`<button class=${'pill' + (k === m[0] ? ' on' : '')} onClick=${() => { if (k !== m[0]) this.setState(this.addKindState(m[0])); }}>${m[1]}</button>`)}</div>
 
       ${k === 'app' ? html`
         <div style=${lbl}>${T('Программа')}
@@ -1415,7 +1415,7 @@ ${s.toasts.length > 0 ? html`
         <label style=${lbl}>${T('Адрес')}<input class="in" data-autofocus value=${s.aUrl} onInput=${e => this.setState({ aUrl: e.target.value, aErr: '' })} onKeyDown=${enter} placeholder="http://localhost:8123"/></label>
         ${fields}
         <div style=${lbl}>${T('Открывать')}
-          <div data-nav-row style="display: flex; gap: 8px">${[['app', T('Киоск')], ['tab', T('Вкладка Firefox')]].map(m => html`<button class=${'pill' + (s.aMode === m[0] ? ' on' : '')} data-nav-active=${s.aMode === m[0] ? 'true' : null} onClick=${() => this.setState({ aMode: m[0] })}>${m[1]}</button>`)}</div>
+          <div data-nav-row style="display: flex; gap: 8px">${[['app', T('Киоск')], ['tab', T('Вкладка Firefox')]].map(m => html`<button class=${'pill' + (s.aMode === m[0] ? ' on' : '')} onClick=${() => this.setState({ aMode: m[0] })}>${m[1]}</button>`)}</div>
         </div>
         <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${T('Киоск — отдельное окно без панелей, вкладка — в Firefox.')}</span>` : null}
 
@@ -1796,10 +1796,6 @@ ${s.toasts.length > 0 ? html`
             <span aria-hidden="true" style="flex: none; width: 98px"></span>
             <button class=${sw(s.showAddTile)} aria-label=${T('Показывать плитку «Добавить ярлык»')} onClick=${() => { this.setState({ showAddTile: !s.showAddTile, ci: 0 }); this.notify(s.showAddTile ? T('Ярлык «Добавить» скрыт') : T('Ярлык «Добавить» показан')); }}></button>
           </div>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 6px">
-          <button class="btn" onClick=${() => this.setState({ confirm: 'reset' })} style="align-self: flex-start">${T('Сбросить ярлыки к заводским')}</button>
-          <span style="font-size: 13px; color: #8B98A7">${T('Список вернётся к исходному. Остальные настройки не меняются.')}</span>
         </div>` : null}
 
       ${s.tab === 'screen' ? html`
