@@ -19,7 +19,7 @@
     blue: { label: 'Синяя', acc: '#2F6FEB', accText: '#7DB0FF', accInk: '#FFFFFF', accSoft: 'rgba(47,111,235,.26)', onBg: '#16254A', onBd: '#3462B8', onInk: '#FFFFFF' }
   };
   const BUILTIN_BG = {
-    cinema: '#140404 url(wallpapers/cinema.jpg) 50% 77%/cover no-repeat',
+    cinema: '#140404 url(wallpapers/cinema.jpg) 50% 85%/cover no-repeat',
     wave: '#02080C url(wallpapers/wave.jpg) 50% 50%/cover no-repeat',
     hex: '#040A14 url(wallpapers/hex.jpg) 50% 50%/cover no-repeat',
     dark: '#0B0F14',
