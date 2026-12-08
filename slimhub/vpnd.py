@@ -6,29 +6,37 @@
     GET  /api/vpn            → {"state", "installed", "logged_in", "connected", "location", "error"}
     POST /api/vpn            ← {"action": "connect" | "disconnect", "location": "Frankfurt"}   (location необязателен)
     GET  /api/vpn/locations  → {"ok", "locations": [{"iso", "country", "city", "ping", "connect"}], "premium_hidden", "error"}
+    GET  /api/vpn/login      → {"ok", "state": idle|starting|waiting|success|failed|expired|cancelled, "url", "code", "expires_at", "error"}
+    POST /api/vpn/login      ← {"action": "start" | "cancel"}   (ответ — то же, что у GET)
 
 Состояние всегда берётся из `adguardvpn-cli status` в момент запроса, без кэша.
 adguardvpn-cli для туннеля требует root (сообщение программы: «Insufficient rights, please try running
 the command with `sudo -E`»), поэтому служба работает от непривилегированного пользователя slimhub-vpn
-и вызывает только обёртку /usr/local/sbin/slimhub-vpn-cli через sudo. Обёртка пропускает ровно три
-действия: status, connect [-l место], disconnect.
+и вызывает только обёртку /usr/local/sbin/slimhub-vpn-cli через sudo. Обёртка пропускает ровно пять
+действий: status, connect [-l место], disconnect, list-locations, login.
 
 Команды запускаются списком аргументов, без shell, с таймаутом. Пароли через службу не проходят:
-вход выполняется вручную в терминале (`sudo slimhub-vpn-cli login`). Вывод adguardvpn-cli в журнал
-не пишется — только итоговое состояние.
+вход идёт по коду устройства (ссылка и код для телефона), пароль вводится только на странице AdGuard.
+`login` служба держит в фоне под псевдотерминалом, достаёт из вывода ссылку и код и отдаёт их лаунчеру
+(QR и цифры на экране); то же самое можно сделать вручную: `sudo slimhub-vpn-cli login`.
+Вывод adguardvpn-cli в журнал не пишется — только итоговое состояние.
 
 Только стандартная библиотека Python: файл можно запускать отдельно от лаунчера.
 """
 from __future__ import annotations
 
 import argparse
+import fcntl
 import ipaddress
 import json
 import logging
 import os
 import re
+import select
+import struct
 import subprocess
 import sys
+import termios
 import threading
 import time
 from http import HTTPStatus
@@ -62,6 +70,15 @@ ACTIVE_NO_STATUS = "VPN active, but status unavailable"
 # PING ESTIMATE (строки из adguardvpn-cli 1.8.3). Вместо пинга может стоять PREMIUM — место недоступно
 # на бесплатном тарифе.
 RE_LOC_ROW = re.compile(r"^(?P<iso>[A-Z]{2})\s+(?P<rest>.+?)\s+(?P<ping>\d+|PREMIUM|N/A|-)\s*$")
+
+# login: программа печатает ссылку вида https://auth.adguard.io/device_code?user_code=XXXX-XXXX и меню
+# «b - Open link in browser / s - Speed up check / x - Cancel», затем ждёт подтверждения на странице AdGuard.
+LOGIN_STATES = ("idle", "starting", "waiting", "success", "failed", "expired", "cancelled")
+LOGIN_TTL = 25 * 60        # ссылка действует около 25 минут; дольше процесс не держим
+LOGIN_LINK_WAIT = 30.0     # столько ждём, пока программа напечатает ссылку
+RE_URL = re.compile(r"https://[^\s<>\"']+")
+RE_USER_CODE = re.compile(r"[?&]user_code=([A-Za-z0-9-]{4,32})")
+RE_CODE_PLAIN = re.compile(r"\b([A-Z0-9]{4}-[A-Z0-9]{4})\b")
 
 
 def state(name: str, *, logged_in=None, location=None, error=None, mode=None) -> dict:
@@ -139,6 +156,20 @@ def parse_locations(out: str) -> tuple[list[dict], int]:
     return rows, premium
 
 
+def parse_login(out: str) -> tuple[str | None, str | None]:
+    """Ссылка и код устройства из вывода `adguardvpn-cli login`. Нет ссылки — (None, None); нет кода — (ссылка, None)."""
+    text = clean(out)
+    urls = [m.group(0).rstrip(".,;)") for m in RE_URL.finditer(text)]
+    for url in urls:
+        c = RE_USER_CODE.search(url)
+        if c:
+            return url, c.group(1).upper()
+    if urls:
+        c = RE_CODE_PLAIN.search(text)
+        return urls[0], c.group(1) if c else None
+    return None, None
+
+
 class Runner:
     """Запуск обёртки: sudo -n <wrapper> <аргументы>. Один вызов за раз."""
 
@@ -166,6 +197,23 @@ class Runner:
         if self.use_sudo and r.returncode == 1 and "sudo:" in out and "password" in out:
             return -3, i18n.t("vpn.sudo_denied")
         return r.returncode, out
+
+    def spawn_login(self) -> tuple[subprocess.Popen, int]:
+        """Запустить `login` под псевдотерминалом (программа рисует меню и ждёт клавиш). Возвращает (процесс, master fd).
+        Терминал делаем широким, чтобы длинная ссылка не переносилась по строкам."""
+        master, slave = os.openpty()
+        try:
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 500, 0, 0))
+            argv = ([self.sudo, "-n"] if self.use_sudo else []) + [self.wrapper, "login"]
+            env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "NO_COLOR": "1", "TERM": "dumb"}
+            proc = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, env=env,
+                                    close_fds=True, start_new_session=True)
+        except BaseException:
+            os.close(master)
+            raise
+        finally:
+            os.close(slave)
+        return proc, master
 
     def status(self) -> dict:
         if not self.installed():
@@ -211,6 +259,177 @@ class Runner:
         if rc != 0:
             return HTTPStatus.BAD_GATEWAY, {"ok": False, "error": first_line(text) or i18n.t("vpn.cli_status_code", code=rc)}
         return HTTPStatus.OK, {"ok": True}
+
+
+class LoginSession:
+    """Вход в AdGuard VPN по коду устройства, в фоне.
+
+    `adguardvpn-cli login` печатает ссылку с кодом и ждёт, пока пользователь подтвердит вход на странице AdGuard
+    (телефон, компьютер). Служба держит эту программу под псевдотерминалом, достаёт из вывода ссылку и код
+    и отдаёт их лаунчеру: он рисует QR-код и показывает цифры. Клавишу `b` (открыть браузер) служба не нажимает.
+    Пароль через службу не проходит: его вводят только на странице AdGuard.
+
+    Состояния: idle → starting (процесс запущен, ссылки ещё нет) → waiting (ссылка и код есть, ждём подтверждения)
+    → success | failed | expired | cancelled. Одновременно идёт не больше одного входа; новый `start` после
+    завершённого начинает заново. Выведенный программой текст наружу не отдаётся и в журнал не пишется,
+    наружу уходят только ссылка, код и короткое сообщение об ошибке.
+    """
+
+    ACTIVE = ("starting", "waiting")
+
+    def __init__(self, runner: "Runner", ttl: float = LOGIN_TTL, link_wait: float = LOGIN_LINK_WAIT):
+        self.runner, self.ttl, self.link_wait = runner, ttl, link_wait
+        self.lock = threading.Lock()
+        self.gen = 0
+        self.state, self.url, self.code, self.error, self.expires_at = "idle", None, None, None, None
+        self.proc: subprocess.Popen | None = None
+        self.master: int | None = None
+
+    # --- состояние ---
+    def snapshot(self) -> dict:
+        with self.lock:
+            return self._snap()
+
+    def _snap(self) -> dict:
+        return {"ok": self.state != "failed", "state": self.state, "url": self.url, "code": self.code,
+                "expires_at": self.expires_at, "error": self.error}
+
+    def _finish(self, gen: int, st: str, error: str | None = None):
+        """Перевести активный вход в конечное состояние (если его не заменил новый запуск)."""
+        with self.lock:
+            if self.gen == gen and self.state in self.ACTIVE:
+                self.state, self.error = st, error
+                if st != "success":
+                    log.info("вход в AdGuard VPN: %s", st)
+                else:
+                    log.info("вход в AdGuard VPN: выполнен")
+
+    # --- запуск и отмена ---
+    def start(self) -> tuple[HTTPStatus, dict]:
+        with self.lock:
+            if self.state in self.ACTIVE:
+                return HTTPStatus.OK, self._snap()
+        st = self.runner.status()        # не держим замок: status может идти до нескольких секунд
+        if st["state"] == "not_installed":
+            return HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "state": "failed", "url": None, "code": None,
+                                                   "expires_at": None, "error": i18n.t("vpn.cli_not_installed")}
+        with self.lock:
+            if self.state in self.ACTIVE:
+                return HTTPStatus.OK, self._snap()
+            if st["logged_in"]:
+                self.gen += 1
+                self.state, self.url, self.code, self.error, self.expires_at = "success", None, None, None, None
+                return HTTPStatus.OK, self._snap()
+            try:
+                proc, master = self.runner.spawn_login()
+            except OSError as e:
+                self.state, self.error = "failed", i18n.t("vpn.cli_spawn_failed", program="slimhub-vpn-cli login", error=e.strerror)
+                self.url = self.code = self.expires_at = None
+                return HTTPStatus.BAD_GATEWAY, self._snap()
+            self.gen += 1
+            self.state, self.url, self.code, self.error = "starting", None, None, None
+            self.expires_at = time.time() + self.ttl
+            self.proc, self.master = proc, master
+            gen = self.gen
+        log.info("вход в AdGuard VPN: запущен")
+        threading.Thread(target=self._pump, args=(gen, proc, master), daemon=True).start()
+        return HTTPStatus.OK, self.snapshot()
+
+    def cancel(self) -> tuple[HTTPStatus, dict]:
+        with self.lock:
+            if self.state not in self.ACTIVE:
+                return HTTPStatus.OK, self._snap()
+            self.state, self.error, self.url, self.code = "cancelled", None, None, None
+            proc, master = self.proc, self.master
+            snap = self._snap()
+        # «x - Cancel» в меню программы; если она не отреагировала, останавливаем процесс (sudo передаёт сигнал дальше).
+        try:
+            if master is not None:
+                os.write(master, b"x")
+        except OSError:
+            pass
+        if proc is not None:
+            t = threading.Timer(3.0, lambda: proc.poll() is None and proc.terminate())
+            t.daemon = True
+            t.start()
+        log.info("вход в AdGuard VPN: отменён")
+        return HTTPStatus.OK, snap
+
+    # --- чтение вывода ---
+    def _pump(self, gen: int, proc: subprocess.Popen, master: int):
+        started = time.monotonic()
+        buf = ""
+        try:
+            while True:
+                with self.lock:
+                    if self.gen != gen:
+                        break                      # вход заменён новым запуском
+                    active = self.state in self.ACTIVE
+                if not active and proc.poll() is not None:
+                    break
+                now = time.monotonic()
+                if active and now - started > self.ttl:
+                    self._finish(gen, "expired", i18n.t("vpn.login_expired"))
+                    break
+                if active and not self.url and now - started > self.link_wait:
+                    self._finish(gen, "failed", i18n.t("vpn.login_no_link", timeout=f"{self.link_wait:g}"))
+                    break
+                ready, _, _ = select.select([master], [], [], 0.5)
+                if ready:
+                    try:
+                        data = os.read(master, 4096)
+                    except OSError:                # EIO: процесс закончился и закрыл терминал
+                        data = b""
+                    if not data:
+                        break
+                    buf = (buf + data.decode("utf-8", "replace"))[-16384:]
+                    if active:
+                        url, code = parse_login(buf)
+                        if url:
+                            with self.lock:
+                                if self.gen == gen and self.state in self.ACTIVE:
+                                    self.url, self.code = url, code
+                                    self.state = "waiting"
+                elif proc.poll() is not None:
+                    break
+            self._conclude(gen, proc, buf)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            try:
+                os.close(master)
+            except OSError:
+                pass
+            with self.lock:
+                if self.gen == gen:
+                    self.proc = self.master = None
+
+    def _conclude(self, gen: int, proc: subprocess.Popen, text: str):
+        """Программа закончила: вход удался, если теперь `status` его видит."""
+        with self.lock:
+            if self.gen != gen or self.state not in self.ACTIVE:
+                return
+        try:
+            rc = proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            rc = -1
+        if rc == 0 and self.runner.status()["logged_in"]:
+            return self._finish(gen, "success")
+        out = clean(text)
+        if "expired" in out.lower():
+            return self._finish(gen, "expired", i18n.t("vpn.login_expired"))
+        reason = ""
+        for line in reversed(out.splitlines()):
+            line = line.strip()
+            if line and not RE_URL.search(line) and not line.startswith(("b -", "s -", "x -")):
+                reason = line[:200]
+                break
+        self._finish(gen, "failed", i18n.t("vpn.login_failed", reason=reason or i18n.t("vpn.cli_status_code", code=rc)))
 
 
 class Keeper:
@@ -282,6 +501,7 @@ class Handler(BaseHTTPRequestHandler):
     runner: Runner
     allowed_hosts: set[str]
     keeper: "Keeper | None" = None
+    login: "LoginSession | None" = None
 
     # Журнал: только метод, путь и код ответа.
     def log_message(self, fmt, *args):
@@ -319,31 +539,49 @@ class Handler(BaseHTTPRequestHandler):
             code, res = self.runner.locations()
             log.info("locations: %s (%d)", "ok" if res["ok"] else "ошибка", len(res["locations"]))
             return self.send_json(code, res)
+        if path == "/api/vpn/login" and self.login is not None:
+            return self.send_json(HTTPStatus.OK, self.login.snapshot())     # без записи в журнал: лаунчер опрашивает раз в 2 с
         if path != "/api/vpn":
             return self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": i18n.t("vpnd.not_found")})
         st = self.runner.status()
         log.info("status: %s", st["state"])
         self.send_json(HTTPStatus.OK, st)
 
-    def do_POST(self):
-        if not self.guard():
-            return
-        if self.path.split("?", 1)[0] != "/api/vpn":
-            return self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": i18n.t("vpnd.not_found")})
+    def read_json(self) -> dict | None:
+        """Тело POST как объект JSON; при ошибке ответ уже отправлен и возвращается None."""
         ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
         if ctype != "application/json":
-            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.content_type_json")})
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.content_type_json")})
+            return None
         try:
             length = int(self.headers.get("Content-Length") or "0")
         except ValueError:
             length = -1
         if length <= 0 or length > MAX_BODY:
-            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.bad_body_length")})
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.bad_body_length")})
+            return None
         try:
             data = json.loads(self.rfile.read(length).decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
-            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.body_not_json")})
-        if not isinstance(data, dict) or set(data) - {"action", "location"}:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.body_not_json")})
+            return None
+        if not isinstance(data, dict):
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.only_fields")})
+            return None
+        return data
+
+    def do_POST(self):
+        if not self.guard():
+            return
+        path = self.path.split("?", 1)[0]
+        if path not in ("/api/vpn", "/api/vpn/login") or (path == "/api/vpn/login" and self.login is None):
+            return self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": i18n.t("vpnd.not_found")})
+        data = self.read_json()
+        if data is None:
+            return
+        if path == "/api/vpn/login":
+            return self.post_login(data)
+        if set(data) - {"action", "location"}:
             return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.only_fields")})
         action = data.get("action")
         if action not in ACTIONS:
@@ -362,6 +600,13 @@ class Handler(BaseHTTPRequestHandler):
         res["action"] = action
         res["vpn"] = self.runner.status()
         log.info("%s%s: %s → %s", action, " (место задано)" if location else "", "ok" if res.get("ok") else "ошибка", res["vpn"]["state"])
+        self.send_json(code, res)
+
+    def post_login(self, data: dict):
+        if set(data) - {"action"} or data.get("action") not in ("start", "cancel"):
+            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.login_action_only")})
+        code, res = self.login.start() if data["action"] == "start" else self.login.cancel()
+        log.info("login %s: %s", data["action"], res["state"])
         self.send_json(code, res)
 
     def do_PUT(self):
@@ -399,6 +644,7 @@ def main(argv=None) -> int:
         a.location = a.location.strip()
         if not LOCATION_RE.match(a.location):
             p.error(i18n.t("vpnd.location_invalid"))
+    Handler.login = LoginSession(Handler.runner)
     srv = ThreadingHTTPServer((a.listen, a.port), Handler)
     srv.daemon_threads = True
     if not a.no_autoconnect:

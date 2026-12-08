@@ -56,6 +56,9 @@
   "vpn.cli_timeout": "нет ответа от adguardvpn-cli за {timeout} с",
   "vpn.cli_spawn_failed": "не удалось запустить {program}: {error}",
   "vpn.sudo_denied": "нет прав sudo для slimhub-vpn-cli (проверьте /etc/sudoers.d/slimhub-vpn)",
+  "vpn.login_expired": "время на вход вышло, начните заново",
+  "vpn.login_no_link": "программа не выдала ссылку для входа за {timeout} с",
+  "vpn.login_failed": "вход не выполнен: {reason}",
 
   "actions.no_target": "у ярлыка нет команды или адреса",
   "actions.bad_url": "адрес должен начинаться с http:// или https://",
@@ -78,6 +81,7 @@
   "vpnd.body_not_json": "тело запроса — не JSON",
   "vpnd.only_fields": "допустимы только поля action и location",
   "vpnd.action_only": "action: только connect или disconnect",
+  "vpnd.login_action_only": "action: только start или cancel",
   "vpnd.location_only_connect": "location допустим только для connect",
   "vpnd.location_invalid": "location: город, страна или ISO-код латиницей, до 64 символов",
   "vpnd.method_not_allowed": "только GET и POST",

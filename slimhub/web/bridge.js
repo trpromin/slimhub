@@ -105,6 +105,7 @@
     setInterval(() => emit('stats', stats()), 3000);
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(storeKey) || 'null'); } catch (e) { saved = null; }
+    const demoLogin = { state: 'idle', polls: 0, at: 0 };
     const handlers = {
       saveSettings: a => { try { localStorage.setItem(storeKey, JSON.stringify(a)); } catch (e) { /* без хранилища */ } return { ok: true }; },
       open: a => ({ ok: true }),
@@ -122,6 +123,17 @@
         if (st.fault === 'vpnlogin') return { ok: false, error: T('вход в AdGuard VPN не выполнен') };
         st.vpn = !!a.on; if (a.on && a.location) st.loc = String(a.location).toUpperCase();
         setTimeout(() => emit('stats', stats()), 300); return { ok: true };
+      },
+      // Вход в AdGuard VPN по коду устройства (демо): ссылка и код появляются через секунду, «подтверждение» — через 12 опросов.
+      vpnLogin: a => {
+        const L = demoLogin;
+        if (a.action === 'start') { Object.assign(L, { state: 'starting', polls: 0, at: Date.now() }); }
+        else if (a.action === 'cancel') { Object.assign(L, { state: 'cancelled' }); }
+        else if (L.state === 'starting' && Date.now() - L.at > 900) L.state = 'waiting';
+        else if (L.state === 'waiting' && ++L.polls > 12) { L.state = 'success'; st.fault = 'none'; setTimeout(() => emit('stats', stats()), 300); }
+        const live = L.state === 'waiting' || L.state === 'success';
+        return { ok: L.state !== 'failed', state: L.state, url: live ? 'https://auth.adguard.io/device_code?user_code=K7QM-4TXD' : null,
+          code: live ? 'K7QM-4TXD' : null, expires_at: live ? Math.floor(L.at / 1000) + 25 * 60 : null, error: null };
       },
       vpnLocations: () => new Promise(res => setTimeout(() => res(st.fault === 'vpnlogin'
         ? { ok: false, error: T('вход в AdGuard VPN не выполнен'), locations: [] }

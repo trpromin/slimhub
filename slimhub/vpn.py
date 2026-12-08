@@ -80,3 +80,22 @@ def switch(cfg: dict, on: bool, location: str | None = None) -> dict:
     except (OSError, ValueError):
         return {"ok": False, "error": i18n.t("vpn.service_no_response")}
     return {"ok": bool(res.get("ok")) and code == 200, "error": res.get("error"), "vpn": res.get("vpn")}
+
+
+def login(cfg: dict, action: str = "status") -> dict:
+    """Вход по коду устройства через службу: start, cancel или status (опрос).
+    Ответ: {ok, state: idle|starting|waiting|success|failed|expired|cancelled, url, code, expires_at, error}."""
+    if action not in ("start", "cancel", "status"):
+        return {"ok": False, "state": "failed", "error": "action"}
+    try:
+        if action == "status":
+            code, res = _request(cfg, "GET", None, timeout=8, path="/api/vpn/login")
+        else:
+            code, res = _request(cfg, "POST", {"action": action}, timeout=40, path="/api/vpn/login")
+    except (OSError, ValueError):
+        return {"ok": False, "state": "failed", "url": None, "code": None, "expires_at": None,
+                "error": i18n.t("vpn.service_no_response")}
+    if "state" not in res:      # служба ответила ошибкой без состояния (старая версия, 403, 404)
+        return {"ok": False, "state": "failed", "url": None, "code": None, "expires_at": None,
+                "error": res.get("error") or i18n.t("vpn.service_status", code=code)}
+    return {k: res.get(k) for k in ("ok", "state", "url", "code", "expires_at", "error")}

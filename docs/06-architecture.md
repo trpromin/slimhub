@@ -171,7 +171,7 @@ slimhub/
 │       ├── icons.js              SVG-иконки
 │       ├── fonts/                Inter, Manrope (OFL)
 │       ├── wallpapers/           встроенные заставки
-│       └── vendor/               Preact + htm (MIT)
+│       └── vendor/               Preact + htm (MIT), qrcode-generator (MIT, QR-код входа в VPN)
 ├── tests/                        модульные тесты (разбор данных, VPN, RAID, переводы, погода, Runtipi)
 │   └── integration/raid-loop.sh  мастер RAID на loop-устройствах
 └── docs/                         эта документация

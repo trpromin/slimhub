@@ -9,7 +9,7 @@
 #      если он ещё не установлен.
 #   2. Создаёт системного пользователя slimhub-vpn (без входа в систему) и каталог /var/lib/slimhub-vpn.
 #   3. Ставит обёртку /usr/local/sbin/slimhub-vpn-cli и правило sudo: служба может запускать от root
-#      только status, connect [-l место], disconnect.
+#      только status, connect [-l место], disconnect, list-locations, login.
 #   4. Ставит и запускает службу slimhub-vpn.service: HTTP только на 127.0.0.1, GET/POST /api/vpn.
 #
 # Автоподключение: если вход в AdGuard VPN выполнен, служба сама подключает VPN при старте (загрузка системы,
@@ -17,7 +17,8 @@
 # в 15 с, при неудачах паузы растут до 2 минут. Выключенный через лаунчер VPN служба не включает.
 # Отключить: --no-autoconnect в ExecStart службы.
 # Сам скрипт VPN не подключает напрямую, DNS и файрвол не меняет, ничего не удаляет и не перезагружает.
-# Вход в аккаунт AdGuard — вручную в терминале: sudo slimhub-vpn-cli login
+# Вход в аккаунт AdGuard — в лаунчере (Настройки → Система → «Как войти» → QR-код и код устройства)
+# или вручную в терминале: sudo slimhub-vpn-cli login
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -131,7 +132,8 @@ fi
 
 echo
 echo "  Состояние:   curl -s http://127.0.0.1:$PORT/api/vpn"
-echo "  Вход:        sudo slimhub-vpn-cli login       (один раз, в терминале; пароль вводится только там)"
+echo "  Вход:        в лаунчере: Настройки → Система → «Как войти» → QR-код; или в терминале:"
+echo "               sudo slimhub-vpn-cli login       (один раз; пароль вводится только на странице AdGuard)"
 echo "  Проверка:    sudo slimhub-vpn-cli status"
 echo "  Служба:      systemctl status slimhub-vpn"
 echo

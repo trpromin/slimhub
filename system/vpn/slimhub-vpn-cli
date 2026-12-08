@@ -3,11 +3,13 @@
 #
 # Зачем: adguardvpn-cli поднимает туннель только с правами root. Служба slimhub-vpn работает от
 # непривилегированного пользователя и через sudo может вызвать только эту обёртку, а обёртка для неё
-# пропускает ровно четыре действия:
-#     status | connect [-l <город, страна или ISO-код>] | disconnect | list-locations
+# пропускает ровно пять действий:
+#     status | connect [-l <город, страна или ISO-код>] | disconnect | list-locations | login
+# login — вход по коду устройства: программа печатает ссылку и код и ждёт подтверждения на странице AdGuard
+# (служба показывает их в лаунчере как QR-код и цифры; пароль через службу не проходит).
 #
 # Администратор (любой пользователь с sudo, кроме slimhub-vpn) может передать любую команду
-# adguardvpn-cli, например вход:  sudo slimhub-vpn-cli login
+# adguardvpn-cli, например вход в терминале:  sudo slimhub-vpn-cli login
 #
 # Данные AdGuard VPN (вход, настройки, журнал) — в /var/lib/slimhub-vpn/adguard, доступ только root.
 set -euo pipefail
@@ -34,7 +36,7 @@ if [ "$caller" != "$SERVICE_USER" ]; then
   exec "$CLI" "$@"
 fi
 
-# Служба slimhub-vpn: только три действия, аргументы проверяются строго.
+# Служба slimhub-vpn: только перечисленные действия, аргументы проверяются строго.
 LOC_RE="^[A-Za-z0-9][A-Za-z0-9 .,()'-]{0,63}\$"
 case "${1:-}" in
   status)
@@ -46,6 +48,9 @@ case "${1:-}" in
   list-locations)
     [ $# -eq 1 ] || die "list-locations без аргументов"
     exec "$CLI" list-locations ;;
+  login)
+    [ $# -eq 1 ] || die "login без аргументов"
+    exec "$CLI" login ;;
   connect)
     if [ $# -eq 1 ]; then
       exec "$CLI" connect --no-progress
@@ -54,5 +59,5 @@ case "${1:-}" in
     fi
     die "connect [-l <город, страна или ISO-код>]" ;;
   *)
-    die "службе разрешены только status, connect, disconnect, list-locations" ;;
+    die "службе разрешены только status, connect, disconnect, list-locations, login" ;;
 esac

@@ -56,6 +56,9 @@
   "vpn.cli_timeout": "no response from adguardvpn-cli within {timeout} s",
   "vpn.cli_spawn_failed": "failed to start {program}: {error}",
   "vpn.sudo_denied": "no sudo rights for slimhub-vpn-cli (check /etc/sudoers.d/slimhub-vpn)",
+  "vpn.login_expired": "the sign-in time ran out, start again",
+  "vpn.login_no_link": "the program gave no sign-in link within {timeout} s",
+  "vpn.login_failed": "sign-in failed: {reason}",
 
   "actions.no_target": "the shortcut has no command or address",
   "actions.bad_url": "the address must start with http:// or https://",
@@ -78,6 +81,7 @@
   "vpnd.body_not_json": "request body is not JSON",
   "vpnd.only_fields": "only the fields action and location are allowed",
   "vpnd.action_only": "action: only connect or disconnect",
+  "vpnd.login_action_only": "action: only start or cancel",
   "vpnd.location_only_connect": "location is only allowed for connect",
   "vpnd.location_invalid": "location: city, country or ISO code in Latin letters, up to 64 characters",
   "vpnd.method_not_allowed": "only GET and POST",

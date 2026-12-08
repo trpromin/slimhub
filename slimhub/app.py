@@ -344,6 +344,13 @@ class SlimhubApp(Gtk.Application):
     def cmd_vpnLocations(self, a):
         return vpn.locations(self.cfg["vpn"])
 
+    def cmd_vpnLogin(self, a):
+        """Вход в AdGuard VPN по QR-коду и коду устройства: action = start | cancel | status."""
+        res = vpn.login(self.cfg["vpn"], a.get("action") if isinstance(a.get("action"), str) else "status")
+        if res.get("state") == "success":
+            self.collector.kick("vpn", "internet", "stats")
+        return res
+
     # ---- мастер RAID: состояние читается без прав root, изменения делает только помощник slimhub-raid ----
     def cmd_raidInfo(self, a):
         return raid.info(self.cfg["raid"])

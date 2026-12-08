@@ -148,6 +148,19 @@
     }
   }
 
+  // QR-код для ссылки: тёмные модули на белой плашке (телефон читает только такой), тихая зона — 2 модуля.
+  // Библиотека лежит рядом (vendor/qrcode.js), интернет не нужен. Не получилось (слишком длинная ссылка) — null.
+  function qrSvg(text, px) {
+    try {
+      const q = window.qrcode(0, 'M');
+      q.addData(text); q.make();
+      const n = q.getModuleCount();
+      let d = '';
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += 'M' + (c + 2) + ' ' + (r + 2) + 'h1v1h-1z';
+      return html`<svg viewBox=${'0 0 ' + (n + 4) + ' ' + (n + 4)} width=${px} height=${px} shape-rendering="crispEdges" role="img" aria-label=${T('QR-код для входа')} style="display: block; flex: none; border-radius: 12px; background: #fff"><path d=${d} fill="#000"/></svg>`;
+    } catch (e) { return null; }
+  }
+
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
   const MODALS = ['confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
@@ -208,7 +221,7 @@
         stageW: STAGE.w, stageH: STAGE.h,
         // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
         addOpen: false, aKind: 'app', aSel: null, aName: '', aSub: '', aIcon: 'apps', aUrl: '', aMode: 'app', aErr: '', aDrop: false,
-        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, ctOpen: false, setClosing: false, ctClosing: false,
+        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, vpnTerm: false, ctOpen: false, setClosing: false, ctClosing: false,
         stats: null, containers: null, weather: null, apps: null, fault: 'none',
         tileEdit: null, eName: '', eSub: '', eIcon: 'apps', eMode: 'app', eTarget: '', eErr: ''   // окно «Ярлык»
       };
@@ -263,11 +276,12 @@
     goHome() {
       this.wake();
       clearInterval(this.raidTimer); this.raidTimer = null;
+      this.stopVpnLogin();
       delete this.focusMem.main;   // не возвращаться на кнопку вверху/внизу, с которой открывали окно
       this.setState({
         openId: null,   // демо: заглушка приложения
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
-        vpnHelp: false, vpnPick: false, raidOpen: false, langOpen: false, powerOpen: false,
+        vpnHelp: false, vpnLogin: null, vpnPick: false, raidOpen: false, langOpen: false, powerOpen: false,
         ctOpen: false, ctClosing: false, settings: false, setClosing: false
       }, () => this.focusTiles());
     }
@@ -288,7 +302,7 @@
       if (s.tileEdit) { this.setState({ tileEdit: null }); return true; }   // без сохранения
       if (s.addOpen && s.aDrop) { this.closeDrop(); return true; }       // сначала закрыть список программ
       if (s.addOpen) { this.setState({ addOpen: false }); return true; }    // без добавления
-      if (s.vpnHelp) { this.setState({ vpnHelp: false }); return true; }
+      if (s.vpnHelp) { this.closeVpnHelp(); return true; }
       if (s.vpnPick) { this.setState({ vpnPick: false }); return true; }
       if (s.raidOpen) { this.raidBack(); return true; }
       if (s.langOpen) { this.setState({ langOpen: false }); return true; }
@@ -377,7 +391,7 @@
       this.weatherTimer = setInterval(() => this.refreshWeather(), 30 * 60 * 1000);
     }
     componentWillUnmount() {
-      clearInterval(this.timer); clearInterval(this.weatherTimer); clearInterval(this.raidTimer);
+      clearInterval(this.timer); clearInterval(this.weatherTimer); clearInterval(this.raidTimer); clearInterval(this.vpnLoginTimer);
       clearTimeout(this.pv); clearTimeout(this.saveT); clearTimeout(this.wT);
       document.removeEventListener('keydown', this.onKeyBound);
       document.removeEventListener('focusin', this.onFocusInBound);
@@ -660,7 +674,7 @@
     toggleVpn() {
       const st = this.state.stats, v = (st && st.vpn) || {}, vs = v.state;
       if (vs === 'not_installed') return this.notify(T('AdGuard VPN не установлен: sudo ./install-vpn.sh'));
-      if (vs === 'not_logged_in') return this.setState({ vpnHelp: true });
+      if (vs === 'not_logged_in') return this.openVpnHelp();
       const on = !v.connected, loc = this.state.vpnLoc;
       this.notify(on ? T('Подключаю VPN…') : T('Отключаю VPN…'));
       S.call('vpn', on && loc ? { on, location: loc.connect } : { on }).then(r => {
@@ -672,7 +686,7 @@
 
     openVpnPick() {
       const v = (this.state.stats && this.state.stats.vpn) || {};
-      if (v.state === 'not_logged_in') return this.setState({ vpnHelp: true });
+      if (v.state === 'not_logged_in') return this.openVpnHelp();
       if (v.state === 'not_installed') return this.notify(T('AdGuard VPN не установлен: sudo ./install-vpn.sh'));
       this.setState({ vpnPick: true, vpnLocs: null, vpnLocsErr: '' });
       // Список и пинг — от adguardvpn-cli list-locations прямо сейчас.
@@ -770,8 +784,40 @@
       });
     }
 
+    // Вход в AdGuard VPN по коду устройства. Служба slimhub-vpn запускает `adguardvpn-cli login` в фоне; лаунчер показывает
+    // ссылку как QR-код и код цифрами, пароль в лаунчере не вводится. Опрос раз в 2 с, пока окно открыто и вход идёт.
+    openVpnHelp() { this.setState({ vpnHelp: true, vpnLogin: null, vpnTerm: false }); }
+    closeVpnHelp() { this.stopVpnLogin(); this.setState({ vpnHelp: false, vpnLogin: null }); }
+    stopVpnLogin() {
+      clearInterval(this.vpnLoginTimer); this.vpnLoginTimer = null;
+      const l = this.state.vpnLogin;
+      if (l && (l.state === 'starting' || l.state === 'waiting')) S.call('vpnLogin', { action: 'cancel' });
+    }
+    startVpnLogin() {
+      clearInterval(this.vpnLoginTimer);
+      this.setState({ vpnLogin: { state: 'starting' } });
+      S.call('vpnLogin', { action: 'start' }).then(r => this.applyVpnLogin(r));
+      this.vpnLoginTimer = setInterval(() => {
+        const l = this.state.vpnLogin;
+        if (!this.state.vpnHelp || !l || (l.state !== 'starting' && l.state !== 'waiting')) { clearInterval(this.vpnLoginTimer); this.vpnLoginTimer = null; return; }
+        S.call('vpnLogin', { action: 'status' }).then(r => this.applyVpnLogin(r));
+      }, 2000);
+    }
+    cancelVpnLogin() { this.stopVpnLogin(); this.setState({ vpnLogin: null }); }
+    applyVpnLogin(r) {
+      if (!r || !this.state.vpnLogin || !this.state.vpnHelp) return;   // окно закрыто или вход отменён: запоздалый ответ не нужен
+      if (r.state === 'success') {
+        clearInterval(this.vpnLoginTimer); this.vpnLoginTimer = null;
+        this.setState({ vpnHelp: false, vpnLogin: null });
+        return this.notify(T('Вход в AdGuard VPN выполнен'));
+      }
+      if (r.state === 'idle') r = { ok: false, state: 'failed', error: T('Вход прерван. Начните заново.') };   // служба перезапустилась
+      if (r.state !== 'starting' && r.state !== 'waiting') { clearInterval(this.vpnLoginTimer); this.vpnLoginTimer = null; }
+      this.setState({ vpnLogin: r });
+    }
+
     openVpnTerm() {
-      this.setState({ vpnHelp: false });
+      this.closeVpnHelp();
       const ck = this.state.tiles.find(t => t.id === 'ck');
       if (!ck) return this.notify(T('Ярлык Cockpit удалён. Терминал: https://localhost:9090/system/terminal'));
       this.closeSettings();
@@ -1346,27 +1392,60 @@ ${s.toasts.length > 0 ? html`
   </div>`;
     }
 
-    // Диалог «?» у AdGuard VPN: как войти. Команды и пользователь службы приходят из Python (config.json → vpn).
+    // Диалог «?» у AdGuard VPN: вход в аккаунт. Основной путь — QR-код и код на экране (служба запускает `login` в фоне),
+    // запасной — команды в терминале (их и пользователь службы приходят из Python, config.json → vpn).
     renderVpnHelp() {
+      const s = this.state, l = s.vpnLogin;
       const h = Object.assign({ serviceUser: 'slimhub-vpn', login: 'sudo slimhub-vpn-cli login', status: 'sudo slimhub-vpn-cli status', sshUser: T('пользователь'), host: 'mediaserver' }, S.boot.vpnHelp || {});
-      const close = () => this.setState({ vpnHelp: false });
+      const close = () => this.closeVpnHelp();
       const code = 'font-family: ui-monospace, monospace; font-size: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); border-radius: 10px; padding: 10px 14px; user-select: text; -webkit-user-select: text';
       const step = (t, c) => html`<div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 14px; color: #8B98A7">${t}</span><span style=${code}>${c}</span></div>`;
-      return html`
-  <div data-modal="vpnHelp" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
-    <div role="dialog" aria-label=${T('Вход в AdGuard VPN')} onClick=${e => e.stopPropagation()} style="width: 560px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
-      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Вход в AdGuard VPN')}</span>
-      <span style="font-size: 15px; color: #B4C0CC; line-height: 1.5">${T('Вход выполняется один раз на сервере. В лаунчере пароль не вводится, он только показывает состояние VPN.')}</span>
-      <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 2px">
+      const note = 'font-size: 15px; color: #B4C0CC; line-height: 1.5';
+      const failed = l && (l.state === 'failed' || l.state === 'expired' || l.state === 'cancelled');
+      const waiting = l && l.state === 'waiting';
+      let body, buttons;
+      if (waiting) {
+        let where = '';
+        try { const u = new URL(l.url); where = u.host + u.pathname; } catch (e) { where = l.url || ''; }
+        const mins = l.expires_at ? Math.max(1, Math.ceil((l.expires_at * 1000 - Date.now()) / 60000)) : null;
+        const qr = l.url ? qrSvg(l.url, 220) : null;
+        body = html`
+      <div style="display: flex; gap: 24px; align-items: center">
+        ${qr}
+        <div style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+          ${qr ? html`<span style=${note}>${T('1. Наведите камеру телефона на QR-код.')}</span>` : null}
+          <span style=${note}>${qr ? T('2. Войдите в аккаунт AdGuard и подтвердите вход.') : T('Войдите в аккаунт AdGuard и подтвердите вход.')}</span>
+          <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${T('Нет камеры или QR не читается? Откройте {url} на телефоне или компьютере и введите код:', { url: where })}</span>
+          ${l.code ? html`<span data-vpn-code style="font-family: ui-monospace, monospace; font-weight: 700; font-size: 38px; letter-spacing: .12em; color: #fff; user-select: text; -webkit-user-select: text">${l.code}</span>` : null}
+        </div>
+      </div>
+      <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${mins ? T('Код действует ещё {n} мин. ', { n: mins }) : ''}${T('Окно закроется само, когда вход будет подтверждён.')}</span>`;
+        buttons = html`<button class="btn" onClick=${close}>${T('Закрыть')}</button><button class="btn pri" data-autofocus onClick=${() => { this.stopVpnLogin(); this.startVpnLogin(); }}>${T('Новый код')}</button>`;
+      } else if (l && l.state === 'starting') {
+        body = html`<span style=${note}>${T('Запускаю вход…')}</span>`;
+        buttons = html`<button class="btn" data-autofocus onClick=${() => this.cancelVpnLogin()}>${T('Отмена')}</button>`;
+      } else if (failed) {
+        body = html`<span data-vpn-err style="font-size: 15px; color: #FCA5A5; line-height: 1.5">${l.error || T('Вход не выполнен')}</span>`;
+        buttons = html`<button class="btn" onClick=${close}>${T('Закрыть')}</button><button class="btn pri" data-autofocus onClick=${() => this.startVpnLogin()}>${T('Повторить')}</button>`;
+      } else {
+        body = html`
+      <span style=${note}>${T('Войдите в аккаунт AdGuard с телефона: лаунчер покажет QR-код и код подтверждения. Пароль вводится только на странице AdGuard, лаунчер его не видит.')}</span>
+      ${s.vpnTerm ? html`<div style="display: flex; flex-direction: column; gap: 12px; margin-top: 2px">
         ${step(T('1. Откройте терминал на сервере: кнопкой ниже или по ssh с другого компьютера'), 'ssh ' + h.sshUser + '@' + h.host)}
         ${step(T('2. Выполните вход. Программа покажет ссылку с кодом: откройте её на телефоне или компьютере (клавишу b не нажимайте — на сервере браузера нет) и подтвердите вход в аккаунт AdGuard. Терминал не закрывайте, пока не появится сообщение об успешном входе'), h.login)}
         ${step(T('3. Проверьте, что вход выполнен'), h.status)}
-      </div>
-      <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${T('Служба VPN работает от отдельного пользователя {user} и хранит вход в /var/lib/slimhub-vpn, а не в вашей домашней папке. Поэтому входите именно этой командой (нужен пароль sudo), а не просто adguardvpn-cli login.', { user: h.serviceUser })}</span>
-      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px">
-        <button class="btn" onClick=${close}>${T('Закрыть')}</button>
-        <button class="btn pri" onClick=${() => this.openVpnTerm()}>${T('Терминал в Cockpit')}</button>
-      </div>
+        <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${T('Служба VPN работает от отдельного пользователя {user} и хранит вход в /var/lib/slimhub-vpn, а не в вашей домашней папке. Поэтому входите именно этой командой (нужен пароль sudo), а не просто adguardvpn-cli login.', { user: h.serviceUser })}</span>
+      </div>` : null}`;
+        buttons = html`<button class="btn" onClick=${close}>${T('Закрыть')}</button>
+        ${s.vpnTerm ? html`<button class="btn" onClick=${() => this.openVpnTerm()}>${T('Терминал в Cockpit')}</button>` : html`<button class="btn" onClick=${() => this.setState({ vpnTerm: true })}>${T('Через терминал')}</button>`}
+        <button class="btn pri" data-autofocus onClick=${() => this.startVpnLogin()}>${T('Войти по QR-коду')}</button>`;
+      }
+      return html`
+  <div data-modal="vpnHelp" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${T('Вход в AdGuard VPN')} onClick=${e => e.stopPropagation()} style=${'width: ' + (waiting ? 640 : 560) + 'px; max-height: 680px; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both'}>
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Вход в AdGuard VPN')}</span>
+      ${body}
+      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px">${buttons}</div>
     </div>
   </div>`;
     }
@@ -1924,7 +2003,7 @@ ${s.toasts.length > 0 ? html`
           ${sys.attn.map((a, i) => html`
             <div data-nav-row style=${'display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0;' + (i ? ' border-top: 1px solid rgba(255,255,255,.08)' : '')}>
               <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600; font-size: 15px">${a.title}</span><span style="font-size: 13px; color: #8B98A7">${a.sub}</span></div>
-              ${a.btn ? html`<button class=${a.pri ? 'btn pri' : 'btn'} onClick=${() => a.act === 'raid' ? this.openRaid() : (a.act === 'ct' ? this.toggleCt() : this.setState({ vpnHelp: true }))} style="white-space: nowrap">${a.btn}</button>` : null}
+              ${a.btn ? html`<button class=${a.pri ? 'btn pri' : 'btn'} onClick=${() => a.act === 'raid' ? this.openRaid() : (a.act === 'ct' ? this.toggleCt() : this.openVpnHelp())} style="white-space: nowrap">${a.btn}</button>` : null}
             </div>`)}
         </section>` : null}
         <section class="grp"><span class="gh">${T('Ресурсы')}</span>

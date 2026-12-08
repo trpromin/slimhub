@@ -56,6 +56,9 @@
   "vpn.cli_timeout": "keine Antwort von adguardvpn-cli innerhalb von {timeout} s",
   "vpn.cli_spawn_failed": "{program} konnte nicht gestartet werden: {error}",
   "vpn.sudo_denied": "keine sudo-Rechte für slimhub-vpn-cli (prüfen Sie /etc/sudoers.d/slimhub-vpn)",
+  "vpn.login_expired": "die Zeit für die Anmeldung ist abgelaufen, bitte neu starten",
+  "vpn.login_no_link": "das Programm hat innerhalb von {timeout} s keinen Anmeldelink geliefert",
+  "vpn.login_failed": "Anmeldung fehlgeschlagen: {reason}",
 
   "actions.no_target": "Der Verknüpfung fehlt ein Befehl oder eine Adresse",
   "actions.bad_url": "Die Adresse muss mit http:// oder https:// beginnen",
@@ -78,6 +81,7 @@
   "vpnd.body_not_json": "Anfragetext ist kein JSON",
   "vpnd.only_fields": "Nur die Felder action und location sind zulässig",
   "vpnd.action_only": "action: nur connect oder disconnect",
+  "vpnd.login_action_only": "action: nur start oder cancel",
   "vpnd.location_only_connect": "location ist nur für connect zulässig",
   "vpnd.location_invalid": "location: Stadt, Land oder ISO-Code in lateinischen Buchstaben, bis zu 64 Zeichen",
   "vpnd.method_not_allowed": "nur GET und POST",
