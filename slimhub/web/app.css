@@ -155,3 +155,4 @@ body:has([data-zone]:focus) .litem.sel:not(:where(html:not(.kbd) *):hover):not(:
 .gridtrack{transition:transform .5s cubic-bezier(.2,.8,.2,1)}
 .gpg{position:absolute;top:172px;width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.32);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#E6EDF3;cursor:pointer;transition:background .2s;animation:fade .4s both}
 .gpg:where(html:not(.kbd) *):hover{background:rgba(0,0,0,.6)}
+@keyframes spin{to{transform:rotate(360deg)}}

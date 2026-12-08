@@ -4,6 +4,7 @@
 Cmnd_Alias SLIMHUB_VPN = /usr/local/sbin/slimhub-vpn-cli status, \
                          /usr/local/sbin/slimhub-vpn-cli disconnect, \
                          /usr/local/sbin/slimhub-vpn-cli list-locations, \
+                         /usr/local/sbin/slimhub-vpn-cli login, \
                          /usr/local/sbin/slimhub-vpn-cli connect, \
                          /usr/local/sbin/slimhub-vpn-cli connect -l *
 # Опрос состояния идёт каждые 10 с: не засорять auth.log записями sudo и сессиями PAM.

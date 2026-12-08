@@ -30,11 +30,35 @@ case "$1:$S" in
   connect:*)           echo connected > "$(dirname "$0")/state"; echo "Successfully Connected to FRANKFURT" ;;
   disconnect:connected) echo disconnected > "$(dirname "$0")/state"; echo "You are now disconnected." ;;
   disconnect:*)        echo "Failed to disconnect. Process is not running"; exit 14 ;;
+  login:*)             exec python3 "$(dirname "$0")/fake_login.py" ;;
   list-locations:nologin) echo "Please log in to get the list of available locations"; exit 11 ;;
   list-locations:*)
     printf '%-5s %-20s %-30s %-10s\n' ISO COUNTRY CITY "PING ESTIMATE" DE Germany Frankfurt 24 GB "United Kingdom" London PREMIUM \
       BA "Bosnia and Herzegovina" Sarajevo 61 US "United States" "New York" 98 ;;
 esac
+"""
+
+# Подставной `adguardvpn-cli login`: печатает ссылку и меню, потом ждёт подтверждения (файл approve) или клавишу x.
+FAKE_LOGIN = r"""
+import os, select, sys, time
+d = os.path.dirname(os.path.abspath(__file__))
+mode = open(os.path.join(d, "login_mode")).read().strip()
+if mode == "nolink":
+    time.sleep(30)
+if mode == "sudo":
+    print("sudo: a password is required"); sys.exit(1)
+if mode == "expired":
+    print("The authorization link has expired"); sys.exit(1)
+print("Open the following link in your browser to log in:")
+print("\033[4mhttps://auth.adguard.io/device_code?user_code=AB12-CD34\033[0m")
+print("b - Open link in browser"); print("s - Speed up check"); print("x - Cancel"); sys.stdout.flush()
+while True:
+    if os.path.exists(os.path.join(d, "approve")):
+        open(os.path.join(d, "state"), "w").write("disconnected\n")
+        print("Successfully logged in"); sys.exit(0)
+    r, _, _ = select.select([sys.stdin], [], [], 0.1)
+    if r and sys.stdin.read(1) == "x":
+        print("Login cancelled"); sys.exit(1)
 """
 
 
@@ -62,6 +86,32 @@ class TestParse(unittest.TestCase):
             self.assertFalse(vpnd.LOCATION_RE.match(bad), bad)
 
 
+class TestParseLogin(unittest.TestCase):
+    MENU = "b - Open link in browser\ns - Speed up check\nx - Cancel\n"
+
+    def test_link_and_code(self):
+        out = "Open the link to log in:\r\nhttps://auth.adguard.io/device_code?user_code=AB12-CD34\r\n" + self.MENU
+        self.assertEqual(vpnd.parse_login(out), ("https://auth.adguard.io/device_code?user_code=AB12-CD34", "AB12-CD34"))
+
+    def test_ansi_and_lowercase_code(self):
+        out = "\x1b[1mLink:\x1b[0m \x1b[4mhttps://auth.adguard.io/device_code?user_code=ab12-cd34\x1b[0m\n" + self.MENU
+        self.assertEqual(vpnd.parse_login(out), ("https://auth.adguard.io/device_code?user_code=ab12-cd34", "AB12-CD34"))
+
+    def test_code_outside_link(self):
+        out = "Go to https://auth.adguard.io/device_code and enter WXYZ-5678.\n" + self.MENU
+        self.assertEqual(vpnd.parse_login(out), ("https://auth.adguard.io/device_code", "WXYZ-5678"))
+
+    def test_terminal_hyperlink(self):
+        # ссылка как гиперссылка терминала (OSC 8): управляющие символы не должны попасть в QR-код
+        link = "https://auth.adguard.io/device_code?user_code=AB12-CD34"
+        out = "Log in: \x1b]8;;" + link + "\x1b\\" + link + "\x1b]8;;\x1b\\\n" + self.MENU
+        self.assertEqual(vpnd.parse_login(out), (link, "AB12-CD34"))
+
+    def test_no_link_yet(self):
+        self.assertEqual(vpnd.parse_login("Starting login...\n"), (None, None))
+        self.assertEqual(vpnd.parse_login("http://insecure.example/?user_code=AAAA-BBBB"), (None, None))
+
+
 class TestService(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -70,6 +120,7 @@ class TestService(unittest.TestCase):
         cls.wrapper = d / "wrapper"
         cls.wrapper.write_text(FAKE)
         cls.wrapper.chmod(cls.wrapper.stat().st_mode | stat.S_IEXEC)
+        (d / "fake_login.py").write_text(FAKE_LOGIN)
         cls.cli = d / "adguardvpn-cli"
         cls.cli.write_text("#!/bin/sh\n")
         cls.cli.chmod(0o755)
@@ -77,6 +128,7 @@ class TestService(unittest.TestCase):
         handler = type("H", (vpnd.Handler,), {})
         handler.runner = vpnd.Runner(str(cls.wrapper), str(cls.cli), use_sudo=False, status_timeout=3, action_timeout=3)
         handler.allowed_hosts = {f"127.0.0.1:{cls.port}", f"localhost:{cls.port}"}
+        cls.handler = handler
         cls.srv = ThreadingHTTPServer(("127.0.0.1", cls.port), handler)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         cls.cfg = {"api": f"http://127.0.0.1:{cls.port}"}
@@ -90,12 +142,12 @@ class TestService(unittest.TestCase):
     def set_state(self, s):
         (self.wrapper.parent / "state").write_text(s + "\n")
 
-    def req(self, method, body=None, headers=None, raw=None):
+    def req(self, method, body=None, headers=None, raw=None, path="/api/vpn"):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         h = {"Content-Type": "application/json"} if body is not None else {}
         h.update(headers or {})
         data = raw if raw is not None else (json.dumps(body) if body is not None else None)
-        c.request(method, "/api/vpn", body=data, headers=h)
+        c.request(method, path, body=data, headers=h)
         r = c.getresponse()
         out = (r.status, json.loads(r.read()))
         c.close()
@@ -219,6 +271,131 @@ class TestService(unittest.TestCase):
         st = vpn.status({"api": f"http://127.0.0.1:{free_port()}"})
         self.assertIn(st["state"], ("not_installed", "error"))
         self.assertFalse(vpn.switch({"api": f"http://127.0.0.1:{free_port()}"}, True)["ok"])
+
+    # ---- вход по коду устройства (QR и цифры в лаунчере) ----
+    def login_setup(self, mode="ok", link_wait=5.0, ttl=60.0):
+        d = self.wrapper.parent
+        (d / "login_mode").write_text(mode + "\n")
+        (d / "approve").unlink(missing_ok=True)
+        (d / "calls").write_text("")
+        self.set_state("nologin")
+        self.srv.RequestHandlerClass.login = vpnd.LoginSession(self.srv.RequestHandlerClass.runner, ttl=ttl, link_wait=link_wait)
+        self.addCleanup(self.login_cleanup)
+
+    def login_cleanup(self):
+        sess = self.srv.RequestHandlerClass.login
+        sess.cancel()
+        (self.wrapper.parent / "approve").write_text("x")      # подставная программа завершится сама
+        self.wait_login(lambda r: r["state"] != "starting" and sess.proc is None, timeout=8, quiet=True)
+
+    def wait_login(self, cond, timeout=6.0, quiet=False):
+        import time
+        end = time.time() + timeout
+        r = None
+        while time.time() < end:
+            code, r = self.req("GET", path="/api/vpn/login")
+            if code == 200 and cond(r):
+                return r
+            time.sleep(0.1)
+        if not quiet:
+            self.fail(f"состояние входа не наступило, последнее: {r}")
+        return r
+
+    def test_login_flow(self):
+        self.login_setup("ok")
+        self.assertEqual(self.req("GET", path="/api/vpn/login")[1]["state"], "idle")
+        code, r = self.req("POST", {"action": "start"}, path="/api/vpn/login")
+        self.assertEqual(code, 200)
+        self.assertIn(r["state"], ("starting", "waiting"))
+        r = self.wait_login(lambda r: r["state"] == "waiting")
+        self.assertEqual((r["url"], r["code"]), ("https://auth.adguard.io/device_code?user_code=AB12-CD34", "AB12-CD34"))
+        self.assertGreater(r["expires_at"], 0)
+        self.assertNotIn("output", r)
+        # второй start во время входа не запускает вторую программу
+        code, r2 = self.req("POST", {"action": "start"}, path="/api/vpn/login")
+        self.assertEqual((code, r2["code"]), (200, "AB12-CD34"))
+        self.assertEqual((self.wrapper.parent / "calls").read_text().split().count("login"), 1)
+        (self.wrapper.parent / "approve").write_text("x")
+        r = self.wait_login(lambda r: r["state"] == "success")
+        self.assertTrue(r["ok"])
+        self.assertEqual(self.req("GET")[1]["state"], "disconnected")      # вход виден в обычном статусе
+
+    def test_login_cancel_and_restart(self):
+        self.login_setup("ok")
+        self.req("POST", {"action": "start"}, path="/api/vpn/login")
+        self.wait_login(lambda r: r["state"] == "waiting")
+        code, r = self.req("POST", {"action": "cancel"}, path="/api/vpn/login")
+        self.assertEqual((code, r["state"], r["url"], r["code"]), (200, "cancelled", None, None))
+        sess = self.srv.RequestHandlerClass.login
+        end = __import__("time").time() + 6
+        while sess.proc is not None and __import__("time").time() < end:
+            __import__("time").sleep(0.1)
+        self.assertIsNone(sess.proc)                                        # программа завершилась по клавише x
+        self.assertEqual(self.req("GET", path="/api/vpn/login")[1]["state"], "cancelled")
+        self.req("POST", {"action": "start"}, path="/api/vpn/login")        # после отмены можно начать заново
+        r = self.wait_login(lambda r: r["state"] == "waiting")
+        self.assertEqual(r["code"], "AB12-CD34")
+
+    def test_login_already_logged_in(self):
+        self.login_setup("ok")
+        self.set_state("disconnected")
+        code, r = self.req("POST", {"action": "start"}, path="/api/vpn/login")
+        self.assertEqual((code, r["state"]), (200, "success"))
+        self.assertNotIn("login", (self.wrapper.parent / "calls").read_text().split())
+
+    def test_login_no_link(self):
+        self.login_setup("nolink", link_wait=1.0)
+        self.req("POST", {"action": "start"}, path="/api/vpn/login")
+        r = self.wait_login(lambda r: r["state"] == "failed", timeout=8)
+        self.assertFalse(r["ok"])
+        self.assertTrue(r["error"])
+
+    def test_login_link_expired(self):
+        self.login_setup("expired")
+        self.req("POST", {"action": "start"}, path="/api/vpn/login")
+        r = self.wait_login(lambda r: r["state"] == "expired")
+        self.assertTrue(r["error"])
+
+    def test_login_sudo_denied(self):
+        self.login_setup("sudo")
+        self.req("POST", {"action": "start"}, path="/api/vpn/login")
+        r = self.wait_login(lambda r: r["state"] == "failed")
+        self.assertIn("sudoers", r["error"])
+
+    def test_login_not_installed(self):
+        self.login_setup("ok")
+        runner = self.srv.RequestHandlerClass.runner
+        old = runner.cli
+        runner.cli = "/nonexistent/adguardvpn-cli"
+        try:
+            code, r = self.req("POST", {"action": "start"}, path="/api/vpn/login")
+        finally:
+            runner.cli = old
+        self.assertEqual((code, r["state"]), (503, "failed"))
+
+    def test_login_bad_requests(self):
+        self.login_setup("ok")
+        for body in ({"action": "logout"}, {"action": "start", "x": 1}, {}, ["start"], {"action": "connect"}):
+            self.assertEqual(self.req("POST", body, path="/api/vpn/login")[0], 400, body)
+        self.assertEqual(self.req("POST", raw="start", headers={"Content-Type": "text/plain"}, path="/api/vpn/login")[0], 400)
+        self.assertEqual(self.req("GET", headers={"Origin": "http://evil"}, path="/api/vpn/login")[0], 403)
+        self.assertEqual(self.req("POST", {"action": "start"}, headers={"Host": "evil:1"}, path="/api/vpn/login")[0], 403)
+        self.assertEqual(self.req("GET", path="/api/vpn/loginx")[0], 404)
+
+    def test_login_launcher_client(self):
+        self.login_setup("ok")
+        r = vpn.login(self.cfg, "start")
+        self.assertIn(r["state"], ("starting", "waiting"))
+        self.wait_login(lambda r: r["state"] == "waiting")
+        r = vpn.login(self.cfg, "status")
+        self.assertEqual((r["state"], r["code"]), ("waiting", "AB12-CD34"))
+        self.assertEqual(vpn.login(self.cfg, "cancel")["state"], "cancelled")
+        self.assertEqual(vpn.login(self.cfg, "explode")["ok"], False)
+
+    def test_login_client_service_down(self):
+        r = vpn.login({"api": f"http://127.0.0.1:{free_port()}"}, "start")
+        self.assertEqual((r["ok"], r["state"]), (False, "failed"))
+        self.assertTrue(r["error"])
 
 
 if __name__ == "__main__":
