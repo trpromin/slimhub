@@ -95,7 +95,6 @@ Python выполняет команду в пуле потоков и отве�
 | `raidCreate` | `{level, disks}` | Создать массив: помощник `slimhub-raid create` через sudo |
 | `raidAdd` | `{array, disk, ignoreSmart?}` | Добавить диск в массив (замена): помощник `slimhub-raid add` |
 | `raidJob` | — | Ход текущей операции мастера (`/run/slimhub-raid/job.json`) |
-| `debugDump`, `diagEvent`, `diagSnapshot` | — | Диагностика отрисовки (DIAG, только для разработки): [Диагностика](09-diagnostics.md) |
 
 ### События (Python → JS)
 
@@ -152,7 +151,6 @@ slimhub/
 │   ├── storage.py                ZFS и mdadm
 │   ├── raid.py                   мастер RAID: клиент помощника slimhub-raid, состояние дисков и операций
 │   ├── raidctl.py                slimhub-raid: сканирование дисков и (от root) создание массива, замена диска
-│   ├── diag.py                   DIAG: диагностика отрисовки (вырезать перед релизом)
 │   ├── docker.py                 контейнеры через сокет Docker
 │   ├── vpn.py                    клиент службы slimhub-vpn (HTTP 127.0.0.1)
 │   ├── vpnd.py                   служба slimhub-vpn: GET/POST /api/vpn → /usr/local/lib/slimhub-vpn
@@ -167,14 +165,13 @@ slimhub/
 │       ├── nav.js                пространственная навигация стрелками (SlimNav)
 │       ├── i18n.js               переводы интерфейса (en, de)
 │       ├── splash.js             экраны приветствия и завершения
-│       ├── diag.js               DIAG: диагностика отрисовки (вырезать перед релизом)
 │       ├── bridge.js             мост и демо-режим
 │       ├── defaults.js           заводские настройки и ярлыки
 │       ├── icons.js              SVG-иконки
 │       ├── fonts/                Inter, Manrope (OFL)
 │       ├── wallpapers/           встроенные заставки
 │       └── vendor/               Preact + htm (MIT)
-├── tests/                        модульные тесты (разбор данных, VPN, RAID, переводы, погода, Runtipi, DIAG)
+├── tests/                        модульные тесты (разбор данных, VPN, RAID, переводы, погода, Runtipi)
 │   └── integration/raid-loop.sh  мастер RAID на loop-устройствах
 └── docs/                         эта документация
 ```

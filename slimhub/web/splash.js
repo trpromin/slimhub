@@ -71,7 +71,6 @@
     // на экране позже, и тогда минимум MIN прошёл бы, пока заставку никто не видел.
     run = { kind, steps: steps.map(s => ({ ...s, done: false })), t0: null, last: 0, disp: 0, phase: 'work', doneAt: 0 };
     raf = requestAnimationFrame(tick);
-    if (window.SlimhubDiag) window.SlimhubDiag.event('splash.show', { kind });  // DIAG
     return run;
   }
 
@@ -111,7 +110,6 @@
       // requestAnimationFrame срабатывает, когда страница рисуется; невидимую страницу не считаем
       if (document.visibilityState !== 'visible') { raf = requestAnimationFrame(tick); return; }
       r.t0 = r.last = now;
-      if (window.SlimhubDiag) window.SlimhubDiag.event('splash.firstFrame', { kind: r.kind });  // DIAG
     }
     const t = now - r.t0, dt = Math.min(0.1, (now - r.last) / 1000);
     r.last = now;
@@ -148,7 +146,6 @@
     blocking = false;
     if (stage) { stage.classList.add('rv'); setTimeout(() => stage.classList.remove('rv'), 1000); }
     root.classList.remove('on');
-    if (window.SlimhubDiag) window.SlimhubDiag.event('splash.reveal', {});  // DIAG
     run = null;
   }
 
@@ -166,7 +163,6 @@
 
   // ---------- завершение ----------
   function finishExit(r, res) {
-    if (window.SlimhubDiag) window.SlimhubDiag.event('splash.exit', { action: r.action, ok: !!res.ok, error: res.error });  // DIAG
     cancelAnimationFrame(raf);
     run = null;
     if (!res.ok) {

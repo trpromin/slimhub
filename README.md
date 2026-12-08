@@ -59,7 +59,6 @@ Full documentation (Russian): [docs/README.md](docs/README.md)
 | [Architecture](docs/06-architecture.md) | Components, workspaces, JS ↔ Python bridge, multilingual core, repository layout |
 | [Development](docs/07-development.md) | Demo mode, dev run, tests, navigation model, adding translations |
 | [Troubleshooting](docs/08-troubleshooting.md) | Logs and common problems |
-| [Diagnostics](docs/09-diagnostics.md) | Render diagnostics and incident logs (development builds) |
 | [Roadmap](docs/10-roadmap.md) | Adaptive scaling and other planned work |
 
 ## License
