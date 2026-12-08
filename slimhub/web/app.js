@@ -13,6 +13,12 @@
   const clone = o => JSON.parse(JSON.stringify(o));
   const GiB = 2 ** 30;
 
+  // Сцена и её размер в точках (stage.js). Режим масштаба берётся из сохранённых настроек и меняется из «Экран».
+  const stage = document.getElementById('stage');
+  const savedScale = ((S.boot && S.boot.settings) || {}).scaleMode;
+  let scaleMode = window.SlimStage.MODES.includes(savedScale) ? savedScale : DEFAULTS.scaleMode;
+  const STAGE = window.SlimStage.size(scaleMode, window.innerWidth, window.innerHeight);
+
   const THEMES = {
     red: { label: 'Красная', acc: '#C91D28', accText: '#FF6B73', accInk: '#FFFFFF', accSoft: 'rgba(201,29,40,.28)', onBg: '#3A1D1D', onBd: '#8A3333', onInk: '#FFFFFF' },
     teal: { label: 'Бирюзовая', acc: '#5EEAD4', accText: '#5EEAD4', accInk: '#06201C', accSoft: 'rgba(94,234,212,.16)', onBg: '#123A35', onBd: '#2E8F80', onInk: '#FFFFFF' },
@@ -181,6 +187,7 @@
       PERSIST.forEach(k => { if (saved[k] !== undefined) base[k] = saved[k]; });
       if (!window.SlimhubI18n.languages.some(l => l[0] === base.language)) base.language = '';
       if (!THEMES[base.theme]) base.theme = DEFAULTS.theme;
+      if (!window.SlimStage.MODES.includes(base.scaleMode)) base.scaleMode = DEFAULTS.scaleMode;
       // Прежние заводские ярлыки отдельных Jellyfin (8096) и Immich (2283) из install.sh: эти приложения теперь
       // ставятся через Runtipi и получают ярлыки сами. Убираем, только если адрес не меняли.
       const OBSOLETE = { im: 'http://localhost:2283', jw: 'http://localhost:8096' };
@@ -197,6 +204,8 @@
         ...base,
         now: new Date(), openId: null, settings: false, tab: 'tiles', dimmed: false, preview: false, ci: 0,
         powerOpen: false, langOpen: false,
+        // размер сцены в точках (stage.js): ширина и высота полотна для раскладки
+        stageW: STAGE.w, stageH: STAGE.h,
         // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
         addOpen: false, aKind: 'app', aSel: null, aName: '', aSub: '', aIcon: 'apps', aUrl: '', aMode: 'app', aErr: '', aDrop: false,
         confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, ctOpen: false, setClosing: false, ctClosing: false,
@@ -295,6 +304,7 @@
 
     // ---------- жизненный цикл ----------
     componentDidMount() {
+      window.__slimhubStage = (w, h) => this.setState({ stageW: w, stageH: h });
       this.timer = setInterval(() => {
         this.idle += 1;
         const s = this.state;
@@ -390,6 +400,7 @@
         }, 400);
       }
       if (prevState.screenOff !== s.screenOff) S.call('setIdle', { screenOff: s.screenOff });
+      if (prevState.scaleMode !== s.scaleMode) { scaleMode = s.scaleMode; fit(); }
       if (prevState.city !== s.city || prevState.units !== s.units) {
         clearTimeout(this.wT);
         this.wT = setTimeout(() => this.refreshWeather(), prevState.city !== s.city ? 1500 : 100);
@@ -1010,9 +1021,12 @@
       const cn = Math.max(citems.length, 1);
       const ci = s.loop ? ((s.ci % cn) + cn) % cn : Math.min(Math.max(s.ci, 0), cn - 1);
       this.cn = cn; this.ciNow = ci; this.curAct = citems[ci] ? citems[ci].act : null;
-      // Сетка: колонки считаются из фиксированной сцены 1280 и размера плитки (200 + промежуток 28).
+      // Сетка: колонки считаются из ширины сцены (поля по 150) и размера плитки (200 + промежуток 28),
+      // рядов на странице — из высоты (2 при 720, больше на портретном экране).
       // Строки заданы явно — стрелки ходят по ним, без измерения координат.
-      const cols = Math.max(1, Math.floor(((1280 - 300) + 28) / (200 + 28)));
+      const SW = s.stageW, SH = s.stageH, dy = Math.round((SH - 720) / 2);
+      const cols = Math.max(1, Math.floor(((SW - 300) + 28) / (200 + 28)));
+      const gridRowsPer = Math.max(2, Math.min(4, 2 + Math.floor((SH - 720) / 200)));
       this.gridCols = cols;
       const gridItems = [
         ...vis.map((t, i) => ({ t, i })),
@@ -1020,9 +1034,9 @@
       ];
       const gridRows = [];
       for (let i = 0; i < gridItems.length; i += cols) gridRows.push(gridItems.slice(i, i + cols));
-      // Сетка листается страницами по два ряда (8 ярлыков при четырёх колонках); страница — та, где выбранный ярлык.
-      const gridPer = cols * 2, gridPages = [];
-      for (let i = 0; i < gridRows.length; i += 2) gridPages.push(gridRows.slice(i, i + 2));
+      // Сетка листается страницами по gridRowsPer рядов (8 ярлыков при 4×2); страница — та, где выбранный ярлык.
+      const gridPer = cols * gridRowsPer, gridPages = [];
+      for (let i = 0; i < gridRows.length; i += gridRowsPer) gridPages.push(gridRows.slice(i, i + gridRowsPer));
       const gp = Math.floor(ci / gridPer);
       this.gridPer = gridPer; this.gridTotal = gridItems.length;
       const carousel = citems.map((c, i) => {
@@ -1031,7 +1045,7 @@
         const a = Math.abs(off);
         return {
           ...c, cur: a === 0, x: off * 250, sc: a === 0 ? 1.15 : (a === 1 ? 0.9 : 0.78),
-          op: a === 0 ? 1 : (a === 1 ? 0.85 : (a === 2 ? 0.45 : 0)), z: 10 - a, pe: a <= 2 ? 'auto' : 'none',
+          op: a === 0 ? 1 : (a === 1 ? 0.85 : (a === 2 ? 0.45 : (a === 3 && s.stageW >= 1600 ? 0.2 : 0))), z: 10 - a, pe: a <= 2 ? 'auto' : 'none',
           y: off * 76, ls: a === 0 ? 1 : (a === 1 ? 0.7 : 0.58), lop: a === 0 ? 1 : (a === 1 ? 0.6 : (a === 2 ? 0.28 : 0)), subOp: a === 0 ? 1 : 0,
           bd: (c.ph ? 'dashed ' : 'solid ') + (a === 0 ? 'var(--acc)' : (c.ph ? 'rgba(255,255,255,.22)' : 'transparent')), bg: a === 0 ? 'rgba(0,0,0,.9)' : 'rgba(0,0,0,.32)',
           click: () => (off === 0 ? c.act() : this.go(off))
@@ -1095,7 +1109,7 @@
       const bgList = [['cinema', T('Заставка: кинозал')], ['wave', T('Заставка: волны')], ['hex', T('Заставка: соты')], ['dark', T('Тёмно-синий')], ['black', T('Чёрный')], ...customBg.map(x => [x.id, T('Своя: {name}', { name: x.name })])];
       const bgOpts = mk(bgList, s.bg, 'bg', o => T('Фон: {x}', { x: o[1].replace(T('Заставка: '), '') }));
 
-      const rootStyle = `position: relative; width: 1280px; height: 720px; overflow: hidden; background: #000; color: #E6EDF3; font-family: Inter, sans-serif; text-shadow: 0 1px 3px rgba(0,0,0,.55); --acc: ${th.acc}; --acc-text: ${th.accText}; --acc-ink: ${th.accInk}; --acc-soft: ${th.accSoft}; --on-bg: ${th.onBg}; --on-bd: ${th.onBd}; --on-ink: ${th.onInk}`;
+      const rootStyle = `position: relative; width: ${SW}px; height: ${SH}px; overflow: hidden; background: #000; color: #E6EDF3; font-family: Inter, sans-serif; text-shadow: 0 1px 3px rgba(0,0,0,.55); --acc: ${th.acc}; --acc-text: ${th.accText}; --acc-ink: ${th.accInk}; --acc-soft: ${th.accSoft}; --on-bg: ${th.onBg}; --on-bd: ${th.onBd}; --on-ink: ${th.onInk}`;
       const onWheel = e => { const now = Date.now(); if (now - (this.lastWheel || 0) < 350) return; this.lastWheel = now; this.go(e.deltaY + e.deltaX > 0 ? 1 : -1); };
 
       const onGridWheel = e => { const now = Date.now(); if (now - (this.lastWheel || 0) < 450) return; this.lastWheel = now; this.gridPage(e.deltaY + e.deltaX > 0 ? 1 : -1); };
@@ -1133,7 +1147,7 @@
 </div>
 
 ${s.layout === 'grid' ? html`
-<div class="gridwin" onWheel=${onGridWheel} style="position: absolute; top: 184px; left: 0; right: 0; height: 456px; overflow: hidden">
+<div class="gridwin" onWheel=${onGridWheel} style=${'position: absolute; top: ' + (184 + dy - (gridRowsPer - 2) * 100) + 'px; left: 0; right: 0; height: ' + (gridRowsPer * 200 + 56) + 'px; overflow: hidden'}>
   <div class="gridtrack" style=${'display: flex; width: 100%; height: 100%; transform: translateX(' + (-gp * 100) + '%)'}>
   ${gridPages.map((pageRows, pi) => html`
     <div key=${'gp' + pi} aria-hidden=${pi === gp ? null : 'true'} style="flex: none; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 28px; padding: 12px 150px">
@@ -1170,7 +1184,7 @@ ${s.layout === 'grid' ? html`
 </div>` : null}
 
 ${s.layout === 'carousel' ? html`
-  <div onWheel=${onWheel} style="position: absolute; top: 292px; left: 0; right: 0; height: 300px; animation: fade .6s both">
+  <div onWheel=${onWheel} style=${'position: absolute; top: ' + (292 + dy) + 'px; left: 0; right: 0; height: 300px; animation: fade .6s both'}>
     ${carousel.map((c, i) => html`
       <button key=${'c' + i} class=${c.cur ? "ctile sel" : "ctile"} data-tile-index=${i} tabindex=${i === ci ? 0 : -1} onClick=${c.click} aria-label=${c.name} style=${`position: absolute; top: 40px; left: 50%; margin-left: -110px; width: 220px; height: 190px; box-sizing: border-box; border-radius: 24px; border: 1px ${c.bd}; background: ${c.bg}; color: #E6EDF3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font-family: Inter, sans-serif; transform: translateX(${c.x}px) scale(${c.sc}); opacity: ${c.op}; z-index: ${c.z}; pointer-events: ${c.pe}`}>
         <span style="width: 64px; height: 64px; border-radius: 18px; background: var(--acc-soft); color: var(--acc-text); display: flex; align-items: center; justify-content: center">${pic(c, 34)}</span>
@@ -1185,7 +1199,7 @@ ${s.layout === 'carousel' ? html`
   </div>` : null}
 
 ${s.layout === 'list' ? html`
-  <div onWheel=${onWheel} style="position: absolute; top: 190px; left: 56px; width: 720px; height: 440px; animation: fade .6s both">
+  <div onWheel=${onWheel} style=${'position: absolute; top: ' + (190 + dy) + 'px; left: 56px; width: ' + Math.min(720, SW - 112) + 'px; height: 440px; animation: fade .6s both'}>
     <span aria-hidden="true" style="position: absolute; left: 0; top: 196px; width: 4px; height: 48px; border-radius: 2px; background: var(--acc)"></span>
     ${carousel.map((c, i) => html`
       <button key=${'l' + i} class=${c.cur ? "litem sel" : "litem"} data-tile-index=${i} tabindex=${i === ci ? 0 : -1} onClick=${c.click} style=${`position: absolute; left: 24px; top: 190px; height: 60px; box-sizing: border-box; display: flex; align-items: center; gap: 18px; padding: 0 12px; border: 1px solid transparent; background: transparent; color: #E6EDF3; text-align: left; font-family: Inter, sans-serif; transform-origin: left center; transform: translateY(${c.y}px) scale(${c.ls}); opacity: ${c.lop}; pointer-events: ${c.pe}`}>
@@ -1197,7 +1211,7 @@ ${s.layout === 'list' ? html`
       </button>`)}
   </div>` : null}
 
-<div style="position: absolute; bottom: 40px; left: 40px; right: 56px; display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: #8B98A7; animation: fade 1.2s both">
+<div style="position: absolute; bottom: 40px; left: 40px; right: 56px; display: flex; flex-wrap: wrap-reverse; justify-content: space-between; align-items: center; column-gap: 24px; row-gap: 12px; white-space: nowrap; font-size: 14px; color: #8B98A7; animation: fade 1.2s both">
   ${s.showHints ? html`
   <div style="display: flex; gap: 18px; align-items: center">
     <span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">← → ↑ ↓</b> ${T('выбор')}</span>
@@ -1854,6 +1868,11 @@ ${s.toasts.length > 0 ? html`
           <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(themeOpts)}</div>
         </div>
         <div style="display: flex; flex-direction: column; gap: 10px">
+          <span style="font-weight: 600">${T('Масштаб интерфейса')}</span>
+          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([['adaptive', T('Адаптивно')], ['fit', T('Вписать')], ['fill', T('Заполнить')]], s.scaleMode, 'scaleMode', x => T('Масштаб интерфейса: {x}', { x: x[1].toLowerCase() })))}</div>
+          <span style="font-size: 13px; color: #8B98A7">${({ adaptive: T('Раскладка подстраивается под пропорции экрана, без полей.'), fit: T('Полотно 16:9 целиком, при другом экране по краям поля.'), fill: T('Полотно 16:9 на весь экран, края обрезаются.') })[s.scaleMode]}</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px">
           <span style="font-weight: 600">${T('Фон главного экрана')}</span>
           <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(bgOpts)}</div>
           <span style="font-size: 13px; color: #8B98A7">${T('Свои картинки можно добавить в папку {path} и перезапустить лаунчер.', { path: '~/.config/slimhub/wallpapers' })}</span>
@@ -1958,12 +1977,14 @@ ${s.toasts.length > 0 ? html`
     }
   }
 
-  // Сцена 1280×720 масштабируется на весь экран (1080p, 4K) без изменения раскладки.
-  const stage = document.getElementById('stage');
+  // Сцена масштабируется на весь экран (1080p, 4K); её размер в точках зависит от режима и пропорций экрана
+  // (stage.js). При смене размера интерфейс перестраивает раскладку под новое полотно.
   function fit() {
-    const sc = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
-    const x = (window.innerWidth - 1280 * sc) / 2, y = (window.innerHeight - 720 * sc) / 2;
-    stage.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + sc + ')';
+    const r = window.SlimStage.apply(stage, scaleMode);
+    if (r.w !== STAGE.w || r.h !== STAGE.h) {
+      STAGE.w = r.w; STAGE.h = r.h;
+      if (window.__slimhubStage) window.__slimhubStage(r.w, r.h);
+    }
   }
   window.addEventListener('resize', fit);
   // Сцена никогда не прокручивается целиком (защита от прокрутки при фокусе и колесе).

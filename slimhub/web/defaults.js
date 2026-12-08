@@ -18,6 +18,7 @@ window.SLIMHUB_DEFAULTS = {
   theme: 'red',            // red | teal | blue
   bg: 'cinema',            // cinema | wave | hex | dark | black | file:<имя файла>
   bgDim: 50,               // приглушение заставки, %
+  scaleMode: 'adaptive',   // adaptive (по пропорциям экрана) | fit (1280×720 с полями) | fill (1280×720 с обрезкой)
 
   // Затемнение и сон
   dimAfter: 300,           // секунд простоя до затемнения, 0 = никогда

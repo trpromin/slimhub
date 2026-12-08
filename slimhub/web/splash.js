@@ -44,10 +44,8 @@
   root.style.setProperty('--sp-acc', th[0]); root.style.setProperty('--sp-text', th[1]);
   root.style.setProperty('--sp-glow', th[2]); root.style.setProperty('--sp-bg', th[3]);
 
-  const fit = () => {
-    const sc = Math.min(innerWidth / 1280, innerHeight / 720);
-    $('spIn').style.transform = 'translate(' + (innerWidth - 1280 * sc) / 2 + 'px,' + (innerHeight - 720 * sc) / 2 + 'px) scale(' + sc + ')';
-  };
+  // Полотно заставки — тех же размеров, что и сцена интерфейса (stage.js, настройка «Масштаб интерфейса»).
+  const fit = () => window.SlimStage.apply($('spIn'), saved.scaleMode);
   window.addEventListener('resize', fit); fit();
 
   // Пока экран на виду, нажатия не доходят до интерфейса под ним.
