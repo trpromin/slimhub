@@ -69,7 +69,6 @@
   "error.unknown_command": "unknown command {cmd}",
   "error.bad_language": "unknown language",
   "error.city_not_set": "city not set",
-  "error.diag_disabled": "diagnostics are disabled (config.json → diag.enabled)",
 
   "vpnd.bad_host": "invalid Host",
   "vpnd.browser_forbidden": "requests from a browser are not allowed",

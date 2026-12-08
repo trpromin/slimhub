@@ -112,13 +112,6 @@ DEFAULT_CONFIG: dict = {
         "poweroff": "systemctl poweroff",
         "relaunch_unit": "slimhub.service",
     },
-    # DIAG: диагностика отрисовки на время разработки (docs/09-diagnostics.md). Вырезать перед релизом.
-    "diag": {
-        "enabled": True,
-        "probe_interval": 15,      # раз в N секунд сравнивать снимок экрана со снимком страницы
-        "dark_ratio": 0.35,        # экран/страница ниже этого (два замера подряд) — инцидент «dark»
-        "keep_incidents": 30,      # сколько папок инцидентов хранить
-    },
     "intervals": {
         "stats": 3,
         "containers": 5,

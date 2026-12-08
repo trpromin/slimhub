@@ -137,8 +137,6 @@ if [ "$APT" -eq 1 ]; then
         sway swayidle foot wl-clipboard xdg-desktop-portal-wlr
         pipewire pipewire-pulse wireplumber
         dbus-user-session polkitd apparmor docker.io docker-compose-v2 curl)
-  # DIAG: grim — снимки экрана для диагностики отрисовки (docs/09-diagnostics.md). Вырезать перед релизом.
-  PKGS+=(grim)
   # Cockpit ставится без рекомендуемых пакетов, поэтому модуль дисков добавляем явно.
   # Модуль сети cockpit-networkmanager работает только с NetworkManager; Ubuntu Server по умолчанию
   # использует systemd-networkd (netplan), для него модуля Cockpit нет.

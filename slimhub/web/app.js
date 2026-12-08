@@ -295,7 +295,6 @@
 
     // ---------- жизненный цикл ----------
     componentDidMount() {
-      window.__slimhubApp = this;  // DIAG: для window.slimhubDebug()
       this.timer = setInterval(() => {
         this.idle += 1;
         const s = this.state;
@@ -382,7 +381,6 @@
     }
     componentDidUpdate(prev, prevState) {
       const s = this.state;
-      if (window.SlimhubDiag) window.SlimhubDiag.state(prevState, s);  // DIAG
       if (PERSIST.some(k => prevState[k] !== s[k])) {
         clearTimeout(this.saveT);
         this.saveT = setTimeout(() => {
@@ -523,7 +521,6 @@
     openTile(id) {
       const t = this.state.tiles.find(x => x.id === id);
       if (!t) return;
-      if (window.SlimhubDiag) window.SlimhubDiag.event('openTile', { id: t.id, kind: t.kind, mode: t.mode, ws: t.ws });  // DIAG
       if (!S.native) { this.setState({ openId: id }); return; }  // демо: экран-заглушка из прототипа
       const browserWs = (S.boot.config && S.boot.config.browserWorkspace) || 2;
       S.call('open', { tile: t, browserWorkspace: browserWs }).then(r => {
@@ -1979,35 +1976,4 @@ ${s.toasts.length > 0 ? html`
   fit();
   render(html`<${App}/>`, stage);
   if (window.SlimhubSplash) window.SlimhubSplash.step('cfg');   // интерфейс собран, настройки применены
-
-  // DIAG (вырезать перед релизом): снимок состояния интерфейса для журнала и инцидентов. Вызывается действием D-Bus (команды — в docs/09-diagnostics.md),
-  // результат — journalctl --user -u slimhub -n 5 | grep DEBUG
-  window.slimhubDebug = function () {
-    const a = window.__slimhubApp, st = (a && a.state) || {};
-    const state = {};
-    ['dimmed', 'preview', 'dimAfter', 'dimLevel', 'clockOnDim', 'settings', 'setClosing', 'openId', 'powerOpen', 'confirm',
-      'ctOpen', 'ctClosing', 'vpnHelp', 'vpnPick', 'langOpen', 'addOpen', 'tileEdit', 'bg', 'bgDim', 'theme'].forEach(k => { state[k] = st[k]; });
-    const desc = el => {
-      if (!el || !el.tagName) return null;
-      const cs = getComputedStyle(el);
-      return { tag: el.tagName.toLowerCase(), opacity: cs.opacity, bg: cs.backgroundColor, filter: cs.filter, visibility: cs.visibility,
-        style: (el.getAttribute('style') || '').slice(0, 140) };
-    };
-    const dimEl = [...stage.querySelectorAll('div')].find(d => /rgba\(3,\s*5,\s*8/.test(d.getAttribute('style') || ''));
-    let anims = [];
-    try {
-      anims = document.getAnimations().map(an => {
-        const tg = an.effect && an.effect.target;   // у SVG className — не строка, поэтому через getAttribute
-        return { kind: an.constructor.name, name: an.animationName || an.transitionProperty || '', state: an.playState, t: an.currentTime,
-          target: tg ? String(tg.getAttribute('style') || tg.getAttribute('class') || tg.tagName).slice(0, 70) : null };
-      });
-    } catch (e) { anims = [String(e)]; }
-    return JSON.stringify({
-      visibility: document.visibilityState, hasFocus: document.hasFocus(), idle: a ? a.idle : null,
-      viewport: [window.innerWidth, window.innerHeight], stageTransform: stage.style.transform,
-      body: desc(document.body), stage: desc(stage), splash: desc(document.getElementById('splash')), dimOverlay: desc(dimEl), state,
-      center: document.elementsFromPoint(window.innerWidth / 2, window.innerHeight / 2).slice(0, 6).map(desc),
-      animCount: anims.length, anims: anims.slice(0, 12)
-    });
-  };
 })();

@@ -40,8 +40,7 @@ python3 -m unittest discover -s tests -v
 `/proc/mdstat`, ответа Docker, службы slimhub-vpn (`test_vpnd.py`: все пять состояний, неверные запросы, клиент лаунчера),
 `.desktop`-файлов, дерева sway, чтение и запись настроек, корректность `defaults.js` (если установлен Node.js)
 (`test_parsers.py`); каталоги переводов (`test_i18n.py`), погода (`test_weather.py`), ярлыки Runtipi
-(`test_runtipi.py`), помощник RAID (`test_raidctl.py`, нужен Linux: модуль `fcntl`), завершение (`test_exit.py`),
-диагностика отрисовки (`test_diag.py`). Часть тестов (`test_vpnd.py`, `test_raidctl.py`, сокет Docker) на Windows не работает.
+(`test_runtipi.py`), помощник RAID (`test_raidctl.py`, нужен Linux: модуль `fcntl`), завершение (`test_exit.py`). Часть тестов (`test_vpnd.py`, `test_raidctl.py`, сокет Docker) на Windows не работает.
 
 **Мастер RAID на loop-устройствах** (настоящие диски не нужны и не затрагиваются): `tests/integration/raid-loop.sh` создаёт «диски» —
 файлы по 1,5 ГБ, подключённые через `losetup`, — и для каждого уровня (1, 5, 6, 10) проверяет создание, объём, подключение, `fstab`/`mdadm.conf`,
@@ -122,5 +121,5 @@ sway умеет работать без экрана:
 WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway &
 export SWAYSOCK=$(ls /run/user/$UID/sway-ipc.*.sock) WAYLAND_DISPLAY=wayland-1
 slimhub &
-grim screenshot.png       # снимок экрана (пакет grim)
+grim screenshot.png       # снимок экрана (пакет grim ставится отдельно: sudo apt install grim)
 ```
