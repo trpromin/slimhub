@@ -45,6 +45,8 @@ d = os.path.dirname(os.path.abspath(__file__))
 mode = open(os.path.join(d, "login_mode")).read().strip()
 if mode == "nolink":
     time.sleep(30)
+if mode == "sudo":
+    print("sudo: a password is required"); sys.exit(1)
 if mode == "expired":
     print("The authorization link has expired"); sys.exit(1)
 print("Open the following link in your browser to log in:")
@@ -98,6 +100,12 @@ class TestParseLogin(unittest.TestCase):
     def test_code_outside_link(self):
         out = "Go to https://auth.adguard.io/device_code and enter WXYZ-5678.\n" + self.MENU
         self.assertEqual(vpnd.parse_login(out), ("https://auth.adguard.io/device_code", "WXYZ-5678"))
+
+    def test_terminal_hyperlink(self):
+        # ссылка как гиперссылка терминала (OSC 8): управляющие символы не должны попасть в QR-код
+        link = "https://auth.adguard.io/device_code?user_code=AB12-CD34"
+        out = "Log in: \x1b]8;;" + link + "\x1b\\" + link + "\x1b]8;;\x1b\\\n" + self.MENU
+        self.assertEqual(vpnd.parse_login(out), (link, "AB12-CD34"))
 
     def test_no_link_yet(self):
         self.assertEqual(vpnd.parse_login("Starting login...\n"), (None, None))
@@ -347,6 +355,12 @@ class TestService(unittest.TestCase):
         self.req("POST", {"action": "start"}, path="/api/vpn/login")
         r = self.wait_login(lambda r: r["state"] == "expired")
         self.assertTrue(r["error"])
+
+    def test_login_sudo_denied(self):
+        self.login_setup("sudo")
+        self.req("POST", {"action": "start"}, path="/api/vpn/login")
+        r = self.wait_login(lambda r: r["state"] == "failed")
+        self.assertIn("sudoers", r["error"])
 
     def test_login_not_installed(self):
         self.login_setup("ok")

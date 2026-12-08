@@ -54,7 +54,7 @@ STATES = ("not_installed", "not_logged_in", "connected", "disconnected", "error"
 ACTIONS = ("connect", "disconnect")
 # Город, страна или ISO-код (так описан параметр `connect -l` в справке adguardvpn-cli).
 LOCATION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .,()'\-]{0,63}$")
-ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+ANSI_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Za-z0-9]|\x1b[=>]")
 MAX_BODY = 2048
 
 # Строки вывода adguardvpn-cli 1.8.3. «You are not logged in» и коды возврата 11/14 проверены на программе;
@@ -76,7 +76,7 @@ RE_LOC_ROW = re.compile(r"^(?P<iso>[A-Z]{2})\s+(?P<rest>.+?)\s+(?P<ping>\d+|PREM
 LOGIN_STATES = ("idle", "starting", "waiting", "success", "failed", "expired", "cancelled")
 LOGIN_TTL = 25 * 60        # ссылка действует около 25 минут; дольше процесс не держим
 LOGIN_LINK_WAIT = 30.0     # столько ждём, пока программа напечатает ссылку
-RE_URL = re.compile(r"https://[^\s<>\"']+")
+RE_URL = re.compile(r"https://[^\s<>\"'\x00-\x1f\x7f]+")
 RE_USER_CODE = re.compile(r"[?&]user_code=([A-Za-z0-9-]{4,32})")
 RE_CODE_PLAIN = re.compile(r"\b([A-Z0-9]{4}-[A-Z0-9]{4})\b")
 
@@ -340,14 +340,15 @@ class LoginSession:
             if self.state not in self.ACTIVE:
                 return HTTPStatus.OK, self._snap()
             self.state, self.error, self.url, self.code = "cancelled", None, None, None
-            proc, master = self.proc, self.master
+            proc = self.proc
             snap = self._snap()
-        # «x - Cancel» в меню программы; если она не отреагировала, останавливаем процесс (sudo передаёт сигнал дальше).
-        try:
-            if master is not None:
-                os.write(master, b"x")
-        except OSError:
-            pass
+            # «x - Cancel» в меню программы. Под замком: _pump закрывает терминал тоже под ним.
+            try:
+                if self.master is not None:
+                    os.write(self.master, b"x")
+            except OSError:
+                pass
+        # Не отреагировала — останавливаем процесс (sudo передаёт сигнал дальше).
         if proc is not None:
             t = threading.Timer(3.0, lambda: proc.poll() is None and proc.terminate())
             t.daemon = True
@@ -401,13 +402,13 @@ class LoginSession:
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
-            try:
-                os.close(master)
-            except OSError:
-                pass
             with self.lock:
                 if self.gen == gen:
                     self.proc = self.master = None
+                try:
+                    os.close(master)
+                except OSError:
+                    pass
 
     def _conclude(self, gen: int, proc: subprocess.Popen, text: str):
         """Программа закончила: вход удался, если теперь `status` его видит."""
@@ -421,6 +422,8 @@ class LoginSession:
         if rc == 0 and self.runner.status()["logged_in"]:
             return self._finish(gen, "success")
         out = clean(text)
+        if "sudo:" in out and "password" in out:
+            return self._finish(gen, "failed", i18n.t("vpn.sudo_denied"))
         if "expired" in out.lower():
             return self._finish(gen, "expired", i18n.t("vpn.login_expired"))
         reason = ""
