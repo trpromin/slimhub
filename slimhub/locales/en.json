@@ -125,5 +125,17 @@
   "raid.smart.reallocated": "reallocated sectors",
   "raid.smart.pending": "pending sectors",
   "raid.smart.uncorrectable": "uncorrectable sectors",
-  "raid.smart.nvme_warning": "NVMe warning"
+  "raid.smart.nvme_warning": "NVMe warning",
+
+  "osk.space": "space",
+  "osk.done": "Done",
+  "osk.direct": "Text goes straight into the field",
+  "osk.purpose.text": "Text input",
+  "osk.purpose.password": "Password",
+  "osk.purpose.pin": "PIN",
+  "osk.purpose.url": "Address",
+  "osk.purpose.email": "Email",
+  "osk.purpose.number": "Number",
+  "osk.hint.passive": "OK — type with the remote · ↑ ↓ — next field · Back — hide · a keyboard works too",
+  "osk.hint.active": "← → ↑ ↓ choose a key · OK press · Back hide · a keyboard works too"
 }

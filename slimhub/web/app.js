@@ -188,6 +188,7 @@
       if (!window.SlimhubI18n.languages.some(l => l[0] === base.language)) base.language = '';
       if (!THEMES[base.theme]) base.theme = DEFAULTS.theme;
       if (!window.SlimStage.MODES.includes(base.scaleMode)) base.scaleMode = DEFAULTS.scaleMode;
+      if (!['auto', 'always', 'off'].includes(base.osk)) base.osk = DEFAULTS.osk;
       // Прежние заводские ярлыки отдельных Jellyfin (8096) и Immich (2283) из install.sh: эти приложения теперь
       // ставятся через Runtipi и получают ярлыки сами. Убираем, только если адрес не меняли.
       const OBSOLETE = { im: 'http://localhost:2283', jw: 'http://localhost:8096' };
@@ -1899,6 +1900,12 @@ ${s.toasts.length > 0 ? html`
         </div>
         ${toggleRow(T('Часы на затемнённом экране'), T('Время и погода поверх затемнения.'), s.clockOnDim, flip('clockOnDim', T('Часы на затемнённом экране скрыты'), T('Часы на затемнённом экране показаны')))}
         <button class="btn" onClick=${() => { clearTimeout(this.pv); this.setState({ dimmed: true, preview: true }); this.pv = setTimeout(() => this.setState({ dimmed: false, preview: false }), 4000); }} style="align-self: flex-start; display: flex; align-items: center; gap: 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>${T('Предпросмотр на 4 с')}</button>
+        </section>
+        <section class="grp"><span class="gh">${T('Экранная клавиатура')}</span>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([['auto', T('Автоматически')], ['always', T('Всегда')], ['off', T('Выключена')]], s.osk, 'osk', x => T('Экранная клавиатура: {x}', { x: x[1].toLowerCase() })))}</div>
+          <span style="font-size: 13px; color: #8B98A7">${({ auto: T('Появляется в полях ввода во всех программах. Если печатать на физической клавиатуре, скрывается.'), always: T('Появляется в полях ввода всегда, даже при подключённой клавиатуре.'), off: T('Не появляется. Ввод только с физической клавиатуры.') })[s.osk] || ''}</span>
+        </div>
         </section>
         <section class="grp"><span class="gh">${T('Язык интерфейса')}</span>
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ langOpen: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">

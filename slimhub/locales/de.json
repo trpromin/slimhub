@@ -125,5 +125,17 @@
   "raid.smart.reallocated": "neu zugewiesene Sektoren",
   "raid.smart.pending": "instabile Sektoren",
   "raid.smart.uncorrectable": "nicht korrigierbare Sektoren",
-  "raid.smart.nvme_warning": "NVMe-Warnung"
+  "raid.smart.nvme_warning": "NVMe-Warnung",
+
+  "osk.space": "Leerzeichen",
+  "osk.done": "Fertig",
+  "osk.direct": "Der Text geht direkt ins Feld",
+  "osk.purpose.text": "Texteingabe",
+  "osk.purpose.password": "Passwort",
+  "osk.purpose.pin": "PIN",
+  "osk.purpose.url": "Adresse",
+  "osk.purpose.email": "E-Mail",
+  "osk.purpose.number": "Zahl",
+  "osk.hint.passive": "OK — mit der Fernbedienung tippen · ↑ ↓ — nächstes Feld · Zurück — ausblenden · Tastatur geht auch",
+  "osk.hint.active": "← → ↑ ↓ Taste wählen · OK drücken · Zurück ausblenden · Tastatur geht auch"
 }

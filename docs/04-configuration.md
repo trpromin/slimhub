@@ -29,7 +29,13 @@
     "engine": "auto",
     "browsers": ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"],
     "flags": ["--no-first-run", "--no-default-browser-check", "--password-store=basic",
-              "--allow-insecure-localhost", "--ozone-platform-hint=auto", "--hide-crash-restore-bubble"]
+              "--allow-insecure-localhost", "--ozone-platform-hint=auto", "--hide-crash-restore-bubble"],
+    "ime": true
+  },
+  "osk": {
+    "physical_timeout_min": 30,
+    "layouts": ["ru", "en", "de"],
+    "scale": 1.0
   },
   "storage": {
     "type": "auto",
@@ -65,6 +71,10 @@
 | `kiosk.engine` | Чем открывать киоски: `auto` — Chromium/Chrome, если найден, иначе встроенное окно WebKit; `chromium` — только Chromium/Chrome; `webkit` — только встроенное окно |
 | `kiosk.browsers` | Какие команды искать, по порядку. Первая найденная используется |
 | `kiosk.flags` | Параметры Chromium. Список заменяется целиком — копируйте его полностью и добавляйте своё |
+| `kiosk.ime` | `true` — добавлять к `flags` параметры для экранной клавиатуры (`--enable-wayland-ime --wayland-text-input-version=3`), если их там нет |
+| `osk.physical_timeout_min` | Через сколько минут после набора на физической клавиатуре экранная снова появляется сама. `0` — пока клавиатуру не отключат |
+| `osk.layouts` | Языки букв экранной клавиатуры (`ru`, `en`, `de`) в порядке переключения кнопкой языка |
+| `osk.scale` | Размер экранной клавиатуры, от `0.5` до `2`. `1` — около половины высоты экрана |
 | `storage.type` | `auto` (сначала ZFS, затем mdadm), `zfs`, `mdadm`, `none` |
 | `storage.name` | Имя пула ZFS (`tank`) или массива mdadm (`md0`). Пусто — первый найденный |
 | `storage.mount` | Точка монтирования mdadm-массива для подсчёта места. Пусто — из `/proc/mounts` |

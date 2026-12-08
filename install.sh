@@ -33,6 +33,7 @@ CEC=1
 WIFI=1
 FREE_DNS_PORT=0
 RAID=1
+OSK=1
 
 usage() {
   cat <<EOF
@@ -54,6 +55,7 @@ usage() {
   --no-cec            не настраивать HDMI-CEC (пульт телевизора через USB-адаптер Pulse-Eight)
   --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi в Cockpit)
   --no-raid           не ставить мастер RAID (создание массива и замена диска в настройках лаунчера, помощник slimhub-raid)
+  --no-osk            не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
   --free-dns-port     освободить порт 53 (отключить заглушку systemd-resolved): нужно для AdGuard Home и Pi-hole из Runtipi
   --software-render   программная отрисовка лаунчера, GTK и WebKit без GPU (для виртуальных машин)
   --software-cursor   программный курсор мыши, если курсор не виден (в виртуальных машинах включается сам)
@@ -88,6 +90,7 @@ while [ $# -gt 0 ]; do
     --no-wifi) WIFI=0 ;;
     --free-dns-port) FREE_DNS_PORT=1 ;;
     --no-raid) RAID=0 ;;
+    --no-osk) OSK=0 ;;
     --media-dir) echo "!! --media-dir больше не нужен: Jellyfin видит /mnt, /srv и /media целиком" >&2; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage; exit 2 ;;
@@ -182,6 +185,8 @@ if [ "$APT" -eq 1 ]; then
   [ "$JELLYFIN" -eq 1 ] && PKGS+=(flatpak)
   # HDMI-CEC: cec-ctl и cec-follower (v4l-utils), inputattach для Pulse-Eight, ir-keytable для раскладки пульта
   [ "$CEC" -eq 1 ] && PKGS+=(v4l-utils inputattach ir-keytable)
+  # Экранная клавиатура: окно на GTK3 с gtk-layer-shell (gtk4-layer-shell в Ubuntu 24.04 нет)
+  [ "$OSK" -eq 1 ] && PKGS+=(gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1)
   apt-get install -y --no-install-recommends "${PKGS[@]}"
   if [ "$FIREFOX" -eq 1 ] && ! command -v firefox >/dev/null 2>&1; then
     say "Устанавливаю Firefox (snap)"
@@ -276,11 +281,23 @@ cat > "$BIN/slimhub-webapp" <<EOF
 export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -P -m slimhub.webapp "\$@"
 EOF
-chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp"
+cat > "$BIN/slimhub-osk" <<EOF
+#!/bin/sh
+# Slimhub: экранная клавиатура (метод ввода для sway)
+export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
+exec /usr/bin/python3 -P -m slimhub.osk "\$@"
+EOF
+chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk"
 install -Dm755 "$REPO/system/slimhub-home-on-empty" "$BIN/slimhub-home-on-empty"
 
 say "Устанавливаю службу и конфигурацию sway"
 install -Dm644 "$REPO/system/slimhub.service" /etc/systemd/user/slimhub.service
+# Экранная клавиатура: служба запускается из sway.conf; без файла службы запуск просто не происходит.
+if [ "$OSK" -eq 1 ]; then
+  install -Dm644 "$REPO/system/slimhub-osk.service" /etc/systemd/user/slimhub-osk.service
+else
+  rm -f /etc/systemd/user/slimhub-osk.service
+fi
 install -Dm644 "$REPO/system/sway.conf" "$ETC/sway.conf"
 
 # Переменные окружения для sway: читаются блоком в ~/.profile перед запуском sway.
@@ -560,4 +577,5 @@ else
 fi
 echo "  Настройки:    $USER_HOME/.config/slimhub/config.json (создаётся при первом запуске)"
 echo "  Журнал:       journalctl --user -u slimhub -f   (от имени $USER_NAME)"
+[ "$OSK" -eq 1 ] && echo "  Клавиатура:   экранная клавиатура запускается вместе с sway (journalctl --user -u slimhub-osk)"
 echo "  Удаление:     sudo ./uninstall.sh"

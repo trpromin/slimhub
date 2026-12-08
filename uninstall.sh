@@ -17,8 +17,8 @@ done
 [ "$(id -u)" -eq 0 ] || { echo "запустите через sudo" >&2; exit 1; }
 
 rm -rf /opt/slimhub /etc/slimhub
-rm -f /usr/local/bin/slimhub /usr/local/bin/slimhub-webapp /usr/local/bin/slimhub-home-on-empty
-rm -f /etc/systemd/user/slimhub.service
+rm -f /usr/local/bin/slimhub /usr/local/bin/slimhub-webapp /usr/local/bin/slimhub-osk /usr/local/bin/slimhub-home-on-empty
+rm -f /etc/systemd/user/slimhub.service /etc/systemd/user/slimhub-osk.service
 rm -rf /etc/systemd/user/slimhub.service.d
 if [ -f /etc/apparmor.d/slimhub-bwrap ]; then
   apparmor_parser -R /etc/apparmor.d/slimhub-bwrap 2>/dev/null || true

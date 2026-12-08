@@ -21,6 +21,9 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
   popular apps fill the home screen until the real app is installed.
 - **Live system panel** — CPU load and temperature, memory, system disk, ZFS or mdadm RAID health,
   LAN/Wi-Fi link, internet reachability, AdGuard VPN status and toggle, Docker container list.
+- **On-screen keyboard for every app** — `slimhub-osk`, a Wayland input method: appears in text fields of the
+  launcher, Firefox and Chromium kiosks, types straight into the field, works with remote arrow keys,
+  hides itself when you type on a physical keyboard (ru/en/de, symbols, number pad).
 - **TV remote over HDMI-CEC** — with a Pulse-Eight USB-CEC adapter the TV remote drives the launcher and apps;
   the adapter is detected automatically when plugged in.
 - **Screen care** — dims after inactivity (with a clock overlay), turns the display off via DPMS (`swayidle`),

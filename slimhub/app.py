@@ -29,6 +29,7 @@ gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
+from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub import actions, apps, config, docker, i18n, raid, stats, storage, vpn, weather  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -167,6 +168,7 @@ class SlimhubApp(Gtk.Application):
             view.connect("context-menu", lambda *a: True)
 
         win = Gtk.ApplicationWindow(application=self, title="Slimhub")
+        prepare_text_input(win)   # экранная клавиатура slimhub-osk (imfix.py)
         win.set_default_size(1280, 720)
         win.set_child(view)
         if not self.args.windowed:

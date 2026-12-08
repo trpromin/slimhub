@@ -31,6 +31,7 @@ flowchart LR
 | Лаунчер | `/opt/slimhub/slimhub/app.py` | Окно GTK4 на весь экран с WebKitGTK 6.0, мост JS ↔ Python, сбор данных |
 | Интерфейс | `/opt/slimhub/slimhub/web/` | HTML/CSS/JS на Preact + htm, без сборки и без интернета |
 | Киоск | Chromium/Chrome `--app` или `slimhub/webapp.py` | Окно без панелей для веб-ярлыков в режиме «Киоск» |
+| `slimhub-osk.service` | `/opt/slimhub/slimhub/osk/` | Экранная клавиатура: метод ввода Wayland для полей всех программ, окно GTK3 + gtk-layer-shell |
 
 Лаунчер работает нативно, не в Docker: ему нужен прямой доступ к Wayland, `/dev/dri`, sway IPC, `/proc`,
 `zpool`/`mdstat` и `systemctl`. Docker остаётся для сервисов: Runtipi и его приложения (Jellyfin, Immich и др.).
@@ -131,6 +132,7 @@ slimhub/
 ├── install-vpn.sh                AdGuard VPN: adguardvpn-cli, пользователь и служба slimhub-vpn
 ├── system/
 │   ├── slimhub.service           служба systemd --user
+│   ├── slimhub-osk.service       служба экранной клавиатуры (systemd --user)
 │   ├── sway.conf                 конфигурация sway → /etc/slimhub/sway.conf
 │   ├── polkit.rules.in           шаблон правила polkit для перезагрузки и выключения
 │   ├── chromium-policy.json      политика Chromium/Chrome для киосков
@@ -146,6 +148,13 @@ slimhub/
 ├── slimhub/                      пакет Python → /opt/slimhub/slimhub
 │   ├── app.py                    окно GTK4 + WebKitGTK, схема slimhub://, мост, сбор данных
 │   ├── webapp.py                 встроенное окно-киоск WebKit (если нет Chromium)
+│   ├── imfix.py                  text-input заранее, чтобы экранная клавиатура видела поля WebKit
+│   ├── osk/                      экранная клавиатура slimhub-osk
+│   │   ├── wire.py               протокол Wayland на чистом Python (сокет, SCM_RIGHTS)
+│   │   ├── im.py                 input-method-v2, захват клавиатуры, virtual-keyboard-v1
+│   │   ├── policy.py             когда показывать, реакция на клавиши пульта
+│   │   ├── layouts.py            раскладки ru/en/de, знаки, цифровой блок, навигация стрелками
+│   │   └── app.py                окно GTK3 + gtk-layer-shell, настройки, автоповтор
 │   ├── actions.py                sway, запуск программ, питание, swayidle
 │   ├── stats.py                  CPU, температура, память, диск, сеть, интернет
 │   ├── storage.py                ZFS и mdadm
@@ -173,7 +182,7 @@ slimhub/
 │       ├── wallpapers/           встроенные заставки
 │       └── vendor/               Preact + htm (MIT)
 ├── tests/                        модульные тесты (разбор данных, VPN, RAID, переводы, погода, Runtipi)
-│   └── integration/raid-loop.sh  мастер RAID на loop-устройствах
+│   └── integration/              raid-loop.sh — мастер RAID на loop-устройствах; osk-sway.sh — экранная клавиатура в sway без экрана
 └── docs/                         эта документация
 ```
 
@@ -186,3 +195,6 @@ slimhub/
   почти один к одному; Node.js и сборщик не нужны, файлы лежат в репозитории (≈ 15 КБ).
 - **Сцена с масштабированием.** Интерфейс рисуется на полотне в «точках сцены» (высота 720), ширина которого в адаптивном режиме повторяет пропорции экрана (`stage.js`); всё полотно масштабируется одним коэффициентом, поэтому чёткость на 4K не теряется.
 - **Без внешних зависимостей Python.** Только стандартная библиотека и PyGObject из пакетов Ubuntu.
+- **Экранная клавиатура как метод ввода Wayland, а не часть лаунчера.** Страница лаунчера не может печатать в другие
+  окна, Wayland это запрещает. Метод ввода (`input-method-v2`) получает поле любой программы с `text-input-v3`.
+  Готовые squeekboard и wvkbd рассчитаны на касание и мышь, пультом стрелками ими не пользоваться, поэтому своя.

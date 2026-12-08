@@ -161,7 +161,14 @@ class TestSway(unittest.TestCase):
         cfg = {"engine": "auto", "browsers": ["chromium"], "flags": ["--no-first-run"]}
         with mock.patch.object(_sh, "which", lambda n: "/usr/bin/chromium" if n == "chromium" else None):
             self.assertEqual(actions.kiosk_argv(tile, "http://localhost:2283", cfg),
-                             ["/usr/bin/chromium", "--no-first-run", "--app=http://localhost:2283"])
+                             ["/usr/bin/chromium", "--no-first-run", "--enable-wayland-ime",
+                              "--wayland-text-input-version=3", "--app=http://localhost:2283"])
+            # флаги экранной клавиатуры не дублируются и выключаются через "ime": false
+            own = {**cfg, "flags": ["--wayland-text-input-version=1"]}
+            self.assertEqual(actions.kiosk_argv(tile, "http://x", own)[1:-1],
+                             ["--wayland-text-input-version=1", "--enable-wayland-ime"])
+            self.assertEqual(actions.kiosk_argv(tile, "http://x", {**cfg, "ime": False}),
+                             ["/usr/bin/chromium", "--no-first-run", "--app=http://x"])
             # webkit задан явно — Chromium не используется
             argv = actions.kiosk_argv(tile, "http://x", {**cfg, "engine": "webkit"})
             self.assertEqual(argv[-4:], ["slimhub.webapp", "--title", "Фото", "http://x"])

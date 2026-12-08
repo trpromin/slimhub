@@ -125,5 +125,17 @@
   "raid.smart.reallocated": "переназначенные сектора",
   "raid.smart.pending": "нестабильные сектора",
   "raid.smart.uncorrectable": "неисправимые сектора",
-  "raid.smart.nvme_warning": "предупреждение NVMe"
+  "raid.smart.nvme_warning": "предупреждение NVMe",
+
+  "osk.space": "пробел",
+  "osk.done": "Готово",
+  "osk.direct": "Текст вводится прямо в поле",
+  "osk.purpose.text": "Ввод текста",
+  "osk.purpose.password": "Пароль",
+  "osk.purpose.pin": "PIN-код",
+  "osk.purpose.url": "Адрес",
+  "osk.purpose.email": "Эл. почта",
+  "osk.purpose.number": "Число",
+  "osk.hint.passive": "OK — набор с пульта · ↑ ↓ — к другому полю · Назад — скрыть · можно печатать на клавиатуре",
+  "osk.hint.active": "← → ↑ ↓ выбор клавиши · OK нажать · Назад скрыть · можно печатать на клавиатуре"
 }

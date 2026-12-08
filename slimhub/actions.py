@@ -97,6 +97,12 @@ def find_chromium(kiosk: dict) -> str | None:
     return None
 
 
+# Экранная клавиатура (slimhub-osk) в Chromium: без этих флагов Chromium на Wayland не сообщает
+# о полях ввода (text-input-v3), и клавиатура в киосках не появлялась бы. Добавляются сами, если их нет
+# в kiosk.flags; выключить — "ime": false в разделе kiosk config.json.
+CHROMIUM_IME_FLAGS = ("--enable-wayland-ime", "--wayland-text-input-version=3")
+
+
 def kiosk_argv(tile: dict, target: str, kiosk: dict) -> list[str]:
     """Команда окна-киоска: Chromium/Chrome в режиме --app или встроенное окно WebKit.
 
@@ -107,7 +113,10 @@ def kiosk_argv(tile: dict, target: str, kiosk: dict) -> list[str]:
     engine = (kiosk.get("engine") or "auto").lower()
     browser = find_chromium(kiosk) if engine in ("auto", "chromium") else None
     if browser:
-        return [browser, *(kiosk.get("flags") or []), "--app=" + target]
+        flags = list(kiosk.get("flags") or [])
+        if kiosk.get("ime", True):
+            flags += [f for f in CHROMIUM_IME_FLAGS if f.split("=")[0] not in {x.split("=")[0] for x in flags}]
+        return [browser, *flags, "--app=" + target]
     return [sys.executable, "-P", "-m", "slimhub.webapp", "--title", tile.get("name") or target, target]
 
 

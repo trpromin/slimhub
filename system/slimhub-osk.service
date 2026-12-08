@@ -1,0 +1,15 @@
+[Unit]
+Description=Slimhub on-screen keyboard (input method for sway)
+Documentation=https://github.com/trpromin/slimhub
+# Запускается из конфигурации sway (exec systemctl --user start slimhub-osk.service)
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/slimhub-osk
+# Выход с кодом 0 (в сеансе уже есть другой метод ввода) — без перезапуска.
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

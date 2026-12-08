@@ -64,6 +64,19 @@ DEFAULT_CONFIG: dict = {
             "--ozone-platform-hint=auto",   # нативный Wayland
             "--hide-crash-restore-bubble",
         ],
+        # Флаги для экранной клавиатуры (--enable-wayland-ime, --wayland-text-input-version=3) добавляются
+        # к flags сами; false — не добавлять.
+        "ime": True,
+    },
+    "osk": {
+        # Экранная клавиатура slimhub-osk. Режим (auto | always | off) — в настройках лаунчера.
+        # Через сколько минут после набора на физической клавиатуре экранная снова появляется сама;
+        # 0 — пока клавиатуру не отключат (или до перезапуска).
+        "physical_timeout_min": 30,
+        # Языки букв, по кнопке смены языка по порядку.
+        "layouts": ["ru", "en", "de"],
+        # Размер клавиатуры: 1 — как в артефакте (около половины высоты экрана).
+        "scale": 1.0,
     },
     "storage": {
         # auto — сначала ZFS, затем mdadm; zfs | mdadm | none
