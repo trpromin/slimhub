@@ -1018,6 +1018,7 @@
         const repl = rh.replace > 0;
         attn.push({ title: T('Данные без защиты'), sub: T('Массив работает не на всех дисках.') + ' ' + (repl ? T('Найден новый диск для замены.') : T('Вставьте новый диск.')), btn: repl ? T('Заменить диск') : T('Диски и RAID'), pri: repl, act: 'raid' });
       }
+      if (!rh.arrays && rh.free >= 2) attn.push({ title: T('Есть неиспользуемые диски'), sub: T('Найдены свободные диски: {n}', { n: rh.free }) + '. ' + T('RAID не создан: данные не защищены.'), btn: T('Диски и RAID'), pri: true, act: 'raid' });
       if (vs === 'not_logged_in') attn.push({ title: T('VPN не подключён'), sub: T('Вход в AdGuard VPN не выполнен.'), btn: T('Как войти'), pri: false, act: 'vpn' });
       const tcrit = over('tempC', st.cpuTemp, 85), twarn = over('tempW', st.cpuTemp, 75);
       if (tcrit) attn.push({ title: T('Температура процессора близка к критической'), sub: st.cpuTemp + ' °C. ' + T('Снизьте нагрузку и проверьте вентиляцию.') });

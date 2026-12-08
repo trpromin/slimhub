@@ -392,6 +392,8 @@
     "Найден новый диск для замены": "A new drive for replacement was found",
     "Массив деградирован: вставьте новый диск": "The array is degraded: insert a new drive",
     "Найдены свободные диски: {n}": "Free drives found: {n}",
+    "Есть неиспользуемые диски": "Unused drives found",
+    "RAID не создан: данные не защищены.": "No RAID is set up: data is not protected.",
     "Настроить": "Set up",
   });
   Object.assign(D.de, {
@@ -465,6 +467,8 @@
     "Найден новый диск для замены": "Neues Ersatzlaufwerk gefunden",
     "Массив деградирован: вставьте новый диск": "Array ist beeinträchtigt: Neues Laufwerk einsetzen",
     "Найдены свободные диски: {n}": "Freie Laufwerke gefunden: {n}",
+    "Есть неиспользуемые диски": "Ungenutzte Laufwerke gefunden",
+    "RAID не создан: данные не защищены.": "Kein RAID eingerichtet: Daten sind nicht geschützt.",
     "Настроить": "Einrichten",
   });
 
