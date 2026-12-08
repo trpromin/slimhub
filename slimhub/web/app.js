@@ -219,7 +219,7 @@
         now: new Date(), openId: null, settings: false, tab: 'tiles', dimmed: false, preview: false, ci: 0,
         powerOpen: false, langOpen: false,
         // размер сцены в точках (stage.js): ширина и высота полотна для раскладки
-        stageW: STAGE.w, stageH: STAGE.h,
+        stageW: STAGE.w, stageH: STAGE.h, barTight: false,
         // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
         addOpen: false, aKind: 'app', aSel: null, aName: '', aSub: '', aIcon: 'apps', aUrl: '', aMode: 'app', aErr: '', aDrop: false,
         confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, ctOpen: false, setClosing: false, ctClosing: false,
@@ -413,6 +413,11 @@
           PERSIST.forEach(k => { out[k] = this.state[k]; });
           S.call('saveSettings', out).then(r => { if (r && r.ok === false) this.notify(T('Настройки не сохранены: {err}', { err: r.error })); });
         }, 400);
+      }
+      // Полные подписи нижней строки не помещаются в одну строку — переходим на короткие (меряем скрытую полную копию)
+      if (this.barRef && this.barProbe) {
+        const tight = this.barProbe.offsetWidth > this.barRef.clientWidth;
+        if (tight !== !!s.barTight) this.setState({ barTight: tight });
       }
       if (prevState.screenOff !== s.screenOff) S.call('setIdle', { screenOff: s.screenOff });
       if (prevState.scaleMode !== s.scaleMode) { scaleMode = s.scaleMode; fit(); }
@@ -1168,6 +1173,27 @@
 
       const onGridWheel = e => { const now = Date.now(); if (now - (this.lastWheel || 0) < 450) return; this.lastWheel = now; this.gridPage(e.deltaY + e.deltaX > 0 ? 1 : -1); };
 
+      // Нижняя строка: подсказки клавиш слева, статусы справа. Если полные тексты не помещаются в одну строку
+      // (barTight, см. componentDidUpdate), «Home» подписывается «главная», а слово «Контейнеры» убирается.
+      const kb = (k, label) => html`<span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">${k}</b> ${label}</span>`;
+      const hintsRow = tight => html`
+  <div style="display: flex; gap: 18px; align-items: center">
+    ${kb('← → ↑ ↓', T('выбор'))}
+    ${kb('Enter', T('открыть'))}
+    ${kb('⌫', T('назад'))}
+    ${kb('Home', tight ? T('главная') : T('вернуться сюда'))}
+  </div>`;
+      const ctIcon = html`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>`;
+      const statusRow = (tight, probe) => html`
+  <div style=${'display: flex; gap: 18px; align-items: center' + (probe ? '' : '; margin-left: auto')}>
+    <span>${T('Сеть')} <span style=${'color: ' + sys.netColor}>● ${sys.netText}</span></span>
+    <span>VPN <span style=${'color: ' + sys.vpnColor}>● ${sys.vpnShort}</span></span>
+    <span style=${sys.raidAttn || sys.raidColor === RED ? 'cursor: pointer' : ''} onClick=${() => { if (!probe && (sys.raidAttn || sys.raidColor === RED)) this.openRaid(); }}>RAID <span style=${'color: ' + sys.raidColor}>● ${sys.raidText}</span></span>
+    ${probe
+      ? html`<span class="ctb">${ctIcon} ${T('Контейнеры')} · ${ctSummary}</span>`
+      : html`<button class="ctb" data-nav data-zone="bottom" onClick=${() => this.toggleCt()}>${ctIcon} ${tight ? '' : T('Контейнеры') + ' · '}${ctSummary}</button>`}
+  </div>`;
+
       return html`
 <div class=${s.tileBorder ? '' : 'nb'} ref=${el => { this.stageRef = el; }} style=${rootStyle}>
 <div aria-hidden="true" style=${'position: absolute; inset: -2%; transition: opacity .8s; background: ' + bgCss}></div>
@@ -1265,24 +1291,10 @@ ${s.layout === 'list' ? html`
       </button>`)}
   </div>` : null}
 
-<div style="position: absolute; bottom: 40px; left: 40px; right: 56px; display: flex; flex-wrap: wrap-reverse; justify-content: space-between; align-items: center; column-gap: 24px; row-gap: 12px; white-space: nowrap; font-size: 14px; color: #8B98A7; animation: fade 1.2s both">
-  ${s.showHints ? html`
-  <div style="display: flex; gap: 18px; align-items: center">
-    <span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">← → ↑ ↓</b> ${T('выбор')}</span>
-    <span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">Enter</b> ${T('открыть')}</span>
-    <span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">⌫</b> ${T('назад')}</span>
-    <span><b style="color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px">Home</b> ${T('вернуться сюда')}</span>
-  </div>` : null}
-  ${s.showStatus ? html`
-  <div style="display: flex; gap: 18px; align-items: center; margin-left: auto">
-    <span>${T('Сеть')} <span style=${'color: ' + sys.netColor}>● ${sys.netText}</span></span>
-    <span>VPN <span style=${'color: ' + sys.vpnColor}>● ${sys.vpnShort}</span></span>
-    <span style=${sys.raidAttn || sys.raidColor === RED ? 'cursor: pointer' : ''} onClick=${() => { if (sys.raidAttn || sys.raidColor === RED) this.openRaid(); }}>RAID <span style=${'color: ' + sys.raidColor}>● ${sys.raidText}</span></span>
-    <button class="ctb" data-nav data-zone="bottom" onClick=${() => this.toggleCt()}>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
-      ${T('Контейнеры')} · ${ctSummary}
-    </button>
-  </div>` : null}
+<div ref=${el => { this.barRef = el; }} style="position: absolute; bottom: 40px; left: 40px; right: 56px; display: flex; flex-wrap: wrap-reverse; justify-content: space-between; align-items: center; column-gap: 24px; row-gap: 12px; white-space: nowrap; font-size: 14px; color: #8B98A7; animation: fade 1.2s both">
+  ${s.showHints ? hintsRow(s.barTight) : null}
+  ${s.showStatus ? statusRow(s.barTight, false) : null}
+  ${s.showHints && s.showStatus ? html`<div ref=${el => { this.barProbe = el; }} aria-hidden="true" style="position: absolute; left: 0; bottom: 0; width: max-content; visibility: hidden; pointer-events: none; display: flex; column-gap: 24px">${hintsRow(false)}${statusRow(false, true)}</div>` : null}
 </div>
 
 ${cur ? this.renderDemoApp(cur, bws) : null}
