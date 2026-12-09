@@ -220,6 +220,17 @@ fi
 # через systemd-resolved (DNS от роутера), перестаёт слушать только заглушка. Откат: --keep-dns-stub или uninstall.sh.
 [ "$FREE_DNS_PORT" = auto ] && FREE_DNS_PORT=$RUNTIPI
 NO_STUB=/etc/systemd/resolved.conf.d/slimhub-no-stub.conf
+# Встроенный DNS Docker (127.0.0.11) запоминает адрес DNS сервера при запуске контейнера: после смены заглушки
+# запущенные контейнеры шлют запросы на прежний адрес (127.0.0.53 — «connection refused») и не видят имён.
+# Перезапуск подхватывает новый /etc/resolv.conf. Вызывается только когда режим DNS действительно поменялся.
+restart_containers_for_dns() {
+  command -v docker >/dev/null 2>&1 && systemctl is-active --quiet docker 2>/dev/null || return 0
+  local ids; ids="$(docker ps -q)"
+  [ -n "$ids" ] || return 0
+  say "Перезапускаю запущенные контейнеры ($(echo "$ids" | wc -l)): DNS сервера изменился"
+  # shellcheck disable=SC2086
+  docker restart $ids >/dev/null || warn "не все контейнеры перезапущены: sudo docker restart \$(sudo docker ps -q)"
+}
 if [ "$FREE_DNS_PORT" -eq 1 ]; then
   if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
     # Повторный запуск ничего не перезапускает, если всё уже настроено (иначе DNS сервера на миг пропадает).
@@ -230,6 +241,7 @@ if [ "$FREE_DNS_PORT" -eq 1 ]; then
       ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
       systemctl restart systemd-resolved
       getent hosts ubuntu.com >/dev/null 2>&1 || warn "имена не резолвятся: проверьте DNS на роутере (resolvectl status)"
+      restart_containers_for_dns
     else
       say "Порт 53: заглушка systemd-resolved уже отключена"
     fi
@@ -245,6 +257,7 @@ elif [ -f "$NO_STUB" ]; then
   rm -f "$NO_STUB"
   ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
   systemctl restart systemd-resolved 2>/dev/null || true
+  restart_containers_for_dns
 fi
 
 # ---------- дополнительные службы ----------

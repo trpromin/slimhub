@@ -40,6 +40,11 @@ if [ -f /etc/systemd/resolved.conf.d/slimhub-no-stub.conf ]; then
   rm -f /etc/systemd/resolved.conf.d/slimhub-no-stub.conf
   ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
   systemctl restart systemd-resolved 2>/dev/null || true
+  # Встроенный DNS Docker в запущенных контейнерах помнит прежний адрес DNS — перезапуск подхватывает новый.
+  if command -v docker >/dev/null 2>&1 && [ -n "$(docker ps -q 2>/dev/null)" ]; then
+    # shellcheck disable=SC2046
+    docker restart $(docker ps -q) >/dev/null || true
+  fi
 fi
 rm -f /etc/systemd/system/docker.service.d/slimhub-media.conf
 # user-config Runtipi для видеокарты: только файлы с меткой slimhub-managed (свои файлы пользователя остаются)
