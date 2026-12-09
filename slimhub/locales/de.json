@@ -141,5 +141,21 @@
   "osk.purpose.email": "E-Mail",
   "osk.purpose.number": "Zahl",
   "osk.hint.passive": "OK — mit der Fernbedienung tippen · ↑ ↓ — nächstes Feld · Zurück — ausblenden · Tastatur geht auch",
-  "osk.hint.active": "← → ↑ ↓ Taste wählen · OK drücken · Zurück ausblenden · Tastatur geht auch"
+  "osk.hint.active": "← → ↑ ↓ Taste wählen · OK drücken · Zurück ausblenden · Tastatur geht auch",
+
+  "wifi.err_no_nm": "NetworkManager ist nicht installiert (sudo ./install.sh installiert ihn, wenn ein WLAN-Adapter vorhanden ist)",
+  "wifi.err_nm_down": "NetworkManager läuft nicht (sudo systemctl start NetworkManager)",
+  "wifi.err_nm_error": "NetworkManager hat nicht geantwortet",
+  "wifi.err_unmanaged": "der WLAN-Adapter wird nicht von NetworkManager verwaltet",
+  "wifi.err_no_device": "kein WLAN-Adapter gefunden",
+  "wifi.err_bad_args": "ungültiger Netzwerkname",
+  "wifi.err_bad_password": "das Passwort passt nicht zu diesem Netzwerk: WPA braucht 8 bis 63 Zeichen",
+  "wifi.err_auth": "falsches Passwort oder das Netzwerk hat die Verbindung abgelehnt",
+  "wifi.err_not_found": "Netzwerk nicht gefunden: es ist verschwunden oder zu weit entfernt",
+  "wifi.err_denied": "keine Berechtigung für WLAN (polkit-Regel 50-slimhub.rules, sudo ./install.sh)",
+  "wifi.err_dhcp": "der Router hat keine Adresse vergeben (DHCP)",
+  "wifi.err_timeout": "das Netzwerk hat nicht rechtzeitig geantwortet",
+  "wifi.err_busy": "eine andere Verbindung wird bereits hergestellt",
+  "wifi.err_cancelled": "Verbindung abgebrochen",
+  "wifi.err_failed": "Verbindung fehlgeschlagen: {reason}"
 }

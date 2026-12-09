@@ -11,3 +11,20 @@ polkit.addRule(function (action, subject) {
         return polkit.Result.YES;
     }
 });
+
+// Wi-Fi из лаунчера (Настройки → Система → «Сети Wi-Fi»): поиск сетей, подключение, сохранение и удаление
+// профилей, включение радио. Лаунчер работает службой systemd --user, вне активной сессии, поэтому
+// разрешения NetworkManager «для активного пользователя» к нему не относятся. NetworkManager по настройке
+// slimhub управляет только Wi-Fi (90-slimhub-wifi-only.conf), проводная сеть этим правилом не затрагивается.
+polkit.addRule(function (action, subject) {
+    var allowed = [
+        "org.freedesktop.NetworkManager.network-control",
+        "org.freedesktop.NetworkManager.wifi.scan",
+        "org.freedesktop.NetworkManager.enable-disable-wifi",
+        "org.freedesktop.NetworkManager.settings.modify.own",
+        "org.freedesktop.NetworkManager.settings.modify.system"
+    ];
+    if (subject.user == "@USER@" && allowed.indexOf(action.id) >= 0) {
+        return polkit.Result.YES;
+    }
+});

@@ -21,6 +21,8 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
   popular apps fill the home screen until the real app is installed.
 - **Live system panel** — CPU load and temperature, memory, system disk, ZFS or mdadm RAID health,
   LAN/Wi-Fi link, internet reachability, AdGuard VPN status and toggle, Docker container list.
+- **Wi-Fi from the launcher** — list of nearby networks, connect with a password (on-screen keyboard), forget saved
+  networks; NetworkManager manages only the Wi-Fi adapter, the wired network is left alone.
 - **On-screen keyboard for every app** — `slimhub-osk`, a Wayland input method: appears in text fields of the
   launcher, Firefox and Chromium kiosks, types straight into the field, works with remote arrow keys,
   hides itself when you type on a physical keyboard (ru/en/de, symbols, number pad).

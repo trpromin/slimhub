@@ -30,7 +30,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, config, docker, i18n, raid, stats, storage, vpn, weather  # noqa: E402
+from slimhub import actions, apps, config, docker, i18n, raid, stats, storage, vpn, weather, wifi  # noqa: E402
 
 log = logging.getLogger("slimhub")
 
@@ -56,7 +56,8 @@ class Collector(threading.Thread):
         self.paused = threading.Event()  # экран завершения: опросы остановлены, пока команда питания не ушла
         self.cpu = stats.CpuMeter()
         self.next = {}
-        self.cache = {"inet": False, "vpn": vpn.unknown_state(), "raid": {}, "storage": {"kind": "none"}}
+        self.cache = {"inet": False, "vpn": vpn.unknown_state(), "raid": {}, "storage": {"kind": "none"},
+                      "wifi": wifi.unknown_state()}
 
     def due(self, key: str, every: float, now: float) -> bool:
         if now >= self.next.get(key, 0):
@@ -66,7 +67,7 @@ class Collector(threading.Thread):
 
     def kick(self, *keys: str):
         """Обновить указанные источники немедленно (например, после переключения VPN)."""
-        for k in keys or ("stats", "containers", "vpn", "internet", "storage", "raid"):
+        for k in keys or ("stats", "containers", "vpn", "internet", "storage", "raid", "wifi"):
             self.next[k] = 0
         self.kick_ev.set()
 
@@ -83,6 +84,8 @@ class Collector(threading.Thread):
                     self.cache["inet"] = stats.internet(self.cfg["network"]["check_hosts"])
                 if self.due("vpn", iv["vpn"], now):
                     self.cache["vpn"] = vpn.status(self.cfg["vpn"])
+                if self.due("wifi", iv.get("wifi", 10), now):
+                    self.cache["wifi"] = wifi.state()
                 if self.due("raid", iv["raid"], now):
                     self.cache["raid"] = raid.hint(self.cfg["raid"])
                 if self.due("storage", max(iv["stats"], 15), now):
@@ -98,6 +101,7 @@ class Collector(threading.Thread):
                         "lan": stats.lan(),
                         "inet": self.cache["inet"],
                         "vpn": self.cache["vpn"],
+                        "wifi": self.cache["wifi"],
                         "raid": self.cache["raid"],
                     })
                 if self.due("containers", iv["containers"], now):
@@ -351,6 +355,33 @@ class SlimhubApp(Gtk.Application):
         res = vpn.login(self.cfg["vpn"], a.get("action") if isinstance(a.get("action"), str) else "status")
         if res.get("state") == "success":
             self.collector.kick("vpn", "internet", "stats")
+        return res
+
+    # ---- Wi-Fi (окно «Сети Wi-Fi»): NetworkManager через nmcli, только адаптер Wi-Fi ----
+    def cmd_wifiList(self, a):
+        """Сети рядом. rescan — искать заново (несколько секунд), иначе последний результат NetworkManager."""
+        return wifi.scan(bool(a.get("rescan")))
+
+    def cmd_wifiConnect(self, a):
+        """Подключиться: {ssid, password?}. Пароль не нужен для открытой или сохранённой сети."""
+        ssid, pw = a.get("ssid"), a.get("password")
+        if not isinstance(ssid, str) or (pw is not None and not isinstance(pw, str)):
+            return {"ok": False, "code": "bad_args", "error": i18n.t("error.bad_args")}
+        res = wifi.connect(ssid, pw if pw else None)
+        self.collector.kick("wifi", "internet", "stats")
+        return res
+
+    def cmd_wifiCancel(self, a):
+        return wifi.cancel()
+
+    def cmd_wifiForget(self, a):
+        res = wifi.forget(a.get("ssid") if isinstance(a.get("ssid"), str) else "")
+        self.collector.kick("wifi", "internet", "stats")
+        return res
+
+    def cmd_wifiRadio(self, a):
+        res = wifi.set_radio(bool(a.get("on")))
+        self.collector.kick("wifi", "stats")
         return res
 
     # ---- мастер RAID: состояние читается без прав root, изменения делает только помощник slimhub-raid ----

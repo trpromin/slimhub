@@ -56,6 +56,9 @@ body:has([data-zone]:focus) .litem.sel:not(:where(html:not(.kbd) *):hover):not(:
 .ib:where(html:not(.kbd) *):hover,.ib:focus-visible{background:rgba(255,255,255,.1);border-color:var(--acc);outline:none}
 .btn{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#000;color:#C9D4DF;font:500 15px Inter,sans-serif;cursor:pointer}
 .btn{transition:background .2s,border-color .2s,filter .2s}.btn:where(html:not(.kbd) *):hover,.btn:focus-visible{background:rgba(255,255,255,.1);border-color:var(--acc);outline:none}.btn.pri:where(html:not(.kbd) *):hover,.btn.pri:focus-visible{background:var(--on-bg);filter:brightness(1.35)}.btn.pri{background:var(--on-bg);color:var(--on-ink);border-color:var(--on-bd)}.btn.dng{background:#E11D2A;border-color:#E11D2A;color:#FFFFFF}.btn.dng:where(html:not(.kbd) *):hover,.btn.dng:focus-visible{background:#F0303C;border-color:#FFFFFF}
+/* Окно «Сети Wi-Fi»: строка сети (имя, защита, сигнал) */
+.wrow{flex:1;min-width:0;min-height:56px;padding:6px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:#000;color:#E6EDF3;font:500 15px Inter,sans-serif;cursor:pointer;transition:background .2s,border-color .2s}
+.wrow:where(html:not(.kbd) *):hover,.wrow:focus-visible{background:rgba(255,255,255,.1);border-color:var(--acc);outline:none}
 .in{height:44px;box-sizing:border-box;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.35);color:#E6EDF3;font:400 15px Inter,sans-serif;width:100%}
 .in:focus{outline:2px solid var(--acc);outline-offset:1px}
 .applist{display:flex;flex-direction:column;gap:10px;max-height:300px;overflow-y:auto;padding-right:4px}

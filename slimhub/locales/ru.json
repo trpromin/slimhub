@@ -141,5 +141,21 @@
   "osk.purpose.email": "Эл. почта",
   "osk.purpose.number": "Число",
   "osk.hint.passive": "OK — набор с пульта · ↑ ↓ — к другому полю · Назад — скрыть · можно печатать на клавиатуре",
-  "osk.hint.active": "← → ↑ ↓ выбор клавиши · OK нажать · Назад скрыть · можно печатать на клавиатуре"
+  "osk.hint.active": "← → ↑ ↓ выбор клавиши · OK нажать · Назад скрыть · можно печатать на клавиатуре",
+
+  "wifi.err_no_nm": "NetworkManager не установлен (sudo ./install.sh ставит его, если есть адаптер Wi-Fi)",
+  "wifi.err_nm_down": "NetworkManager не запущен (sudo systemctl start NetworkManager)",
+  "wifi.err_nm_error": "NetworkManager не ответил",
+  "wifi.err_unmanaged": "адаптер Wi-Fi не под управлением NetworkManager",
+  "wifi.err_no_device": "адаптер Wi-Fi не найден",
+  "wifi.err_bad_args": "неверное имя сети",
+  "wifi.err_bad_password": "пароль не подходит для этой сети: у WPA — от 8 до 63 символов",
+  "wifi.err_auth": "неверный пароль или сеть отклонила подключение",
+  "wifi.err_not_found": "сеть не найдена: она пропала или слишком далеко",
+  "wifi.err_denied": "нет прав на управление Wi-Fi (правило polkit 50-slimhub.rules, sudo ./install.sh)",
+  "wifi.err_dhcp": "роутер не выдал адрес (DHCP)",
+  "wifi.err_timeout": "сеть не ответила вовремя",
+  "wifi.err_busy": "уже идёт другое подключение",
+  "wifi.err_cancelled": "подключение отменено",
+  "wifi.err_failed": "не удалось подключиться: {reason}"
 }

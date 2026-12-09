@@ -46,14 +46,14 @@ usage() {
   --no-docker-group   не добавлять пользователя в группу docker (список контейнеров будет недоступен)
   --no-firefox        не устанавливать Firefox
   --no-chromium       не устанавливать Chromium (киоски откроются во встроенном окне WebKit)
-  --no-polkit         не разрешать перезагрузку и выключение без пароля
+  --no-polkit         не разрешать перезагрузку, выключение и управление Wi-Fi без пароля
   --no-apt            не устанавливать пакеты (только файлы Slimhub)
   --no-cockpit        не устанавливать Cockpit (веб-панель сервера, порт 9090)
   --no-vpn            не устанавливать AdGuard VPN (adguardvpn-cli и служба slimhub-vpn, см. install-vpn.sh)
   --no-jellyfin       не устанавливать клиент Jellyfin Desktop (Flatpak)
   --no-runtipi        не устанавливать Runtipi (магазин приложений: Jellyfin, Immich и др., порты 80/443)
   --no-cec            не настраивать HDMI-CEC (пульт телевизора через USB-адаптер Pulse-Eight)
-  --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi в Cockpit)
+  --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi из лаунчера)
   --no-raid           не ставить мастер RAID (создание массива и замена диска в настройках лаунчера, помощник slimhub-raid)
   --no-osk            не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
   --free-dns-port     освободить порт 53 (отключить заглушку systemd-resolved): нужно для AdGuard Home и Pi-hole из Runtipi
@@ -547,7 +547,7 @@ fi
 
 # ---------- права ----------
 if [ "$POLKIT" -eq 1 ]; then
-  say "Разрешаю $USER_NAME перезагрузку и выключение (polkit)"
+  say "Разрешаю $USER_NAME перезагрузку, выключение и Wi-Fi (polkit)"
   install -d /etc/polkit-1/rules.d
   sed "s/@USER@/$USER_NAME/g" "$REPO/system/polkit.rules.in" > /etc/polkit-1/rules.d/50-slimhub.rules
   chmod 644 /etc/polkit-1/rules.d/50-slimhub.rules

@@ -68,6 +68,17 @@
         if (i === ids.length - 1) setTimeout(() => { raid.job.steps.forEach(s => { s.status = 'ok'; }); raid.job.state = 'done'; raid.job.result = result(); }, 1200);
       }, 600 + i * 1200));
     };
+    // Wi-Fi в демо (как в артефакте): подключено к S-NETZ-5GHz, сохранены S-NETZ-5GHz и Gast-Cafe; Nachbar-WLAN отклоняет пароль.
+    const wifi = { cur: 'S-NETZ-5GHz', saved: ['S-NETZ-5GHz', 'Gast-Cafe'], radio: true, timer: null, done: null };
+    const wifiNets = [['S-NETZ-5GHz', 82, 'WPA2', 'psk', '5'], ['FRITZ!Box 7590 NK', 64, 'WPA3', 'psk', '5'], ['TP-Link_2.4_A1B2', 48, 'WPA2', 'psk', '2.4'],
+      ['Gast-Cafe', 41, '', 'open', '2.4'], ['Nachbar-WLAN', 22, 'WPA2', 'psk', '2.4']].map(r => ({ ssid: r[0], signal: r[1], security: r[2], kind: r[3], band: r[4] }));
+    const wifiList = () => wifiNets.map(n => Object.assign({}, n, { in_use: n.ssid === wifi.cur, saved: wifi.saved.includes(n.ssid) }))
+      .sort((a, b) => (b.in_use - a.in_use) || (b.signal - a.signal));
+    const wifiState = () => {
+      const n = wifiNets.find(x => x.ssid === wifi.cur);
+      return { available: true, reason: null, iface: 'wlan0', radio: wifi.radio, connected: !!(n && wifi.radio),
+        ssid: n ? n.ssid : null, signal: n ? n.signal : null, security: n ? n.security : null, band: n ? n.band : null };
+    };
     const storeKey = 'slimhub.settings';
     function stats() {
       st.cpu = Math.max(4, Math.min(92, Math.round(st.cpu + (Math.random() - 0.5) * 14)));
@@ -81,6 +92,7 @@
         storage: { kind: 'zfs', name: 'tank', used: (full ? 884 : 576) * 2 ** 30, total: 931 * 2 ** 30, ok: f !== 'raid', devices: f === 'raid' ? 1 : 2, devicesTotal: 2 },
         lan: { up: lan, wireless: false, speed: 1000 },
         inet,
+        wifi: wifiState(),
         raid: raidHint(),
         vpn: f === 'vpnlogin' || !st.logged
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }
@@ -138,6 +150,28 @@
       vpnLocations: () => new Promise(res => setTimeout(() => res(st.fault === 'vpnlogin' || !st.logged
         ? { ok: false, error: T('вход в AdGuard VPN не выполнен'), locations: [] }
         : { ok: true, locations: demoLocs, premium_hidden: 41 }), 600)),
+      wifiList: a => new Promise(res => setTimeout(() => res({ ok: true, iface: 'wlan0', radio: wifi.radio, networks: wifi.radio ? wifiList() : [],
+        current: wifi.radio ? wifi.cur : null }), a.rescan ? 900 : 50)),
+      wifiConnect: a => new Promise(res => {
+        clearTimeout(wifi.timer);
+        wifi.done = res;
+        wifi.timer = setTimeout(() => {
+          wifi.done = null;
+          if (a.ssid === 'Nachbar-WLAN') return res({ ok: false, code: 'auth', error: T('неверный пароль или сеть отклонила подключение') });
+          wifi.cur = a.ssid; if (!wifi.saved.includes(a.ssid)) wifi.saved.push(a.ssid);
+          emit('stats', stats()); res({ ok: true, ssid: a.ssid });
+        }, 1600);
+      }),
+      wifiCancel: () => {
+        clearTimeout(wifi.timer);
+        if (wifi.done) { wifi.done({ ok: false, code: 'cancelled', error: T('подключение отменено') }); wifi.done = null; }
+        return { ok: true };
+      },
+      wifiForget: a => {
+        wifi.saved = wifi.saved.filter(x => x !== a.ssid); if (wifi.cur === a.ssid) wifi.cur = null;
+        setTimeout(() => emit('stats', stats()), 100); return { ok: true, removed: 1 };
+      },
+      wifiRadio: a => { wifi.radio = !!a.on; setTimeout(() => emit('stats', stats()), 100); return { ok: true }; },
       raidInfo: () => raidInfo(),
       raidPlan: a => {
         const ds = raidDisks().filter(d => (a.disks || []).includes(d.name)), n = ds.length, m = Math.min(...ds.map(d => d.size));

@@ -141,5 +141,21 @@
   "osk.purpose.email": "Email",
   "osk.purpose.number": "Number",
   "osk.hint.passive": "OK — type with the remote · ↑ ↓ — next field · Back — hide · a keyboard works too",
-  "osk.hint.active": "← → ↑ ↓ choose a key · OK press · Back hide · a keyboard works too"
+  "osk.hint.active": "← → ↑ ↓ choose a key · OK press · Back hide · a keyboard works too",
+
+  "wifi.err_no_nm": "NetworkManager is not installed (sudo ./install.sh installs it when there is a Wi-Fi adapter)",
+  "wifi.err_nm_down": "NetworkManager is not running (sudo systemctl start NetworkManager)",
+  "wifi.err_nm_error": "NetworkManager did not respond",
+  "wifi.err_unmanaged": "the Wi-Fi adapter is not managed by NetworkManager",
+  "wifi.err_no_device": "no Wi-Fi adapter found",
+  "wifi.err_bad_args": "invalid network name",
+  "wifi.err_bad_password": "the password does not fit this network: WPA needs 8 to 63 characters",
+  "wifi.err_auth": "wrong password or the network refused the connection",
+  "wifi.err_not_found": "network not found: it is gone or too far away",
+  "wifi.err_denied": "no permission to manage Wi-Fi (polkit rule 50-slimhub.rules, sudo ./install.sh)",
+  "wifi.err_dhcp": "the router did not assign an address (DHCP)",
+  "wifi.err_timeout": "the network did not respond in time",
+  "wifi.err_busy": "another connection is already in progress",
+  "wifi.err_cancelled": "connection cancelled",
+  "wifi.err_failed": "could not connect: {reason}"
 }

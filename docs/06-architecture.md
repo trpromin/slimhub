@@ -20,6 +20,7 @@ flowchart LR
   vpnd -->|sudo, 3 действия| vpn["slimhub-vpn-cli → adguardvpn-cli (root)"]
   py --> meteo[Open-Meteo]
   py --> power[systemctl reboot / poweroff]
+  py -->|nmcli, polkit| nm[NetworkManager: только Wi-Fi]
 ```
 
 ## Компоненты
@@ -91,6 +92,11 @@ Python выполняет команду в пуле потоков и отве�
 | `vpnLocations` | — | Доступные места AdGuard VPN с пингом: `{ok, locations:[{iso,country,city,ping,connect}], premium_hidden}` |
 | `weather` | `{city, units}` | Задать город и единицы для `WeatherFeed`; результат придёт событием `weather`. Тот же город повторно не запрашивается |
 | `setIdle` | `{screenOff: секунды}` | Перезапустить swayidle с новым таймаутом (0 — выключить) |
+| `wifiList` | `{rescan?}` | Сети рядом: `{ok, iface, radio, current, networks:[{ssid, signal, security, kind: open\|psk\|wep\|enterprise, band, in_use, saved}]}`; `rescan` — искать заново |
+| `wifiConnect` | `{ssid, password?}` | Подключиться (`nmcli --wait 20`); без пароля — открытая или сохранённая сеть. Ошибка: `{ok:false, code: auth\|not_found\|dhcp\|timeout\|denied\|cancelled…, error}` |
+| `wifiCancel` | — | Прервать идущее подключение («Отмена»): созданный профиль удаляется |
+| `wifiForget` | `{ssid}` | Удалить сохранённые профили сети |
+| `wifiRadio` | `{on: bool}` | Включить или выключить Wi-Fi |
 | `raidInfo` | — | Диски, массивы и состояние мастера «Диски и RAID» (читается без прав root) |
 | `raidPlan` | `{disks: [имя, …]}` | Какие уровни RAID доступны для выбранных дисков |
 | `raidCreate` | `{level, disks}` | Создать массив: помощник `slimhub-raid create` через sudo |
@@ -103,12 +109,12 @@ Python выполняет команду в пуле потоков и отве�
 
 | Событие | Период | Данные |
 |---|---|---|
-| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{state,installed,logged_in,connected,location,error}, raid}` |
+| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{state,installed,logged_in,connected,location,error}, wifi:{available,reason,iface,radio,connected,ssid,signal,security,band}, raid}` |
 | `containers` | 5 с | `{ok, list:[{name, app, state: up\|restart\|down, uptime}]}` или `{ok:false, error}` |
 | `weather` | 30 мин и по запросу | `{ok, temp, code, text, icon, city}` или `{ok:false, error}` |
 | `home` | по нажатию Home | `{}`: sway перехватывает Home и сообщает лаунчеру через D-Bus; лаунчер закрывает окна и ставит фокус на выбранный ярлык |
 
-Внутри `stats`: интернет проверяется раз в 20 с, VPN раз в 10 с, хранилище раз в 15 с — между проверками
+Внутри `stats`: интернет проверяется раз в 20 с, VPN и Wi-Fi раз в 10 с, хранилище раз в 15 с — между проверками
 отправляется последнее значение. Размеры — в байтах.
 
 ## Мультиязычность ядра
@@ -134,7 +140,7 @@ slimhub/
 │   ├── slimhub.service           служба systemd --user
 │   ├── slimhub-osk.service       служба экранной клавиатуры (systemd --user)
 │   ├── sway.conf                 конфигурация sway → /etc/slimhub/sway.conf
-│   ├── polkit.rules.in           шаблон правила polkit для перезагрузки и выключения
+│   ├── polkit.rules.in           шаблон правила polkit: перезагрузка, выключение и Wi-Fi (NetworkManager)
 │   ├── chromium-policy.json      политика Chromium/Chrome для киосков
 │   ├── apparmor-bwrap            профиль AppArmor для bubblewrap (WebKitGTK)
 │   ├── slimhub-home-on-empty     возврат на стол 1 при закрытии последнего окна
@@ -161,6 +167,7 @@ slimhub/
 │   ├── raid.py                   мастер RAID: клиент помощника slimhub-raid, состояние дисков и операций
 │   ├── raidctl.py                slimhub-raid: сканирование дисков и (от root) создание массива, замена диска
 │   ├── docker.py                 контейнеры через сокет Docker
+│   ├── wifi.py                   Wi-Fi: список сетей, подключение, сохранённые сети (nmcli)
 │   ├── vpn.py                    клиент службы slimhub-vpn (HTTP 127.0.0.1)
 │   ├── vpnd.py                   служба slimhub-vpn: GET/POST /api/vpn → /usr/local/lib/slimhub-vpn
 │   ├── weather.py                Open-Meteo

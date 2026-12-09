@@ -129,6 +129,7 @@ DEFAULT_CONFIG: dict = {
         "stats": 3,
         "containers": 5,
         "vpn": 10,
+        "wifi": 10,
         "raid": 20,
         "internet": 20,
     },
