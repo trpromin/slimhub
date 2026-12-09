@@ -71,6 +71,26 @@ class TestStats(unittest.TestCase):
                  "enp2s0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\n")
         self.assertEqual(stats.parse_default_iface(route), "enp2s0")
 
+    def test_lan_ip_from_physical_iface(self):
+        # Кабель отключён, Wi-Fi работает, маршрут по умолчанию — через VPN: адрес берётся у Wi-Fi.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "proc" / "net").mkdir(parents=True)
+            (root / "proc" / "net" / "route").write_text(
+                "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n"
+                "tun0\t00000000\t00000000\t0001\t0\t0\t0\t00000000\n")
+            for name, oper, wifi in (("eno1", "down", False), ("tun0", "unknown", False), ("wlx1", "up", True)):
+                p = root / "sys" / "class" / "net" / name
+                p.mkdir(parents=True)
+                (p / "operstate").write_text(oper + "\n")
+                if wifi:
+                    (p / "wireless").mkdir()
+            ips = {"wlx1": "192.168.1.111", "tun0": "172.16.219.2"}
+            r = stats.lan(root / "proc", root / "sys", ip_of=ips.get)
+            self.assertEqual((r["iface"], r["wireless"], r["ip"]), ("wlx1", True, "192.168.1.111"))
+            (root / "sys" / "class" / "net" / "wlx1" / "operstate").write_text("down\n")
+            self.assertEqual(stats.lan(root / "proc", root / "sys", ip_of=ips.get)["ip"], None)
+
 
 class TestStorage(unittest.TestCase):
     def test_zpool_ok(self):

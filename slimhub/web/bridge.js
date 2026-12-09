@@ -109,7 +109,7 @@
         ram: { used: (f === 'ram' ? 14.4 : st.ram) * 2 ** 30, total: 16 * 2 ** 30 },
         sys: { used: (full ? 106 : 21) * 2 ** 30, total: 128 * 2 ** 30 },
         storage: { kind: 'zfs', name: 'tank', used: (full ? 884 : 576) * 2 ** 30, total: 931 * 2 ** 30, ok: f !== 'raid', devices: f === 'raid' ? 1 : 2, devicesTotal: 2 },
-        lan: { up: lan, wireless: false, speed: 1000 },
+        lan: { up: lan, wireless: false, speed: 1000, ip: lan ? '192.168.1.20' : null },
         inet,
         wifi: wifiState(),
         raid: raidHint(),

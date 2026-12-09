@@ -123,8 +123,21 @@ def parse_default_iface(route_text: str) -> str | None:
 VIRTUAL_PREFIXES = ("lo", "docker", "br-", "veth", "virbr", "tun", "tap", "wg", "tailscale", "zt")
 
 
-def lan(proc: Path = PROC, sys_root: Path = SYS) -> dict:
-    """Состояние локальной сети: есть ли физическое подключение, Wi-Fi или кабель, скорость."""
+def iface_ip(name: str) -> str | None:
+    """IPv4-адрес интерфейса (ioctl SIOCGIFADDR); нет адреса или не Linux — None."""
+    try:
+        import fcntl
+        import struct
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            res = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", name.encode()[:15]))
+        return socket.inet_ntoa(res[20:24])
+    except (ImportError, OSError):
+        return None
+
+
+def lan(proc: Path = PROC, sys_root: Path = SYS, ip_of=iface_ip) -> dict:
+    """Состояние локальной сети: есть ли физическое подключение, Wi-Fi или кабель, скорость, адрес.
+    Адрес — у этого же интерфейса и на каждом опросе: Wi-Fi подключается позже, чем стартует лаунчер."""
     net = sys_root / "class" / "net"
     try:
         default = parse_default_iface((proc / "net" / "route").read_text())
@@ -154,8 +167,8 @@ def lan(proc: Path = PROC, sys_root: Path = SYS) -> dict:
             speed = sp if sp > 0 else None
         except (OSError, ValueError):
             pass
-        return {"up": True, "iface": name, "wireless": wireless, "speed": speed}
-    return {"up": False, "iface": None, "wireless": False, "speed": None}
+        return {"up": True, "iface": name, "wireless": wireless, "speed": speed, "ip": ip_of(name)}
+    return {"up": False, "iface": None, "wireless": False, "speed": None, "ip": None}
 
 
 def internet(hosts: list[str], timeout: float = 3.0) -> bool:

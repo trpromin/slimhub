@@ -2466,7 +2466,7 @@ ${s.toasts.length > 0 ? html`
         <section class="grp"><span class="gh">${T('Сервер')}</span>
           <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px 18px; font-size: 14px">
             <span style="color: #8B98A7">${T('Хост')}</span><span>${(info.host || '—') + (info.os ? ' · ' + info.os : '')}</span>
-            <span style="color: #8B98A7">${T('Адрес')}</span><span>${info.ip || '—'}</span>
+            <span style="color: #8B98A7">${T('Адрес')}</span><span>${(s.stats ? s.stats.lan && s.stats.lan.ip : info.ip) || '—'}</span>
             <span style="color: #8B98A7">Slimhub</span><span>${S.boot.version || '—'}</span>
           </div>
           <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
