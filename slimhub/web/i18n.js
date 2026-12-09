@@ -1057,6 +1057,68 @@
     "Задачи": "Aufgaben"
   });
 
+  // Энергопотребление: Настройки → Система, строка состояния
+  Object.assign(D.en, {
+    "Энергопотребление": "Power consumption",
+    "Вт": "W",
+    "{x} Вт": "{x} W",
+    "{x} кВт·ч": "{x} kWh",
+    "сейчас": "now",
+    "сейчас · {x}": "now · {x}",
+    "в месяц · {x} кВт·ч": "per month · {x} kWh",
+    "процессор измерен, остальное — оценка": "CPU measured, the rest estimated",
+    "оценка по загрузке процессора": "estimated from CPU load",
+    "Потребление по часам за сутки": "Hourly consumption over the last 24 hours",
+    "24 ч назад": "24 h ago",
+    "от {a} до {b}": "{a} to {b}",
+    "Диски · {n}": "Disks · {n}",
+    "Плата, память, SSD": "Board, memory, SSD",
+    "Потери блока питания": "Power supply losses",
+    "Сегодня": "Today",
+    "С {date}": "Since {date}",
+    "Прошлый месяц": "Last month",
+    "Прогноз на месяц": "Forecast per month",
+    "Прогноз на год": "Forecast per year",
+    "Цена за 1 кВт·ч": "Price per kWh",
+    "Введите число, например 0,35": "Enter a number, for example 0.35",
+    "Монитор и телевизор не учитываются.": "The monitor and TV are not included.",
+    "Процессор — по датчику Intel RAPL, диски и остальное — по модели; точность около ±15 %.": "The CPU comes from the Intel RAPL sensor, disks and the rest from a model; accuracy about ±15 %.",
+    "Датчик энергии процессора недоступен, всё — оценка по модели (config.json → energy); точность около ±25 %.": "The CPU energy sensor is not available, everything is estimated from a model (config.json → energy); accuracy about ±25 %.",
+    "Прогноз пока по текущей мощности, уточнится за сутки.": "The forecast uses the current power for now and gets more precise within a day.",
+    "Потребление сервера сейчас": "Server power consumption now",
+    "Потребление, сеть, VPN, RAID и контейнеры внизу справа.": "Power, network, VPN, RAID and containers at the bottom right."
+  });
+  Object.assign(D.de, {
+    "Энергопотребление": "Stromverbrauch",
+    "Вт": "W",
+    "{x} Вт": "{x} W",
+    "{x} кВт·ч": "{x} kWh",
+    "сейчас": "jetzt",
+    "сейчас · {x}": "jetzt · {x}",
+    "в месяц · {x} кВт·ч": "pro Monat · {x} kWh",
+    "процессор измерен, остальное — оценка": "CPU gemessen, Rest geschätzt",
+    "оценка по загрузке процессора": "geschätzt aus der CPU-Last",
+    "Потребление по часам за сутки": "Verbrauch pro Stunde in den letzten 24 Stunden",
+    "24 ч назад": "vor 24 Std",
+    "от {a} до {b}": "{a} bis {b}",
+    "Диски · {n}": "Laufwerke · {n}",
+    "Плата, память, SSD": "Mainboard, RAM, SSD",
+    "Потери блока питания": "Netzteilverluste",
+    "Сегодня": "Heute",
+    "С {date}": "Seit {date}",
+    "Прошлый месяц": "Letzter Monat",
+    "Прогноз на месяц": "Prognose pro Monat",
+    "Прогноз на год": "Prognose pro Jahr",
+    "Цена за 1 кВт·ч": "Preis pro kWh",
+    "Введите число, например 0,35": "Geben Sie eine Zahl ein, zum Beispiel 0,35",
+    "Монитор и телевизор не учитываются.": "Monitor und Fernseher sind nicht enthalten.",
+    "Процессор — по датчику Intel RAPL, диски и остальное — по модели; точность около ±15 %.": "Die CPU kommt vom Intel-RAPL-Sensor, Laufwerke und der Rest aus einem Modell; Genauigkeit etwa ±15 %.",
+    "Датчик энергии процессора недоступен, всё — оценка по модели (config.json → energy); точность около ±25 %.": "Der CPU-Energiesensor ist nicht verfügbar, alles ist aus einem Modell geschätzt (config.json → energy); Genauigkeit etwa ±25 %.",
+    "Прогноз пока по текущей мощности, уточнится за сутки.": "Die Prognose nutzt vorerst die aktuelle Leistung und wird innerhalb eines Tages genauer.",
+    "Потребление сервера сейчас": "Aktueller Stromverbrauch des Servers",
+    "Потребление, сеть, VPN, RAID и контейнеры внизу справа.": "Verbrauch, Netzwerk, VPN, RAID und Container unten rechts."
+  });
+
   const boot = window.SLIMHUB_BOOT || {};
   let current = (boot.settings && boot.settings.language) || boot.language || 'ru';
   if (!D[current] && current !== 'ru') current = 'ru';

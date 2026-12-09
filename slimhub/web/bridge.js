@@ -80,6 +80,25 @@
         ssid: n ? n.ssid : null, signal: n ? n.signal : null, security: n ? n.security : null, band: n ? n.band : null };
     };
     const storeKey = 'slimhub.settings';
+    // Энергопотребление как у power.py (RAPL + модель): средняя мощность по часам суток — ночью простой, вечером Jellyfin.
+    const EN_HOURS = [14.8, 14.6, 14.5, 14.5, 14.6, 15.0, 15.9, 16.4, 15.7, 15.2, 15.6, 16.8, 15.4, 15.1, 15.3, 16.2, 17.9, 19.6, 24.8, 27.1, 26.4, 22.3, 18.2, 16.0];
+    function energy() {
+      const n = new Date(), H = n.getHours(), hot = st.fault === 'hot' || st.fault === 'crit';
+      const cpu = 2.5 + 32.5 * Math.pow(hot ? 0.85 : st.cpu / 100, 1.1);
+      const disks = 2 * (st.cpu > 40 ? 1.5 : 0.55), base = 6.5, wall = (cpu + disks + base) / 0.87;
+      const hours = Array.from({ length: 24 }, (_, i) => (i === 23 ? +wall.toFixed(2) : EN_HOURS[(H - 23 + i + 24) % 24]));
+      const day = EN_HOURS.reduce((a, b) => a + b, 0) / 1000;
+      let today = 0; for (let h = 0; h < H; h++) today += EN_HOURS[h];
+      today = (today + wall * n.getMinutes() / 60) / 1000;
+      const since = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-01';
+      return {
+        ok: true, watts: +wall.toFixed(1), source: 'rapl', raplAvailable: true,
+        parts: { cpu: +cpu.toFixed(2), disks: +disks.toFixed(2), base, loss: +(wall - cpu - disks - base).toFixed(2) },
+        disks: 2, diskStates: st.cpu > 40 ? ['active', 'active'] : ['idle', 'idle'], hours,
+        avg24: +(hours.reduce((a, b) => a + b, 0) / 24).toFixed(2),
+        todayKwh: today, monthKwh: (n.getDate() - 1) * day + today, prevMonthKwh: 0, since
+      };
+    }
     function stats() {
       st.cpu = Math.max(4, Math.min(92, Math.round(st.cpu + (Math.random() - 0.5) * 14)));
       st.ram = Math.max(2.4, Math.min(5.5, +(st.ram + (Math.random() - 0.5) * 0.12).toFixed(2)));
@@ -94,6 +113,7 @@
         inet,
         wifi: wifiState(),
         raid: raidHint(),
+        energy: energy(),
         vpn: f === 'vpnlogin' || !st.logged
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }
           : { state: st.vpn ? 'connected' : 'disconnected', installed: true, logged_in: true, connected: st.vpn, location: st.vpn ? st.loc : null, error: null }

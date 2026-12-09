@@ -21,6 +21,8 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
   popular apps fill the home screen until the real app is installed.
 - **Live system panel** — CPU load and temperature, memory, system disk, ZFS or mdadm RAID health,
   LAN/Wi-Fi link, internet reachability, AdGuard VPN status and toggle, Docker container list.
+- **Power consumption and cost** — watts at the wall right now (CPU from the RAPL energy counter, disks and the rest
+  from a model), a 24-hour chart, kWh and cost for today, this month and a monthly/yearly forecast at your price per kWh.
 - **Wi-Fi from the launcher** — list of nearby networks, connect with a password (on-screen keyboard), forget saved
   networks; NetworkManager manages only the Wi-Fi adapter, the wired network is left alone.
 - **On-screen keyboard for every app** — `slimhub-osk`, a Wayland input method: appears in text fields of the

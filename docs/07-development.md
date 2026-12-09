@@ -39,7 +39,7 @@ python3 -m unittest discover -s tests -v
 Проверяется разбор `/proc/stat`, `/proc/meminfo`, маршрутов, `zpool status` (в норме и деградирован),
 `/proc/mdstat`, ответа Docker, службы slimhub-vpn (`test_vpnd.py`: все пять состояний, неверные запросы, клиент лаунчера),
 `.desktop`-файлов, дерева sway, чтение и запись настроек, корректность `defaults.js` (если установлен Node.js)
-(`test_parsers.py`); каталоги переводов (`test_i18n.py`), погода (`test_weather.py`), ярлыки Runtipi
+(`test_parsers.py`); каталоги переводов (`test_i18n.py`), погода (`test_weather.py`), энергопотребление (`test_power.py`: RAPL с переполнением счётчика, диски, модель, накопление по часам и дням), ярлыки Runtipi
 (`test_runtipi.py`), помощник RAID (`test_raidctl.py`, нужен Linux: модуль `fcntl`), завершение (`test_exit.py`). Часть тестов (`test_vpnd.py`, `test_raidctl.py`, сокет Docker) на Windows не работает.
 
 **Мастер RAID на loop-устройствах** (настоящие диски не нужны и не затрагиваются): `tests/integration/raid-loop.sh` создаёт «диски» —

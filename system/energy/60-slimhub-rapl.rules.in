@@ -1,0 +1,5 @@
+# Slimhub: счётчик энергии процессора (Intel/AMD RAPL) для подсчёта потребления в лаунчере.
+# Ядро разрешает читать energy_uj только root (защита от атаки Platypus по сторонним каналам). Здесь чтение
+# открывается одной группе — основной группе пользователя экрана ТВ, а не всем. Без правила лаунчер оценивает
+# процессор по загрузке. Убрать: sudo ./install.sh --no-rapl
+ACTION=="add", SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="/bin/sh -c 'chgrp @GROUP@ /sys%p/energy_uj && chmod g+r /sys%p/energy_uj'"

@@ -30,6 +30,10 @@ window.SLIMHUB_DEFAULTS = {
   screenOff: 1800,         // секунд до выключения экрана (DPMS), 0 = никогда
   clockOnDim: true,        // часы поверх затемнения
 
+  // Энергопотребление (Настройки → Система): цена за 1 кВт·ч и валюта для подсчёта стоимости
+  energyPrice: 0.35,
+  energyCurrency: '€',
+
   // AdGuard VPN: выбранное место {iso, city, country, connect} или null — «как в прошлый раз»
   vpnLoc: null,
 

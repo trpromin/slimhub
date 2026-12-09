@@ -53,6 +53,9 @@
 
   // ---------- форматирование ----------
   const num = (x, d) => x.toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
+  // Цена за кВт·ч из поля ввода: «0,35», «0.35», «35 ct» → число; не число или вне 0…1000 → null
+  const parsePrice = t => { const v = parseFloat(String(t == null ? '' : t).replace(',', '.').replace(/[^0-9.]/g, '')); return Number.isFinite(v) && v >= 0 && v <= 1000 ? v : null; };
+  const CURRENCIES = ['€', '₽', '$', '£'];
   function gb(bytes) {
     const g = bytes / GiB;
     if (g >= 10000) return num(g / 1024, 1) + ' ' + T('ТБ');
@@ -207,6 +210,8 @@
       if (!THEMES[base.theme]) base.theme = DEFAULTS.theme;
       if (!window.SlimStage.MODES.includes(base.scaleMode)) base.scaleMode = DEFAULTS.scaleMode;
       if (!['auto', 'always', 'off'].includes(base.osk)) base.osk = DEFAULTS.osk;
+      if (!(typeof base.energyPrice === 'number' && base.energyPrice >= 0 && base.energyPrice <= 1000)) base.energyPrice = DEFAULTS.energyPrice;
+      if (typeof base.energyCurrency !== 'string' || !base.energyCurrency.trim()) base.energyCurrency = DEFAULTS.energyCurrency;
       // Прежние заводские ярлыки отдельных Jellyfin (8096) и Immich (2283) из install.sh: эти приложения теперь
       // ставятся через Runtipi и получают ярлыки сами. Убираем, только если адрес не меняли.
       const OBSOLETE = { im: 'http://localhost:2283', jw: 'http://localhost:8096' };
@@ -231,6 +236,7 @@
         // окно «Сети Wi-Fi»: шаг list | pass | connecting | err, список сетей (null — ещё не получен), выбранная сеть и пароль
         wifiOpen: false, wifiStep: 'list', wifiNets: null, wifiScan: false, wifiRadio: true, wifiCur: null, wifiListErr: '', wifiSel: null, wifiPass: '', wifiErr: '', wifiCode: '',
         stats: null, containers: null, weather: null, apps: null, fault: 'none',
+        enPriceText: null,   // поле «Цена за 1 кВт·ч», пока его правят (null — показывается energyPrice)
         tileEdit: null, eName: '', eSub: '', eIcon: 'apps', eMode: 'app', eTarget: '', eErr: ''   // окно «Ярлык»
       };
       this.rtMissing = {};   // id ярлыка Runtipi → когда приложение пропало из Docker (мс)
@@ -1148,6 +1154,56 @@
       };
     }
 
+    // ---------- энергопотребление (power.py): ватты сейчас, кВт·ч и стоимость ----------
+    // Стоимость считается здесь: цена кВт·ч и валюта — настройки лаунчера (energyPrice, energyCurrency).
+    energyVals() {
+      const s = this.state, e = s.stats && s.stats.energy, n = s.now;
+      const price = s.enPriceText == null ? s.energyPrice : parsePrice(s.enPriceText);
+      const money = k => (k == null || price == null ? '—' : (k * price >= 100 ? num(Math.round(k * price), 0) : num(k * price, 2)) + ' ' + s.energyCurrency);
+      const kwh = k => (k == null ? '—' : T('{x} кВт·ч', { x: num(k, k < 10 ? 2 : (k < 100 ? 1 : 0)) }));
+      const w1 = x => T('{x} Вт', { x: num(x, 1) });
+      const priceText = s.enPriceText != null ? s.enPriceText : num(s.energyPrice, s.energyPrice < 1 ? 2 : (s.energyPrice % 1 ? 2 : 0));
+      const base = { priceText, priceBad: price == null };
+      if (!e || !e.ok) return { ...base, ok: false, wText: '…', short: null };
+      const hours = e.hours.map((v, i) => (i === e.hours.length - 1 && v == null ? e.watts : v));
+      const known = hours.filter(v => v != null);
+      const top = Math.max(...known, 1), low = known.length ? Math.min(...known) : e.watts;
+      const avg = e.avg24 != null ? e.avg24 : e.watts;
+      const perMonth = avg * 24 * 30.44 / 1000;
+      // «С 1 декабря» — или с первого дня подсчёта, если он начался в этом месяце
+      const first = new Date(n.getFullYear(), n.getMonth(), 1);
+      const sinceD = e.since && /^\d{4}-\d{2}-\d{2}$/.test(e.since) ? new Date(e.since + 'T00:00:00') : first;
+      const from = sinceD > first ? sinceD : first;
+      const p = e.parts || {}, tot = Math.max(e.watts, 0.1);
+      const part = (label, v, col) => ({ label, val: w1(v || 0), w: ((v || 0) / tot * 100).toFixed(1) + '%', col });
+      const parts = [part(T('Процессор'), p.cpu, '#60A5FA')];
+      if (e.disks) parts.push(part(T('Диски · {n}', { n: e.disks }), p.disks, '#F4A261'));
+      parts.push(part(T('Плата, память, SSD'), p.base, '#C9D4DF'), part(T('Потери блока питания'), p.loss, '#56606B'));
+      const rows = [
+        { label: T('Сегодня'), kwh: kwh(e.todayKwh), cost: money(e.todayKwh) },
+        { label: T('С {date}', { date: from.toLocaleDateString(locale(), { day: 'numeric', month: 'long' }) }), kwh: kwh(e.monthKwh), cost: money(e.monthKwh) }
+      ];
+      if (e.prevMonthKwh > 0) rows.push({ label: T('Прошлый месяц'), kwh: kwh(e.prevMonthKwh), cost: money(e.prevMonthKwh) });
+      rows.push({ label: T('Прогноз на месяц'), kwh: kwh(perMonth), cost: money(perMonth) }, { label: T('Прогноз на год'), kwh: kwh(perMonth * 12), cost: money(perMonth * 12) });
+      const rapl = e.source === 'rapl';
+      const hint = price == null ? T('Введите число, например 0,35')
+        : T('Монитор и телевизор не учитываются.') + ' ' + (rapl ? T('Процессор — по датчику Intel RAPL, диски и остальное — по модели; точность около ±15 %.')
+          : T('Датчик энергии процессора недоступен, всё — оценка по модели (config.json → energy); точность около ±25 %.'))
+        + (e.avg24 == null ? ' ' + T('Прогноз пока по текущей мощности, уточнится за сутки.') : '');
+      return {
+        ...base, ok: true, wText: num(Math.round(e.watts), 0), short: T('{x} Вт', { x: num(Math.round(e.watts), 0) }),
+        src: rapl ? T('процессор измерен, остальное — оценка') : T('оценка по загрузке процессора'),
+        monthCost: money(perMonth), monthKwh: num(perMonth, 1),
+        bars: hours.map((v, i) => ({ h: v == null ? '0%' : Math.max(4, v / top * 100).toFixed(1) + '%', bg: i === hours.length - 1 ? 'var(--acc)' : 'rgba(255,255,255,.22)' })),
+        range: known.length > 1 ? T('от {a} до {b}', { a: w1(low), b: w1(top) }) : '',
+        parts, rows, hint, hintCol: price == null ? ORANGE : GREY
+      };
+    }
+    setEnergyPrice(text) {
+      const v = parsePrice(text);
+      this.setState(v == null ? { enPriceText: text } : { enPriceText: text, energyPrice: v });
+    }
+
     // Строка «Wi-Fi» в Настройки → Система → «Сеть и VPN». Нет адаптера — строки нет (проводной сервер).
     wifiVals() {
       const w = this.state.stats && this.state.stats.wifi;
@@ -1292,9 +1348,11 @@
     ${kb('⌫', T('назад'))}
     ${kb('Home', tight ? T('главная') : T('вернуться сюда'))}
   </div>`;
+      const en = this.energyVals();
       const ctIcon = html`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>`;
       const statusRow = (tight, probe) => html`
   <div style=${'display: flex; gap: 18px; align-items: center' + (probe ? '' : '; margin-left: auto')}>
+    ${en.short ? html`<span style="display: flex; align-items: center; gap: 5px" title=${T('Потребление сервера сейчас')}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></svg><span style="color: #C9D4DF">${en.short}</span></span>` : null}
     <span>${T('Сеть')} <span style=${'color: ' + sys.netColor}>● ${sys.netText}</span></span>
     <span>VPN <span style=${'color: ' + sys.vpnColor}>● ${sys.vpnShort}</span></span>
     <span style=${sys.raidAttn || sys.raidColor === RED ? 'cursor: pointer' : ''} onClick=${() => { if (!probe && (sys.raidAttn || sys.raidColor === RED)) this.openRaid(); }}>RAID <span style=${'color: ' + sys.raidColor}>● ${sys.raidText}</span></span>
@@ -2094,6 +2152,46 @@ ${s.toasts.length > 0 ? html`
               <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="font-weight: 600">${m.label}</span><span style=${'color: ' + m.col}>${m.val}</span></div>
               <div style="height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden"><div style=${'height: 100%; border-radius: 4px; background: linear-gradient(90deg, #4ADE80 0%, #FACC15 50%, #F87171 100%) no-repeat; background-size: ' + m.bs + ' 100%; width: ' + m.w + '; transition: width .6s, background-size .6s'}></div></div>
             </div>`;
+      const en = this.energyVals();
+      const energySection = () => html`
+        <section class="grp"><span class="gh">${T('Энергопотребление')}</span>
+          <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px">
+            <div style="display: flex; flex-direction: column; gap: 4px">
+              <div style="display: flex; align-items: baseline; gap: 6px; font-family: Manrope, sans-serif; font-weight: 700"><span style="font-size: 40px; line-height: 1">${en.wText}</span><span style="font-size: 18px; color: #B4C0CC">${T('Вт')}</span></div>
+              <span style="font-size: 13px; color: #8B98A7">${en.ok ? T('сейчас · {x}', { x: en.src }) : T('сейчас')}</span>
+            </div>
+            ${en.ok ? html`<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
+              <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 28px; line-height: 1; color: var(--acc-text)">≈ ${en.monthCost}</span>
+              <span style="font-size: 13px; color: #8B98A7">${T('в месяц · {x} кВт·ч', { x: en.monthKwh })}</span>
+            </div>` : null}
+          </div>
+          ${en.ok ? html`
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <div role="img" aria-label=${T('Потребление по часам за сутки') + (en.range ? ', ' + en.range : '')} style="height: 64px; display: flex; align-items: flex-end; gap: 3px; padding-bottom: 1px; border-bottom: 1px solid rgba(255,255,255,.12)">
+              ${en.bars.map(b => html`<span style=${'flex: 1 1 0; min-width: 0; height: ' + b.h + '; border-radius: 3px 3px 0 0; background: ' + b.bg + '; transition: height .6s'}></span>`)}
+            </div>
+            <div style="display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: #8B98A7"><span>${T('24 ч назад')}</span><span>${en.range}</span><span>${T('сейчас')}</span></div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <div style="height: 10px; border-radius: 5px; overflow: hidden; display: flex; gap: 2px; background: rgba(255,255,255,.06)">
+              ${en.parts.map(p => html`<span style=${'width: ' + p.w + '; background: ' + p.col + '; transition: width .6s'}></span>`)}
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; font-size: 13px">
+              ${en.parts.map(p => html`<span style="display: flex; justify-content: space-between; gap: 10px"><span style="color: #B4C0CC"><span class="rled" style=${'background: ' + p.col + '; margin-right: 8px'}></span>${p.label}</span><span>${p.val}</span></span>`)}
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px 18px; font-size: 14px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
+            ${en.rows.map(r => html`<span style="color: #8B98A7">${r.label}</span><span style="text-align: right">${r.kwh}</span><span style="text-align: right; font-weight: 600; min-width: 72px">${r.cost}</span>`)}
+          </div>` : null}
+          <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
+            <label for="en-price" style="font-weight: 600">${T('Цена за 1 кВт·ч')}</label>
+            <div data-nav-row style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+              <input id="en-price" class="in" inputmode="decimal" maxlength="8" value=${en.priceText} onInput=${e => this.setEnergyPrice(e.target.value)} onBlur=${() => this.setState({ enPriceText: null })} style=${'width: 110px; flex: none' + (en.priceBad ? '; border-color: ' + ORANGE : '')}/>
+              ${pills(CURRENCIES.map(c => ({ label: c, cls: s.energyCurrency === c ? 'pill on' : 'pill', pick: () => this.setState({ energyCurrency: c }) })))}
+            </div>
+            ${en.ok || en.priceBad ? html`<span style=${'font-size: 13px; color: ' + (en.hintCol || ORANGE)}>${en.hint || T('Введите число, например 0,35')}</span>` : null}
+          </div>
+        </section>`;
       const hiddenRt = this.hiddenRuntipi();
       const curLangName = (window.SlimhubI18n.languages.find(l => l[0] === window.SlimhubI18n.lang) || ['', ''])[1];
       return html`
@@ -2149,7 +2247,7 @@ ${s.toasts.length > 0 ? html`
         ${toggleRow(T('Подписи у ярлыков'), T('Строка под названием ярлыка.'), s.showSub, flip('showSub', T('Подписи у ярлыков скрыты'), T('Подписи у ярлыков показаны')))}
         ${toggleRow(T('Рамка у ярлыков'), T('Обводка плиток на главном экране.'), s.tileBorder, flip('tileBorder', T('Рамка у ярлыков выключена'), T('Рамка у ярлыков включена')))}
         ${toggleRow(T('Подсказки навигации'), T('Клавиши управления внизу слева.'), s.showHints, flip('showHints', T('Подсказки навигации скрыты'), T('Подсказки навигации показаны')))}
-        ${toggleRow(T('Строка состояния'), T('Сеть, VPN, RAID и контейнеры внизу справа.'), s.showStatus, flip('showStatus', T('Строка состояния скрыта'), T('Строка состояния показана')))}
+        ${toggleRow(T('Строка состояния'), T('Потребление, сеть, VPN, RAID и контейнеры внизу справа.'), s.showStatus, flip('showStatus', T('Строка состояния скрыта'), T('Строка состояния показана')))}
         ${toggleRow(T('Кнопка питания'), T('В правом верхнем углу главного экрана.'), s.showPower, flip('showPower', T('Кнопка питания скрыта'), T('Кнопка питания показана')))}
         </section>
         <section class="grp"><span class="gh">${T('Оформление')}</span>
@@ -2226,6 +2324,7 @@ ${s.toasts.length > 0 ? html`
         <section class="grp"><span class="gh">${T('Ресурсы')}</span>
           ${sys.meters.slice(0, 3).map(mrow)}
         </section>
+        ${energySection()}
         <section class="grp"><span class="gh">${T('Сеть и VPN')}</span>
           ${sys.statuses.map(r => html`
             <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="color: #8B98A7">${r.label}</span><span style=${'color: ' + r.color}>● ${r.text}</span></div>`)}

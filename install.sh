@@ -34,6 +34,7 @@ WIFI=1
 FREE_DNS_PORT=0
 RAID=1
 OSK=1
+RAPL=1
 
 usage() {
   cat <<EOF
@@ -56,6 +57,7 @@ usage() {
   --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi из лаунчера)
   --no-raid           не ставить мастер RAID (создание массива и замена диска в настройках лаунчера, помощник slimhub-raid)
   --no-osk            не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
+  --no-rapl           не открывать пользователю датчик энергии процессора (RAPL): потребление процессора будет оценкой
   --free-dns-port     освободить порт 53 (отключить заглушку systemd-resolved): нужно для AdGuard Home и Pi-hole из Runtipi
   --software-render   программная отрисовка лаунчера, GTK и WebKit без GPU (для виртуальных машин)
   --software-cursor   программный курсор мыши, если курсор не виден (в виртуальных машинах включается сам)
@@ -91,6 +93,7 @@ while [ $# -gt 0 ]; do
     --free-dns-port) FREE_DNS_PORT=1 ;;
     --no-raid) RAID=0 ;;
     --no-osk) OSK=0 ;;
+    --no-rapl) RAPL=0 ;;
     --media-dir) echo "!! --media-dir больше не нужен: Jellyfin видит /mnt, /srv и /media целиком" >&2; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage; exit 2 ;;
@@ -351,6 +354,21 @@ if [ "$CEC" -eq 1 ]; then
 else
   systemctl stop 'slimhub-cec@*.service' 2>/dev/null || true
   rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules "$ETC/cec-keymap.toml"
+  udevadm control --reload 2>/dev/null || true
+fi
+
+# Энергопотребление в лаунчере: датчик энергии процессора (RAPL) читает только root. Правило udev открывает
+# чтение основной группе пользователя экрана ТВ. Без него лаунчер оценивает процессор по загрузке.
+if [ "$RAPL" -eq 1 ]; then
+  say "Энергопотребление: доступ к датчику RAPL для группы $USER_GROUP"
+  sed "s/@GROUP@/$USER_GROUP/g" "$REPO/system/energy/60-slimhub-rapl.rules.in" > /etc/udev/rules.d/60-slimhub-rapl.rules
+  chmod 644 /etc/udev/rules.d/60-slimhub-rapl.rules
+  if [ -d /run/systemd/system ]; then
+    udevadm control --reload 2>/dev/null || true
+    udevadm trigger --action=add --subsystem-match=powercap 2>/dev/null || true
+  fi
+else
+  rm -f /etc/udev/rules.d/60-slimhub-rapl.rules
   udevadm control --reload 2>/dev/null || true
 fi
 

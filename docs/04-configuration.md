@@ -81,6 +81,14 @@
 | `vpn.api` | Адрес службы `slimhub-vpn`. Менять, только если `install-vpn.sh` запускался с `--port` |
 | `vpn.service_user`, `vpn.login_command`, `vpn.status_command` | Что показывает диалог «?» |
 | `docker.socket` | Путь к сокету Docker (для rootless Docker: `/run/user/1000/docker.sock`) |
+| `energy.enabled` | `false` — не считать потребление (блок в настройках покажет «…») |
+| `energy.base_w` | Постоянная часть: плата, память, SSD, вентиляторы, Вт (по умолчанию 6,5) |
+| `energy.cpu_idle_w`, `energy.cpu_max_w` | Процессор без нагрузки и под полной нагрузкой (лимит PL1). Нужны только без датчика RAPL |
+| `energy.hdd_idle_w`, `energy.hdd_active_w`, `energy.hdd_standby_w` | Один HDD: простой, чтение/запись, сон. По умолчанию — 2,5" Toshiba MQ01ABD100 (0,55 / 1,5 / 0,18 Вт); для 3,5" дисков примерно 4 / 6 / 0,8 Вт |
+| `energy.standby_after_min` | Через сколько минут без обращений диски засыпают (если настроено `hdparm -S`). `0` — не засыпают |
+| `energy.disks` | `auto` — все вращающиеся диски, или список имён: `["sda", "sdb"]` |
+| `energy.psu_efficiency` | КПД блока питания (0,5–1). Внешний адаптер с pico-PSU — около 0,85–0,9 |
+| `energy.scale`, `energy.offset_w` | Подгонка под розеточный ваттметр: итог × `scale` + `offset_w` |
 | `network.check_hosts` | Узлы `адрес:порт` для проверки интернета TCP-подключением |
 | `idle.off`, `idle.on` | Команды выключения и включения экрана для swayidle |
 | `power.*` | Команды перезагрузки и выключения, имя службы для перезапуска лаунчера |

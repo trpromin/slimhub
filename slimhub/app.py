@@ -30,7 +30,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, config, docker, i18n, raid, stats, storage, vpn, weather, wifi  # noqa: E402
+from slimhub import actions, apps, config, docker, i18n, power, raid, stats, storage, vpn, weather, wifi  # noqa: E402
 
 log = logging.getLogger("slimhub")
 
@@ -55,6 +55,8 @@ class Collector(threading.Thread):
         self.kick_ev = threading.Event()
         self.paused = threading.Event()  # экран завершения: опросы остановлены, пока команда питания не ушла
         self.cpu = stats.CpuMeter()
+        ecfg = self.cfg.get("energy") or {}
+        self.energy = power.EnergyMeter(ecfg, config.state_dir() / "energy.json") if ecfg.get("enabled", True) else None
         self.next = {}
         self.cache = {"inet": False, "vpn": vpn.unknown_state(), "raid": {}, "storage": {"kind": "none"},
                       "wifi": wifi.unknown_state()}
@@ -92,8 +94,9 @@ class Collector(threading.Thread):
                     self.cache["storage"] = storage.storage_info(self.cfg["storage"])
                 if self.due("stats", iv["stats"], now):
                     st = self.cache["storage"]
+                    cpu = self.cpu.percent()
                     self.app.push("stats", {
-                        "cpu": self.cpu.percent(),
+                        "cpu": cpu,
                         "cpuTemp": stats.cpu_temp(),
                         "ram": stats.memory(),
                         "sys": stats.disk("/"),
@@ -103,6 +106,7 @@ class Collector(threading.Thread):
                         "vpn": self.cache["vpn"],
                         "wifi": self.cache["wifi"],
                         "raid": self.cache["raid"],
+                        "energy": self.energy.sample(cpu) if self.energy else None,
                     })
                 if self.due("containers", iv["containers"], now):
                     self.app.push("containers", docker.containers(self.cfg["docker"]["socket"], self.cfg.get("runtipi")))
@@ -185,6 +189,8 @@ class SlimhubApp(Gtk.Application):
 
     def do_shutdown(self):
         self.collector.stop_ev.set()
+        if self.collector.energy:
+            self.collector.energy.save()   # накопленные кВт·ч не теряются при перезапуске лаунчера
         self.weather_feed.stop()
         self.idle.stop()
         self.pool.shutdown(wait=False, cancel_futures=True)
@@ -333,6 +339,8 @@ class SlimhubApp(Gtk.Application):
         """Остановить фоновые опросы и таймер выключения экрана."""
         self.collector.paused.set()
         self.idle.stop()
+        if self.collector.energy:
+            self.collector.energy.save()
         return {"ok": True}
 
     def cmd_resumeBackground(self, a):
