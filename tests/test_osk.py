@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from slimhub.osk import layouts, mirror, policy, wire  # noqa: E402
+from slimhub.osk import icons, layouts, mirror, policy, wire  # noqa: E402
 from slimhub.osk.im import FieldState, InputMethod, Listener  # noqa: E402
 
 
@@ -136,6 +136,16 @@ class TestLayouts(unittest.TestCase):
         self.assertEqual(layouts.next_lang("ru", ["zz"]), "en")
 
 
+class TestShiftIcon(unittest.TestCase):
+    def test_fits_key_and_wider_than_tall(self):
+        for w, h in ((150, 44), (60, 44), (300, 88), (20, 10)):
+            for mode in ("off", "once", "lock"):
+                x, y, aw, ah = icons.shift_box(w, h, mode)
+                bottom = y + ah + (ah * 0.24 if mode == "lock" else 0)
+                self.assertTrue(x >= 0 and y >= 0 and x + aw <= w and bottom <= h + 1e-9, (w, h, mode))
+                self.assertGreater(aw, ah)          # стрелка шире, чем выше: ради этого её и рисуем
+
+
 class TestPolicy(unittest.TestCase):
     def setUp(self):
         self.now = [1000.0]
@@ -189,6 +199,17 @@ class TestPolicy(unittest.TestCase):
         self.assertEqual(self.c.focus_in()["view"], "hidden")
         self.p.set_mode("nonsense")
         self.assertEqual(self.p.mode, "auto")
+
+    def test_backspace_always_goes_to_field(self):
+        # Backspace стирает символ в поле в любом состоянии и не прячет клавиатуру («Назад» — Esc и пульт).
+        self.c.focus_in()
+        for setup in (lambda: None, lambda: self.c.key(policy.KEY_ENTER), lambda: self.c.key(policy.KEY_ESC)):
+            setup()
+            st = self.c.state
+            r = self.c.key(policy.KEY_BACKSPACE)
+            self.assertEqual((r["view"], r["forward"]), (None, True), st)
+            self.assertEqual(self.c.state, st)
+        self.assertNotIn(policy.KEY_BACKSPACE, policy.BACK_KEYS)
 
     def test_digits_are_not_physical(self):
         self.c.focus_in()

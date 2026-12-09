@@ -140,8 +140,8 @@
   "osk.purpose.url": "Address",
   "osk.purpose.email": "Email",
   "osk.purpose.number": "Number",
-  "osk.hint.passive": "OK — type with the remote · ↑ ↓ — next field · Back — hide · a keyboard works too",
-  "osk.hint.active": "← → ↑ ↓ choose a key · OK press · Back hide · a keyboard works too",
+  "osk.hint.passive": "↑ ↓ — next field · ← → — move the cursor · Back — hide, OK — show again",
+  "osk.hint.active": "Back — hide the keyboard, OK — show it again",
 
   "wifi.err_no_nm": "NetworkManager is not installed (sudo ./install.sh installs it when there is a Wi-Fi adapter)",
   "wifi.err_nm_down": "NetworkManager is not running (sudo systemctl start NetworkManager)",

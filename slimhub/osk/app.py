@@ -26,7 +26,7 @@ gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
 
 from .. import config, i18n  # noqa: E402
-from . import layouts  # noqa: E402
+from . import icons, layouts  # noqa: E402
 from .im import FieldState, InputMethod, Listener  # noqa: E402
 from .mirror import Mirror  # noqa: E402
 from .policy import MODES, Controller, Policy  # noqa: E402
@@ -226,7 +226,7 @@ class OskApp(Listener):
         css = f"""
         .osk-win {{ background: transparent; }}
         .panel {{ background: #000; border-top: 1px solid rgba(255,255,255,.14);
-                  border-radius: {px(24)} {px(24)} 0 0; padding: {px(14)} {px(40)} {px(10)}; }}
+                  border-radius: 0; padding: {px(14)} {px(40)} {px(10)}; }}
         .head {{ margin-bottom: {px(10)}; }}
         .title {{ color: #B4C0CC; font: 500 {px(14)} Inter, sans-serif; margin-right: {px(16)}; min-width: {px(150)}; }}
         .mirror {{ color: #E6EDF3; font: 500 {px(22)} Inter, sans-serif; min-height: {px(44)};
@@ -272,7 +272,7 @@ class OskApp(Listener):
             g.get_style_context().add_class("row")
             col = 0
             for c, k in enumerate(row):
-                b = Gtk.Button(label=k.label)
+                b = self._shift_button() if k.action == "shift" else Gtk.Button(label=k.label)
                 b.set_can_focus(False)
                 b.set_hexpand(True)
                 sc = b.get_style_context()
@@ -290,6 +290,23 @@ class OskApp(Listener):
             self.sel = layouts.clamp(rows, self.sel)
         self._mark_sel()
         self._update_texts()
+
+    def _shift_button(self) -> Gtk.Button:
+        """Shift — нарисованная стрелка (icons.py): символ «⇧» в шрифте слишком узкий."""
+        b = Gtk.Button()
+        area = Gtk.DrawingArea()
+        area.set_size_request(-1, max(1, round(24 * self._u)))
+
+        def draw(widget, cr):
+            # Цвет подписи кнопки: у включённого Shift он другой (.kk.on), меняется и при выделении.
+            col = widget.get_style_context().get_color(widget.get_state_flags())
+            cr.set_source_rgba(col.red, col.green, col.blue, col.alpha)
+            icons.draw_shift(cr, widget.get_allocated_width(), widget.get_allocated_height(), self.shift)
+            return False
+
+        area.connect("draw", draw)
+        b.add(area)
+        return b
 
     def _mark_sel(self):
         for pos, b in self.buttons.items():

@@ -140,8 +140,8 @@
   "osk.purpose.url": "Адрес",
   "osk.purpose.email": "Эл. почта",
   "osk.purpose.number": "Число",
-  "osk.hint.passive": "OK — набор с пульта · ↑ ↓ — к другому полю · Назад — скрыть · можно печатать на клавиатуре",
-  "osk.hint.active": "← → ↑ ↓ выбор клавиши · OK нажать · Назад скрыть · можно печатать на клавиатуре",
+  "osk.hint.passive": "↑ ↓ — к другому полю · ← → — курсор в поле · Назад — скрыть, OK — показать снова",
+  "osk.hint.active": "Назад — скрыть клавиатуру, OK — показать снова",
 
   "wifi.err_no_nm": "NetworkManager не установлен (sudo ./install.sh ставит его, если есть адаптер Wi-Fi)",
   "wifi.err_nm_down": "NetworkManager не запущен (sudo systemctl start NetworkManager)",
