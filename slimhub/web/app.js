@@ -133,23 +133,40 @@
     });
     if (to) focusEl(to);
   }
+  // Ближайшая прокручиваемая по вертикали панель вокруг элемента (null — такой нет).
+  function scrollParent(el) {
+    for (let p = el && el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const oy = getComputedStyle(p).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+    }
+    return null;
+  }
   // Фокус без прокрутки сцены; видимость обеспечиваем только внутри своей прокручиваемой панели.
+  // Первый ряд кнопок панели докручивает её до самого верха, последний — до самого низа: заголовки и подписи
+  // над первой и под последней кнопкой иначе остаются за краем. Фокус ушёл из панели (например, ↑ на вкладки) —
+  // панель возвращается к началу или концу, смотря куда ушли.
   function focusEl(el) {
+    const prev = document.activeElement, prevP = scrollParent(prev);
     el.focus({ preventScroll: true });
     // Поле в окне, которое ещё увеличивается анимацией, прокручивается к курсору и прячет первые буквы.
     // Короткий текст помещается целиком — возвращаем его к началу.
     if (el.tagName === 'INPUT') requestAnimationFrame(() => setTimeout(() => { if (el.scrollWidth <= el.clientWidth + 1) el.scrollLeft = 0; }, 300));
-    let p = el.parentElement;
-    while (p && p !== document.body) {
-      const oy = getComputedStyle(p).overflowY;
-      if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) {
-        const r = el.getBoundingClientRect(), pr = p.getBoundingClientRect(), sc = pr.height / p.clientHeight || 1;
-        if (r.top < pr.top + 8) p.scrollTop -= (pr.top + 8 - r.top) / sc;
-        else if (r.bottom > pr.bottom - 8) p.scrollTop += (r.bottom - pr.bottom + 8) / sc;
-        break;
-      }
-      p = p.parentElement;
+    if (prevP && !prevP.contains(el)) {
+      const pr = prevP.getBoundingClientRect(), r = el.getBoundingClientRect();
+      if (r.bottom <= pr.top + 1) prevP.scrollTop = 0;
+      else if (r.top >= pr.bottom - 1) prevP.scrollTop = prevP.scrollHeight;
     }
+    const p = scrollParent(el);
+    if (!p) return;
+    const r = el.getBoundingClientRect(), pr = p.getBoundingClientRect(), sc = pr.height / p.clientHeight || 1;
+    const rows = visibleFocusables(p).map(x => x.getBoundingClientRect());
+    const minTop = Math.min(...rows.map(x => x.top)), maxBottom = Math.max(...rows.map(x => x.bottom));
+    // Положение элемента в содержимом панели (без прокрутки и масштаба сцены).
+    const top = (r.top - pr.top) / sc + p.scrollTop, bottom = top + r.height / sc;
+    if (r.top <= minTop + 4 && bottom + 8 <= p.clientHeight) p.scrollTop = 0;
+    else if (r.bottom >= maxBottom - 4 && top - 8 >= p.scrollHeight - p.clientHeight) p.scrollTop = p.scrollHeight;
+    else if (r.top < pr.top + 8) p.scrollTop -= (pr.top + 8 - r.top) / sc;
+    else if (r.bottom > pr.bottom - 8) p.scrollTop += (r.bottom - pr.bottom + 8) / sc;
   }
 
   // QR-код для ссылки: тёмные модули на белой плашке (телефон читает только такой), тихая зона — 2 модуля.
@@ -195,8 +212,9 @@
     out[i] = { ...t, visible: tiles[i].visible };
     return out;
   }
-  // «Назад»: Esc, Backspace (не в поле ввода), кнопки «Назад»/«Выход» пульта (XF86Back → BrowserBack и др.).
-  const BACK_KEYS = ['Escape', 'Backspace', 'BrowserBack', 'GoBack', 'Back', 'Exit'];
+  // «Назад»: Esc, кнопки «Назад»/«Выход» пульта (XF86Back → BrowserBack и др.).
+  // Backspace — только стирание символа: иначе он закрывает окно, если фокус не в поле (виртуальная клавиатура).
+  const BACK_KEYS = ['Escape', 'BrowserBack', 'GoBack', 'Back', 'Exit'];
   const BACK_CODES = [166, 461, 10009];   // BrowserBack; Back на пультах webOS и Tizen
   const isBackKey = e => BACK_KEYS.includes(e.key) || BACK_CODES.includes(e.keyCode);
 
@@ -755,7 +773,7 @@
       clearInterval(this.raidTimer); this.raidTimer = null;
       this.setState({ raidOpen: false });
     }
-    // «Назад» (Backspace, мышь): на шаг выше; с главного экрана и с экрана результата — закрыть окно
+    // «Назад» (Esc, пульт, мышь): на шаг выше; с главного экрана и с экрана результата — закрыть окно
     raidBack() {
       const s = this.state, up = { pick: 'home', level: 'pick', confirm: 'level', addConfirm: 'home' }[s.raidStep];
       if (up) this.setState({ raidStep: up, raidErr: '', raidForce: false }); else this.closeRaid();
@@ -956,8 +974,8 @@
       // Затемнение снимается первым нажатием, но само нажатие не теряется: стрелка сразу работает.
       this.wake();
       const inInput = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
-      // Backspace в поле ввода стирает символ; Esc и кнопки пульта работают как «Назад» везде.
-      if (isBackKey(e) && !(k === 'Backspace' && inInput)) {
+      // Esc и кнопки пульта работают как «Назад» везде, и из поля ввода тоже.
+      if (isBackKey(e)) {
         e.preventDefault();
         if (!e.repeat) this.back();   // удержание клавиши не закрывает все уровни подряд
         return;
