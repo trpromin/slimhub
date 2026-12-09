@@ -1181,13 +1181,10 @@
         { label: T('Прогноз на год'), kwh: kwh(perYear), cost: money(perYear) }
       ];
       const basis = T('Прогноз по данным за последние 24 часа и до 12 месяцев. Оценка по усреднённой модели, погрешность около ±15 %.');
-      const rapl = e.source === 'rapl';
       const memNote = mem.detected ? '' : ' ' + T('Число планок памяти не определено, считается {n}.', { n: mem.dimms });
-      const hint = price == null ? T('Введите число, например 0,35')
-        : T('Монитор и телевизор не учитываются.') + memNote;
+      const hint = price == null ? T('Введите число, например 0,35') : memNote.trim();
       return {
         ...base, ok: true, wText: num(Math.round(e.watts), 0), short: T('{x} Вт', { x: num(Math.round(e.watts), 0) }),
-        src: rapl ? T('процессор измерен, остальное — оценка') : T('оценка по загрузке процессора'),
         dayCost: money(dayKwh), dayKwh: num(dayKwh, dayKwh < 10 ? 2 : 1),
         bars: hours.map((v, i) => ({ h: v == null ? '0%' : Math.max(4, v / top * 100).toFixed(1) + '%', bg: i === hours.length - 1 ? 'var(--acc)' : 'rgba(255,255,255,.22)' })),
         range: known.length > 1 ? T('от {a} до {b}', { a: w1(low), b: w1(top) }) : '',
@@ -2153,7 +2150,7 @@ ${s.toasts.length > 0 ? html`
           <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px">
             <div style="display: flex; flex-direction: column; gap: 4px">
               <div style="display: flex; align-items: baseline; gap: 6px; font-family: Manrope, sans-serif; font-weight: 700"><span style="font-size: 40px; line-height: 1">${en.wText}</span><span style="font-size: 18px; color: #B4C0CC">${T('Вт')}</span></div>
-              <span style="font-size: 13px; color: #8B98A7">${en.ok ? T('сейчас · {x}', { x: en.src }) : T('сейчас')}</span>
+              <span style="font-size: 13px; color: #8B98A7">${T('Текущее потребление')}</span>
             </div>
             ${en.ok ? html`<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
               <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 28px; line-height: 1; color: var(--acc-text)">${en.dayCost}</span>
@@ -2185,7 +2182,7 @@ ${s.toasts.length > 0 ? html`
               <input id="en-price" class="in" inputmode="decimal" maxlength="8" value=${en.priceText} onInput=${e => this.setEnergyPrice(e.target.value)} onBlur=${() => this.setState({ enPriceText: null })} style=${'width: 110px; flex: none' + (en.priceBad ? '; border-color: ' + ORANGE : '')}/>
               ${pills(CURRENCIES.map(c => ({ label: c, cls: s.energyCurrency === c ? 'pill on' : 'pill', pick: () => this.setState({ energyCurrency: c }) })))}
             </div>
-            ${en.ok || en.priceBad ? html`<span style=${'font-size: 13px; color: ' + (en.hintCol || ORANGE)}>${en.hint || T('Введите число, например 0,35')}</span>` : null}
+            ${en.hint || en.priceBad ? html`<span style=${'font-size: 13px; color: ' + (en.hintCol || ORANGE)}>${en.hint || T('Введите число, например 0,35')}</span>` : null}
           </div>
         </section>`;
       // «Накопители»: все SSD и HDD, найденные в системе (power.py → stats.drives)
