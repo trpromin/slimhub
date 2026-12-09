@@ -109,7 +109,6 @@ class Collector(threading.Thread):
                         "wifi": self.cache["wifi"],
                         "raid": self.cache["raid"],
                         "energy": energy if self.energy_on else None,
-                        "drives": energy["drives"],
                     })
                 if self.due("containers", iv["containers"], now):
                     self.app.push("containers", docker.containers(self.cfg["docker"]["socket"], self.cfg.get("runtipi")))

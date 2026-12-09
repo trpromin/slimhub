@@ -320,6 +320,23 @@ class TestService(unittest.TestCase):
         self.assertTrue(r["ok"])
         self.assertEqual(self.req("GET")[1]["state"], "disconnected")      # вход виден в обычном статусе
 
+    def test_login_success_calls_on_success_once(self):
+        self.login_setup("ok")
+        hits = []
+        self.srv.RequestHandlerClass.login.on_success = lambda: hits.append(1)
+        self.req("POST", {"action": "start"}, path="/api/vpn/login")
+        self.wait_login(lambda r: r["state"] == "waiting")
+        self.assertEqual(hits, [])                                          # пока вход не завершён, подключения нет
+        (self.wrapper.parent / "approve").write_text("x")
+        self.wait_login(lambda r: r["state"] == "success")
+        self.assertEqual(hits, [1])
+
+    def test_login_failure_does_not_call_on_success(self):
+        sess = vpnd.LoginSession(self.srv.RequestHandlerClass.runner, on_success=lambda: self.fail("не должно вызываться"))
+        sess.gen, sess.state = 1, "waiting"
+        sess._finish(1, "failed", "x")
+        self.assertEqual(sess.state, "failed")
+
     def test_login_cancel_and_restart(self):
         self.login_setup("ok")
         self.req("POST", {"action": "start"}, path="/api/vpn/login")

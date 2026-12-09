@@ -94,11 +94,6 @@
         parts: { cpu: +(cpu * wall / dc).toFixed(2), disks: +(disks * wall / dc).toFixed(2), board: +(board * wall / dc).toFixed(2), memory: +(mem * wall / dc).toFixed(2) },
         memory: { dimms: 2, type: 'DDR4', detected: true },
         disks: 3, hours,
-        drives: [
-          { name: 'nvme0n1', kind: 'nvme', model: 'NVMe SSD 128GB', sizeGb: 128, state: busy > 0.3 ? 'active' : 'idle', busy: +busy.toFixed(2), watts: +lerp(0.5, 3.5, busy).toFixed(2) },
-          { name: 'sda', kind: 'hdd25', model: 'TOSHIBA MQ01ABD100', sizeGb: 1000, state: busy > 0.3 ? 'active' : 'idle', busy: +busy.toFixed(2), watts: +lerp(0.6, 1.7, busy).toFixed(2) },
-          { name: 'sdb', kind: 'hdd25', model: 'TOSHIBA MQ01ABD100', sizeGb: 1000, state: busy > 0.3 ? 'active' : 'idle', busy: +busy.toFixed(2), watts: +lerp(0.6, 1.7, busy).toFixed(2) }
-        ],
         avg24: +(hours.reduce((a, b) => a + b, 0) / 24).toFixed(2),
         dayKwh: +day.toFixed(4), avgDayKwh: 0.382, avgDays: 243, forecastBasis: 'days'
       };
@@ -119,7 +114,6 @@
         wifi: wifiState(),
         raid: raidHint(),
         energy: en,
-        drives: en.drives,
         vpn: f === 'vpnlogin' || !st.logged
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }
           : { state: st.vpn ? 'connected' : 'disconnected', installed: true, logged_in: true, connected: st.vpn, location: st.vpn ? st.loc : null, error: null }

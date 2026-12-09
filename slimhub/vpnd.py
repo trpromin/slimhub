@@ -277,8 +277,9 @@ class LoginSession:
 
     ACTIVE = ("starting", "waiting")
 
-    def __init__(self, runner: "Runner", ttl: float = LOGIN_TTL, link_wait: float = LOGIN_LINK_WAIT):
+    def __init__(self, runner: "Runner", ttl: float = LOGIN_TTL, link_wait: float = LOGIN_LINK_WAIT, on_success=None):
         self.runner, self.ttl, self.link_wait = runner, ttl, link_wait
+        self.on_success = on_success       # вызывается один раз после успешного входа (в потоке чтения программы)
         self.lock = threading.Lock()
         self.gen = 0
         self.state, self.url, self.code, self.error, self.expires_at = "idle", None, None, None, None
@@ -296,6 +297,7 @@ class LoginSession:
 
     def _finish(self, gen: int, st: str, error: str | None = None):
         """Перевести активный вход в конечное состояние (если его не заменил новый запуск)."""
+        done = None
         with self.lock:
             if self.gen == gen and self.state in self.ACTIVE:
                 self.state, self.error = st, error
@@ -303,6 +305,12 @@ class LoginSession:
                     log.info("вход в AdGuard VPN: %s", st)
                 else:
                     log.info("вход в AdGuard VPN: выполнен")
+                    done = self.on_success
+        if done is not None:      # вне замка: подключение может идти несколько секунд
+            try:
+                done()
+            except Exception:  # noqa: BLE001 — сбой подключения не должен ломать ответ о входе
+                log.exception("после входа: подключить не удалось")
 
     # --- запуск и отмена ---
     def start(self) -> tuple[HTTPStatus, dict]:
@@ -653,6 +661,11 @@ def main(argv=None) -> int:
     if not a.no_autoconnect:
         Handler.keeper = Keeper(Handler.runner, a.location)
         threading.Thread(target=Handler.keeper.run, daemon=True).start()
+
+        def connect_after_login():      # после входа VPN подключается сам, не дожидаясь очередной проверки Keeper
+            Handler.keeper.wanted = True
+            Handler.runner.action("connect", a.location)
+        Handler.login.on_success = connect_after_login
     log.info("слушаю http://%s:%d/api/vpn (пользователь %s)", a.listen, a.port, os.environ.get("USER") or os.getuid())
     try:
         srv.serve_forever()
