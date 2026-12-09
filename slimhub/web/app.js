@@ -1180,15 +1180,11 @@
         { label: T('Прогноз на месяц'), kwh: kwh(perMonth), cost: money(perMonth) },
         { label: T('Прогноз на год'), kwh: kwh(perYear), cost: money(perYear) }
       ];
-      const days = e.avgDays || 0;
-      const basis = e.forecastBasis === 'days'
-        ? (days < 30 ? T('Прогноз по среднему потреблению за {n} дн.', { n: days }) : T('Прогноз по среднему потреблению за {n} мес.', { n: Math.min(12, Math.round(days / 30.44)) }))
-        : e.forecastBasis === 'hours' ? T('Данных за прошлые дни пока нет: прогноз по последним 24 часам.')
-        : T('Прогноз по текущей мощности, уточнится за сутки.');
+      const basis = T('Прогноз по данным за последние 24 часа и до 12 месяцев. Оценка по усреднённой модели, погрешность около ±15 %.');
       const rapl = e.source === 'rapl';
       const memNote = mem.detected ? '' : ' ' + T('Число планок памяти не определено, считается {n}.', { n: mem.dimms });
       const hint = price == null ? T('Введите число, например 0,35')
-        : T('Монитор и телевизор не учитываются. Оценка по усреднённой модели, погрешность около ±15 %.') + memNote;
+        : T('Монитор и телевизор не учитываются.') + memNote;
       return {
         ...base, ok: true, wText: num(Math.round(e.watts), 0), short: T('{x} Вт', { x: num(Math.round(e.watts), 0) }),
         src: rapl ? T('процессор измерен, остальное — оценка') : T('оценка по загрузке процессора'),
