@@ -25,6 +25,12 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
 
+try:
+    gi.require_foreign("cairo")   # пакет python3-gi-cairo: рисованный значок Shift
+    _HAS_CAIRO = True
+except ImportError:
+    _HAS_CAIRO = False
+
 from .. import config, i18n  # noqa: E402
 from . import icons, layouts  # noqa: E402
 from .im import FieldState, InputMethod, Listener  # noqa: E402
@@ -292,7 +298,10 @@ class OskApp(Listener):
         self._update_texts()
 
     def _shift_button(self) -> Gtk.Button:
-        """Shift — нарисованная стрелка (icons.py): символ «⇧» в шрифте слишком узкий."""
+        """Shift — нарисованная стрелка (icons.py): символ «⇧» в шрифте слишком узкий.
+        Без python3-gi-cairo GTK не отдаёт Python контекст рисования — тогда прежний символ."""
+        if not _HAS_CAIRO:
+            return Gtk.Button(label="⇪" if self.shift == "lock" else "⇧")
         b = Gtk.Button()
         area = Gtk.DrawingArea()
         area.set_size_request(-1, max(1, round(24 * self._u)))

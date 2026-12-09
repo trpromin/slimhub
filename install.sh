@@ -194,7 +194,7 @@ if [ "$APT" -eq 1 ]; then
   # HDMI-CEC: cec-ctl и cec-follower (v4l-utils), inputattach для Pulse-Eight, ir-keytable для раскладки пульта
   [ "$CEC" -eq 1 ] && PKGS+=(v4l-utils inputattach ir-keytable)
   # Экранная клавиатура: окно на GTK3 с gtk-layer-shell (gtk4-layer-shell в Ubuntu 24.04 нет)
-  [ "$OSK" -eq 1 ] && PKGS+=(gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1)
+  [ "$OSK" -eq 1 ] && PKGS+=(gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 python3-gi-cairo)
   apt-get install -y --no-install-recommends "${PKGS[@]}"
   if [ "$FIREFOX" -eq 1 ] && ! command -v firefox >/dev/null 2>&1; then
     say "Устанавливаю Firefox (snap)"

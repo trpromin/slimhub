@@ -679,8 +679,8 @@ sudo flatpak install flathub org.jellyfin.JellyfinDesktop
 клавиатуре. Всё, что ей не нужно, сразу пересылается программе с той же раскладкой. Привязки sway (Home, Win) работают
 как обычно.
 
-Окно — GTK3 с `gtk-layer-shell` (слой overlay, без фокуса клавиатуры), пакеты `gir1.2-gtk-3.0` и
-`gir1.2-gtklayershell-0.1`. Wayland-протоколы разобраны в `slimhub/osk/wire.py` на чистом Python, без pywayland.
+Окно — GTK3 с `gtk-layer-shell` (слой overlay, без фокуса клавиатуры), пакеты `gir1.2-gtk-3.0`,
+`gir1.2-gtklayershell-0.1` и `python3-gi-cairo` (рисованный значок Shift). Wayland-протоколы разобраны в `slimhub/osk/wire.py` на чистом Python, без pywayland.
 
 ### Управление пультом
 
