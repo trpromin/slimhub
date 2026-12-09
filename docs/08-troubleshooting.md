@@ -35,9 +35,14 @@
 В списке «Недоступные диски» у каждого серого диска указана причина. SATA-диски без горячей замены определяются только после перезагрузки.
 
 **AdGuard Home или Pi-hole из Runtipi не запускаются (контейнер «Created», в логе `failed to bind host port 0.0.0.0:53/tcp: address already in use`).**
-Порт 53 занимает заглушка `systemd-resolved` (`ss -lntup | grep ':53 '` покажет `127.0.0.53`). Освободите его: `sudo ./install.sh --free-dns-port`
-(сервер продолжит резолвить имена через DNS роутера). Затем в Runtipi перезапустите приложение. Если контейнер остался без сети, пересоздайте:
-`docker compose --env-file /opt/runtipi/app-data/migrated/<приложение>/app.env --project-name <приложение>_migrated -f /opt/runtipi/apps/migrated/<приложение>/docker-compose.generated.yml up -d --force-recreate`.
+Порт 53 занимает заглушка `systemd-resolved` (`ss -lntup | grep ':53 '` покажет `127.0.0.53` и `127.0.0.54`). `install.sh` с Runtipi
+освобождает его сам; если сервер ставили с `--keep-dns-stub` или старой версией, запустите `sudo ./install.sh` ещё раз
+(сервер продолжит резолвить имена через DNS роутера). Если установщик предупреждает, что заглушка всё ещё слушает порт, — `resolvectl status`.
+
+Runtipi при такой ошибке откатывает установку: приложения нет в списке установленных, но контейнер `<приложение>_migrated-…`
+остаётся в состоянии «Created», а папки — в `/opt/runtipi/apps` и `/opt/runtipi/app-data`. Пересоздавать контейнер вручную
+бесполезно — Runtipi не будет считать приложение своим. Удалите контейнер (`docker rm <приложение>_migrated-<приложение>-1`)
+и установите приложение в Runtipi заново: папки он перезапишет сам.
 В AdGuard Home затем: Фильтры → DNS-перезаписи → `*.tipi.local` → IP сервера, а в роутере раздайте этот IP как DNS ([Интеграции](05-integrations.md)).
 
 **После полного выключения пропал USB-адаптер Wi-Fi (`lsusb` показывает «Realtek … DISK» или «Driver CDROM Mode», `0bda:1a2b`).**

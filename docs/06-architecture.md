@@ -147,7 +147,7 @@ slimhub/
 │   ├── slimhub-health*           журнал нагрузки раз в 30 с (служба и таймер), journald-slimhub.conf
 │   ├── raid/                     помощник slimhub-raid и правило sudo
 │   ├── wifi/, networkmanager-wifi-only.conf   USB Wi-Fi: переключение режима, NetworkManager только для Wi-Fi
-│   ├── resolved-no-stub.conf, software-render.conf   порт 53 (`--free-dns-port`), программная отрисовка
+│   ├── resolved-no-stub.conf, software-render.conf   порт 53 (с Runtipi; `--keep-dns-stub` — не трогать), программная отрисовка
 │   ├── runtipi/                  user-config Runtipi с /dev/dri, порядок запуска Docker после медиатеки
 │   ├── cec/                      HDMI-CEC: служба, правило udev, раскладка пульта
 │   ├── energy/                   правило udev: чтение датчика RAPL для группы пользователя экрана ТВ

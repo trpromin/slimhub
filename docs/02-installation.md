@@ -31,6 +31,8 @@ sudo reboot
    запускает установщик Runtipi (`/opt/runtipi`). Jellyfin, Immich и другие серверные приложения ставятся в Runtipi,
    лаунчер сам добавляет их ярлыки; `install.sh` заранее готовит им доступ к видеокарте (`user-config`) и проверяет,
    где лежит медиатека ([Интеграции](05-integrations.md#приложения-runtipi-jellyfin-immich-и-другие)).
+   Вместе с Runtipi освобождает порт 53 для AdGuard Home и Pi-hole: отключает заглушку `systemd-resolved`
+   (сервер по-прежнему резолвит имена через DNS роутера). Не трогать — `--keep-dns-stub`.
    Каждый шаг отключается своим `--no-…`.
    Установка из интернета выполняется скриптами runtipi.io и AdGuard.
 2. Копирует программу в `/opt/slimhub`, создаёт команды `/usr/local/bin/slimhub` и `/usr/local/bin/slimhub-webapp`.
@@ -71,7 +73,8 @@ sudo reboot
 | `--no-osk` | Не ставить экранную клавиатуру `slimhub-osk` (пакеты `gir1.2-gtk-3.0`, `gir1.2-gtklayershell-0.1`, `python3-gi-cairo`, служба `slimhub-osk.service`) ([Интеграции](05-integrations.md#экранная-клавиатура)) |
 | `--no-dmi` | Не ставить помощника `slimhub-dmi` и `dmidecode`: число планок памяти для энергопотребления определяться не будет, считается 2 ([Интеграции](05-integrations.md#энергопотребление)) |
 | `--no-rapl` | Не открывать датчик энергии процессора (RAPL) пользователю экрана ТВ: потребление процессора будет оценкой по загрузке. По умолчанию правило udev `/etc/udev/rules.d/60-slimhub-rapl.rules` даёт чтение `energy_uj` только основной группе этого пользователя ([Интеграции](05-integrations.md#энергопотребление)) |
-| `--free-dns-port` | Освободить порт 53: отключить заглушку `systemd-resolved` (файл `/etc/systemd/resolved.conf.d/slimhub-no-stub.conf`). Нужно, если вы ставите в Runtipi AdGuard Home или Pi-hole, иначе контейнер не запустится ([Диагностика](08-troubleshooting.md)). По умолчанию выключено. `uninstall.sh` возвращает как было |
+| `--free-dns-port` | Освободить порт 53: отключить заглушку `systemd-resolved` (файл `/etc/systemd/resolved.conf.d/slimhub-no-stub.conf`), даже без Runtipi. С Runtipi это делается и без параметра: иначе AdGuard Home и Pi-hole из Runtipi не запускаются ([Диагностика](08-troubleshooting.md)). Если заглушка всё ещё занимает порт, установщик предупредит. `uninstall.sh` возвращает как было |
+| `--keep-dns-stub` | Не отключать заглушку `systemd-resolved` (порт 53 остаётся занятым, DNS-серверы из Runtipi не запустятся). Если она была отключена прошлой установкой — вернуть |
 | `--no-wifi` | Не ставить NetworkManager для Wi-Fi. По умолчанию ставится, только если есть адаптер Wi-Fi, и управляет только Wi-Fi ([Интеграции](05-integrations.md#wi-fi)) |
 | `--software-cursor` / `--no-software-cursor` | Программный курсор мыши (`WLR_NO_HARDWARE_CURSORS=1` в `/etc/slimhub/sway.env`). В виртуальных машинах включается сам: аппаратный курсор там часто не виден. `--no-software-cursor` отключает |
 | `--no-health-log` | Не ставить журналирование: по умолчанию `slimhub-health.timer` каждые 30 с пишет в журнал нагрузку, PSI и steal (`journalctl -t slimhub-health`), а журнал systemd хранится на диске (до 300 МБ). См. [Решение проблем](08-troubleshooting.md) |

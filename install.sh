@@ -31,7 +31,7 @@ JELLYFIN=1
 RUNTIPI=1
 CEC=1
 WIFI=1
-FREE_DNS_PORT=0
+FREE_DNS_PORT=auto   # auto — освободить порт 53, если ставится Runtipi (там AdGuard Home и Pi-hole)
 RAID=1
 OSK=1
 RAPL=1
@@ -60,7 +60,9 @@ usage() {
   --no-osk            не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
   --no-dmi            не ставить помощника slimhub-dmi (число планок памяти для энергопотребления: без него считается 2)
   --no-rapl           не открывать пользователю датчик энергии процессора (RAPL): потребление процессора будет оценкой
-  --free-dns-port     освободить порт 53 (отключить заглушку systemd-resolved): нужно для AdGuard Home и Pi-hole из Runtipi
+  --free-dns-port     освободить порт 53 (отключить заглушку systemd-resolved) и без Runtipi
+                      (с Runtipi делается само: без этого AdGuard Home и Pi-hole из Runtipi не запускаются)
+  --keep-dns-stub     не трогать заглушку systemd-resolved (порт 53); если раньше была отключена — вернуть
   --software-render   программная отрисовка лаунчера, GTK и WebKit без GPU (для виртуальных машин)
   --software-cursor   программный курсор мыши, если курсор не виден (в виртуальных машинах включается сам)
   --no-software-cursor  не включать программный курсор даже в виртуальной машине
@@ -93,6 +95,7 @@ while [ $# -gt 0 ]; do
     --no-cec) CEC=0 ;;
     --no-wifi) WIFI=0 ;;
     --free-dns-port) FREE_DNS_PORT=1 ;;
+    --keep-dns-stub) FREE_DNS_PORT=0 ;;
     --no-raid) RAID=0 ;;
     --no-osk) OSK=0 ;;
     --no-rapl) RAPL=0 ;;
@@ -210,19 +213,38 @@ if [ "$APT" -eq 1 ]; then
   fi
 fi
 
-# ---------- порт 53 для DNS-сервера в Docker (только по --free-dns-port) ----------
-# В Ubuntu systemd-resolved слушает 127.0.0.53:53, и контейнер AdGuard Home или Pi-hole не может занять порт 53.
-# Сервер продолжает резолвить имена (DNS от роутера), перестаёт слушать только заглушка. Откат: uninstall.sh.
+# ---------- порт 53 для DNS-сервера в Docker ----------
+# В Ubuntu systemd-resolved слушает 127.0.0.53:53 и 127.0.0.54:53, и контейнер AdGuard Home или Pi-hole из Runtipi
+# не может занять порт 53: Runtipi откатывает установку, а контейнер остаётся в состоянии «Created».
+# Поэтому с Runtipi заглушка отключается сама (--keep-dns-stub — не трогать). Сервер продолжает резолвить имена
+# через systemd-resolved (DNS от роутера), перестаёт слушать только заглушка. Откат: --keep-dns-stub или uninstall.sh.
+[ "$FREE_DNS_PORT" = auto ] && FREE_DNS_PORT=$RUNTIPI
+NO_STUB=/etc/systemd/resolved.conf.d/slimhub-no-stub.conf
 if [ "$FREE_DNS_PORT" -eq 1 ]; then
   if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
-    say "Освобождаю порт 53: отключаю заглушку systemd-resolved"
-    install -Dm644 "$REPO/system/resolved-no-stub.conf" /etc/systemd/resolved.conf.d/slimhub-no-stub.conf
-    ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
-    systemctl restart systemd-resolved
-    getent hosts ubuntu.com >/dev/null 2>&1 || warn "имена не резолвятся: проверьте DNS на роутере (resolvectl status)"
+    # Повторный запуск ничего не перезапускает, если всё уже настроено (иначе DNS сервера на миг пропадает).
+    if ! cmp -s "$REPO/system/resolved-no-stub.conf" "$NO_STUB" \
+       || [ "$(readlink /etc/resolv.conf)" != /run/systemd/resolve/resolv.conf ]; then
+      say "Освобождаю порт 53 для AdGuard Home и Pi-hole: отключаю заглушку systemd-resolved"
+      install -Dm644 "$REPO/system/resolved-no-stub.conf" "$NO_STUB"
+      ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
+      systemctl restart systemd-resolved
+      getent hosts ubuntu.com >/dev/null 2>&1 || warn "имена не резолвятся: проверьте DNS на роутере (resolvectl status)"
+    else
+      say "Порт 53: заглушка systemd-resolved уже отключена"
+    fi
+    if ss -lntuHp 'sport = :53' 2>/dev/null | grep -q systemd-resolve; then
+      warn "systemd-resolved всё ещё слушает порт 53 ($(ss -lntuHp 'sport = :53' | grep systemd-resolve | awk '{print $5}' | sort -u | tr '\n' ' '))"
+      warn "AdGuard Home и Pi-hole из Runtipi не запустятся: проверьте $NO_STUB (resolvectl status)"
+    fi
   else
     say "systemd-resolved не работает — порт 53 свободен, ничего менять не нужно"
   fi
+elif [ -f "$NO_STUB" ]; then
+  say "Порт 53: возвращаю заглушку systemd-resolved (--keep-dns-stub)"
+  rm -f "$NO_STUB"
+  ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+  systemctl restart systemd-resolved 2>/dev/null || true
 fi
 
 # ---------- дополнительные службы ----------
