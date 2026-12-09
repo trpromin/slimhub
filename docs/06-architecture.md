@@ -109,7 +109,7 @@ Python выполняет команду в пуле потоков и отве�
 
 | Событие | Период | Данные |
 |---|---|---|
-| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{state,installed,logged_in,connected,location,error}, wifi:{available,reason,iface,radio,connected,ssid,signal,security,band}, raid, energy:{ok,watts,source,parts:{cpu,disks,board,memory},memory:{dimms,type,detected},disks,hours[24],avg24,dayKwh,avgDayKwh,avgDays,forecastBasis}, drives:[{name,kind,model,sizeGb,state,watts}]}` |
+| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{state,installed,logged_in,connected,location,error}, wifi:{available,reason,iface,radio,connected,ssid,signal,security,band}, raid, energy:{ok,watts,source,parts:{cpu,disks,board,memory},memory:{dimms,type,detected},disks,hours[24],avg24,dayKwh,avgDayKwh,avgDays,forecastBasis}, drives:[{name,kind,model,sizeGb,state,busy,watts}]}` |
 | `containers` | 5 с | `{ok, list:[{name, app, state: up\|restart\|down, uptime}]}` или `{ok:false, error}` |
 | `weather` | 30 мин и по запросу | `{ok, temp, code, text, icon, city}` или `{ok:false, error}` |
 | `home` | по нажатию Home | `{}`: sway перехватывает Home и сообщает лаунчеру через D-Bus; лаунчер закрывает окна и ставит фокус на выбранный ярлык |

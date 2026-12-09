@@ -111,6 +111,24 @@ class TestDisks(Tz):
         self.assertAlmostEqual(power.disk_watts(cfg, "hdd", "idle"), (0.6 + 4.5) / 2)    # среднее
         self.assertEqual(power.disk_watts(cfg, "ssd", "standby"), 0.3)
 
+    def test_io_ticks_and_busy_power(self):
+        self.assertEqual(power.parse_io_ticks(DISKSTATS)["sda"], 500)
+        self.assertNotIn("sda", power.parse_io_ticks("8 0 sda 1 2 3"))                 # короткая строка
+        cfg = power._merge(power.DEFAULTS, {})
+        self.assertAlmostEqual(power.disk_watts(cfg, "hdd25", "active", 0.5), 1.15)     # между 0,6 и 1,7
+        self.assertAlmostEqual(power.disk_watts(cfg, "hdd25", "active", 1.0), 1.7)
+        self.assertAlmostEqual(power.disk_watts(cfg, "hdd25", "active", 3.0), 1.7)           # доля ограничена
+        self.assertEqual(power.disk_watts(cfg, "hdd25", "active", None), 1.7)           # нет данных — «работа»
+        self.assertEqual(power.disk_watts(cfg, "hdd25", "idle", 0.9), 0.6)              # busy учитывается только при active
+        proc = self.root / "proc"
+        write(proc / "diskstats", DISKSTATS)
+        a = power.DiskActivity(["sda"], standby_after_s=0, proc=proc)
+        a.states(now=0.0)
+        self.assertEqual(a.busy, {})                                                    # первый замер без разницы
+        write(proc / "diskstats", DISKSTATS.replace(" sda 1200 10 9000 300 400 20 5000 100 0 500 ", " sda 1201 10 9000 300 400 20 5000 100 0 2000 "))
+        a.states(now=3.0)                                                               # +1500 мс из 3000
+        self.assertAlmostEqual(a.busy["sda"], 0.5)
+
     def test_states(self):
         proc = self.root / "proc"
         write(proc / "diskstats", DISKSTATS)
@@ -183,11 +201,20 @@ Memory Device
         with mock.patch("subprocess.run", lambda cmd, **kw: real_run(cmd[2:], **kw)):
             self.assertFalse(power.detect_memory(power._merge(cfg, {"dmi_helper": str(broken)}))["detected"])
 
-    def test_dimm_watts(self):
+    def test_board_and_dimm_follow_cpu_load(self):
         cfg = power._merge(power.DEFAULTS, {})
-        self.assertAlmostEqual(power.dimm_watts(cfg, {"dimms": 2, "type": "DDR4"}), 3.0)
-        self.assertAlmostEqual(power.dimm_watts(cfg, {"dimms": 2, "type": "DDR5"}), 4.0)
-        self.assertAlmostEqual(power.dimm_watts(cfg, {"dimms": 2, "type": None}), 3.0)
+        self.assertAlmostEqual(power.board_watts(cfg, 0.0), 3.0)
+        self.assertAlmostEqual(power.board_watts(cfg, 1.0), 5.0)
+        self.assertAlmostEqual(power.board_watts(cfg, 0.5), 4.0)
+        self.assertAlmostEqual(power.board_watts(cfg, 7.0), 5.0)                       # загрузка ограничена
+        ddr4 = {"dimms": 2, "type": "DDR4"}
+        self.assertAlmostEqual(power.dimm_watts(cfg, ddr4, 0.0), 2.0)
+        self.assertAlmostEqual(power.dimm_watts(cfg, ddr4, 1.0), 5.0)
+        self.assertAlmostEqual(power.dimm_watts(cfg, {"dimms": 2, "type": "DDR5"}, 0.0), 3.0)
+        self.assertAlmostEqual(power.dimm_watts(cfg, {"dimms": 2, "type": None}, 1.0), 5.0)   # тип неизвестен — default
+        fixed = power._merge(cfg, {"board_w": 4.0})                                    # обычное число — без зависимости от загрузки
+        self.assertEqual(power.board_watts(fixed, 0.0), 4.0)
+        self.assertEqual(power.board_watts(fixed, 1.0), 4.0)
 
     def test_cpu_max_from_pl1_then_fallback(self):
         cfg = power._merge(power.DEFAULTS, {})
@@ -251,7 +278,7 @@ class TestMeter(Tz):
         self.assertEqual(r["disks"], 5)
         self.assertEqual([d["kind"] for d in r["drives"]], ["nvme", "hdd25", "hdd35", "ssd", "hdd"])
         self.assertEqual(r["drives"][1], {"name": "sda", "kind": "hdd25", "model": "TOSHIBA MQ01ABD100", "sizeGb": 1000,
-                                          "state": "idle", "watts": 0.6})
+                                          "state": "idle", "busy": 0.0, "watts": 0.6})
         write(sysr / "class" / "powercap" / "intel-rapl:0" / "energy_uj", "15000000\n")  # 15 Дж за 3 с = 5 Вт
         r = m.sample(10, now=t0 + 3, mono=3.0)
         self.assertEqual(r["source"], "rapl")

@@ -2210,7 +2210,7 @@ ${s.toasts.length > 0 ? html`
                   </div>
                 </div>
                 ${st ? html`<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap">
-                  <span style="font-size: 14px; color: #C9D4DF"><span class="rled" style=${'background: ' + st[1] + '; margin-right: 8px'}></span>${st[0]}</span>
+                  <span style="font-size: 14px; color: #C9D4DF"><span class="rled" style=${'background: ' + st[1] + '; margin-right: 8px'}></span>${st[0] + (d.state === 'active' && d.busy > 0 ? ' · ' + Math.round(d.busy * 100) + ' %' : '')}</span>
                   <span style="font-size: 13px; color: #8B98A7">${T('{x} Вт', { x: num(d.watts, 1) })}</span>
                 </div>` : null}
               </div>`; })}

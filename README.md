@@ -22,7 +22,7 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
 - **Live system panel** — CPU load and temperature, memory, system disk, ZFS or mdadm RAID health,
   LAN/Wi-Fi link, internet reachability, AdGuard VPN status and toggle, Docker container list.
 - **Power consumption and cost** — watts at the wall right now from an averaged model (CPU from the RAPL energy counter
-  when available, about ±15 %), a 24-hour chart, a breakdown (CPU, drives, motherboard, memory), kWh and cost for the last day and a
+  when available, about ±15 %), a 24-hour chart, a breakdown (CPU, drives by activity, motherboard and memory by CPU load), kWh and cost for the last day and a
   monthly/yearly forecast from the 12-month average, at your price per kWh.
 - **Drives** — every installed SSD, NVMe and HDD (2.5″/3.5″ detected automatically) with size, state and power.
 - **Wi-Fi from the launcher** — list of nearby networks, connect with a password (on-screen keyboard), forget saved

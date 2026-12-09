@@ -85,7 +85,8 @@
     function energy() {
       const n = new Date(), H = n.getHours(), hot = st.fault === 'hot' || st.fault === 'crit';
       const cpu = 2.5 + 32.5 * Math.pow(hot ? 0.85 : st.cpu / 100, 1.1);
-      const disks = 2 * (st.cpu > 40 ? 1.7 : 0.6) + (st.cpu > 40 ? 2.0 : 0.5), board = 3.5, mem = 2 * 1.5, wall = (cpu + disks + board + mem) / 0.85, dc = cpu + disks + board + mem;
+      const busy = Math.min(1, st.cpu / 100 * 1.2), ld = hot ? 0.85 : st.cpu / 100, lerp = (a, b, x) => a + (b - a) * x;
+      const disks = 2 * lerp(0.6, 1.7, busy) + lerp(0.5, 2.0, busy), board = lerp(3.0, 5.0, ld), mem = 2 * lerp(1.0, 2.5, ld), wall = (cpu + disks + board + mem) / 0.85, dc = cpu + disks + board + mem;
       const hours = Array.from({ length: 24 }, (_, i) => (i === 23 ? +wall.toFixed(2) : EN_HOURS[(H - 23 + i + 24) % 24]));
       const day = hours.reduce((a, b) => a + b, 0) / 1000;
       return {
@@ -94,9 +95,9 @@
         memory: { dimms: 2, type: 'DDR4', detected: true },
         disks: 3, hours,
         drives: [
-          { name: 'nvme0n1', kind: 'nvme', model: 'NVMe SSD 128GB', sizeGb: 128, state: st.cpu > 40 ? 'active' : 'idle', watts: st.cpu > 40 ? 3.5 : 0.5 },
-          { name: 'sda', kind: 'hdd25', model: 'TOSHIBA MQ01ABD100', sizeGb: 1000, state: st.cpu > 40 ? 'active' : 'idle', watts: st.cpu > 40 ? 1.7 : 0.6 },
-          { name: 'sdb', kind: 'hdd25', model: 'TOSHIBA MQ01ABD100', sizeGb: 1000, state: st.cpu > 40 ? 'active' : 'idle', watts: st.cpu > 40 ? 1.7 : 0.6 }
+          { name: 'nvme0n1', kind: 'nvme', model: 'NVMe SSD 128GB', sizeGb: 128, state: busy > 0.3 ? 'active' : 'idle', busy: +busy.toFixed(2), watts: +lerp(0.5, 3.5, busy).toFixed(2) },
+          { name: 'sda', kind: 'hdd25', model: 'TOSHIBA MQ01ABD100', sizeGb: 1000, state: busy > 0.3 ? 'active' : 'idle', busy: +busy.toFixed(2), watts: +lerp(0.6, 1.7, busy).toFixed(2) },
+          { name: 'sdb', kind: 'hdd25', model: 'TOSHIBA MQ01ABD100', sizeGb: 1000, state: busy > 0.3 ? 'active' : 'idle', busy: +busy.toFixed(2), watts: +lerp(0.6, 1.7, busy).toFixed(2) }
         ],
         avg24: +(hours.reduce((a, b) => a + b, 0) / 24).toFixed(2),
         dayKwh: +day.toFixed(4), avgDayKwh: 0.382, avgDays: 243, forecastBasis: 'days'

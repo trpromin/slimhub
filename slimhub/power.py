@@ -6,10 +6,11 @@
                   загрузке: cpu_idle_w + (максимум − cpu_idle_w) × загрузка. Максимум — предел PL1 из RAPL
                   (constraint_0_power_limit_uw читается без прав), иначе cpu_max_w.
   диски        — каждый установленный диск определяется сам: SSD, NVMe или HDD 2,5"/3,5" (по /sys/block и по
-                  названию модели). Мощность — по типу и активности (/proc/diskstats): работает, простой, сон.
+                  названию модели). Мощность — по типу и доле занятости диска (io_ticks в /proc/diskstats): от «простоя»
+                  до «работы»; сон — если диски настроены засыпать.
                   Тип не определился (HDD неизвестного форм-фактора) — среднее между 2,5" и 3,5".
-  плата        — board_w (чипсет, сеть, вентиляторы).
-  память       — число планок × dimm_w[тип]. Число и тип читает помощник slimhub-dmi (dmidecode -t 17 через sudo);
+  плата        — board_w: от «простоя» до максимума по загрузке процессора.
+  память       — число планок × dimm_w[тип] (тоже по загрузке процессора). Число и тип читает помощник slimhub-dmi (dmidecode -t 17 через sudo);
                   не удалось определить — планки считаются как dimms_fallback (2), тип как DDR4.
   блок питания — сумма делится на psu_efficiency (средний КПД адаптера или БП). Потери отдельно не выводятся,
                   а раскладываются по частям: каждая часть показана с её долей потерь.
@@ -39,8 +40,9 @@ SYS = Path("/sys")
 # Свои цифры — в config.json → energy (вложенные словари дополняются, а не заменяются).
 DEFAULTS = {
     "enabled": True,
-    "board_w": 3.5,               # материнская плата: чипсет, сеть, вентиляторы
-    "dimm_w": {"DDR3": 2.0, "DDR4": 1.5, "DDR5": 2.0, "default": 1.5},   # одна планка памяти, Вт
+    # Плата и память растут с загрузкой процессора (у них нет своих датчиков): [простой, максимум] — линейно по загрузке.
+    "board_w": [3.0, 5.0],        # материнская плата: чипсет, сеть, вентиляторы, преобразователи питания
+    "dimm_w": {"DDR3": [1.2, 2.5], "DDR4": [1.0, 2.5], "DDR5": [1.5, 3.5], "default": [1.0, 2.5]},   # одна планка, Вт
     "dimms": None,                # число — задать количество планок вручную (иначе определяется)
     "dimm_type": None,            # "DDR4" и т. п. — задать тип вручную
     "dimms_fallback": 2,          # столько планок считаем, если определить не удалось
@@ -157,6 +159,19 @@ def parse_diskstats(text: str) -> dict[str, int]:
     return out
 
 
+def parse_io_ticks(text: str) -> dict[str, int]:
+    """Имя диска → миллисекунды, в которые у диска были запросы в работе (поле io_ticks)."""
+    out: dict[str, int] = {}
+    for line in text.splitlines():
+        f = line.split()
+        if len(f) >= 13:
+            try:
+                out[f[2]] = int(f[12])
+            except ValueError:
+                continue
+    return out
+
+
 # Форм-фактор HDD по названию модели (в ядре его нет). Правила узкие и только для частых серий;
 # не подошло ни одно — форм-фактор неизвестен, берётся среднее. Ошибся — disk_kinds в config.json.
 _FORM_RULES = [
@@ -220,13 +235,19 @@ def disk_info(sys_root: Path = SYS, overrides: dict | None = None) -> list[dict]
     return out
 
 
-def disk_watts(cfg: dict, kind: str, state: str) -> float:
-    """Мощность одного диска по типу и состоянию (active | idle | standby). Неизвестный HDD — среднее 2,5" и 3,5"."""
+def disk_watts(cfg: dict, kind: str, state: str, busy: float | None = None) -> float:
+    """Мощность одного диска по типу и состоянию (active | idle | standby). Неизвестный HDD — среднее 2,5" и 3,5".
+    busy — доля времени, когда диск был занят (0…1): мощность между «простоем» и «работой». Нет данных — «работа» целиком."""
     table = cfg["disk_w"]
-    i = {"idle": 0, "active": 1, "standby": 2}.get(state, 0)
-    if kind == "hdd":
-        return (table["hdd25"][i] + table["hdd35"][i]) / 2
-    return table.get(kind, table["ssd"])[i]
+
+    def col(i: int) -> float:
+        if kind == "hdd":
+            return (table["hdd25"][i] + table["hdd35"][i]) / 2
+        return table.get(kind, table["ssd"])[i]
+
+    if state == "active" and busy is not None:
+        return col(0) + (col(1) - col(0)) * max(0.0, min(1.0, busy))
+    return col({"idle": 0, "active": 1, "standby": 2}.get(state, 0))
 
 
 class DiskActivity:
@@ -236,13 +257,23 @@ class DiskActivity:
         self.names, self.standby_after_s, self.proc = names, standby_after_s, proc
         self.prev: dict[str, int] = {}
         self.last_io: dict[str, float] = {}
+        self.prev_ticks: dict[str, int] = {}
+        self.prev_t: float | None = None
+        self.busy: dict[str, float] = {}     # доля занятости за прошлый интервал, 0…1 (нет данных — ключа нет)
 
     def states(self, now: float | None = None) -> list[str]:
         now = time.monotonic() if now is None else now
         try:
-            cur = parse_diskstats((self.proc / "diskstats").read_text())
+            text = (self.proc / "diskstats").read_text()
+            cur, ticks = parse_diskstats(text), parse_io_ticks(text)
         except OSError:
-            cur = {}
+            cur, ticks = {}, {}
+        dt_ms = (now - self.prev_t) * 1000 if self.prev_t is not None else 0.0
+        self.busy = {}
+        for n, t in ticks.items():
+            if n in self.prev_ticks and dt_ms > 0 and t >= self.prev_ticks[n]:
+                self.busy[n] = min(1.0, (t - self.prev_ticks[n]) / dt_ms)
+        self.prev_ticks, self.prev_t = ticks, now
         out = []
         for n in self.names:
             c = cur.get(n)
@@ -301,9 +332,21 @@ def detect_memory(cfg: dict) -> dict:
     return {"dimms": int(count), "type": kind, "detected": detected}
 
 
-def dimm_watts(cfg: dict, mem: dict) -> float:
+def _lerp(v, x: float) -> float:
+    """[простой, максимум] при загрузке x (0…1); обычное число — постоянная мощность."""
+    if isinstance(v, (int, float)):
+        return float(v)
+    lo, hi = float(v[0]), float(v[1])
+    return lo + (hi - lo) * max(0.0, min(1.0, x))
+
+
+def board_watts(cfg: dict, load: float) -> float:
+    return _lerp(cfg["board_w"], load)
+
+
+def dimm_watts(cfg: dict, mem: dict, load: float) -> float:
     table = cfg["dimm_w"]
-    return mem["dimms"] * float(table.get(mem.get("type") or "", table.get("default", 1.5)))
+    return mem["dimms"] * _lerp(table.get(mem.get("type") or "", table.get("default", [1.0, 2.5])), load)
 
 
 def cpu_max_watts(cfg: dict, zones: list[Path]) -> float:
@@ -478,9 +521,10 @@ class EnergyMeter:
         cpu_w = rapl_w if measured else cpu_model_watts(self.cfg, cpu_percent, self.cpu_max)
         self.rescan_disks(mono)
         states = self.activity.states(mono)
-        watts = [disk_watts(self.cfg, d["kind"], st) for d, st in zip(self.info, states)]
+        watts = [disk_watts(self.cfg, d["kind"], st, self.activity.busy.get(d["name"])) for d, st in zip(self.info, states)]
         disks_w = sum(watts)
-        parts = model_watts(self.cfg, cpu_w, disks_w, float(self.cfg["board_w"]), dimm_watts(self.cfg, self.memory))
+        load = cpu_percent / 100
+        parts = model_watts(self.cfg, cpu_w, disks_w, board_watts(self.cfg, load), dimm_watts(self.cfg, self.memory, load))
         w = parts["total"]
         with self.lock:
             # трапеция между прошлым и нынешним замером; большой разрыв (сон, выключение) не считаем
@@ -503,7 +547,8 @@ class EnergyMeter:
                 "disks": len(states),
                 # накопители для раздела «Накопители»: тип, модель, размер, состояние, мощность (по модели)
                 "drives": [{"name": d["name"], "kind": d["kind"], "model": d["model"], "sizeGb": d["size_gb"],
-                            "state": st, "watts": round(w * 1.0, 2)} for d, st, w in zip(self.info, states, watts)],
+                            "state": st, "busy": round(self.activity.busy.get(d["name"], 0.0), 2), "watts": round(w, 2)}
+                           for d, st, w in zip(self.info, states, watts)],
                 "hours": hours,
                 "avg24": round(avg, 2) if avg is not None else None,
                 "memory": dict(self.memory),
