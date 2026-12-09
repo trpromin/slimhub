@@ -1,13 +1,16 @@
 """Энергопотребление сервера: ватты сейчас, накопленные кВт·ч, история по часам и дням.
 
-Как считается мощность «от розетки»:
-  процессор   — счётчик энергии RAPL (/sys/class/powercap/intel-rapl:N/energy_uj): это измерение пакета CPU.
-                 Нет доступа к RAPL (файл читает только root, а udev-правило из install.sh не стоит) —
-                 оценка по загрузке: cpu_idle_w + (cpu_max_w − cpu_idle_w) × загрузка.
-  диски       — по активности в /proc/diskstats: был ввод-вывод за интервал — «работает», нет — «простой»,
-                 нет дольше standby_after_min (если диски усыпляются через hdparm -S) — «сон».
-  остальное   — base_w: плата, память, SSD, вентиляторы (постоянная из config.json).
-  блок питания — всё делится на psu_efficiency (КПД): разница — потери.
+Модель усреднённая, не привязана к конкретному ПК; погрешность около ±15 %. Мощность «от розетки»:
+  процессор    — счётчик энергии RAPL (/sys/class/powercap/intel-rapl:N/energy_uj): это измерение пакета CPU.
+                  Нет доступа к RAPL (файл читает только root, а udev-правило из install.sh не стоит) — оценка по
+                  загрузке: cpu_idle_w + (максимум − cpu_idle_w) × загрузка. Максимум — предел PL1 из RAPL
+                  (constraint_0_power_limit_uw читается без прав), иначе cpu_max_w.
+  диски        — каждый установленный диск определяется сам: SSD, NVMe или HDD 2,5"/3,5" (по /sys/block и по
+                  названию модели). Мощность — по типу и активности (/proc/diskstats): работает, простой, сон.
+                  Тип не определился (HDD неизвестного форм-фактора) — среднее между 2,5" и 3,5".
+  плата, память — platform_w + ram_w_per_gb × объём памяти (/proc/meminfo).
+  блок питания — сумма делится на psu_efficiency (средний КПД адаптера или БП). Потери отдельно не выводятся,
+                  а раскладываются по частям: каждая часть показана с её долей потерь.
 Итог можно подогнать под розеточный ваттметр: watts × scale + offset_w (config.json → energy).
 
 Накопление: энергия интегрируется по времени и хранится в ~/.local/state/slimhub/energy.json
@@ -19,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -28,28 +32,43 @@ log = logging.getLogger(__name__)
 PROC = Path("/proc")
 SYS = Path("/sys")
 
-# Значения по умолчанию подобраны под эталонный сервер Slimhub: Intel i3-9100 с лимитом 35 Вт,
-# 2 × 2,5" HDD (Toshiba MQ01ABD100: 0,55 Вт простой, 1,5 Вт чтение/запись, 0,18 Вт сон), M.2 SSD, 2 × 8 ГБ DDR4,
-# внешний блок питания 90 Вт. Свой сервер — правьте config.json → energy.
+# Средние значения для домашнего сервера. Диски — Вт: [простой, работа, сон]. Для SSD сон равен простою.
+# Свои цифры — в config.json → energy (вложенные словари дополняются, а не заменяются).
 DEFAULTS = {
     "enabled": True,
-    "base_w": 6.5,
+    "platform_w": 3.5,            # плата, чипсет, сеть, вентиляторы
+    "ram_w_per_gb": 0.15,         # память, Вт на ГБ
+    "base_w": None,               # число — задать плату и память целиком (platform_w и ram_w_per_gb не учитываются)
     "cpu_idle_w": 2.5,
-    "cpu_max_w": 35.0,
-    "hdd_idle_w": 0.55,
-    "hdd_active_w": 1.5,
-    "hdd_standby_w": 0.18,
+    "cpu_max_w": None,            # None — предел PL1 из RAPL, а если его нет, 45 Вт
+    "disk_w": {
+        "hdd25": [0.6, 1.7, 0.2],
+        "hdd35": [4.5, 7.0, 0.8],
+        "ssd": [0.3, 2.0, 0.3],
+        "nvme": [0.5, 3.5, 0.5],
+    },
     "standby_after_min": 0,       # 0 — диски не засыпают (или неизвестно)
-    "disks": "auto",              # auto — все вращающиеся диски; иначе список имён: ["sda", "sdb"]
-    "psu_efficiency": 0.87,
+    "disks": "auto",              # auto — все установленные диски; иначе список имён: ["sda", "sdb"]
+    "disk_kinds": {},             # подсказка, если тип определился неверно: {"sda": "hdd25"} (hdd25, hdd35, ssd, nvme)
+    "psu_efficiency": 0.85,       # средний КПД адаптера или блока питания
     "scale": 1.0,
     "offset_w": 0.0,
 }
+CPU_MAX_FALLBACK_W = 45.0
+KINDS = ("hdd25", "hdd35", "hdd", "ssd", "nvme")   # hdd — форм-фактор неизвестен
 
 MAX_GAP_S = 120          # дольше без замера (сон, выключение) — промежуток не считаем
 SAVE_EVERY_S = 60
+RESCAN_S = 30
 KEEP_HOURS = 48
 KEEP_DAYS = 400
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
 
 
 # ---------- RAPL ----------
@@ -130,21 +149,76 @@ def parse_diskstats(text: str) -> dict[str, int]:
     return out
 
 
-def rotational_disks(sys_root: Path = SYS) -> list[str]:
-    """Вращающиеся диски (HDD) из /sys/block, без loop, zram, md, dm."""
+# Форм-фактор HDD по названию модели (в ядре его нет). Правила узкие и только для частых серий;
+# не подошло ни одно — форм-фактор неизвестен, берётся среднее. Ошибся — disk_kinds в config.json.
+_FORM_RULES = [
+    (re.compile(r"^(TOSHIBA\s+)?(MQ\d|MK\d|HDWL)"), "hdd25"),
+    (re.compile(r"^(TOSHIBA\s+)?(DT\d|MD\d|MG\d|HDW[DEN]|HDWQ)"), "hdd35"),
+    (re.compile(r"^(HGST\s+)?(HTS|HTE|HTL)"), "hdd25"),
+    (re.compile(r"^(HGST\s+)?(HDS|HDN|HUA|HDE)"), "hdd35"),
+    (re.compile(r"^WDC?\s*WD\d+(LP|SP|JP|BP|BE|LE|KS|UT|TP|PV|NP)"), "hdd25"),
+    (re.compile(r"^WDC?\s*WD\d+(EZ|EA|EF|FZ|FA|FY|FR|EU|PU|EV|DZ|AZ|FF|FB|PUR)"), "hdd35"),
+    (re.compile(r"^(SEAGATE\s+)?ST9"), "hdd25"),
+    (re.compile(r"^(SEAGATE\s+)?ST\d+(LM|LT|LX|LD)"), "hdd25"),
+    (re.compile(r"^(SEAGATE\s+)?ST3|^(SEAGATE\s+)?ST\d+(DM|DX|NM|NE|VN|VX|VM|NC)"), "hdd35"),
+    (re.compile(r"^SAMSUNG\s+HM\d"), "hdd25"),
+    (re.compile(r"^SAMSUNG\s+HD\d"), "hdd35"),
+]
+
+
+def form_from_model(model: str) -> str | None:
+    m = " ".join(model.upper().split())
+    for rx, kind in _FORM_RULES:
+        if rx.search(m):
+            return kind
+    return None
+
+
+def _read(p: Path) -> str:
+    try:
+        return p.read_text().strip()
+    except OSError:
+        return ""
+
+
+def disk_info(sys_root: Path = SYS, overrides: dict | None = None) -> list[dict]:
+    """Установленные диски: [{name, kind, model, size_gb}]. Без loop, zram, md, dm, CD и съёмных (флешки)."""
     out = []
     try:
-        for d in sorted((sys_root / "block").iterdir()):
-            if d.name.startswith(("loop", "zram", "ram", "md", "dm-", "sr", "nbd")):
-                continue
-            try:
-                if (d / "queue" / "rotational").read_text().strip() == "1":
-                    out.append(d.name)
-            except OSError:
-                continue
+        names = sorted(d.name for d in (sys_root / "block").iterdir())
     except OSError:
-        pass
+        return out
+    for n in names:
+        if n.startswith(("loop", "zram", "ram", "md", "dm-", "sr", "nbd", "fd")):
+            continue
+        d = sys_root / "block" / n
+        if _read(d / "removable") == "1":
+            continue
+        model = _read(d / "device" / "model")
+        try:
+            size_gb = int(_read(d / "size") or 0) * 512 / 1e9
+        except ValueError:
+            size_gb = 0.0
+        if n.startswith("nvme"):
+            kind = "nvme"
+        elif _read(d / "queue" / "rotational") == "1":
+            kind = form_from_model(model) or "hdd"
+        else:
+            kind = "ssd"
+        ov = (overrides or {}).get(n)
+        if ov in KINDS:
+            kind = ov
+        out.append({"name": n, "kind": kind, "model": model, "size_gb": round(size_gb)})
     return out
+
+
+def disk_watts(cfg: dict, kind: str, state: str) -> float:
+    """Мощность одного диска по типу и состоянию (active | idle | standby). Неизвестный HDD — среднее 2,5" и 3,5"."""
+    table = cfg["disk_w"]
+    i = {"idle": 0, "active": 1, "standby": 2}.get(state, 0)
+    if kind == "hdd":
+        return (table["hdd25"][i] + table["hdd35"][i]) / 2
+    return table.get(kind, table["ssd"])[i]
 
 
 class DiskActivity:
@@ -179,26 +253,48 @@ class DiskActivity:
 
 
 # ---------- модель ----------
-def model_watts(cfg: dict, cpu_w: float, disk_states: list[str]) -> dict:
-    """Части мощности и итог от розетки. Все значения в ваттах."""
-    per = {"active": cfg["hdd_active_w"], "idle": cfg["hdd_idle_w"], "standby": cfg["hdd_standby_w"]}
-    disks = sum(per.get(s, cfg["hdd_idle_w"]) for s in disk_states)
-    base = float(cfg["base_w"])
+def ram_gb(proc: Path = PROC) -> float:
+    try:
+        for line in (proc / "meminfo").read_text().splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) / 1024 / 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return 8.0
+
+
+def base_watts(cfg: dict, ram: float) -> float:
+    if cfg.get("base_w") is not None:
+        return float(cfg["base_w"])
+    return float(cfg["platform_w"]) + float(cfg["ram_w_per_gb"]) * ram
+
+
+def cpu_max_watts(cfg: dict, zones: list[Path]) -> float:
+    if cfg.get("cpu_max_w") is not None:
+        return float(cfg["cpu_max_w"])
+    for z in zones:                      # предел PL1 читается без прав, в отличие от energy_uj
+        try:
+            w = int((z / "constraint_0_power_limit_uw").read_text().strip()) / 1e6
+        except (OSError, ValueError):
+            continue
+        if 5 <= w <= 400:
+            return w
+    return CPU_MAX_FALLBACK_W
+
+
+def model_watts(cfg: dict, cpu_w: float, disk_w: float, base_w: float) -> dict:
+    """Мощность от розетки и её части в ваттах. Потери блока питания входят в части пропорционально."""
     eff = min(1.0, max(0.5, float(cfg["psu_efficiency"])))
-    dc = cpu_w + disks + base
-    wall = dc / eff
-    k = float(cfg.get("scale", 1.0))
-    off = float(cfg.get("offset_w", 0.0))
-    total = max(0.0, wall * k + off)
-    # поправка (scale, offset) раскладывается по частям пропорционально, чтобы сумма совпадала с итогом
-    f = total / wall if wall > 0 else 1.0
-    return {"total": total, "cpu": cpu_w * f, "disks": disks * f, "base": base * f, "loss": (wall - dc) * f}
+    wall = (cpu_w + disk_w + base_w) / eff
+    total = max(0.0, wall * float(cfg.get("scale", 1.0)) + float(cfg.get("offset_w", 0.0)))
+    f = total / (cpu_w + disk_w + base_w) if (cpu_w + disk_w + base_w) > 0 else 1.0
+    return {"total": total, "cpu": cpu_w * f, "disks": disk_w * f, "base": base_w * f}
 
 
-def cpu_model_watts(cfg: dict, load_percent: float) -> float:
-    lo, hi = float(cfg["cpu_idle_w"]), float(cfg["cpu_max_w"])
+def cpu_model_watts(cfg: dict, load_percent: float, max_w: float) -> float:
+    lo = float(cfg["cpu_idle_w"])
     x = max(0.0, min(1.0, load_percent / 100))
-    return lo + (hi - lo) * x ** 1.1
+    return lo + (max_w - lo) * x ** 1.1
 
 
 # ---------- накопление ----------
@@ -285,17 +381,32 @@ class EnergyMeter:
     """Замер раз в интервал сборщика: мощность сейчас, разбивка и накопленная энергия."""
 
     def __init__(self, cfg: dict | None, path: Path, sys_root: Path = SYS, proc: Path = PROC):
-        self.cfg = {**DEFAULTS, **(cfg or {})}
-        self.path = path
+        self.cfg = _merge(DEFAULTS, cfg or {})
+        self.path, self.proc = path, proc
         self.lock = threading.Lock()
         self.rapl = RaplMeter(sys_root)
-        disks = self.cfg["disks"]
-        names = rotational_disks(sys_root) if disks in ("auto", None, "") else [str(x) for x in disks]
-        self.disks = DiskActivity(names, float(self.cfg["standby_after_min"]) * 60, proc)
+        self.cpu_max = cpu_max_watts(self.cfg, self.rapl.zones)
+        self.ram = ram_gb(proc)
+        info = disk_info(sys_root, self.cfg["disk_kinds"])
+        want = self.cfg["disks"]
+        self.sys_root = sys_root
+        self.info = info if want in ("auto", None, "") else [d for d in info if d["name"] in want]
+        self.activity = DiskActivity([d["name"] for d in self.info], float(self.cfg["standby_after_min"]) * 60, proc)
+        self.scanned_at = time.monotonic()
         self.log = EnergyLog(self._load())
         self.last_t: float | None = None
         self.last_w: float | None = None
         self.saved_at = time.monotonic()
+
+    def rescan_disks(self, mono: float) -> None:
+        """Раз в RESCAN_S секунд ищем диски заново: замену в RAID и новые диски не нужно ждать до перезапуска."""
+        if mono - self.scanned_at < RESCAN_S:
+            return
+        self.scanned_at = mono
+        info = disk_info(self.sys_root, self.cfg["disk_kinds"])
+        want = self.cfg["disks"]
+        self.info = info if want in ("auto", None, "") else [d for d in info if d["name"] in want]
+        self.activity.names = [d["name"] for d in self.info]
 
     def _load(self) -> dict | None:
         try:
@@ -325,13 +436,16 @@ class EnergyMeter:
         mono = time.monotonic() if mono is None else mono
         rapl_w = self.rapl.watts(mono)
         measured = rapl_w is not None
-        cpu_w = rapl_w if measured else cpu_model_watts(self.cfg, cpu_percent)
-        states = self.disks.states(mono)
-        parts = model_watts(self.cfg, cpu_w, states)
+        cpu_w = rapl_w if measured else cpu_model_watts(self.cfg, cpu_percent, self.cpu_max)
+        self.rescan_disks(mono)
+        states = self.activity.states(mono)
+        watts = [disk_watts(self.cfg, d["kind"], st) for d, st in zip(self.info, states)]
+        disks_w = sum(watts)
+        parts = model_watts(self.cfg, cpu_w, disks_w, base_watts(self.cfg, self.ram))
         w = parts["total"]
         with self.lock:
             # трапеция между прошлым и нынешним замером; большой разрыв (сон, выключение) не считаем
-            if self.last_t is not None and 0 < now - self.last_t <= MAX_GAP_S:
+            if self.cfg["enabled"] and self.last_t is not None and 0 < now - self.last_t <= MAX_GAP_S:
                 self.log.add(self.last_t, now, (w + self.last_w) / 2)
             self.last_t, self.last_w = now, w
             hours = self.log.last_hours(now)
@@ -343,7 +457,9 @@ class EnergyMeter:
                 "raplAvailable": bool(self.rapl.zones),
                 "parts": {k: round(v, 2) for k, v in parts.items() if k != "total"},
                 "disks": len(states),
-                "diskStates": states,
+                # накопители для раздела «Накопители»: тип, модель, размер, состояние, мощность (по модели)
+                "drives": [{"name": d["name"], "kind": d["kind"], "model": d["model"], "sizeGb": d["size_gb"],
+                            "state": st, "watts": round(w * 1.0, 2)} for d, st, w in zip(self.info, states, watts)],
                 "hours": hours,
                 "avg24": round(avg, 2) if avg is not None else None,
                 "todayKwh": round(self.log.days.get(_day_key(now), 0.0) / 1000, 6),
@@ -351,6 +467,6 @@ class EnergyMeter:
                 "prevMonthKwh": round(self.log.prev_month_wh(now) / 1000, 3),
                 "since": self.log.since,
             }
-        if mono - self.saved_at >= SAVE_EVERY_S:
+        if self.cfg["enabled"] and mono - self.saved_at >= SAVE_EVERY_S:
             self.save()
         return out

@@ -85,7 +85,7 @@
     function energy() {
       const n = new Date(), H = n.getHours(), hot = st.fault === 'hot' || st.fault === 'crit';
       const cpu = 2.5 + 32.5 * Math.pow(hot ? 0.85 : st.cpu / 100, 1.1);
-      const disks = 2 * (st.cpu > 40 ? 1.5 : 0.55), base = 6.5, wall = (cpu + disks + base) / 0.87;
+      const disks = 2 * (st.cpu > 40 ? 1.7 : 0.6) + (st.cpu > 40 ? 2.0 : 0.5), base = 3.5 + 0.15 * 16, wall = (cpu + disks + base) / 0.85;
       const hours = Array.from({ length: 24 }, (_, i) => (i === 23 ? +wall.toFixed(2) : EN_HOURS[(H - 23 + i + 24) % 24]));
       const day = EN_HOURS.reduce((a, b) => a + b, 0) / 1000;
       let today = 0; for (let h = 0; h < H; h++) today += EN_HOURS[h];
@@ -93,8 +93,13 @@
       const since = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-01';
       return {
         ok: true, watts: +wall.toFixed(1), source: 'rapl', raplAvailable: true,
-        parts: { cpu: +cpu.toFixed(2), disks: +disks.toFixed(2), base, loss: +(wall - cpu - disks - base).toFixed(2) },
-        disks: 2, diskStates: st.cpu > 40 ? ['active', 'active'] : ['idle', 'idle'], hours,
+        parts: { cpu: +(cpu * wall / (cpu + disks + base)).toFixed(2), disks: +(disks * wall / (cpu + disks + base)).toFixed(2), base: +(base * wall / (cpu + disks + base)).toFixed(2) },
+        disks: 3, hours,
+        drives: [
+          { name: 'nvme0n1', kind: 'nvme', model: 'NVMe SSD 128GB', sizeGb: 128, state: st.cpu > 40 ? 'active' : 'idle', watts: st.cpu > 40 ? 3.5 : 0.5 },
+          { name: 'sda', kind: 'hdd25', model: 'TOSHIBA MQ01ABD100', sizeGb: 1000, state: st.cpu > 40 ? 'active' : 'idle', watts: st.cpu > 40 ? 1.7 : 0.6 },
+          { name: 'sdb', kind: 'hdd25', model: 'TOSHIBA MQ01ABD100', sizeGb: 1000, state: st.cpu > 40 ? 'active' : 'idle', watts: st.cpu > 40 ? 1.7 : 0.6 }
+        ],
         avg24: +(hours.reduce((a, b) => a + b, 0) / 24).toFixed(2),
         todayKwh: today, monthKwh: (n.getDate() - 1) * day + today, prevMonthKwh: 0, since
       };
@@ -104,6 +109,7 @@
       st.ram = Math.max(2.4, Math.min(5.5, +(st.ram + (Math.random() - 0.5) * 0.12).toFixed(2)));
       const f = st.fault, lan = f !== 'lan', inet = f !== 'inet' && f !== 'lan';
       const full = f === 'full';
+      const en = energy();
       return {
         cpu: st.cpu, cpuTemp: f === 'crit' ? 87 : (f === 'hot' ? 78 : Math.round(38 + st.cpu * 0.32)),
         ram: { used: (f === 'ram' ? 14.4 : st.ram) * 2 ** 30, total: 16 * 2 ** 30 },
@@ -113,7 +119,8 @@
         inet,
         wifi: wifiState(),
         raid: raidHint(),
-        energy: energy(),
+        energy: en,
+        drives: en.drives,
         vpn: f === 'vpnlogin' || !st.logged
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }
           : { state: st.vpn ? 'connected' : 'disconnected', installed: true, logged_in: true, connected: st.vpn, location: st.vpn ? st.loc : null, error: null }

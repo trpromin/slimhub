@@ -1178,7 +1178,7 @@
       const part = (label, v, col) => ({ label, val: w1(v || 0), w: ((v || 0) / tot * 100).toFixed(1) + '%', col });
       const parts = [part(T('Процессор'), p.cpu, '#60A5FA')];
       if (e.disks) parts.push(part(T('Диски · {n}', { n: e.disks }), p.disks, '#F4A261'));
-      parts.push(part(T('Плата, память, SSD'), p.base, '#C9D4DF'), part(T('Потери блока питания'), p.loss, '#56606B'));
+      parts.push(part(T('Плата и память'), p.base, '#C9D4DF'));
       const rows = [
         { label: T('Сегодня'), kwh: kwh(e.todayKwh), cost: money(e.todayKwh) },
         { label: T('С {date}', { date: from.toLocaleDateString(locale(), { day: 'numeric', month: 'long' }) }), kwh: kwh(e.monthKwh), cost: money(e.monthKwh) }
@@ -1187,8 +1187,7 @@
       rows.push({ label: T('Прогноз на месяц'), kwh: kwh(perMonth), cost: money(perMonth) }, { label: T('Прогноз на год'), kwh: kwh(perMonth * 12), cost: money(perMonth * 12) });
       const rapl = e.source === 'rapl';
       const hint = price == null ? T('Введите число, например 0,35')
-        : T('Монитор и телевизор не учитываются.') + ' ' + (rapl ? T('Процессор — по датчику Intel RAPL, диски и остальное — по модели; точность около ±15 %.')
-          : T('Датчик энергии процессора недоступен, всё — оценка по модели (config.json → energy); точность около ±25 %.'))
+        : T('Монитор и телевизор не учитываются. Оценка по усреднённой модели, погрешность около ±15 %.')
         + (e.avg24 == null ? ' ' + T('Прогноз пока по текущей мощности, уточнится за сутки.') : '');
       return {
         ...base, ok: true, wText: num(Math.round(e.watts), 0), short: T('{x} Вт', { x: num(Math.round(e.watts), 0) }),
@@ -2192,6 +2191,32 @@ ${s.toasts.length > 0 ? html`
             ${en.ok || en.priceBad ? html`<span style=${'font-size: 13px; color: ' + (en.hintCol || ORANGE)}>${en.hint || T('Введите число, например 0,35')}</span>` : null}
           </div>
         </section>`;
+      // «Накопители»: все SSD и HDD, найденные в системе (power.py → stats.drives)
+      const drvKind = { hdd25: 'HDD 2,5″', hdd35: 'HDD 3,5″', hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe SSD' };
+      const drvSize = gb => (gb >= 1000 ? num(gb / 1000, gb % 1000 ? 1 : 0) + ' ' + T('ТБ') : num(gb, 0) + ' ' + T('ГБ'));
+      const drvState = { active: [T('работает'), '#4ADE80'], idle: [T('простой'), '#8B98A7'], standby: [T('сон'), '#60A5FA'] };
+      const drives = (s.stats && s.stats.drives) || null;
+      const drivesSection = () => html`
+        <section class="grp"><span class="gh">${T('Накопители')}</span>
+          ${drives && drives.length ? html`<div style="display: flex; flex-direction: column; gap: 16px">
+            ${drives.map(d => { const st = drvState[d.state]; return html`
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px">
+                <div style="display: flex; align-items: center; gap: 14px; min-width: 0">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: #8B98A7; flex: none"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 14.5h4"/><circle cx="17" cy="14.5" r=".6"/></svg>
+                  <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+                    <span style="font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${d.model || d.name}</span>
+                    <span style="font-size: 13px; color: #8B98A7">${(drvKind[d.kind] || d.kind) + (d.sizeGb ? ' · ' + drvSize(d.sizeGb) : '') + ' · ' + d.name}</span>
+                  </div>
+                </div>
+                ${st ? html`<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap">
+                  <span style="font-size: 14px; color: #C9D4DF"><span class="rled" style=${'background: ' + st[1] + '; margin-right: 8px'}></span>${st[0]}</span>
+                  <span style="font-size: 13px; color: #8B98A7">${T('{x} Вт', { x: num(d.watts, 1) })}</span>
+                </div>` : null}
+              </div>`; })}
+          </div>
+          <span style="font-size: 13px; color: #8B98A7; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">${T('Тип (SSD, NVMe, HDD 2,5″ или 3,5″) определяется автоматически. Если не определился, для расчёта берутся средние значения. Мощность — по модели.')}</span>`
+          : html`<span style="font-size: 14px; color: #8B98A7">${drives ? T('Накопители не найдены') : '…'}</span>`}
+        </section>`;
       const hiddenRt = this.hiddenRuntipi();
       const curLangName = (window.SlimhubI18n.languages.find(l => l[0] === window.SlimhubI18n.lang) || ['', ''])[1];
       return html`
@@ -2350,6 +2375,7 @@ ${s.toasts.length > 0 ? html`
             <button class=${sys.raidAttn ? 'btn pri' : 'btn'} onClick=${() => this.openRaid()} style="white-space: nowrap">${T('Диски и RAID')}</button>
           </div>
         </section>
+        ${drivesSection()}
         <section class="grp"><span class="gh">${T('Сервер')}</span>
           <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px 18px; font-size: 14px">
             <span style="color: #8B98A7">${T('Хост')}</span><span>${(info.host || '—') + (info.os ? ' · ' + info.os : '')}</span>

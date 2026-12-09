@@ -56,7 +56,8 @@ class Collector(threading.Thread):
         self.paused = threading.Event()  # экран завершения: опросы остановлены, пока команда питания не ушла
         self.cpu = stats.CpuMeter()
         ecfg = self.cfg.get("energy") or {}
-        self.energy = power.EnergyMeter(ecfg, config.state_dir() / "energy.json") if ecfg.get("enabled", True) else None
+        self.energy_on = bool(ecfg.get("enabled", True))
+        self.energy = power.EnergyMeter(ecfg, config.state_dir() / "energy.json")   # и при выключенном подсчёте: список накопителей
         self.next = {}
         self.cache = {"inet": False, "vpn": vpn.unknown_state(), "raid": {}, "storage": {"kind": "none"},
                       "wifi": wifi.unknown_state()}
@@ -95,6 +96,7 @@ class Collector(threading.Thread):
                 if self.due("stats", iv["stats"], now):
                     st = self.cache["storage"]
                     cpu = self.cpu.percent()
+                    energy = self.energy.sample(cpu)
                     self.app.push("stats", {
                         "cpu": cpu,
                         "cpuTemp": stats.cpu_temp(),
@@ -106,7 +108,8 @@ class Collector(threading.Thread):
                         "vpn": self.cache["vpn"],
                         "wifi": self.cache["wifi"],
                         "raid": self.cache["raid"],
-                        "energy": self.energy.sample(cpu) if self.energy else None,
+                        "energy": energy if self.energy_on else None,
+                        "drives": energy["drives"],
                     })
                 if self.due("containers", iv["containers"], now):
                     self.app.push("containers", docker.containers(self.cfg["docker"]["socket"], self.cfg.get("runtipi")))
@@ -189,7 +192,7 @@ class SlimhubApp(Gtk.Application):
 
     def do_shutdown(self):
         self.collector.stop_ev.set()
-        if self.collector.energy:
+        if self.collector.energy_on:
             self.collector.energy.save()   # накопленные кВт·ч не теряются при перезапуске лаунчера
         self.weather_feed.stop()
         self.idle.stop()
@@ -339,7 +342,7 @@ class SlimhubApp(Gtk.Application):
         """Остановить фоновые опросы и таймер выключения экрана."""
         self.collector.paused.set()
         self.idle.stop()
-        if self.collector.energy:
+        if self.collector.energy_on:
             self.collector.energy.save()
         return {"ok": True}
 

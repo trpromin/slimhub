@@ -48,8 +48,13 @@ class Tz(unittest.TestCase):
             write(z / "energy_uj", f"{energy_uj}\n")
             write(z / "max_energy_range_uj", f"{max_range}\n")
             write(sysr / "class" / "powercap" / "intel-rapl:0:0" / "name", "core\n")
-        for name, rot in (("sda", 1), ("sdb", 1), ("nvme0n1", 0), ("loop0", 1)):
+        disks = (("sda", 1, "TOSHIBA MQ01ABD100", 0), ("sdb", 1, "ST4000VN008-2DR1", 0), ("sdc", 0, "Samsung SSD 860", 0),
+                 ("sdd", 1, "Mystery HDD", 0), ("sde", 0, "USB stick", 1), ("nvme0n1", 0, "KINGSTON SNV2S", 0), ("loop0", 1, "", 0))
+        for name, rot, model, rem in disks:
             write(sysr / "block" / name / "queue" / "rotational", f"{rot}\n")
+            write(sysr / "block" / name / "removable", f"{rem}\n")
+            write(sysr / "block" / name / "size", "1953525168\n")
+            write(sysr / "block" / name / "device" / "model", f"{model}\n")
         return sysr
 
 
@@ -78,8 +83,31 @@ class TestDisks(Tz):
         self.assertEqual(d["sda"], 1600)
         self.assertEqual(d["sdb"], 55)
 
-    def test_rotational(self):
-        self.assertEqual(power.rotational_disks(self.fake_sys()), ["sda", "sdb"])
+    def test_disk_info_kinds(self):
+        info = {d["name"]: d for d in power.disk_info(self.fake_sys())}
+        self.assertEqual({n: d["kind"] for n, d in info.items()},
+                         {"sda": "hdd25", "sdb": "hdd35", "sdc": "ssd", "sdd": "hdd", "nvme0n1": "nvme"})
+        self.assertNotIn("sde", info)         # съёмный
+        self.assertNotIn("loop0", info)
+        self.assertEqual(info["sda"]["size_gb"], 1000)
+
+    def test_override(self):
+        info = {d["name"]: d["kind"] for d in power.disk_info(self.fake_sys(), {"sdd": "hdd35", "sda": "bogus"})}
+        self.assertEqual(info["sdd"], "hdd35")
+        self.assertEqual(info["sda"], "hdd25")   # неизвестное значение игнорируется
+
+    def test_form_from_model(self):
+        for m, k in (("TOSHIBA MQ01ABD100", "hdd25"), ("WDC WD10SPZX-24Z10", "hdd25"), ("WDC WD40EFRX-68N32N0", "hdd35"),
+                     ("ST1000LM048-2E7172", "hdd25"), ("ST2000DM008-2FR102", "hdd35"), ("HGST HTS541010A9E680", "hdd25"),
+                     ("Unknown 123", None), ("", None)):
+            self.assertEqual(power.form_from_model(m), k, m)
+
+    def test_disk_watts(self):
+        cfg = power._merge(power.DEFAULTS, {})
+        self.assertEqual(power.disk_watts(cfg, "hdd25", "active"), 1.7)
+        self.assertEqual(power.disk_watts(cfg, "nvme", "idle"), 0.5)
+        self.assertAlmostEqual(power.disk_watts(cfg, "hdd", "idle"), (0.6 + 4.5) / 2)    # среднее
+        self.assertEqual(power.disk_watts(cfg, "ssd", "standby"), 0.3)
 
     def test_states(self):
         proc = self.root / "proc"
@@ -92,25 +120,42 @@ class TestDisks(Tz):
 
 
 class TestModel(Tz):
-    def test_parts_sum_to_total(self):
-        cfg = dict(power.DEFAULTS)
-        p = power.model_watts(cfg, 5.0, ["idle", "active"])
-        dc = 5.0 + 0.55 + 1.5 + 6.5
-        self.assertAlmostEqual(p["total"], dc / 0.87)
-        self.assertAlmostEqual(p["cpu"] + p["disks"] + p["base"] + p["loss"], p["total"])
+    def test_parts_include_losses(self):
+        cfg = power._merge(power.DEFAULTS, {})
+        p = power.model_watts(cfg, 5.0, 2.0, 6.0)
+        self.assertAlmostEqual(p["total"], 13.0 / 0.85)
+        self.assertAlmostEqual(p["cpu"] + p["disks"] + p["base"], p["total"])
+        self.assertNotIn("loss", p)
 
     def test_calibration(self):
-        cfg = dict(power.DEFAULTS, scale=1.1, offset_w=2.0)
-        p = power.model_watts(cfg, 5.0, [])
-        raw = (5.0 + 6.5) / 0.87
-        self.assertAlmostEqual(p["total"], raw * 1.1 + 2.0)
-        self.assertAlmostEqual(p["cpu"] + p["disks"] + p["base"] + p["loss"], p["total"])
+        cfg = power._merge(power.DEFAULTS, {"scale": 1.1, "offset_w": 2.0})
+        p = power.model_watts(cfg, 5.0, 2.0, 6.0)
+        self.assertAlmostEqual(p["total"], 13.0 / 0.85 * 1.1 + 2.0)
+        self.assertAlmostEqual(p["cpu"] + p["disks"] + p["base"], p["total"])
 
     def test_cpu_estimate(self):
-        cfg = dict(power.DEFAULTS)
-        self.assertAlmostEqual(power.cpu_model_watts(cfg, 0), 2.5)
-        self.assertAlmostEqual(power.cpu_model_watts(cfg, 100), 35.0)
-        self.assertAlmostEqual(power.cpu_model_watts(cfg, 250), 35.0)
+        cfg = power._merge(power.DEFAULTS, {})
+        self.assertAlmostEqual(power.cpu_model_watts(cfg, 0, 35.0), 2.5)
+        self.assertAlmostEqual(power.cpu_model_watts(cfg, 100, 35.0), 35.0)
+        self.assertAlmostEqual(power.cpu_model_watts(cfg, 250, 35.0), 35.0)
+
+    def test_base_and_ram(self):
+        cfg = power._merge(power.DEFAULTS, {})
+        proc = self.root / "proc"
+        write(proc / "meminfo", "MemTotal:       16384000 kB\n")
+        self.assertAlmostEqual(power.ram_gb(proc), 15.625)
+        self.assertAlmostEqual(power.base_watts(cfg, 16.0), 3.5 + 0.15 * 16)
+        self.assertEqual(power.base_watts(power._merge(cfg, {"base_w": 9}), 16.0), 9.0)
+        self.assertEqual(power.ram_gb(self.root / "nope"), 8.0)
+
+    def test_cpu_max_from_pl1_then_fallback(self):
+        cfg = power._merge(power.DEFAULTS, {})
+        sysr = self.fake_sys(energy_uj=0)
+        zones = power.rapl_zones(sysr)
+        self.assertEqual(power.cpu_max_watts(cfg, zones), power.CPU_MAX_FALLBACK_W)
+        write(zones[0] / "constraint_0_power_limit_uw", "35000000\n")
+        self.assertEqual(power.cpu_max_watts(cfg, zones), 35.0)
+        self.assertEqual(power.cpu_max_watts(power._merge(cfg, {"cpu_max_w": 20}), zones), 20.0)
 
 
 class TestLog(Tz):
@@ -142,30 +187,56 @@ class TestLog(Tz):
 
 
 class TestMeter(Tz):
-    def test_sample_accumulates_and_persists(self):
-        sysr = self.fake_sys(energy_uj=0)
+    def meter(self, cfg=None, energy_uj=None):
+        sysr = self.fake_sys(energy_uj=energy_uj)
         proc = self.root / "proc"
         write(proc / "diskstats", DISKSTATS)
-        path = self.root / "state" / "energy.json"
-        m = power.EnergyMeter({}, path, sys_root=sysr, proc=proc)
+        write(proc / "meminfo", "MemTotal:       16777216 kB\n")
+        return power.EnergyMeter(cfg or {}, self.root / "state" / "energy.json", sys_root=sysr, proc=proc), sysr
+
+    def test_sample_accumulates_and_persists(self):
+        m, sysr = self.meter(energy_uj=0)
         t0 = time.mktime((2026, 12, 9, 10, 0, 0, 0, 0, -1))
         r = m.sample(10, now=t0, mono=0.0)
         self.assertEqual(r["source"], "model")    # RAPL: первый замер ещё без разницы
-        self.assertEqual(r["disks"], 2)
+        self.assertEqual(r["disks"], 5)
+        self.assertEqual([d["kind"] for d in r["drives"]], ["nvme", "hdd25", "hdd35", "ssd", "hdd"])
+        self.assertEqual(r["drives"][1], {"name": "sda", "kind": "hdd25", "model": "TOSHIBA MQ01ABD100", "sizeGb": 1000,
+                                          "state": "idle", "watts": 0.6})
         write(sysr / "class" / "powercap" / "intel-rapl:0" / "energy_uj", "15000000\n")  # 15 Дж за 3 с = 5 Вт
         r = m.sample(10, now=t0 + 3, mono=3.0)
         self.assertEqual(r["source"], "rapl")
-        self.assertAlmostEqual(r["parts"]["cpu"], 5.0 / 1.0, places=1)
+        self.assertAlmostEqual(sum(r["parts"].values()), r["watts"], delta=0.1)
+        self.assertNotIn("loss", r["parts"])
         self.assertGreater(r["todayKwh"], 0)
         self.assertEqual(len(r["hours"]), 24)
         m.save()
-        data = json.loads(path.read_text())
+        data = json.loads(m.path.read_text())
         self.assertEqual(data["since"], "2026-12-09")
-        m2 = power.EnergyMeter({}, path, sys_root=sysr, proc=proc)
+        m2 = power.EnergyMeter({}, m.path, sys_root=sysr, proc=self.root / "proc")
         self.assertAlmostEqual(m2.log.days["2026-12-09"], m.log.days["2026-12-09"])
 
+    def test_disks_list_and_user_override_merge(self):
+        m, _ = self.meter({"disks": ["sda"], "disk_w": {"hdd25": [1.0, 2.0, 0.5]}})
+        self.assertEqual([d["name"] for d in m.info], ["sda"])
+        self.assertEqual(m.cfg["disk_w"]["hdd25"], [1.0, 2.0, 0.5])
+        self.assertEqual(m.cfg["disk_w"]["nvme"], power.DEFAULTS["disk_w"]["nvme"])   # остальное осталось
+
+    def test_rescan_finds_new_disk_and_disabled_keeps_list(self):
+        m, sysr = self.meter({"enabled": False})
+        m.scanned_at = 0.0                       # тест ведёт своё «монотонное» время с нуля
+        t0 = time.mktime((2026, 12, 9, 10, 0, 0, 0, 0, -1))
+        self.assertEqual(len(m.sample(5, now=t0, mono=0.0)["drives"]), 5)
+        write(sysr / "block" / "sdf" / "queue" / "rotational", "0\n")
+        write(sysr / "block" / "sdf" / "removable", "0\n")
+        write(sysr / "block" / "sdf" / "device" / "model", "New SSD\n")
+        self.assertEqual(len(m.sample(5, now=t0 + 3, mono=3.0)["drives"]), 5)      # ещё не пересканировали
+        r = m.sample(5, now=t0 + 40, mono=40.0)
+        self.assertEqual(len(r["drives"]), 6)
+        self.assertEqual(r["todayKwh"], 0)                                          # при enabled=false энергия не копится
+
     def test_gap_not_counted(self):
-        m = power.EnergyMeter({"disks": []}, self.root / "e.json", sys_root=self.fake_sys(), proc=self.root / "proc")
+        m, _ = self.meter({"disks": []})
         t0 = time.mktime((2026, 12, 9, 10, 0, 0, 0, 0, -1))
         m.sample(0, now=t0, mono=0.0)
         r = m.sample(0, now=t0 + 3600, mono=3600.0)   # лаунчер спал час — не считаем

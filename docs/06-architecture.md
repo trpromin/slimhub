@@ -109,7 +109,7 @@ Python выполняет команду в пуле потоков и отве�
 
 | Событие | Период | Данные |
 |---|---|---|
-| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{state,installed,logged_in,connected,location,error}, wifi:{available,reason,iface,radio,connected,ssid,signal,security,band}, raid, energy:{ok,watts,source,parts:{cpu,disks,base,loss},disks,hours[24],avg24,todayKwh,monthKwh,prevMonthKwh,since}}` |
+| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{state,installed,logged_in,connected,location,error}, wifi:{available,reason,iface,radio,connected,ssid,signal,security,band}, raid, energy:{ok,watts,source,parts:{cpu,disks,base},disks,hours[24],avg24,todayKwh,monthKwh,prevMonthKwh,since}, drives:[{name,kind,model,sizeGb,state,watts}]}` |
 | `containers` | 5 с | `{ok, list:[{name, app, state: up\|restart\|down, uptime}]}` или `{ok:false, error}` |
 | `weather` | 30 мин и по запросу | `{ok, temp, code, text, icon, city}` или `{ok:false, error}` |
 | `home` | по нажатию Home | `{}`: sway перехватывает Home и сообщает лаунчеру через D-Bus; лаунчер закрывает окна и ставит фокус на выбранный ярлык |
@@ -164,7 +164,7 @@ slimhub/
 │   │   └── app.py                окно GTK3 + gtk-layer-shell, настройки, автоповтор
 │   ├── actions.py                sway, запуск программ, питание, swayidle
 │   ├── stats.py                  CPU, температура, память, диск, сеть, интернет
-│   ├── power.py                  энергопотребление: RAPL, модель дисков и БП, накопление кВт·ч
+│   ├── power.py                  энергопотребление и накопители: RAPL, тип и мощность дисков, накопление кВт·ч
 │   ├── storage.py                ZFS и mdadm
 │   ├── raid.py                   мастер RAID: клиент помощника slimhub-raid, состояние дисков и операций
 │   ├── raidctl.py                slimhub-raid: сканирование дисков и (от root) создание массива, замена диска
