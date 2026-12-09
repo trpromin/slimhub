@@ -2172,7 +2172,7 @@ ${s.toasts.length > 0 ? html`
 
     renderSettings(o) {
       const { s, sys, sw, mk, pills, toggleRow, flip, list, icon, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff } = o;
-      const tabs = [['tiles', T('Ярлыки')], ['screen', T('Интерфейс')], ['weather', T('Погода и время')], ['system', T('Система')]];
+      const tabs = [['tiles', T('Ярлыки')], ['screen', T('Интерфейс')], ['weather', T('Время и погода')], ['system', T('Система')]];
       const close = () => this.closeSettings();
       const wf = this.wifiVals();
       const mrow = m => html`
@@ -2326,14 +2326,14 @@ ${s.toasts.length > 0 ? html`
         </section>` : null}
 
       ${s.tab === 'weather' ? html`
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('24-часовой формат')}</span><button class=${sw(s.h24)} aria-label=${T('24-часовой формат')} onClick=${flip('h24', T('Формат времени: 12 часов'), T('Формат времени: 24 часа'))}></button></div>
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('Мигание двоеточия')}</span><button class=${sw(s.blink)} aria-label=${T('Мигание двоеточия')} onClick=${flip('blink', T('Мигание двоеточия выключено'), T('Мигание двоеточия включено'))}></button></div>
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('Показывать секунды')}</span><button class=${sw(s.showSec)} aria-label=${T('Показывать секунды')} onClick=${flip('showSec', T('Секунды скрыты'), T('Секунды показаны'))}></button></div>
         <label style="display: flex; flex-direction: column; gap: 6px; font-weight: 600">${T('Город')}<input class="in" value=${s.city} onInput=${e => this.setState({ city: e.target.value })}/></label>
         <div style="display: flex; flex-direction: column; gap: 10px">
           <span style="font-weight: 600">${T('Единицы')}</span>
           <div data-nav-row style="display: flex; gap: 8px">${pills(mk([['C', '°C'], ['F', '°F']], s.units, 'units', x => T('Единицы температуры: {x}', { x: x[1] })))}</div>
         </div>
-        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('24-часовой формат')}</span><button class=${sw(s.h24)} aria-label=${T('24-часовой формат')} onClick=${flip('h24', T('Формат времени: 12 часов'), T('Формат времени: 24 часа'))}></button></div>
-        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('Мигание двоеточия')}</span><button class=${sw(s.blink)} aria-label=${T('Мигание двоеточия')} onClick=${flip('blink', T('Мигание двоеточия выключено'), T('Мигание двоеточия включено'))}></button></div>
-        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('Показывать секунды')}</span><button class=${sw(s.showSec)} aria-label=${T('Показывать секунды')} onClick=${flip('showSec', T('Секунды скрыты'), T('Секунды показаны'))}></button></div>
         <span style="font-size: 13px; color: #8B98A7">${T('Погода от Open-Meteo, обновляется каждые 30 минут.')}${s.weather && !s.weather.ok ? T(' Сейчас: {err}.', { err: s.weather.error || T('нет данных') }) : ''}</span>` : null}
 
       ${s.tab === 'system' ? html`

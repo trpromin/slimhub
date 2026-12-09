@@ -37,7 +37,7 @@ window.SLIMHUB_DEFAULTS = {
   // AdGuard VPN: выбранное место {iso, city, country, connect} или null — «как в прошлый раз»
   vpnLoc: null,
 
-  // Погода и время
+  // Время и погода
   city: 'Берлин',
   units: 'C',              // C | F
   h24: true,

@@ -8,7 +8,7 @@
     en: {
       'Красная': 'Red', 'Бирюзовая': 'Teal', 'Синяя': 'Blue', 'Тема: {x}': 'Theme: {x}',
       'Настройки': 'Settings', 'Свернуть настройки': 'Close settings',
-      'Ярлыки': 'Shortcuts', 'Экран': 'Display', 'Интерфейс': 'Interface', 'Погода и время': 'Weather & time', 'Система': 'System',
+      'Ярлыки': 'Shortcuts', 'Экран': 'Display', 'Интерфейс': 'Interface', 'Время и погода': 'Time & weather', 'Система': 'System',
       '+ Программа': '+ App', '+ Веб-адрес': '+ Web address',
       'Вернуть приложение Runtipi ({n})': 'Restore Runtipi app ({n})',
       'Изменить ярлык «{name}»': 'Edit shortcut “{name}”', 'Пример': 'Example', 'Выше': 'Move up', 'Ниже': 'Move down',
@@ -74,7 +74,7 @@
     de: {
       'Красная': 'Rot', 'Бирюзовая': 'Türkis', 'Синяя': 'Blau', 'Тема: {x}': 'Design: {x}',
       'Настройки': 'Einstellungen', 'Свернуть настройки': 'Einstellungen schließen',
-      'Ярлыки': 'Verknüpfungen', 'Экран': 'Anzeige', 'Интерфейс': 'Interface', 'Погода и время': 'Wetter & Zeit', 'Система': 'System',
+      'Ярлыки': 'Verknüpfungen', 'Экран': 'Anzeige', 'Интерфейс': 'Interface', 'Время и погода': 'Zeit & Wetter', 'Система': 'System',
       '+ Программа': '+ Programm', '+ Веб-адрес': '+ Webadresse',
       'Вернуть приложение Runtipi ({n})': 'Runtipi-App wiederherstellen ({n})',
       'Изменить ярлык «{name}»': 'Verknüpfung „{name}“ bearbeiten', 'Пример': 'Beispiel', 'Выше': 'Nach oben', 'Ниже': 'Nach unten',
