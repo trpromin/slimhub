@@ -113,6 +113,22 @@ class TestLayouts(unittest.TestCase):
         self.assertEqual(rows[r][c].action, "space")
         self.assertEqual(layouts.clamp(layouts.build("en", layer="sym"), (1, 11)), (1, 9))
 
+    def test_enabled_layouts(self):
+        # настройка лаунчера kbLayouts: порядок всегда как в LANGS, неверное значение — из config.json, затем все языки
+        self.assertEqual(layouts.enabled(["en", "ru"], ["de"]), ["ru", "en"])
+        self.assertEqual(layouts.enabled(["xx"], ["de"]), ["de"])
+        self.assertEqual(layouts.enabled(None, ["en", "de"]), ["en", "de"])
+        self.assertEqual(layouts.enabled("ru", []), list(layouts.LANGS))
+        self.assertEqual(layouts.enabled([], None), list(layouts.LANGS))
+
+    def test_no_lang_key_for_single_layout(self):
+        def actions(rows):
+            return [k.action for row in rows for k in row]
+        self.assertIn("lang", actions(layouts.build("ru")))
+        self.assertNotIn("lang", actions(layouts.build("ru", multilang=False)))
+        # остальные клавиши нижнего ряда на месте
+        self.assertEqual(layouts.build("en", multilang=False)[4][-1].action, "done")
+
     def test_next_lang(self):
         self.assertEqual(layouts.next_lang("ru", ["ru", "en"]), "en")
         self.assertEqual(layouts.next_lang("en", ["ru", "en"]), "ru")

@@ -37,7 +37,9 @@ window.SLIMHUB_DEFAULTS = {
   // AdGuard VPN: выбранное место {iso, city, country, connect} или null — «как в прошлый раз»
   vpnLoc: null,
 
-  // Время и погода
+  // Язык и регион
+  // Раскладки экранной клавиатуры (ru | en | de), по кнопке языка на клавиатуре; служба slimhub-osk читает ключ сама.
+  kbLayouts: ['ru', 'en', 'de'],
   city: 'Берлин',
   units: 'C',              // C | F
   h24: true,

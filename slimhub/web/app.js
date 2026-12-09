@@ -55,7 +55,8 @@
   const num = (x, d) => x.toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
   // Цена за кВт·ч из поля ввода: «0,35», «0.35», «35 ct» → число; не число или вне 0…1000 → null
   const parsePrice = t => { const v = parseFloat(String(t == null ? '' : t).replace(',', '.').replace(/[^0-9.]/g, '')); return Number.isFinite(v) && v >= 0 && v <= 1000 ? v : null; };
-  const CURRENCIES = ['€', '₽', '$', '£'];
+  // Раскладки экранной клавиатуры (slimhub-osk читает kbLayouts из settings.json сама).
+  const KB_LANGS = [['ru', 'Русский'], ['en', 'English'], ['de', 'Deutsch']];
   function gb(bytes) {
     const g = bytes / GiB;
     if (g >= 10000) return num(g / 1024, 1) + ' ' + T('ТБ');
@@ -171,7 +172,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'chOpen', 'kbOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -210,6 +211,8 @@
       if (!THEMES[base.theme]) base.theme = DEFAULTS.theme;
       if (!window.SlimStage.MODES.includes(base.scaleMode)) base.scaleMode = DEFAULTS.scaleMode;
       if (!['auto', 'always', 'off'].includes(base.osk)) base.osk = DEFAULTS.osk;
+      base.kbLayouts = KB_LANGS.map(l => l[0]).filter(c => Array.isArray(base.kbLayouts) && base.kbLayouts.includes(c));
+      if (!base.kbLayouts.length) base.kbLayouts = DEFAULTS.kbLayouts.slice();
       if (!(typeof base.energyPrice === 'number' && base.energyPrice >= 0 && base.energyPrice <= 1000)) base.energyPrice = DEFAULTS.energyPrice;
       if (typeof base.energyCurrency !== 'string' || !base.energyCurrency.trim()) base.energyCurrency = DEFAULTS.energyCurrency;
       // Прежние заводские ярлыки отдельных Jellyfin (8096) и Immich (2283) из install.sh: эти приложения теперь
@@ -227,7 +230,7 @@
       this.state = {
         ...base,
         now: new Date(), openId: null, settings: false, tab: 'tiles', dimmed: false, preview: false, ci: 0,
-        powerOpen: false, langOpen: false,
+        powerOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false,
         // размер сцены в точках (stage.js): ширина и высота полотна для раскладки
         stageW: STAGE.w, stageH: STAGE.h, barTight: false,
         // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
@@ -296,7 +299,7 @@
       this.setState({
         openId: null,   // демо: заглушка приложения
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
-        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, raidOpen: false, langOpen: false, powerOpen: false,
+        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, raidOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
         ctOpen: false, ctClosing: false, settings: false, setClosing: false
       }, () => this.focusTiles());
     }
@@ -320,6 +323,9 @@
       if (s.vpnHelp) { this.closeVpnHelp(); return true; }
       if (s.vpnPick) { this.setState({ vpnPick: false }); return true; }
       if (s.enOpen) { this.cancelEnPrice(); return true; }
+      if (s.cityOpen) { this.cancelCity(); return true; }
+      if (s.chOpen) { this.setState({ chOpen: null }); return true; }
+      if (s.kbOpen) { this.setState({ kbOpen: false }); return true; }
       if (s.wifiOpen) { this.wifiBack(); return true; }   // с пароля и ошибки — к списку, со списка — закрыть
       if (s.raidOpen) { this.raidBack(); return true; }
       if (s.langOpen) { this.setState({ langOpen: false }); return true; }
@@ -1181,7 +1187,7 @@
         { label: T('Прогноз на месяц'), kwh: kwh(perMonth), cost: money(perMonth) },
         { label: T('Прогноз на год'), kwh: kwh(perYear), cost: money(perYear) }
       ];
-      const basis = T('Прогноз по данным за последние 24 часа и до 12 месяцев. Оценка по усреднённой модели, погрешность около ±15 %.');
+      const basis = T('Расчёт по цене {x} за кВт·ч.', { x: base.priceLabel }) + ' ' + T('Прогноз по данным за последние 24 часа и до 12 месяцев. Оценка по усреднённой модели, погрешность около ±15 %.');
       const memNote = mem.detected ? '' : ' ' + T('Число планок памяти не определено, считается {n}.', { n: mem.dimms });
       const hint = price == null ? T('Введите число, например 0,35') : memNote.trim();
       return {
@@ -1211,6 +1217,87 @@
       if (t != null && parsePrice(t) == null) return this.cancelEnPrice();
       this.setState({ enOpen: false, enPriceText: null });
     }
+    // Окно «Город»: поле ввода, «Готово» или «Отмена» (прежний город).
+    openCity() {
+      this.idle = 0; this.cityBefore = this.state.city;
+      this.setState({ cityOpen: true });
+    }
+    cancelCity() { this.setState({ cityOpen: false, city: this.cityBefore != null ? this.cityBefore : this.state.city }); }
+    closeCity() { this.setState({ cityOpen: false, city: this.state.city.trim() }); }
+    renderCity() {
+      const s = this.state;
+      const enter = e => { if (e.key === 'Enter') { e.preventDefault(); this.closeCity(); } };
+      return html`
+  <div data-modal="cityOpen" onClick=${() => this.cancelCity()} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${T('Город')} onClick=${e => e.stopPropagation()} style="width: 440px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Город')}</span>
+      <label for="city-in" style="font-size: 14px; color: #B4C0CC">${T('Для прогноза погоды. Можно по-русски или латиницей.')}</label>
+      <input id="city-in" class="in" data-autofocus maxlength="60" value=${s.city} onInput=${e => this.setState({ city: e.target.value })} onKeyDown=${enter} style="width: 100%; box-sizing: border-box"/>
+      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
+        <button class="btn" onClick=${() => this.cancelCity()}>${T('Отмена')}</button>
+        <button class="btn pri" onClick=${() => this.closeCity()}>${T('Готово')}</button>
+      </div>
+    </div>
+  </div>`;
+    }
+
+    // Включённые раскладки экранной клавиатуры (в порядке KB_LANGS); хотя бы одна включена всегда.
+    kbList() {
+      const v = this.state.kbLayouts;
+      const l = KB_LANGS.map(x => x[0]).filter(c => Array.isArray(v) && v.includes(c));
+      return l.length ? l : KB_LANGS.map(x => x[0]);
+    }
+    toggleKb(code) {
+      const on = this.kbList();
+      if (on.includes(code) && on.length === 1) { this.notify(T('Нужна хотя бы одна раскладка')); return; }
+      const next = on.includes(code) ? on.filter(x => x !== code) : on.concat(code);
+      this.setState({ kbLayouts: KB_LANGS.map(x => x[0]).filter(c => next.includes(c)) });
+    }
+    renderKb() {
+      const on = this.kbList();
+      const close = () => this.setState({ kbOpen: false });
+      return html`
+  <div data-modal="kbOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${T('Раскладки клавиатуры')} onClick=${e => e.stopPropagation()} style="width: 340px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Раскладки клавиатуры')}</span>
+      <div role="group" aria-label=${T('Раскладки клавиатуры')} style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
+        <button class="btn" onClick=${close}>${T('Готово')}</button>
+        ${KB_LANGS.map(l => html`
+          <button class="btn" role="checkbox" aria-checked=${on.includes(l[0]) ? 'true' : 'false'} onClick=${() => this.toggleKb(l[0])}
+            style=${'display: flex; justify-content: space-between; align-items: center;' + (on.includes(l[0]) ? ' border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : '')}>
+            <span>${l[0].toUpperCase()} · ${l[1]}</span>${on.includes(l[0]) ? html`<span aria-hidden="true">✓</span>` : null}
+          </button>`)}
+      </div>
+      <span style="font-size: 13px; color: #8B98A7">${on.length > 1 ? T('Кнопка с языком на экранной клавиатуре переключает: {x}. Нужна хотя бы одна.', { x: on.map(c => c.toUpperCase()).join(' → ') }) : T('Одна раскладка: кнопка переключения на экранной клавиатуре скрыта.')}</span>
+    </div>
+  </div>`;
+    }
+
+    // Общее окно выбора из нескольких вариантов (параметры строки задаёт choice() в renderSettings).
+    renderChoice() {
+      const def = (this.chDefs || {})[this.state.chOpen];
+      if (!def) return null;
+      const close = () => this.setState({ chOpen: null });
+      return html`
+  <div data-modal="chOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${def.title} onClick=${e => e.stopPropagation()} style="width: 400px; max-height: 90%; overflow-y: auto; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${def.title}</span>
+      <div role="radiogroup" aria-label=${def.title} style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
+        <button class="btn" onClick=${close}>${T('Отмена')}</button>
+        ${def.items.map(o => { const on = /\bon\b/.test(o.cls); return html`
+          <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} onClick=${() => { o.pick(); this.setState({ chOpen: null }); }}
+            style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px;' + (on ? ' border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : '')}>
+            <span style="display: flex; flex-direction: column; gap: 3px; text-align: left">
+              <span style="display: flex; align-items: center; gap: 10px">${o.swatch ? html`<span class="dot" style=${'background: ' + o.swatch}></span>` : null}${o.label}</span>
+              ${o.desc ? html`<span style="font-size: 13px; font-weight: 400; color: #8B98A7">${o.desc}</span>` : null}
+            </span>${on ? html`<span aria-hidden="true">✓</span>` : null}
+          </button>`; })}
+      </div>
+      ${def.note ? html`<span style="font-size: 13px; color: #8B98A7">${def.note}</span>` : null}
+    </div>
+  </div>`;
+    }
+
     renderEnPrice() {
       const s = this.state, en = this.energyVals();
       const enter = e => { if (e.key === 'Enter') { e.preventDefault(); this.closeEnPrice(); } };
@@ -1218,10 +1305,10 @@
   <div data-modal="enOpen" onClick=${() => this.cancelEnPrice()} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div role="dialog" aria-label=${T('Цена за 1 кВт·ч')} onClick=${e => e.stopPropagation()} style="width: 440px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Цена за 1 кВт·ч')}</span>
-      <label for="en-price" style="font-size: 14px; color: #B4C0CC">${T('Цена и валюта. По ней считается стоимость.')}</label>
+      <label for="en-price" style="font-size: 14px; color: #B4C0CC">${T('По этой цене считается стоимость.')}</label>
       <div data-nav-row style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
         <input id="en-price" class="in" data-autofocus inputmode="decimal" maxlength="8" value=${en.priceText} onInput=${e => this.setEnergyPrice(e.target.value)} onKeyDown=${enter} style=${'width: 130px; flex: none' + (en.priceBad ? '; border-color: ' + ORANGE : '')}/>
-        ${CURRENCIES.map(c => html`<button class=${s.energyCurrency === c ? 'pill on' : 'pill'} onClick=${() => this.setState({ energyCurrency: c })} style="min-width: 52px">${c}</button>`)}
+        <span style="font-size: 18px; font-weight: 600; color: #B4C0CC">${T('{x} за 1 кВт·ч', { x: s.energyCurrency })}</span>
       </div>
       ${en.priceBad ? html`<span style=${'font-size: 13px; color: ' + ORANGE}>${T('Введите число, например 0,35')}</span>` : (en.ok && en.hint ? html`<span style="font-size: 13px; color: #8B98A7">${en.hint}</span>` : null)}
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
@@ -1552,6 +1639,9 @@ ${s.vpnHelp ? this.renderVpnHelp() : null}
 
 ${s.vpnPick ? this.renderVpnPick() : null}
 ${s.enOpen ? this.renderEnPrice() : null}
+${s.cityOpen ? this.renderCity() : null}
+${s.kbOpen ? this.renderKb() : null}
+${s.chOpen ? this.renderChoice() : null}
 ${s.wifiOpen ? this.renderWifi() : null}
 ${s.raidOpen ? this.renderRaid() : null}
 
@@ -2172,7 +2262,7 @@ ${s.toasts.length > 0 ? html`
 
     renderSettings(o) {
       const { s, sys, sw, mk, pills, toggleRow, flip, list, icon, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff } = o;
-      const tabs = [['tiles', T('Ярлыки')], ['screen', T('Интерфейс')], ['weather', T('Время и погода')], ['system', T('Система')]];
+      const tabs = [['tiles', T('Ярлыки')], ['screen', T('Интерфейс')], ['weather', T('Язык и регион')], ['system', T('Система')]];
       const close = () => this.closeSettings();
       const wf = this.wifiVals();
       const mrow = m => html`
@@ -2181,6 +2271,15 @@ ${s.toasts.length > 0 ? html`
               <div style="height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden"><div style=${'height: 100%; border-radius: 4px; background: linear-gradient(90deg, #4ADE80 0%, #FACC15 50%, #F87171 100%) no-repeat; background-size: ' + m.bs + ' 100%; width: ' + m.w + '; transition: width .6s, background-size .6s'}></div></div>
             </div>`;
       const en = this.energyVals();
+      // Строка «название — значение ›» и окно выбора из нескольких вариантов (chOpen), как «Язык интерфейса».
+      this.chDefs = {};
+      const choice = (key, title, items, opt = {}) => {
+        this.chDefs[key] = { title, items, note: opt.note };
+        const cur = items.find(x => /\bon\b/.test(x.cls));
+        return html`<button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ chOpen: key })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+          <span>${title}</span><span style="color: #8B98A7">${opt.val != null ? opt.val : (cur ? cur.label : '')} ›</span>
+        </button>`;
+      };
       const energySection = () => html`
         <section class="grp"><span class="gh">${T('Энергопотребление')}</span>
           <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px">
@@ -2211,11 +2310,7 @@ ${s.toasts.length > 0 ? html`
           <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px 18px; font-size: 14px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
             ${en.rows.map(r => html`<span style="color: #8B98A7">${r.label}</span><span style="text-align: right">${r.kwh}</span><span style="text-align: right; font-weight: 600; min-width: 72px">${r.cost}</span>`)}
           </div>` : null}
-          <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
-            <span style="font-weight: 600">${T('Цена за 1 кВт·ч')}</span>
-            <button class="btn" aria-haspopup="dialog" onClick=${() => this.openEnPrice()} style="min-width: 120px">${en.priceLabel}</button>
-          </div>
-          ${en.ok ? html`<span style="font-size: 12px; color: #8B98A7">${en.basis}</span>` : null}
+          ${en.ok ? html`<span style="font-size: 12px; color: #8B98A7; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">${en.basis}</span>` : null}
         </section>`;
       const hiddenRt = this.hiddenRuntipi();
       const curLangName = (window.SlimhubI18n.languages.find(l => l[0] === window.SlimhubI18n.lang) || ['', ''])[1];
@@ -2263,78 +2358,54 @@ ${s.toasts.length > 0 ? html`
         </div>` : null}
 
       ${s.tab === 'screen' ? html`
+        <section class="grp"><span class="gh">${T('Оформление')}</span>
+        ${choice('theme', T('Тема оформления'), themeOpts)}
+        ${choice('scale', T('Масштаб интерфейса'), mk([['adaptive', T('Адаптивно')], ['fit', T('Вписать')], ['fill', T('Заполнить')]], s.scaleMode, 'scaleMode', x => T('Масштаб интерфейса: {x}', { x: x[1].toLowerCase() })).map((o, i) => ({ ...o, desc: [T('Раскладка подстраивается под пропорции экрана, без полей.'), T('Полотно 16:9 целиком, при другом экране по краям поля.'), T('Полотно 16:9 на весь экран, края обрезаются.')][i] })))}
+        ${choice('bg', T('Фон главного экрана'), bgOpts, { note: T('Свои картинки можно добавить в папку {path} и перезапустить лаунчер.', { path: '~/.config/slimhub/wallpapers' }) })}
+        ${isPhoto ? choice('bgDim', T('Приглушить фон'), mk([[0, T('Без приглушения')], [25, '25 %'], [50, '50 %'], [65, '65 %'], [80, '80 %']], s.bgDim, 'bgDim', x => x[0] ? T('Приглушение фона: {x}', { x: x[1] }) : T('Фон без приглушения'))) : null}
+        </section>
         <section class="grp"><span class="gh">${T('Главный экран')}</span>
-        <div style="display: flex; flex-direction: column; gap: 10px">
-          <span style="font-weight: 600">${T('Форма меню')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([['carousel', T('Карусель')], ['list', T('Список')], ['grid', T('Сетка')]], s.layout, 'layout', x => T('Форма меню: {x}', { x: x[1].toLowerCase() })))}</div>
-        </div>
+        ${choice('layout', T('Форма меню'), mk([['carousel', T('Карусель')], ['list', T('Список')], ['grid', T('Сетка')]], s.layout, 'layout', x => T('Форма меню: {x}', { x: x[1].toLowerCase() })))}
         ${s.layout !== 'grid' ? toggleRow(T('Бесконечная прокрутка'), T('После последнего ярлыка снова идёт первый.'), s.loop, () => { this.setState({ loop: !s.loop, ci: this.ciNow || 0 }); this.notify(s.loop ? T('Бесконечная прокрутка выключена') : T('Бесконечная прокрутка включена')); }) : null}
         ${toggleRow(T('Подписи у ярлыков'), T('Строка под названием ярлыка.'), s.showSub, flip('showSub', T('Подписи у ярлыков скрыты'), T('Подписи у ярлыков показаны')))}
         ${toggleRow(T('Рамка у ярлыков'), T('Обводка плиток на главном экране.'), s.tileBorder, flip('tileBorder', T('Рамка у ярлыков выключена'), T('Рамка у ярлыков включена')))}
         ${toggleRow(T('Подсказки навигации'), T('Клавиши управления внизу слева.'), s.showHints, flip('showHints', T('Подсказки навигации скрыты'), T('Подсказки навигации показаны')))}
-        ${toggleRow(T('Строка состояния'), T('Потребление, сеть, VPN, RAID и контейнеры внизу справа.'), s.showStatus, flip('showStatus', T('Строка состояния скрыта'), T('Строка состояния показана')))}
+        ${toggleRow(T('Строка состояния'), T('Сеть, VPN, RAID и контейнеры внизу справа.'), s.showStatus, flip('showStatus', T('Строка состояния скрыта'), T('Строка состояния показана')))}
         ${toggleRow(T('Кнопка питания'), T('В правом верхнем углу главного экрана.'), s.showPower, flip('showPower', T('Кнопка питания скрыта'), T('Кнопка питания показана')))}
         </section>
-        <section class="grp"><span class="gh">${T('Оформление')}</span>
-        <div style="display: flex; flex-direction: column; gap: 10px">
-          <span style="font-weight: 600">${T('Тема оформления')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(themeOpts)}</div>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 10px">
-          <span style="font-weight: 600">${T('Масштаб интерфейса')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([['adaptive', T('Адаптивно')], ['fit', T('Вписать')], ['fill', T('Заполнить')]], s.scaleMode, 'scaleMode', x => T('Масштаб интерфейса: {x}', { x: x[1].toLowerCase() })))}</div>
-          <span style="font-size: 13px; color: #8B98A7">${({ adaptive: T('Раскладка подстраивается под пропорции экрана, без полей.'), fit: T('Полотно 16:9 целиком, при другом экране по краям поля.'), fill: T('Полотно 16:9 на весь экран, края обрезаются.') })[s.scaleMode]}</span>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 10px">
-          <span style="font-weight: 600">${T('Фон главного экрана')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(bgOpts)}</div>
-          <span style="font-size: 13px; color: #8B98A7">${T('Свои картинки можно добавить в папку {path} и перезапустить лаунчер.', { path: '~/.config/slimhub/wallpapers' })}</span>
-        </div>
-        ${isPhoto ? html`
-          <div style="display: flex; flex-direction: column; gap: 10px">
-            <span style="font-weight: 600">${T('Приглушить заставку')}</span>
-            <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([[0, T('Без приглушения')], [25, '25 %'], [50, '50 %'], [65, '65 %'], [80, '80 %']], s.bgDim, 'bgDim', x => x[0] ? T('Приглушение заставки: {x}', { x: x[1] }) : T('Заставка без приглушения')))}</div>
-          </div>` : null}
+        <section class="grp"><span class="gh">${T('Часы')}</span>
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('Мигание двоеточия')}</span><button class=${sw(s.blink)} aria-label=${T('Мигание двоеточия')} onClick=${flip('blink', T('Мигание двоеточия выключено'), T('Мигание двоеточия включено'))}></button></div>
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('Показывать секунды')}</span><button class=${sw(s.showSec)} aria-label=${T('Показывать секунды')} onClick=${flip('showSec', T('Секунды скрыты'), T('Секунды показаны'))}></button></div>
         </section>
         <section class="grp"><span class="gh">${T('Затемнение и сон')}</span>
-        <div style="display: flex; flex-direction: column; gap: 10px">
-          <span style="font-weight: 600">${T('Затемнять после простоя')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([[60, T('1 мин')], [300, T('5 мин')], [600, T('10 мин')], [1800, T('30 мин')], [0, T('Никогда')]], s.dimAfter, 'dimAfter', x => x[0] ? T('Затемнение через {x}', { x: x[1] }) : T('Затемнение выключено')))}</div>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 10px">
-          <span style="font-weight: 600">${T('Сила затемнения')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([[40, '40 %'], [60, '60 %'], [75, '75 %'], [90, '90 %'], [100, '100 %']], s.dimLevel, 'dimLevel', x => T('Уровень затемнения: {x}', { x: x[1] })))}</div>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 10px">
-          <span style="font-weight: 600">${T('Выключать экран (DPMS) после')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([[0, T('Никогда')], [900, T('15 мин')], [1800, T('30 мин')], [3600, T('1 ч')]], s.screenOff, 'screenOff', x => x[0] ? T('Экран выключится через {x}', { x: x[1] }) : T('Автовыключение экрана отключено')))}</div>
-          <span style="font-size: 13px; color: #8B98A7">${T('Во время видео экран не гаснет. Включить — любой клавишей.')}</span>
-        </div>
+        ${choice('dim', T('Затемнять после простоя'), mk([[60, T('1 мин')], [300, T('5 мин')], [600, T('10 мин')], [1800, T('30 мин')], [0, T('Никогда')]], s.dimAfter, 'dimAfter', x => x[0] ? T('Затемнение через {x}', { x: x[1] }) : T('Затемнение выключено')))}
+        ${choice('level', T('Сила затемнения'), mk([[40, '40 %'], [60, '60 %'], [75, '75 %'], [90, '90 %'], [100, '100 %']], s.dimLevel, 'dimLevel', x => T('Уровень затемнения: {x}', { x: x[1] })))}
+        ${choice('off', T('Выключать экран (DPMS) после'), mk([[0, T('Никогда')], [900, T('15 мин')], [1800, T('30 мин')], [3600, T('1 ч')]], s.screenOff, 'screenOff', x => x[0] ? T('Экран выключится через {x}', { x: x[1] }) : T('Автовыключение экрана отключено')), { note: T('Во время видео экран не гаснет. Включить — любой клавишей.') })}
         ${toggleRow(T('Часы на затемнённом экране'), T('Время и погода поверх затемнения.'), s.clockOnDim, flip('clockOnDim', T('Часы на затемнённом экране скрыты'), T('Часы на затемнённом экране показаны')))}
         <button class="btn" onClick=${() => { clearTimeout(this.pv); this.setState({ dimmed: true, preview: true }); this.pv = setTimeout(() => this.setState({ dimmed: false, preview: false }), 4000); }} style="align-self: flex-start; display: flex; align-items: center; gap: 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>${T('Предпросмотр на 4 с')}</button>
-        </section>
-        <section class="grp"><span class="gh">${T('Экранная клавиатура')}</span>
-        <div style="display: flex; flex-direction: column; gap: 10px">
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills(mk([['auto', T('Автоматически')], ['always', T('Всегда')], ['off', T('Выключена')]], s.osk, 'osk', x => T('Экранная клавиатура: {x}', { x: x[1].toLowerCase() })))}</div>
-          <span style="font-size: 13px; color: #8B98A7">${({ auto: T('Появляется в полях ввода во всех программах. Если печатать на физической клавиатуре, скрывается.'), always: T('Появляется в полях ввода всегда, даже при подключённой клавиатуре.'), off: T('Не появляется. Ввод только с физической клавиатуры.') })[s.osk] || ''}</span>
-        </div>
-        </section>
-        <section class="grp"><span class="gh">${T('Язык интерфейса')}</span>
-          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ langOpen: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Язык интерфейса')}</span><span style="color: #8B98A7">${curLangName} ›</span>
-          </button>
         </section>` : null}
 
       ${s.tab === 'weather' ? html`
+        <section class="grp"><span class="gh">${T('Язык и клавиатура')}</span>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ langOpen: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Язык интерфейса')}</span><span style="color: #8B98A7">${curLangName} ›</span>
+          </button>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ kbOpen: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Раскладки клавиатуры')}</span><span style="color: #8B98A7">${this.kbList().map(x => x.toUpperCase()).join(', ')} ›</span>
+          </button>
+          ${choice('osk', T('Экранная клавиатура'), mk([['auto', T('Автоматически')], ['always', T('Всегда')], ['off', T('Выключена')]], s.osk, 'osk', x => T('Экранная клавиатура: {x}', { x: x[1].toLowerCase() })).map((o, i) => ({ ...o, desc: [T('Появляется в полях ввода во всех программах. Если печатать на физической клавиатуре, скрывается.'), T('Появляется в полях ввода всегда, даже при подключённой клавиатуре.'), T('Не появляется. Ввод только с физической клавиатуры.')][i] })))}
+        </section>
+        <section class="grp"><span class="gh">${T('Регион')}</span>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openCity()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Город')}</span><span style="color: #8B98A7">${s.city.trim() || '—'} ›</span>
+          </button>
+          ${choice('units', T('Единицы температуры'), mk([['C', T('Градусы Цельсия · °C')], ['F', T('Градусы Фаренгейта · °F')]], s.units, 'units', x => T('Единицы температуры: {x}', { x: x[0] === 'C' ? '°C' : '°F' })), { val: s.units === 'F' ? '°F' : '°C' })}
+          ${choice('cur', T('Валюта расчёта'), mk([['€', T('Евро · €')], ['₽', T('Рубль · ₽')], ['$', T('Доллар · $')], ['£', T('Фунт · £')]], s.energyCurrency, 'energyCurrency', x => T('Валюта: {x}', { x: x[0] })), { val: s.energyCurrency })}
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openEnPrice()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Цена за 1 кВт·ч')}</span><span style="color: #8B98A7">${en.priceLabel} ›</span>
+          </button>
         <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('24-часовой формат')}</span><button class=${sw(s.h24)} aria-label=${T('24-часовой формат')} onClick=${flip('h24', T('Формат времени: 12 часов'), T('Формат времени: 24 часа'))}></button></div>
-        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('Мигание двоеточия')}</span><button class=${sw(s.blink)} aria-label=${T('Мигание двоеточия')} onClick=${flip('blink', T('Мигание двоеточия выключено'), T('Мигание двоеточия включено'))}></button></div>
-        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('Показывать секунды')}</span><button class=${sw(s.showSec)} aria-label=${T('Показывать секунды')} onClick=${flip('showSec', T('Секунды скрыты'), T('Секунды показаны'))}></button></div>
-        <label style="display: flex; flex-direction: column; gap: 6px; font-weight: 600">${T('Город')}<input class="in" value=${s.city} onInput=${e => this.setState({ city: e.target.value })}/></label>
-        <div style="display: flex; flex-direction: column; gap: 10px">
-          <span style="font-weight: 600">${T('Единицы')}</span>
-          <div data-nav-row style="display: flex; gap: 8px">${pills(mk([['C', '°C'], ['F', '°F']], s.units, 'units', x => T('Единицы температуры: {x}', { x: x[1] })))}</div>
-        </div>
-        <span style="font-size: 13px; color: #8B98A7">${T('Погода от Open-Meteo, обновляется каждые 30 минут.')}${s.weather && !s.weather.ok ? T(' Сейчас: {err}.', { err: s.weather.error || T('нет данных') }) : ''}</span>` : null}
+        </section>` : null}
 
       ${s.tab === 'system' ? html`
         ${sys.attn.length ? html`

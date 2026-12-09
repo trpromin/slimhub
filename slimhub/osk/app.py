@@ -75,8 +75,8 @@ class OskApp(Listener):
         self.args = args
         self.cfg = dict(config.DEFAULT_CONFIG["osk"])
         self.cfg.update(config.load_config().get("osk") or {})
-        if not [x for x in self.cfg.get("layouts") or [] if x in layouts.ABC]:
-            self.cfg["layouts"] = list(layouts.LANGS)
+        self.cfg["layouts"] = layouts.enabled(None, self.cfg.get("layouts"))
+        self.cfg_layouts = list(self.cfg["layouts"])   # из config.json; настройка лаунчера kbLayouts главнее
         self.settings: dict = {}
         self.lang_ui = "en"
         self.policy = Policy(physical_timeout=float(self.cfg.get("physical_timeout_min") or 0) * 60)
@@ -115,7 +115,8 @@ class OskApp(Listener):
         self.settings = s
         self.policy.set_mode(s.get("osk") if s.get("osk") in MODES else "auto")
         self.lang_ui = i18n.detect(s.get("language") or config.load_config().get("language"))
-        if self.kb_lang not in layouts.ABC:
+        self.cfg["layouts"] = layouts.enabled(s.get("kbLayouts"), self.cfg_layouts)
+        if self.kb_lang not in self.cfg["layouts"]:
             self.kb_lang = self.lang_ui if self.lang_ui in self.cfg["layouts"] else self.cfg["layouts"][0]
 
     def _watch_settings(self):
@@ -259,7 +260,7 @@ class OskApp(Listener):
 
     def _rebuild(self):
         rows = layouts.build(self.kb_lang, self.layer, self.shift, self.field.purpose,
-                             self.field.multiline, self._labels())
+                             self.field.multiline, self._labels(), len(self.cfg["layouts"]) > 1)
         self.rows = rows
         for child in self.keys_box.get_children():
             self.keys_box.remove(child)

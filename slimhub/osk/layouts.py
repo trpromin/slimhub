@@ -34,9 +34,18 @@ def _txt(c: str, width: float = 1.0) -> Key:
     return Key(c, "text", c, width)
 
 
+def enabled(value, default) -> list[str]:
+    """Включённые раскладки: список из настроек лаунчера (kbLayouts) в порядке LANGS; неверное или пустое
+    значение — default (config.json → osk.layouts), а если и он пуст — все языки."""
+    def clean(v):
+        return [l for l in LANGS if isinstance(v, (list, tuple)) and l in v]
+    return clean(value) or clean(default) or list(LANGS)
+
+
 def build(lang: str, layer: str = "abc", shift: str = "off", purpose: str = "normal",
-          multiline: bool = False, labels: dict | None = None) -> list[list[Key]]:
-    """Ряды клавиш. shift: off | once | lock. labels — подписи на языке интерфейса."""
+          multiline: bool = False, labels: dict | None = None, multilang: bool = True) -> list[list[Key]]:
+    """Ряды клавиш. shift: off | once | lock. labels — подписи на языке интерфейса.
+    multilang=False (включена одна раскладка) — кнопки смены языка нет."""
     lb = {"space": "space", "done": "Done", "enter": "⏎", "abc": "ABC", "sym": "123"}
     lb.update(labels or {})
     back = Key("⌫", "back", width=1.6, kind="fn", aria="backspace")
@@ -77,7 +86,7 @@ def build(lang: str, layer: str = "abc", shift: str = "off", purpose: str = "nor
     mid = _txt("/") if purpose == "url" else _txt("@")
     r4 = [
         Key(lb["abc"] if sym else lb["sym"], "layer", width=1.4, kind="fn"),
-        Key(lang.upper(), "lang", width=1.2, kind="fn", aria="lang"),
+        *([Key(lang.upper(), "lang", width=1.2, kind="fn", aria="lang")] if multilang else []),
         mid,
         Key(lb["space"], "space", " ", 3.4, "fn", "space"),
         _txt("."),
