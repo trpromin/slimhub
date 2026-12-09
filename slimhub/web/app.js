@@ -1168,34 +1168,34 @@
       const hours = e.hours.map((v, i) => (i === e.hours.length - 1 && v == null ? e.watts : v));
       const known = hours.filter(v => v != null);
       const top = Math.max(...known, 1), low = known.length ? Math.min(...known) : e.watts;
-      const avg = e.avg24 != null ? e.avg24 : e.watts;
-      const perMonth = avg * 24 * 30.44 / 1000;
-      // «С 1 декабря» — или с первого дня подсчёта, если он начался в этом месяце
-      const first = new Date(n.getFullYear(), n.getMonth(), 1);
-      const sinceD = e.since && /^\d{4}-\d{2}-\d{2}$/.test(e.since) ? new Date(e.since + 'T00:00:00') : first;
-      const from = sinceD > first ? sinceD : first;
+      // прогноз считает power.py: средние сутки за последние 12 месяцев (нет данных — последние 24 часа, иначе мощность сейчас)
+      const dayKwh = e.dayKwh, perMonth = e.avgDayKwh * 30.44, perYear = e.avgDayKwh * 365;
       const p = e.parts || {}, tot = Math.max(e.watts, 0.1);
       const part = (label, v, col) => ({ label, val: w1(v || 0), w: ((v || 0) / tot * 100).toFixed(1) + '%', col });
+      const mem = e.memory || { dimms: 2 };
       const parts = [part(T('Процессор'), p.cpu, '#60A5FA')];
       if (e.disks) parts.push(part(T('Диски · {n}', { n: e.disks }), p.disks, '#F4A261'));
-      parts.push(part(T('Плата и память'), p.base, '#C9D4DF'));
+      parts.push(part(T('Материнская плата'), p.board, '#C9D4DF'), part(T('Память · {n}', { n: mem.dimms }), p.memory, '#A78BFA'));
       const rows = [
-        { label: T('Сегодня'), kwh: kwh(e.todayKwh), cost: money(e.todayKwh) },
-        { label: T('С {date}', { date: from.toLocaleDateString(locale(), { day: 'numeric', month: 'long' }) }), kwh: kwh(e.monthKwh), cost: money(e.monthKwh) }
+        { label: T('Прогноз на месяц'), kwh: kwh(perMonth), cost: money(perMonth) },
+        { label: T('Прогноз на год'), kwh: kwh(perYear), cost: money(perYear) }
       ];
-      if (e.prevMonthKwh > 0) rows.push({ label: T('Прошлый месяц'), kwh: kwh(e.prevMonthKwh), cost: money(e.prevMonthKwh) });
-      rows.push({ label: T('Прогноз на месяц'), kwh: kwh(perMonth), cost: money(perMonth) }, { label: T('Прогноз на год'), kwh: kwh(perMonth * 12), cost: money(perMonth * 12) });
+      const days = e.avgDays || 0;
+      const basis = e.forecastBasis === 'days'
+        ? (days < 30 ? T('Прогноз по среднему потреблению за {n} дн.', { n: days }) : T('Прогноз по среднему потреблению за {n} мес.', { n: Math.min(12, Math.round(days / 30.44)) }))
+        : e.forecastBasis === 'hours' ? T('Данных за прошлые дни пока нет: прогноз по последним 24 часам.')
+        : T('Прогноз по текущей мощности, уточнится за сутки.');
       const rapl = e.source === 'rapl';
+      const memNote = mem.detected ? '' : ' ' + T('Число планок памяти не определено, считается {n}.', { n: mem.dimms });
       const hint = price == null ? T('Введите число, например 0,35')
-        : T('Монитор и телевизор не учитываются. Оценка по усреднённой модели, погрешность около ±15 %.')
-        + (e.avg24 == null ? ' ' + T('Прогноз пока по текущей мощности, уточнится за сутки.') : '');
+        : T('Монитор и телевизор не учитываются. Оценка по усреднённой модели, погрешность около ±15 %.') + memNote;
       return {
         ...base, ok: true, wText: num(Math.round(e.watts), 0), short: T('{x} Вт', { x: num(Math.round(e.watts), 0) }),
         src: rapl ? T('процессор измерен, остальное — оценка') : T('оценка по загрузке процессора'),
-        monthCost: money(perMonth), monthKwh: num(perMonth, 1),
+        dayCost: money(dayKwh), dayKwh: num(dayKwh, dayKwh < 10 ? 2 : 1),
         bars: hours.map((v, i) => ({ h: v == null ? '0%' : Math.max(4, v / top * 100).toFixed(1) + '%', bg: i === hours.length - 1 ? 'var(--acc)' : 'rgba(255,255,255,.22)' })),
         range: known.length > 1 ? T('от {a} до {b}', { a: w1(low), b: w1(top) }) : '',
-        parts, rows, hint, hintCol: price == null ? ORANGE : GREY
+        parts, rows, basis, hint, hintCol: price == null ? ORANGE : GREY
       };
     }
     setEnergyPrice(text) {
@@ -2160,8 +2160,8 @@ ${s.toasts.length > 0 ? html`
               <span style="font-size: 13px; color: #8B98A7">${en.ok ? T('сейчас · {x}', { x: en.src }) : T('сейчас')}</span>
             </div>
             ${en.ok ? html`<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
-              <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 28px; line-height: 1; color: var(--acc-text)">≈ ${en.monthCost}</span>
-              <span style="font-size: 13px; color: #8B98A7">${T('в месяц · {x} кВт·ч', { x: en.monthKwh })}</span>
+              <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 28px; line-height: 1; color: var(--acc-text)">${en.dayCost}</span>
+              <span style="font-size: 13px; color: #8B98A7">${T('за сутки · {x} кВт·ч', { x: en.dayKwh })}</span>
             </div>` : null}
           </div>
           ${en.ok ? html`
@@ -2181,6 +2181,7 @@ ${s.toasts.length > 0 ? html`
           </div>
           <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px 18px; font-size: 14px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
             ${en.rows.map(r => html`<span style="color: #8B98A7">${r.label}</span><span style="text-align: right">${r.kwh}</span><span style="text-align: right; font-weight: 600; min-width: 72px">${r.cost}</span>`)}
+            <span style="grid-column: 1 / -1; font-size: 12px; color: #8B98A7">${en.basis}</span>
           </div>` : null}
           <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
             <label for="en-price" style="font-weight: 600">${T('Цена за 1 кВт·ч')}</label>

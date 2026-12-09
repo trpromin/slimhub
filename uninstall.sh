@@ -34,7 +34,7 @@ rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/
       /etc/udev/rules.d/60-slimhub-rapl.rules
 udevadm control --reload 2>/dev/null || true
 # Мастер RAID: удаляются только помощник и правило sudo. Созданные массивы, fstab и mdadm.conf не трогаются.
-rm -f /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid
+rm -f /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid /usr/local/sbin/slimhub-dmi /etc/sudoers.d/slimhub-dmi
 rm -rf /usr/local/lib/slimhub-raid
 if [ -f /etc/systemd/resolved.conf.d/slimhub-no-stub.conf ]; then
   rm -f /etc/systemd/resolved.conf.d/slimhub-no-stub.conf

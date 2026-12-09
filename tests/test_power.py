@@ -1,10 +1,12 @@
 """Тесты подсчёта энергопотребления (power.py). Запуск: python3 -m unittest discover -s tests"""
 import json
+import subprocess
 import os
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -119,19 +121,22 @@ class TestDisks(Tz):
         self.assertEqual(a.states(now=700), ["standby", "standby"])
 
 
+real_run = subprocess.run
+
+
 class TestModel(Tz):
     def test_parts_include_losses(self):
         cfg = power._merge(power.DEFAULTS, {})
-        p = power.model_watts(cfg, 5.0, 2.0, 6.0)
-        self.assertAlmostEqual(p["total"], 13.0 / 0.85)
-        self.assertAlmostEqual(p["cpu"] + p["disks"] + p["base"], p["total"])
+        p = power.model_watts(cfg, 5.0, 2.0, 3.5, 3.0)
+        self.assertAlmostEqual(p["total"], 13.5 / 0.85)
+        self.assertAlmostEqual(p["cpu"] + p["disks"] + p["board"] + p["memory"], p["total"])
         self.assertNotIn("loss", p)
 
     def test_calibration(self):
         cfg = power._merge(power.DEFAULTS, {"scale": 1.1, "offset_w": 2.0})
-        p = power.model_watts(cfg, 5.0, 2.0, 6.0)
-        self.assertAlmostEqual(p["total"], 13.0 / 0.85 * 1.1 + 2.0)
-        self.assertAlmostEqual(p["cpu"] + p["disks"] + p["base"], p["total"])
+        p = power.model_watts(cfg, 5.0, 2.0, 3.5, 3.0)
+        self.assertAlmostEqual(p["total"], 13.5 / 0.85 * 1.1 + 2.0)
+        self.assertAlmostEqual(p["cpu"] + p["disks"] + p["board"] + p["memory"], p["total"])
 
     def test_cpu_estimate(self):
         cfg = power._merge(power.DEFAULTS, {})
@@ -139,14 +144,50 @@ class TestModel(Tz):
         self.assertAlmostEqual(power.cpu_model_watts(cfg, 100, 35.0), 35.0)
         self.assertAlmostEqual(power.cpu_model_watts(cfg, 250, 35.0), 35.0)
 
-    def test_base_and_ram(self):
+    DMI = """Handle 0x0040, DMI type 17, 40 bytes
+Memory Device
+\tSize: 8 GB
+\tType: DDR4
+
+Handle 0x0041, DMI type 17, 40 bytes
+Memory Device
+\tSize: No Module Installed
+\tType: Unknown
+
+Handle 0x0042, DMI type 17, 40 bytes
+Memory Device
+\tSize: 8192 MB
+\tType: DDR4
+"""
+
+    def test_parse_dmi(self):
+        self.assertEqual(power.parse_dmi_memory(self.DMI), (2, "DDR4"))
+        self.assertIsNone(power.parse_dmi_memory("Memory Device\n\tSize: No Module Installed\n"))
+        self.assertIsNone(power.parse_dmi_memory(""))
+
+    def test_detect_memory(self):
         cfg = power._merge(power.DEFAULTS, {})
-        proc = self.root / "proc"
-        write(proc / "meminfo", "MemTotal:       16384000 kB\n")
-        self.assertAlmostEqual(power.ram_gb(proc), 15.625)
-        self.assertAlmostEqual(power.base_watts(cfg, 16.0), 3.5 + 0.15 * 16)
-        self.assertEqual(power.base_watts(power._merge(cfg, {"base_w": 9}), 16.0), 9.0)
-        self.assertEqual(power.ram_gb(self.root / "nope"), 8.0)
+        self.assertEqual(power.detect_memory(cfg), {"dimms": 2, "type": None, "detected": False})   # помощника нет — 2
+        manual = power.detect_memory(power._merge(cfg, {"dimms": 4, "dimm_type": "DDR5"}))
+        self.assertEqual(manual, {"dimms": 4, "type": "DDR5", "detected": True})
+        self.assertEqual(power.detect_memory(power._merge(cfg, {"dimms_fallback": 1}))["dimms"], 1)
+        helper = self.root / "dmi"
+        write(helper, "#!/bin/sh\ncat <<'EOF'\n" + self.DMI + "EOF\n")
+        helper.chmod(0o755)
+        with mock.patch("subprocess.run", lambda cmd, **kw: real_run(cmd[2:], **kw)):
+            got = power.detect_memory(power._merge(cfg, {"dmi_helper": str(helper)}))
+        self.assertEqual(got, {"dimms": 2, "type": "DDR4", "detected": True})
+        broken = self.root / "dmi2"
+        write(broken, "#!/bin/sh\nexit 1\n")
+        broken.chmod(0o755)
+        with mock.patch("subprocess.run", lambda cmd, **kw: real_run(cmd[2:], **kw)):
+            self.assertFalse(power.detect_memory(power._merge(cfg, {"dmi_helper": str(broken)}))["detected"])
+
+    def test_dimm_watts(self):
+        cfg = power._merge(power.DEFAULTS, {})
+        self.assertAlmostEqual(power.dimm_watts(cfg, {"dimms": 2, "type": "DDR4"}), 3.0)
+        self.assertAlmostEqual(power.dimm_watts(cfg, {"dimms": 2, "type": "DDR5"}), 4.0)
+        self.assertAlmostEqual(power.dimm_watts(cfg, {"dimms": 2, "type": None}), 3.0)
 
     def test_cpu_max_from_pl1_then_fallback(self):
         cfg = power._merge(power.DEFAULTS, {})
@@ -169,12 +210,20 @@ class TestLog(Tz):
         hours = lg.last_hours(t0 + 3600, 3)
         self.assertEqual(hours, [None, 20.0, 20.0])
         self.assertAlmostEqual(lg.avg_watts(t0 + 3600), 20.0)
-        self.assertAlmostEqual(lg.month_wh(t0 + 3600), 20.0)
+        self.assertAlmostEqual(lg.day_wh(t0 + 3600), 20.0)
 
-    def test_prev_month_and_trim(self):
+    def test_avg_day_excludes_today_and_first_day(self):
+        now = time.mktime((2026, 12, 9, 12, 0, 0, 0, 0, -1))
+        days = {"2026-06-01": 100.0, "2026-06-02": 300.0, "2026-06-03": 500.0, "2026-12-09": 40.0, "2024-01-01": 9999.0}
+        lg = power.EnergyLog({"since": "2026-06-01", "days": days})
+        kwh, n = lg.avg_day_kwh(now)
+        self.assertEqual(n, 2)                                   # без первого (неполного) дня, сегодняшнего и старше 12 месяцев
+        self.assertAlmostEqual(kwh, 0.4)
+        self.assertEqual(power.EnergyLog({"since": "2026-12-09", "days": {"2026-12-09": 5.0}}).avg_day_kwh(now), (None, 0))
+
+    def test_trim(self):
         lg = power.EnergyLog({"days": {"2026-11-30": 300.0, "2025-01-01": 5.0}, "hours": {"2026-12-01T00": [1, 2]}})
         now = time.mktime((2026, 12, 9, 12, 0, 0, 0, 0, -1))
-        self.assertAlmostEqual(lg.prev_month_wh(now), 300.0)
         lg.trim(now)
         self.assertNotIn("2025-01-01", lg.days)
         self.assertNotIn("2026-12-01T00", lg.hours)
@@ -208,7 +257,11 @@ class TestMeter(Tz):
         self.assertEqual(r["source"], "rapl")
         self.assertAlmostEqual(sum(r["parts"].values()), r["watts"], delta=0.1)
         self.assertNotIn("loss", r["parts"])
-        self.assertGreater(r["todayKwh"], 0)
+        self.assertGreater(r["dayKwh"], 0)
+        self.assertEqual(r["memory"], {"dimms": 2, "type": None, "detected": False})
+        self.assertEqual(r["forecastBasis"], "now")                              # замеров меньше 10 минут — по мощности сейчас
+        self.assertAlmostEqual(r["avgDayKwh"], r["watts"] * 24 / 1000, delta=0.002)
+        self.assertEqual(set(r["parts"]), {"cpu", "disks", "board", "memory"})
         self.assertEqual(len(r["hours"]), 24)
         m.save()
         data = json.loads(m.path.read_text())
@@ -233,14 +286,15 @@ class TestMeter(Tz):
         self.assertEqual(len(m.sample(5, now=t0 + 3, mono=3.0)["drives"]), 5)      # ещё не пересканировали
         r = m.sample(5, now=t0 + 40, mono=40.0)
         self.assertEqual(len(r["drives"]), 6)
-        self.assertEqual(r["todayKwh"], 0)                                          # при enabled=false энергия не копится
+        self.assertEqual(r["dayKwh"], 0)                                            # при enabled=false энергия не копится
 
     def test_gap_not_counted(self):
         m, _ = self.meter({"disks": []})
         t0 = time.mktime((2026, 12, 9, 10, 0, 0, 0, 0, -1))
         m.sample(0, now=t0, mono=0.0)
         r = m.sample(0, now=t0 + 3600, mono=3600.0)   # лаунчер спал час — не считаем
-        self.assertEqual(r["todayKwh"], 0)
+        self.assertEqual(r["dayKwh"], 0)
+        self.assertEqual(r["forecastBasis"], "now")
         self.assertEqual(r["source"], "model")
 
     def test_broken_state_file(self):

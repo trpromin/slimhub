@@ -105,7 +105,7 @@ DEFAULT_CONFIG: dict = {
     },
     "energy": {
         # Подсчёт потребления (power.py, Настройки → Система → «Энергопотребление»): усреднённая модель, ±15 %.
-        # Остальные параметры (platform_w, ram_w_per_gb, disk_w, psu_efficiency, scale, offset_w …) и их
+        # Остальные параметры (board_w, dimm_w, dimms, disk_w, psu_efficiency, scale, offset_w …) и их
         # значения по умолчанию — в power.DEFAULTS и docs/04-configuration.md.
         "enabled": True,
     },

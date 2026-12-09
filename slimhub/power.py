@@ -8,7 +8,9 @@
   диски        — каждый установленный диск определяется сам: SSD, NVMe или HDD 2,5"/3,5" (по /sys/block и по
                   названию модели). Мощность — по типу и активности (/proc/diskstats): работает, простой, сон.
                   Тип не определился (HDD неизвестного форм-фактора) — среднее между 2,5" и 3,5".
-  плата, память — platform_w + ram_w_per_gb × объём памяти (/proc/meminfo).
+  плата        — board_w (чипсет, сеть, вентиляторы).
+  память       — число планок × dimm_w[тип]. Число и тип читает помощник slimhub-dmi (dmidecode -t 17 через sudo);
+                  не удалось определить — планки считаются как dimms_fallback (2), тип как DDR4.
   блок питания — сумма делится на psu_efficiency (средний КПД адаптера или БП). Потери отдельно не выводятся,
                   а раскладываются по частям: каждая часть показана с её долей потерь.
 Итог можно подогнать под розеточный ваттметр: watts × scale + offset_w (config.json → energy).
@@ -23,6 +25,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -36,9 +39,12 @@ SYS = Path("/sys")
 # Свои цифры — в config.json → energy (вложенные словари дополняются, а не заменяются).
 DEFAULTS = {
     "enabled": True,
-    "platform_w": 3.5,            # плата, чипсет, сеть, вентиляторы
-    "ram_w_per_gb": 0.15,         # память, Вт на ГБ
-    "base_w": None,               # число — задать плату и память целиком (platform_w и ram_w_per_gb не учитываются)
+    "board_w": 3.5,               # материнская плата: чипсет, сеть, вентиляторы
+    "dimm_w": {"DDR3": 2.0, "DDR4": 1.5, "DDR5": 2.0, "default": 1.5},   # одна планка памяти, Вт
+    "dimms": None,                # число — задать количество планок вручную (иначе определяется)
+    "dimm_type": None,            # "DDR4" и т. п. — задать тип вручную
+    "dimms_fallback": 2,          # столько планок считаем, если определить не удалось
+    "dmi_helper": "/usr/local/sbin/slimhub-dmi",
     "cpu_idle_w": 2.5,
     "cpu_max_w": None,            # None — предел PL1 из RAPL, а если его нет, 45 Вт
     "disk_w": {
@@ -62,6 +68,8 @@ SAVE_EVERY_S = 60
 RESCAN_S = 30
 KEEP_HOURS = 48
 KEEP_DAYS = 400
+FORECAST_DAYS = 365      # прогноз опирается на средние сутки за последние 12 месяцев
+DAYS_IN_MONTH = 30.44
 
 
 def _merge(base: dict, over: dict) -> dict:
@@ -253,20 +261,49 @@ class DiskActivity:
 
 
 # ---------- модель ----------
-def ram_gb(proc: Path = PROC) -> float:
-    try:
-        for line in (proc / "meminfo").read_text().splitlines():
-            if line.startswith("MemTotal:"):
-                return int(line.split()[1]) / 1024 / 1024
-    except (OSError, ValueError, IndexError):
-        pass
-    return 8.0
+def parse_dmi_memory(text: str) -> tuple[int, str | None] | None:
+    """Вывод `dmidecode -t 17`: (число установленных планок, тип памяти) или None, если планок не нашлось."""
+    count, kind = 0, None
+    for block in re.split(r"\n\s*\n", text):
+        if "Memory Device" not in block:
+            continue
+        m = re.search(r"^\s*Size:\s*(.+)$", block, re.M)
+        if not m or not re.match(r"\d+\s*(MB|GB|TB)", m.group(1).strip(), re.I):
+            continue                                  # "No Module Installed" и т. п. — слот пуст
+        count += 1
+        t = re.search(r"^\s*Type:\s*(DDR\d)", block, re.M)
+        if t and kind is None:
+            kind = t.group(1).upper()
+    return (count, kind) if count else None
 
 
-def base_watts(cfg: dict, ram: float) -> float:
-    if cfg.get("base_w") is not None:
-        return float(cfg["base_w"])
-    return float(cfg["platform_w"]) + float(cfg["ram_w_per_gb"]) * ram
+def detect_memory(cfg: dict) -> dict:
+    """Число планок и тип: из config.json, иначе помощник slimhub-dmi, иначе запасное значение (2)."""
+    fallback = max(1, int(cfg.get("dimms_fallback") or 2))
+    count, kind, detected = cfg.get("dimms"), cfg.get("dimm_type"), False
+    if count:
+        count, detected = max(1, int(count)), True
+    else:
+        res = None
+        helper = cfg.get("dmi_helper")
+        if helper and os.path.exists(helper):
+            try:
+                out = subprocess.run(["sudo", "-n", helper], capture_output=True, text=True, timeout=5)
+                if out.returncode == 0:
+                    res = parse_dmi_memory(out.stdout)
+            except (OSError, subprocess.SubprocessError) as e:
+                log.info("Не удалось прочитать планки памяти: %s", e)
+        if res:
+            count, detected = res[0], True
+            kind = kind or res[1]
+        else:
+            count = fallback
+    return {"dimms": int(count), "type": kind, "detected": detected}
+
+
+def dimm_watts(cfg: dict, mem: dict) -> float:
+    table = cfg["dimm_w"]
+    return mem["dimms"] * float(table.get(mem.get("type") or "", table.get("default", 1.5)))
 
 
 def cpu_max_watts(cfg: dict, zones: list[Path]) -> float:
@@ -282,13 +319,14 @@ def cpu_max_watts(cfg: dict, zones: list[Path]) -> float:
     return CPU_MAX_FALLBACK_W
 
 
-def model_watts(cfg: dict, cpu_w: float, disk_w: float, base_w: float) -> dict:
+def model_watts(cfg: dict, cpu_w: float, disk_w: float, board_w: float, mem_w: float) -> dict:
     """Мощность от розетки и её части в ваттах. Потери блока питания входят в части пропорционально."""
     eff = min(1.0, max(0.5, float(cfg["psu_efficiency"])))
-    wall = (cpu_w + disk_w + base_w) / eff
+    dc = cpu_w + disk_w + board_w + mem_w
+    wall = dc / eff
     total = max(0.0, wall * float(cfg.get("scale", 1.0)) + float(cfg.get("offset_w", 0.0)))
-    f = total / (cpu_w + disk_w + base_w) if (cpu_w + disk_w + base_w) > 0 else 1.0
-    return {"total": total, "cpu": cpu_w * f, "disks": disk_w * f, "base": base_w * f}
+    f = total / dc if dc > 0 else 1.0
+    return {"total": total, "cpu": cpu_w * f, "disks": disk_w * f, "board": board_w * f, "memory": mem_w * f}
 
 
 def cpu_model_watts(cfg: dict, load_percent: float, max_w: float) -> float:
@@ -366,15 +404,16 @@ class EnergyLog:
                 sec += h[1]
         return wh / (sec / 3600) if sec >= 600 else None
 
-    def month_wh(self, now: float) -> float:
-        prefix = time.strftime("%Y-%m-", time.localtime(now))
-        return sum(v for k, v in self.days.items() if k.startswith(prefix))
+    def day_wh(self, now: float, hours: int = 24) -> float:
+        """Энергия за последние сутки (по часам)."""
+        return sum(h[0] for i in range(hours) if (h := self.hours.get(_hour_key(now - i * 3600))))
 
-    def prev_month_wh(self, now: float) -> float:
-        lt = time.localtime(now)
-        y, m = (lt.tm_year, lt.tm_mon - 1) if lt.tm_mon > 1 else (lt.tm_year - 1, 12)
-        prefix = f"{y:04d}-{m:02d}-"
-        return sum(v for k, v in self.days.items() if k.startswith(prefix))
+    def avg_day_kwh(self, now: float) -> tuple[float | None, int]:
+        """Средние сутки за последние 12 месяцев и число учтённых дней. Сегодняшний и первый (неполный) день не берём."""
+        lo = _day_key(now - FORECAST_DAYS * 86400)
+        skip = {_day_key(now), self.since}
+        vals = [v for k, v in self.days.items() if k >= lo and k not in skip]
+        return (sum(vals) / len(vals) / 1000, len(vals)) if vals else (None, 0)
 
 
 class EnergyMeter:
@@ -386,7 +425,7 @@ class EnergyMeter:
         self.lock = threading.Lock()
         self.rapl = RaplMeter(sys_root)
         self.cpu_max = cpu_max_watts(self.cfg, self.rapl.zones)
-        self.ram = ram_gb(proc)
+        self.memory = detect_memory(self.cfg)
         info = disk_info(sys_root, self.cfg["disk_kinds"])
         want = self.cfg["disks"]
         self.sys_root = sys_root
@@ -441,7 +480,7 @@ class EnergyMeter:
         states = self.activity.states(mono)
         watts = [disk_watts(self.cfg, d["kind"], st) for d, st in zip(self.info, states)]
         disks_w = sum(watts)
-        parts = model_watts(self.cfg, cpu_w, disks_w, base_watts(self.cfg, self.ram))
+        parts = model_watts(self.cfg, cpu_w, disks_w, float(self.cfg["board_w"]), dimm_watts(self.cfg, self.memory))
         w = parts["total"]
         with self.lock:
             # трапеция между прошлым и нынешним замером; большой разрыв (сон, выключение) не считаем
@@ -450,6 +489,11 @@ class EnergyMeter:
             self.last_t, self.last_w = now, w
             hours = self.log.last_hours(now)
             avg = self.log.avg_watts(now)
+            # прогноз: средние сутки за 12 месяцев; данных нет — по последним 24 часам, иначе по мощности сейчас
+            avg_day, n_days = self.log.avg_day_kwh(now)
+            basis = "days"
+            if avg_day is None:
+                basis, avg_day = ("hours", avg * 24 / 1000) if avg is not None else ("now", w * 24 / 1000)
             out = {
                 "ok": True,
                 "watts": round(w, 1),
@@ -462,10 +506,11 @@ class EnergyMeter:
                             "state": st, "watts": round(w * 1.0, 2)} for d, st, w in zip(self.info, states, watts)],
                 "hours": hours,
                 "avg24": round(avg, 2) if avg is not None else None,
-                "todayKwh": round(self.log.days.get(_day_key(now), 0.0) / 1000, 6),
-                "monthKwh": round(self.log.month_wh(now) / 1000, 6),
-                "prevMonthKwh": round(self.log.prev_month_wh(now) / 1000, 3),
-                "since": self.log.since,
+                "memory": dict(self.memory),
+                "dayKwh": round(self.log.day_wh(now) / 1000, 6),
+                "avgDayKwh": round(avg_day, 4),
+                "avgDays": n_days,
+                "forecastBasis": basis,
             }
         if self.cfg["enabled"] and mono - self.saved_at >= SAVE_EVERY_S:
             self.save()

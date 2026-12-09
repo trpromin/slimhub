@@ -85,15 +85,13 @@
     function energy() {
       const n = new Date(), H = n.getHours(), hot = st.fault === 'hot' || st.fault === 'crit';
       const cpu = 2.5 + 32.5 * Math.pow(hot ? 0.85 : st.cpu / 100, 1.1);
-      const disks = 2 * (st.cpu > 40 ? 1.7 : 0.6) + (st.cpu > 40 ? 2.0 : 0.5), base = 3.5 + 0.15 * 16, wall = (cpu + disks + base) / 0.85;
+      const disks = 2 * (st.cpu > 40 ? 1.7 : 0.6) + (st.cpu > 40 ? 2.0 : 0.5), board = 3.5, mem = 2 * 1.5, wall = (cpu + disks + board + mem) / 0.85, dc = cpu + disks + board + mem;
       const hours = Array.from({ length: 24 }, (_, i) => (i === 23 ? +wall.toFixed(2) : EN_HOURS[(H - 23 + i + 24) % 24]));
-      const day = EN_HOURS.reduce((a, b) => a + b, 0) / 1000;
-      let today = 0; for (let h = 0; h < H; h++) today += EN_HOURS[h];
-      today = (today + wall * n.getMinutes() / 60) / 1000;
-      const since = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-01';
+      const day = hours.reduce((a, b) => a + b, 0) / 1000;
       return {
         ok: true, watts: +wall.toFixed(1), source: 'rapl', raplAvailable: true,
-        parts: { cpu: +(cpu * wall / (cpu + disks + base)).toFixed(2), disks: +(disks * wall / (cpu + disks + base)).toFixed(2), base: +(base * wall / (cpu + disks + base)).toFixed(2) },
+        parts: { cpu: +(cpu * wall / dc).toFixed(2), disks: +(disks * wall / dc).toFixed(2), board: +(board * wall / dc).toFixed(2), memory: +(mem * wall / dc).toFixed(2) },
+        memory: { dimms: 2, type: 'DDR4', detected: true },
         disks: 3, hours,
         drives: [
           { name: 'nvme0n1', kind: 'nvme', model: 'NVMe SSD 128GB', sizeGb: 128, state: st.cpu > 40 ? 'active' : 'idle', watts: st.cpu > 40 ? 3.5 : 0.5 },
@@ -101,7 +99,7 @@
           { name: 'sdb', kind: 'hdd25', model: 'TOSHIBA MQ01ABD100', sizeGb: 1000, state: st.cpu > 40 ? 'active' : 'idle', watts: st.cpu > 40 ? 1.7 : 0.6 }
         ],
         avg24: +(hours.reduce((a, b) => a + b, 0) / 24).toFixed(2),
-        todayKwh: today, monthKwh: (n.getDate() - 1) * day + today, prevMonthKwh: 0, since
+        dayKwh: +day.toFixed(4), avgDayKwh: 0.382, avgDays: 243, forecastBasis: 'days'
       };
     }
     function stats() {

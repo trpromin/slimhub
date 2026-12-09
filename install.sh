@@ -35,6 +35,7 @@ FREE_DNS_PORT=0
 RAID=1
 OSK=1
 RAPL=1
+DMI=1
 
 usage() {
   cat <<EOF
@@ -57,6 +58,7 @@ usage() {
   --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi из лаунчера)
   --no-raid           не ставить мастер RAID (создание массива и замена диска в настройках лаунчера, помощник slimhub-raid)
   --no-osk            не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
+  --no-dmi            не ставить помощника slimhub-dmi (число планок памяти для энергопотребления: без него считается 2)
   --no-rapl           не открывать пользователю датчик энергии процессора (RAPL): потребление процессора будет оценкой
   --free-dns-port     освободить порт 53 (отключить заглушку systemd-resolved): нужно для AdGuard Home и Pi-hole из Runtipi
   --software-render   программная отрисовка лаунчера, GTK и WebKit без GPU (для виртуальных машин)
@@ -94,6 +96,7 @@ while [ $# -gt 0 ]; do
     --no-raid) RAID=0 ;;
     --no-osk) OSK=0 ;;
     --no-rapl) RAPL=0 ;;
+    --no-dmi) DMI=0 ;;
     --media-dir) echo "!! --media-dir больше не нужен: Jellyfin видит /mnt, /srv и /media целиком" >&2; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage; exit 2 ;;
@@ -183,6 +186,8 @@ if [ "$APT" -eq 1 ]; then
   fi
   # Мастер RAID: mdadm (массивы), smartmontools (проверка нового диска перед заменой), rsync (перенос медиатеки на массив)
   [ "$RAID" -eq 1 ] && PKGS+=(mdadm smartmontools rsync)
+  # dmidecode: число планок памяти для расчёта энергопотребления
+  [ "$DMI" -eq 1 ] && PKGS+=(dmidecode)
   # intel_gpu_top: проверка, что Jellyfin/Plex/Immich перекодируют видео на видеокарте
   [ "$RUNTIPI" -eq 1 ] && PKGS+=(intel-gpu-tools)
   [ "$JELLYFIN" -eq 1 ] && PKGS+=(flatpak)
@@ -474,6 +479,24 @@ if [ -d /etc/apparmor.d ] && command -v apparmor_parser >/dev/null 2>&1; then
     install -Dm644 "$REPO/system/apparmor-bwrap" /etc/apparmor.d/slimhub-bwrap
     apparmor_parser -r /etc/apparmor.d/slimhub-bwrap || warn "не удалось загрузить профиль AppArmor bwrap"
   fi
+fi
+
+# ---------- число планок памяти (энергопотребление) ----------
+# Помощник slimhub-dmi только выводит `dmidecode -t 17`; правило sudo разрешает пользователю лаунчера запускать лишь его.
+if [ "$DMI" -eq 1 ]; then
+  say "Энергопотребление: помощник slimhub-dmi для подсчёта планок памяти"
+  [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
+  install -D -m 0755 -o root -g root "$REPO/system/memory/slimhub-dmi" /usr/local/sbin/slimhub-dmi
+  DMI_SUDO="$(mktemp)"
+  sed "s/@USER@/$USER_NAME/" "$REPO/system/memory/sudoers" > "$DMI_SUDO"
+  if visudo -cf "$DMI_SUDO" >/dev/null 2>&1; then
+    install -m 0440 -o root -g root "$DMI_SUDO" /etc/sudoers.d/slimhub-dmi
+  else
+    warn "visudo отклонил правило sudo для slimhub-dmi — планки памяти будут считаться как 2"
+  fi
+  rm -f "$DMI_SUDO"
+else
+  rm -f /usr/local/sbin/slimhub-dmi /etc/sudoers.d/slimhub-dmi
 fi
 
 # ---------- мастер RAID ----------

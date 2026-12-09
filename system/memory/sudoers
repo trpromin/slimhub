@@ -1,0 +1,4 @@
+# Slimhub: пользователь лаунчера может запускать от root только помощника slimhub-dmi.
+# Он выводит список планок памяти (dmidecode -t 17) и ничего не меняет. Нужен для расчёта энергопотребления.
+# Устанавливается в /etc/sudoers.d/slimhub-dmi (0440) после проверки visudo -c.
+@USER@ ALL=(root) NOPASSWD: /usr/local/sbin/slimhub-dmi
