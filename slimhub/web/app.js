@@ -1380,7 +1380,6 @@
       const ctIcon = html`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>`;
       const statusRow = (tight, probe) => html`
   <div style=${'display: flex; gap: 18px; align-items: center' + (probe ? '' : '; margin-left: auto')}>
-    ${en.short ? html`<span style="display: flex; align-items: center; gap: 5px" title=${T('Потребление сервера сейчас')}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></svg><span style="color: #C9D4DF">${en.short}</span></span>` : null}
     <span>${T('Сеть')} <span style=${'color: ' + sys.netColor}>● ${sys.netText}</span></span>
     <span>VPN <span style=${'color: ' + sys.vpnColor}>● ${sys.vpnShort}</span></span>
     <span style=${sys.raidAttn || sys.raidColor === RED ? 'cursor: pointer' : ''} onClick=${() => { if (!probe && (sys.raidAttn || sys.raidColor === RED)) this.openRaid(); }}>RAID <span style=${'color: ' + sys.raidColor}>● ${sys.raidText}</span></span>

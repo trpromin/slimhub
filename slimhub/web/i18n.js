@@ -1081,7 +1081,6 @@
     "Цена и валюта. По ней считается стоимость.": "Price and currency. The cost is calculated from it.",
     "Цена за 1 кВт·ч": "Price per kWh",
     "Введите число, например 0,35": "Enter a number, for example 0.35",
-    "Потребление сервера сейчас": "Server power consumption now",
     "Потребление, сеть, VPN, RAID и контейнеры внизу справа.": "Power, network, VPN, RAID and containers at the bottom right."
   });
   Object.assign(D.de, {
@@ -1105,7 +1104,6 @@
     "Цена и валюта. По ней считается стоимость.": "Preis und Währung. Daraus werden die Kosten berechnet.",
     "Цена за 1 кВт·ч": "Preis pro kWh",
     "Введите число, например 0,35": "Geben Sie eine Zahl ein, zum Beispiel 0,35",
-    "Потребление сервера сейчас": "Aktueller Stromverbrauch des Servers",
     "Потребление, сеть, VPN, RAID и контейнеры внизу справа.": "Verbrauch, Netzwerk, VPN, RAID und Container unten rechts."
   });
 
