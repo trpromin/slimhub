@@ -225,3 +225,6 @@ Firefox в фоне занимает больше лаунчера. Закомм
 или `PHYS_ADDR` в `/etc/slimhub/cec.conf`. Служба работает, а кнопки не приходят — включите HDMI-CEC в настройках ТВ
 (Anynet+, SimpLink, Bravia Sync…) и выберите на телевизоре вход «Slimhub»: часть ТВ передаёт кнопки только
 активному источнику. Какие коды приходят: `sudo ir-keytable -t -s rc0`.
+
+**Данные приложения Runtipi (SFTPGo, Nextcloud…) остаются на системном диске.**
+Переопределение `/opt/runtipi/user-config/<магазин>/<приложение>/docker-compose.yml` (метка `slimhub-managed-media`) вступает в силу после остановки и запуска приложения в Runtipi. Если файла нет, `install.sh` предупредил «данные уже в app-data»: перенесите данные вручную (остановить приложение, `rsync -a` в `/opt/runtipi/media/<приложение>/<папка>`), удалите `user-config/…/docker-compose.yml` и запустите `install.sh` снова. `runtipi-cli` с «no route to host» — см. docs/05-integrations.md (адрес `INTERNAL_IP`).
