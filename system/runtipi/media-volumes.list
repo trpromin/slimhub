@@ -1,0 +1,21 @@
+# Тома приложений Runtipi с большими пользовательскими данными (файлы, фото, видео, музыка), которые install.sh
+# переносит с системного диска в медиатеку /opt/runtipi/media (RAID или отдельный диск): media/<приложение>/<папка>.
+# Базы данных, кэши и настройки остаются в app-data. Формат: приложение  сервис  путь-в-контейнере  папка
+# Добавить приложение: проверить в repos/<магазин>/apps/<приложение>/docker-compose.yml имя сервиса и путь тома.
+sftpgo          sftpgo          /srv/sftpgo/data                 files
+nextcloud       nextcloud       /var/www/html                    nextcloud
+nextcloud       cron            /var/www/html                    nextcloud
+nextcloud-mini  nextcloud-mini  /var/www/html                    nextcloud
+owncloud        owncloud        /mnt/data                        files
+bewcloud        bewcloud        /app/data-files                  files
+send            send            /uploads                         uploads
+zipline-1       zipline-1       /zipline/uploads                 uploads
+pinchflat       pinchflat       /downloads                       downloads
+resilio-sync    resilio-sync    /downloads                       downloads
+resilio-sync    resilio-sync    /sync                            sync
+minio           minio           /data                            data
+kiwix-serve     kiwix-serve     /data                            zim
+librephotos     librephotos          /data                       scan
+librephotos     librephotos          /protected_media            protected_media
+librephotos     librephotos-backend  /data                       scan
+librephotos     librephotos-backend  /protected_media            protected_media

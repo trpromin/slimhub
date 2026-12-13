@@ -460,6 +460,44 @@ if [ "$RUNTIPI" -eq 1 ] && [ -d /opt/runtipi ]; then
     chmod 775 "$MEDIA" 2>/dev/null || true
   fi
 
+  # Приложения с большими пользовательскими данными (SFTPGo, Nextcloud, Pinchflat…): том данных — в медиатеку
+  # (system/runtipi/media-volumes.list), чтобы он лежал на RAID, а не на системном диске. Остальное — в app-data.
+  # Не трогаем: свой файл пользователя (без метки slimhub-managed) и приложения, у которых данные уже есть в app-data
+  # (иначе после подмены тома они «пропадут» из приложения; перенос — вручную, docs/05-integrations.md).
+  LIST="$REPO/system/runtipi/media-volumes.list"
+  for store in $STORES; do
+    for app in $(grep -v -E '^\s*(#|$)' "$LIST" | awk '{print $1}' | sort -u); do
+      uc="/opt/runtipi/user-config/$store/$app/docker-compose.yml"
+      src="/opt/runtipi/repos/$store/apps/$app/docker-compose.yml"
+      [ -f "$src" ] || continue
+      if [ -f "$uc" ] && ! grep -q 'slimhub-managed-media' "$uc"; then continue; fi
+      if [ ! -f "$uc" ]; then
+        old="$(find "/opt/runtipi/app-data/$store/$app/data" -mindepth 1 -maxdepth 3 -type f -not -path '*/db*' -not -path '*/postgres*'                -not -path '*/mysql*' -not -path '*/mariadb*' -not -path '*/redis*' -not -path '*/config*' 2>/dev/null | head -1 || true)"
+        if [ -n "$old" ]; then
+          warn "$app ($store): данные уже в app-data — том в медиатеку не переношу (перенос вручную: docs/05-integrations.md)"
+          continue
+        fi
+      fi
+      out="$(mktemp)"; echo "# slimhub-managed-media — файл создан install.sh. Свой вариант: удалите эту строку." > "$out"
+      echo "services:" >> "$out"
+      ok=1
+      for svc in $(awk -v a="$app" '$1==a{print $2}' "$LIST" | sort -u); do
+        grep -q "^  $svc:" "$src" || { ok=0; break; }
+        echo "  $svc:" >> "$out"; echo "    volumes:" >> "$out"
+        awk -v a="$app" -v s="$svc" '$1==a && $2==s{print $3, $4}' "$LIST" | while read -r cpath sub; do
+          echo "      - \${ROOT_FOLDER_HOST}/media/$app/$sub:$cpath" >> "$out"
+        done
+      done
+      if [ "$ok" -eq 1 ]; then
+        install -d "$(dirname "$uc")"; install -m644 "$out" "$uc"
+        awk -v a="$app" '$1==a{print $4}' "$LIST" | sort -u | while read -r sub; do
+          install -d -m777 "$MEDIA/$app" "$MEDIA/$app/$sub" 2>/dev/null || true
+        done
+      fi
+      rm -f "$out"
+    done
+  done
+
   # Immich: база помнит проверку папок хранилища (system_metadata.system-flags), а при пустом хранилище маркеров
   # .immich нет, и Immich падает с «Failed to read … /.immich». Бывает, если медиатеку пересоздали, а базу оставили.
   # Базу здесь не меняем — только предупреждаем и показываем лечение.
