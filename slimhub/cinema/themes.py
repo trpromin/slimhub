@@ -4,11 +4,15 @@ from __future__ import annotations
 DEFAULT = "red"
 
 # acc — акцент; text — светлый акцент для текста и значков; ink — цвет надписей на акцентной заливке;
-# on — фон «включённой» кнопки. Значения те же, что в web/app.js и osk/app.py.
+# on/onBd/onInk — фон, рамка и текст «включённой» кнопки (как в настройках лаунчера), soft — фон плитки значка.
+# Значения те же, что в web/app.js и osk/app.py.
 THEMES = {
-    "red": {"acc": "#C91D28", "text": "#FF6B73", "ink": "#FFFFFF", "on": "#3A1D1D"},
-    "teal": {"acc": "#5EEAD4", "text": "#5EEAD4", "ink": "#06201C", "on": "#123A35"},
-    "blue": {"acc": "#2F6FEB", "text": "#7DB0FF", "ink": "#FFFFFF", "on": "#16254A"},
+    "red": {"acc": "#C91D28", "text": "#FF6B73", "ink": "#FFFFFF", "on": "#3A1D1D", "onBd": "#8A3333", "onInk": "#FFFFFF",
+            "soft": "rgba(201,29,40,.28)"},
+    "teal": {"acc": "#5EEAD4", "text": "#5EEAD4", "ink": "#06201C", "on": "#123A35", "onBd": "#2E8F80", "onInk": "#FFFFFF",
+             "soft": "rgba(94,234,212,.16)"},
+    "blue": {"acc": "#2F6FEB", "text": "#7DB0FF", "ink": "#FFFFFF", "on": "#16254A", "onBd": "#3462B8", "onInk": "#FFFFFF",
+             "soft": "rgba(47,111,235,.26)"},
 }
 
 
@@ -26,4 +30,4 @@ def css_vars(name: str | None) -> dict:
     """Переменные CSS для окна Фильмотеки."""
     t = get(name)
     return {"--acc": t["acc"], "--acc2": t["text"], "--acc-ink": t["ink"], "--acc-on": t["on"],
-            "--acc-rgb": rgb(t["acc"])}
+            "--acc-on-bd": t["onBd"], "--acc-on-ink": t["onInk"], "--acc-soft": t["soft"], "--acc-rgb": rgb(t["acc"])}

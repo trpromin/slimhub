@@ -336,6 +336,17 @@ EOF
 chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema"
 install -Dm755 "$REPO/system/slimhub-home-on-empty" "$BIN/slimhub-home-on-empty"
 
+# «Кинотеатр» работает в одном экземпляре и после выхода в лаунчер остаётся в фоне со старым кодом: вход из
+# лаунчера лишь показывает его. Закрываем, чтобы следующий запуск взял обновлённые файлы. Пока играет mpv — не трогаем.
+if pgrep -f '^/usr/bin/python3 -P -m slimhub\.cinema' >/dev/null 2>&1; then
+  if pgrep -x mpv >/dev/null 2>&1; then
+    warn "«Кинотеатр» не закрыт: идёт воспроизведение (mpv). Новая версия запустится после его перезапуска"
+  else
+    say "Закрываю работающий «Кинотеатр» — следующий вход запустит новую версию"
+    pkill -TERM -f '^/usr/bin/python3 -P -m slimhub\.cinema' 2>/dev/null || true
+  fi
+fi
+
 say "Устанавливаю службу и конфигурацию sway"
 install -Dm644 "$REPO/system/slimhub.service" /etc/systemd/user/slimhub.service
 # Экранная клавиатура: служба запускается из sway.conf; без файла службы запуск просто не происходит.
