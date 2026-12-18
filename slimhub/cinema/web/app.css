@@ -19,14 +19,17 @@ input{font:inherit}
 
 /* шапка */
 .top{position:absolute;top:28px;left:48px;right:48px;display:flex;align-items:center;gap:24px}
-.fld{flex:1;min-width:0;height:52px;display:flex;align-items:center;gap:12px;padding:0 18px;border-radius:14px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.35);color:var(--muted);font-size:17px;transition:border-color .2s,background .2s}
+.fld{flex:1;min-width:0;height:52px;display:flex;align-items:center;gap:12px;padding:0 18px;border-radius:14px;border:1px solid transparent;background:rgba(0,0,0,.32);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--muted);font-size:17px;transition:border-color .25s,background .25s}
 .fld input{flex:1;min-width:0;border:none;outline:none;background:none;color:var(--ink);font-size:17px}
 .fld input::placeholder{color:var(--muted)}
-.fld:hover,.fld.f{border-color:var(--acc);background:rgba(255,255,255,.1)}
-.pill{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#000;color:var(--soft);font:500 15px Inter,sans-serif;display:flex;align-items:center;gap:8px;white-space:nowrap;transition:background .2s,border-color .2s,filter .2s}
+.fld:hover,.fld.f{border-color:var(--acc);background:rgba(0,0,0,.9)}
+/* кнопки шапки — как .tb на главном экране лаунчера: полупрозрачные чёрные; при наведении и фокусе — непрозрачные и с обводкой */
+.pill{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid transparent;background:rgba(0,0,0,.32);color:var(--soft);font:500 15px Inter,sans-serif;display:flex;align-items:center;gap:8px;white-space:nowrap;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:background .25s,border-color .25s,filter .2s}
 .pill.on{background:var(--acc-on);border-color:var(--acc-on-bd);color:var(--acc-on-ink)}
-.pill:hover,.pill.f{background:rgba(255,255,255,.1);border-color:var(--acc)}
+.pill:hover,.pill.f{background:rgba(0,0,0,.9);border-color:var(--acc)}
 .pill.on:hover,.pill.on.f{background:var(--acc-on);filter:brightness(1.35)}
+.tb{flex:none;width:52px;height:52px;border-radius:14px;border:1px solid transparent;background:rgba(0,0,0,.32);color:var(--ink);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:background .25s,border-color .25s}
+.tb:hover,.tb.f{background:rgba(0,0,0,.9);border-color:var(--acc)}
 .ava{width:44px;height:44px;border-radius:50%;background:var(--acc-soft);color:var(--acc2);display:flex;align-items:center;justify-content:center;font:700 16px Manrope,sans-serif;flex:none;border:1px solid rgba(255,255,255,.14);transition:border-color .2s}
 .ava:hover,.ava.f{border-color:var(--acc)}
 
