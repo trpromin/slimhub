@@ -109,8 +109,8 @@
 Заводской набор и значения по умолчанию — `slimhub/web/defaults.js`. Формат ярлыка:
 
 ```js
-{ id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin Desktop', kind: 'app', icon: 'film', ws: 3, visible: false,
-  target: 'flatpak run org.jellyfin.JellyfinDesktop' }
+{ id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin', kind: 'app', icon: 'film', ws: 3, visible: true,
+  target: 'slimhub-cinema' }
 
 { id: 'ha', name: 'Дом', sub: 'Home Assistant', kind: 'url', mode: 'tab', icon: 'link', ws: 2, visible: true,
   target: 'http://localhost:8123' }

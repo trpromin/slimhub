@@ -661,8 +661,9 @@ Kodi — плеер для экрана, а не сервер, в магазин
 
 ## Jellyfin Desktop
 
-Ярлык «Кинотеатр» (по умолчанию скрыт: включите его в Настройки → Ярлыки) запускает Flatpak-версию нового клиента Jellyfin Desktop (плеер на mpv,
-аппаратное декодирование, прямой вывод звука на ресивер):
+Ярлык «Кинотеатр» теперь открывает [Фильмотеку](11-cinema.md) — ТВ-оболочку Slimhub для Jellyfin с плеером mpv.
+Прежние установки со стандартной командой `flatpak run org.jellyfin.JellyfinDesktop` переключаются на неё сами;
+свою команду ярлыка лаунчер не трогает. Вернуть клиент Jellyfin Desktop:
 
 ```bash
 sudo apt install flatpak
@@ -670,8 +671,7 @@ sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flat
 sudo flatpak install flathub org.jellyfin.JellyfinDesktop
 ```
 
-Если используете другой клиент, поменяйте команду ярлыка: удалите «Кинотеатр» и добавьте программу
-через «+ Программа», или измените `defaults.js` (см. [Настройка](04-configuration.md#заводские-ярлыки)).
+и поменяйте команду ярлыка «Кинотеатр» (Настройки → Ярлыки) на `flatpak run org.jellyfin.JellyfinDesktop`.
 
 ## Экранная клавиатура
 

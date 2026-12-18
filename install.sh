@@ -27,7 +27,7 @@ SOFTWARE_CURSOR=auto
 HEALTH_LOG=1
 COCKPIT=1
 VPN=1
-JELLYFIN=1
+CINEMA=1
 RUNTIPI=1
 CEC=1
 WIFI=1
@@ -52,7 +52,7 @@ usage() {
   --no-apt            не устанавливать пакеты (только файлы Slimhub)
   --no-cockpit        не устанавливать Cockpit (веб-панель сервера, порт 9090)
   --no-vpn            не устанавливать AdGuard VPN (adguardvpn-cli и служба slimhub-vpn, см. install-vpn.sh)
-  --no-jellyfin       не устанавливать клиент Jellyfin Desktop (Flatpak)
+  --no-cinema         не ставить mpv для «Фильмотеки» (ярлык «Кинотеатр»: ТВ-оболочка для Jellyfin); --no-jellyfin — то же
   --no-runtipi        не устанавливать Runtipi (магазин приложений: Jellyfin, Immich и др., порты 80/443)
   --no-cec            не настраивать HDMI-CEC (пульт телевизора через USB-адаптер Pulse-Eight)
   --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi из лаунчера)
@@ -88,7 +88,7 @@ while [ $# -gt 0 ]; do
     --no-health-log) HEALTH_LOG=0 ;;
     --no-cockpit) COCKPIT=0 ;;
     --no-vpn) VPN=0 ;;
-    --no-jellyfin) JELLYFIN=0 ;;
+    --no-cinema|--no-jellyfin) CINEMA=0 ;;
     --no-runtipi) RUNTIPI=0 ;;
     # Jellyfin Server и Immich больше не разворачиваются отдельно — ставятся в Runtipi
     --no-immich|--no-jellyfin-server) echo "!! $1 больше не нужен: Jellyfin и Immich ставятся в Runtipi" >&2 ;;
@@ -193,7 +193,8 @@ if [ "$APT" -eq 1 ]; then
   [ "$DMI" -eq 1 ] && PKGS+=(dmidecode)
   # intel_gpu_top: проверка, что Jellyfin/Plex/Immich перекодируют видео на видеокарте
   [ "$RUNTIPI" -eq 1 ] && PKGS+=(intel-gpu-tools)
-  [ "$JELLYFIN" -eq 1 ] && PKGS+=(flatpak)
+  # «Фильмотека»: плеер mpv (прямое воспроизведение с аппаратным декодированием), шрифт Inter для его кнопок
+  [ "$CINEMA" -eq 1 ] && PKGS+=(mpv fonts-inter)
   # HDMI-CEC: cec-ctl и cec-follower (v4l-utils), inputattach для Pulse-Eight, ir-keytable для раскладки пульта
   [ "$CEC" -eq 1 ] && PKGS+=(v4l-utils inputattach ir-keytable)
   # Экранная клавиатура: окно на GTK3 с gtk-layer-shell (gtk4-layer-shell в Ubuntu 24.04 нет)
@@ -272,10 +273,6 @@ if [ "$APT" -eq 1 ]; then
     fi
   fi
 
-  if [ "$JELLYFIN" -eq 1 ]; then
-    say "Jellyfin Desktop (Flatpak)"
-    flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo       && flatpak install --system -y flathub org.jellyfin.JellyfinDesktop       || warn "Jellyfin Desktop не установлен: sudo flatpak install flathub org.jellyfin.JellyfinDesktop"
-  fi
 
   # AdGuard VPN: adguardvpn-cli и служба состояния slimhub-vpn (127.0.0.1:7381). Если вход выполнен, служба подключает VPN при старте.
   if [ "$VPN" -eq 1 ]; then
@@ -330,7 +327,13 @@ cat > "$BIN/slimhub-osk" <<EOF
 export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -P -m slimhub.osk "\$@"
 EOF
-chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk"
+cat > "$BIN/slimhub-cinema" <<EOF
+#!/bin/sh
+# Slimhub: «Фильмотека», ТВ-оболочка для Jellyfin (ярлык «Кинотеатр»)
+export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
+exec /usr/bin/python3 -P -m slimhub.cinema "\$@"
+EOF
+chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema"
 install -Dm755 "$REPO/system/slimhub-home-on-empty" "$BIN/slimhub-home-on-empty"
 
 say "Устанавливаю службу и конфигурацию sway"

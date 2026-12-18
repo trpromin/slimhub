@@ -13,6 +13,9 @@
 
 Так удобно менять вёрстку: правка → обновить страницу.
 
+У [Фильмотеки](11-cinema.md) свой демо-режим: `slimhub/cinema/web/index.html` (вход подтверждается сам через 3 с). Против поддельного
+сервера Jellyfin: `python3 tests/fake_jellyfin.py 8099 film.mkv`, затем `python3 -m slimhub.cinema --windowed --dev`.
+
 ## Запуск из репозитория
 
 На Ubuntu с установленными `python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0`:
@@ -40,7 +43,7 @@ python3 -m unittest discover -s tests -v
 `/proc/mdstat`, ответа Docker, службы slimhub-vpn (`test_vpnd.py`: все пять состояний, неверные запросы, клиент лаунчера),
 `.desktop`-файлов, дерева sway, чтение и запись настроек, корректность `defaults.js` (если установлен Node.js)
 (`test_parsers.py`); каталоги переводов (`test_i18n.py`), погода (`test_weather.py`), энергопотребление (`test_power.py`: RAPL с переполнением счётчика, определение типа дисков, модель, накопление по часам и дням), ярлыки Runtipi
-(`test_runtipi.py`), помощник RAID (`test_raidctl.py`, нужен Linux: модуль `fcntl`), завершение (`test_exit.py`). Часть тестов (`test_vpnd.py`, `test_raidctl.py`, сокет Docker) на Windows не работает.
+(`test_runtipi.py`), помощник RAID (`test_raidctl.py`, нужен Linux: модуль `fcntl`), завершение (`test_exit.py`). Фильмотека (`test_cinema.py`): клиент Jellyfin, вход Quick Connect, медиатеки и сериалы против поддельного сервера `tests/fake_jellyfin.py` в режимах Jellyfin 12 и 10.8, запуск настоящего mpv с отчётами о просмотре (если установлены mpv и ffmpeg). Часть тестов (`test_vpnd.py`, `test_raidctl.py`, сокет Docker) на Windows не работает.
 
 **Мастер RAID на loop-устройствах** (настоящие диски не нужны и не затрагиваются): `tests/integration/raid-loop.sh` создаёт «диски» —
 файлы по 1,5 ГБ, подключённые через `losetup`, — и для каждого уровня (1, 5, 6, 10) проверяет создание, объём, подключение, `fstab`/`mdadm.conf`,

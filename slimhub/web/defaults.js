@@ -56,7 +56,8 @@ window.SLIMHUB_DEFAULTS = {
   // Открывают страницу приложения в магазине Runtipi. Установленное приложение (или любой добавленный ярлык)
   // занимает место примера: своего, иначе первого. Скрытый пример остаётся в списке (удалять ярлыки в интерфейсе нельзя).
   tiles: [
-    { id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin Desktop', kind: 'app', icon: 'film', ws: 3, visible: false, target: 'flatpak run org.jellyfin.JellyfinDesktop' },
+    // «Фильмотека» (slimhub/cinema): ТВ-оболочка для Jellyfin с плеером mpv, вход через Quick Connect
+    { id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin', kind: 'app', icon: 'film', ws: 3, visible: true, target: 'slimhub-cinema' },
     { id: 'ph-jellyfin', ph: 'jellyfin', name: 'Медиасервер', sub: 'Jellyfin Server', kind: 'url', mode: 'app', icon: 'mediaserver', ws: 7, visible: true, target: 'http://localhost/app-store/migrated/jellyfin' },
     { id: 'ph-immich', ph: 'immich', name: 'Фото и видео', sub: 'Immich', kind: 'url', mode: 'app', icon: 'photo', ws: 8, visible: true, target: 'http://localhost/app-store/migrated/immich' },
     { id: 'ph-navidrome', ph: 'navidrome', name: 'Музыка', sub: 'Navidrome', kind: 'url', mode: 'app', icon: 'music', ws: 9, visible: true, target: 'http://localhost/app-store/migrated/navidrome' },

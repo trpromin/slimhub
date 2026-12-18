@@ -1,0 +1,267 @@
+"""Учётная запись и запросы «Фильмотеки» без GTK (тестируется отдельно, tests/test_cinema.py).
+
+Команды cmd_* вызываются из окна (app.py) в пуле потоков и возвращают {ok: true, …} или {ok: false, code}.
+События для интерфейса уходят через on_event(type, data): qc — ход входа Quick Connect, auth — сеанс истёк.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import jellyfin as jf
+
+log = logging.getLogger(__name__)
+
+# Где искать сервер, если адрес ещё не сохранён: Jellyfin из Runtipi (порт берётся из Docker), затем обычные порты.
+FALLBACK_SERVERS = ["http://localhost:8096", "http://localhost:8091"]
+QC_POLL = 2.5          # с между проверками кода Quick Connect
+QC_TIMEOUT = 15 * 60   # код действует, пока сервер его не забудет; дольше не ждём
+
+
+class Library:
+    def __init__(self, path: Path, version: str, docker: str | None = None, runtipi: dict | None = None):
+        self.path = Path(path)
+        self.version = version
+        self.docker, self.runtipi = docker, runtipi
+        self.on_event = lambda kind, data: None
+        self.account = self.load()
+        if not self.account.get("deviceId"):
+            self.account["deviceId"] = jf.new_device_id()
+            self.save()
+        self.client: jf.Client | None = None
+        if self.account.get("token") and self.account.get("server"):
+            self.client = self.make_client(self.account["server"], self.account["token"], self.account.get("userId"))
+        self._login: dict | None = None
+        self._me: dict | None = None
+
+    # ---------- хранение ----------
+    def load(self) -> dict:
+        try:
+            data = json.loads(self.path.read_text())
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(self.account, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, self.path)
+
+    def make_client(self, server: str, token: str | None = None, user_id: str | None = None) -> jf.Client:
+        return jf.Client(server, self.account["deviceId"], token, user_id, version=self.version)
+
+    def account_public(self) -> dict:
+        a = self.account
+        return {"loggedIn": bool(self.client), "server": a.get("server") or "", "serverName": a.get("serverName") or "",
+                "userName": a.get("userName") or ""}
+
+    # ---------- поиск сервера ----------
+    def candidates(self) -> list[str]:
+        out = []
+        if self.account.get("server"):
+            out.append(self.account["server"])
+        if self.docker:
+            try:
+                from slimhub import docker
+                res = docker.containers(self.docker, dict(self.runtipi or {}, tiles=True))
+                for app in res.get("runtipi") or []:
+                    if app.get("id") == "jellyfin" and app.get("url"):
+                        out.append(app["url"])
+            except Exception as e:  # noqa: BLE001 — нет Docker: остаются обычные адреса
+                log.debug("Runtipi: %s", e)
+        out += FALLBACK_SERVERS
+        return list(dict.fromkeys(jf.normalize_server(u) for u in out))
+
+    def cmd_discover(self, a) -> dict:
+        found = []
+
+        def probe(url):
+            try:
+                info = self.make_client(url).public_info()
+                return {"url": url, "name": info.get("ServerName") or "Jellyfin", "version": info.get("Version") or ""}
+            except jf.JellyfinError:
+                return None
+
+        cands = self.candidates()
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for r in ex.map(probe, cands):
+                if r and not any(f["name"] == r["name"] and f["version"] == r["version"] for f in found):
+                    found.append(r)
+        return {"ok": True, "servers": found, "default": (found[0]["url"] if found else (cands[0] if cands else ""))}
+
+    # ---------- вход Quick Connect ----------
+    def cmd_qcStart(self, a) -> dict:
+        self.cancel_login()
+        try:
+            server = jf.normalize_server(a.get("server") or "")
+        except jf.JellyfinError:
+            return {"ok": False, "code": "bad_url"}
+        c = self.make_client(server)
+        info = c.public_info()
+        if not c.quick_connect_enabled():
+            return {"ok": False, "code": "qc_disabled", "serverName": info.get("ServerName") or ""}
+        r = c.quick_connect_initiate()
+        stop = threading.Event()
+        self._login = {"client": c, "secret": r["secret"], "stop": stop, "info": info}
+        threading.Thread(target=self._poll, args=(self._login,), daemon=True, name="cinema-qc").start()
+        return {"ok": True, "code": r["code"], "server": server, "serverName": info.get("ServerName") or "Jellyfin"}
+
+    def _poll(self, login: dict):
+        c, secret, stop = login["client"], login["secret"], login["stop"]
+        deadline = time.monotonic() + QC_TIMEOUT
+        while not stop.wait(QC_POLL):
+            if time.monotonic() > deadline:
+                self.on_event("qc", {"state": "expired"})
+                return
+            try:
+                ok = c.quick_connect_state(secret)
+            except jf.JellyfinError as e:
+                if e.code in ("not_found", "auth"):
+                    self.on_event("qc", {"state": "expired"})
+                    return
+                continue          # сеть моргнула — пробуем дальше
+            if not ok:
+                continue
+            try:
+                res = c.quick_connect_login(secret)
+            except jf.JellyfinError as e:
+                self.on_event("qc", {"state": "error", "code": e.code})
+                return
+            if stop.is_set():
+                return
+            self.account.update({"server": c.server, "token": res["token"], "userId": res["userId"],
+                                 "userName": res["userName"], "serverName": login["info"].get("ServerName") or ""})
+            self.save()
+            self.client = c
+            self._me = None
+            self.on_event("qc", dict(self.account_public(), state="ok"))
+            return
+
+    def cancel_login(self):
+        if self._login:
+            self._login["stop"].set()
+            self._login = None
+
+    def cmd_qcCancel(self, a) -> dict:
+        self.cancel_login()
+        return {"ok": True}
+
+    def cmd_logout(self, a) -> dict:
+        if self.client:
+            self.client.logout()
+        self.client = None
+        self._me = None
+        for k in ("token", "userId", "userName"):
+            self.account.pop(k, None)
+        self.save()
+        return {"ok": True, "account": self.account_public()}
+
+    def session_expired(self):
+        """Сервер отверг токен (вышли на сервере, токен удалён): обратно ко входу."""
+        if self.client is None:
+            return
+        self.client = None
+        self.account.pop("token", None)
+        self.save()
+        self.on_event("auth", {"expired": True, "account": self.account_public()})
+
+    def _need(self) -> jf.Client:
+        if self.client is None:
+            raise jf.JellyfinError("auth", "not logged in")
+        return self.client
+
+    # ---------- медиатеки ----------
+    def cmd_views(self, a) -> dict:
+        c = self._need()
+        views = [v for v in (jf.view_summary(x) for x in c.views()) if v]
+        return {"ok": True, "views": views, "account": self.account_public()}
+
+    def cmd_items(self, a) -> dict:
+        c = self._need()
+        base = {"SortBy": "SortName,ProductionYear", "SortOrder": "Ascending", "Fields": jf.LIST_FIELDS,
+                "EnableImageTypes": "Primary,Backdrop,Thumb", "ImageTypeLimit": 1}
+        kind, parent = a.get("kind"), a.get("parent")
+        if not isinstance(parent, str) or not parent:
+            return {"ok": False, "code": "bad_args"}
+        if kind == "movies":
+            q = dict(base, ParentId=parent, IncludeItemTypes="Movie", Recursive="true")
+        elif kind == "tvshows":
+            q = dict(base, ParentId=parent, IncludeItemTypes="Series", Recursive="true")
+        elif kind == "boxsets":
+            q = dict(base, ParentId=parent, IncludeItemTypes="BoxSet", Recursive="true")
+        elif kind == "collection":          # фильмы и сериалы внутри коллекции
+            q = dict(base, ParentId=parent, SortBy="ProductionYear,SortName")
+        else:
+            return {"ok": False, "code": "bad_args"}
+        items = [jf.item_summary(x) for x in c.items(q)]
+        if kind == "collection":
+            items = [x for x in items if x["type"] in ("Movie", "Series", "Video")]
+        return {"ok": True, "items": items}
+
+    def cmd_detail(self, a) -> dict:
+        c = self._need()
+        if not isinstance(a.get("id"), str):
+            return {"ok": False, "code": "bad_args"}
+        return {"ok": True, "item": jf.item_detail(c.item(a["id"]))}
+
+    def cmd_seasons(self, a) -> dict:
+        c = self._need()
+        sid = a.get("seriesId")
+        if not isinstance(sid, str):
+            return {"ok": False, "code": "bad_args"}
+        seasons = [jf.item_summary(x) for x in c.seasons(sid)]
+        nxt = None
+        try:
+            n = c.next_up(sid)
+            nxt = jf.item_summary(n) if n else None
+        except jf.JellyfinError as e:
+            if e.code == "auth":
+                raise
+        return {"ok": True, "seasons": seasons, "nextUp": nxt}
+
+    def cmd_episodes(self, a) -> dict:
+        c = self._need()
+        sid, season = a.get("seriesId"), a.get("seasonId")
+        if not isinstance(sid, str):
+            return {"ok": False, "code": "bad_args"}
+        return {"ok": True, "episodes": [jf.item_summary(x) for x in c.episodes(sid, season if isinstance(season, str) else None)]}
+
+    def cmd_nextUp(self, a) -> dict:
+        c = self._need()
+        sid = a.get("seriesId")
+        if not isinstance(sid, str):
+            return {"ok": False, "code": "bad_args"}
+        n = c.next_up(sid)
+        return {"ok": True, "item": jf.item_summary(n) if n else None}
+
+    # ---------- для плеера ----------
+    def play_item(self, item_id: str, from_start: bool) -> dict:
+        d = jf.item_detail(self._need().item(item_id))
+        parts = []
+        if d["type"] == "Episode":
+            se = " ".join(x for x in ((f"S{d['season']}" if d.get("season") is not None else ""),
+                                      (f"E{d['episode']}" if d.get("episode") is not None else "")) if x)
+            parts = [x for x in (se, d.get("seriesName") or "", str(d["year"]) if d.get("year") else "") if x]
+        else:
+            parts = [x for x in (str(d["year"]) if d.get("year") else "", ", ".join(d.get("genres") or []), d.get("age") or "") if x]
+        return {"id": d["id"], "name": d["name"], "meta": " · ".join(parts), "badge": d.get("badge") or "",
+                "startTicks": 0 if from_start else int(d.get("positionTicks") or 0)}
+
+    def track_prefs(self) -> dict:
+        """Языки звука и субтитров из настроек пользователя Jellyfin — запасной выбор для mpv."""
+        try:
+            if self._me is None:
+                self._me = self._need().me() or {}
+            conf = self._me.get("Configuration") or {}
+        except jf.JellyfinError:
+            conf = {}
+        al, sl = conf.get("AudioLanguagePreference") or "", conf.get("SubtitleLanguagePreference") or ""
+        return {"alang": al, "slang": sl}

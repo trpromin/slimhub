@@ -33,6 +33,7 @@ flowchart LR
 | Интерфейс | `/opt/slimhub/slimhub/web/` | HTML/CSS/JS на Preact + htm, без сборки и без интернета |
 | Киоск | Chromium/Chrome `--app` или `slimhub/webapp.py` | Окно без панелей для веб-ярлыков в режиме «Киоск» |
 | `slimhub-osk.service` | `/opt/slimhub/slimhub/osk/` | Экранная клавиатура: метод ввода Wayland для полей всех программ, окно GTK3 + gtk-layer-shell |
+| Фильмотека | `/opt/slimhub/slimhub/cinema/` | ТВ-оболочка для Jellyfin: окно GTK4 + WebKit, плеер mpv ([Фильмотека](11-cinema.md)) |
 
 Лаунчер работает нативно, не в Docker: ему нужен прямой доступ к Wayland, `/dev/dri`, sway IPC, `/proc`,
 `zpool`/`mdstat` и `systemctl`. Docker остаётся для сервисов: Runtipi и его приложения (Jellyfin, Immich и др.).
@@ -43,7 +44,7 @@ flowchart LR
 |---|---|---|
 | 1 | Лаунчер | `assign [app_id="^io\.github\.trpromin\.slimhub$"] workspace number 1` |
 | 2 | Firefox, всегда в фоне | `assign [app_id="^firefox$"] workspace number 2`, `exec firefox` в `~/.config/sway/config` |
-| 3 | Jellyfin Desktop | Поле `ws` ярлыка |
+| 3 | Фильмотека (Jellyfin) и её плеер mpv | Поле `ws` ярлыка «Кинотеатр» |
 | 5–6 | Киоски заводских ярлыков: Runtipi, Cockpit | Поле `ws` ярлыка |
 | 7–9 | Примеры («Медиасервер», «Фото и видео», «Музыка»): страница приложения в магазине Runtipi | Поле `ws` ярлыка |
 | 4, 10+ | Добавленные программы, киоски и ярлыки приложений Runtipi | Следующий свободный номер при добавлении ярлыка |

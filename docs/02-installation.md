@@ -26,8 +26,8 @@ sudo reboot
 ### Что делает `install.sh`
 
 1. Ставит пакеты: `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-webkit-6.0`, `sway`, `swayidle`, `foot`,
-   `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`, `docker-compose-v2`, `cockpit`, `cockpit-storaged` (и `cockpit-networkmanager`, если работает NetworkManager), `intel-gpu-tools`, `flatpak`
-   Firefox и Chromium (snap), если их ещё нет. Chromium нужен для [киосков](05-integrations.md#киоск). Затем: включает Cockpit, ставит Jellyfin Desktop (Flatpak), AdGuard VPN через `install-vpn.sh`,
+   `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`, `docker-compose-v2`, `cockpit`, `cockpit-storaged` (и `cockpit-networkmanager`, если работает NetworkManager), `intel-gpu-tools`, `mpv`, `fonts-inter`
+   Firefox и Chromium (snap), если их ещё нет. Chromium нужен для [киосков](05-integrations.md#киоск). Затем: включает Cockpit, ставит AdGuard VPN через `install-vpn.sh`,
    запускает установщик Runtipi (`/opt/runtipi`). Jellyfin, Immich и другие серверные приложения ставятся в Runtipi,
    лаунчер сам добавляет их ярлыки; `install.sh` заранее готовит им доступ к видеокарте (`user-config`) и проверяет,
    где лежит медиатека ([Интеграции](05-integrations.md#приложения-runtipi-jellyfin-immich-и-другие)).
@@ -65,7 +65,7 @@ sudo reboot
 | `--no-apt` | Не ставить пакеты, только файлы Slimhub |
 | `--no-cockpit` | Не ставить Cockpit (веб-панель, `https://localhost:9090`) |
 | `--no-vpn` | Не запускать `install-vpn.sh` (AdGuard VPN CLI и служба `slimhub-vpn`). Его можно запустить отдельно |
-| `--no-jellyfin` | Не ставить Flatpak и клиент Jellyfin Desktop (сервер это не затрагивает) |
+| `--no-cinema` (`--no-jellyfin`) | Не ставить mpv для [Фильмотеки](11-cinema.md) (ярлык «Кинотеатр»). Сервер Jellyfin это не затрагивает |
 | `--no-runtipi` | Не ставить Runtipi (`/opt/runtipi`, порты 80/443) и не готовить `user-config` для его приложений |
 | `--no-immich`, `--no-jellyfin-server`, `--media-dir` | Устарели и ничего не делают: Jellyfin и Immich ставятся в Runtipi, а Jellyfin видит `/mnt`, `/srv` и `/media` целиком |
 | `--no-cec` | Не настраивать HDMI-CEC: пульт телевизора через USB-адаптер Pulse-Eight ([Интеграции](05-integrations.md#пульт-телевизора-hdmi-cec)) |
@@ -111,7 +111,7 @@ sudo ./uninstall.sh --purge    # плюс настройки пользоват�
 
 | Что | Зачем | Где описано |
 |---|---|---|
-| Jellyfin Desktop (Flatpak) | Ярлык «Кинотеатр» по умолчанию: `flatpak run org.jellyfin.JellyfinDesktop` | [Интеграции](05-integrations.md#jellyfin-desktop) |
+| mpv | Плеер [Фильмотеки](11-cinema.md) (ярлык «Кинотеатр», команда `slimhub-cinema`) | [Фильмотека](11-cinema.md) |
 | Docker + Runtipi | Магазин приложений: Jellyfin, Immich и др. Runtipi ставит `install.sh`, приложения — вы в Runtipi | [Интеграции](05-integrations.md#приложения-runtipi-jellyfin-immich-и-другие) |
 | ZFS (`zfsutils-linux`) или mdadm | Хранилище данных, статус RAID | [Интеграции](05-integrations.md#raid) |
 | AdGuard VPN | Статус и переключатель VPN. `sudo ./install-vpn.sh`, вход `sudo slimhub-vpn-cli login` | [Интеграции](05-integrations.md#adguard-vpn) |

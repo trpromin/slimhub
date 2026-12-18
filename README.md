@@ -15,6 +15,9 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
 - **Shortcuts** for installed programs (found via `.desktop` files, incl. Flatpak and Snap) and for any URL —
   as a Firefox tab or a separate chrome-less window. Each app gets its own sway workspace and keeps running
   in the background; `Home` brings you back.
+- **Cinema for Jellyfin** — the “Кинотеатр” tile opens a remote-friendly Jellyfin shell: sign-in with Quick Connect,
+  movies, TV shows and collections as a list with a detail card, cast and file info, search by title, description or actor;
+  playback in mpv (direct play, hardware decoding, own TV controls) with watch progress reported back to Jellyfin.
 - **Runtipi integration** — installed apps appear as shortcuts automatically, with launcher-style icons;
   hidden apps can be restored from the “New tile” dialog.
 - **Shortcut editor** — add programs or web UIs, choose an icon, reorder or hide tiles (shortcuts are hidden, not deleted); placeholders for
@@ -67,6 +70,7 @@ Full documentation (Russian): [docs/README.md](docs/README.md)
 | [Architecture](docs/06-architecture.md) | Components, workspaces, JS ↔ Python bridge, multilingual core, repository layout |
 | [Development](docs/07-development.md) | Demo mode, dev run, tests, navigation model, adding translations |
 | [Troubleshooting](docs/08-troubleshooting.md) | Logs and common problems |
+| [Cinema](docs/11-cinema.md) | Jellyfin on the TV: Quick Connect, library, search, mpv player |
 | [Roadmap](docs/10-roadmap.md) | Planned work |
 
 ## License

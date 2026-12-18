@@ -237,6 +237,10 @@
       // ставятся через Runtipi и получают ярлыки сами. Убираем, только если адрес не меняли.
       const OBSOLETE = { im: 'http://localhost:2283', jw: 'http://localhost:8096' };
       base.tiles = (base.tiles || []).filter(t => !(OBSOLETE[t.id] && t.target === OBSOLETE[t.id]));
+      // Ярлык «Кинотеатр» прежних версий запускал Jellyfin Desktop (Flatpak). Теперь это «Фильмотека» (slimhub-cinema):
+      // заводскую команду меняем и показываем ярлык; свою команду пользователя не трогаем.
+      base.tiles = base.tiles.map(t => (t.id === 'jf' && t.target === 'flatpak run org.jellyfin.JellyfinDesktop'
+        ? Object.assign({}, t, { target: 'slimhub-cinema', sub: t.sub === 'Jellyfin Desktop' ? 'Jellyfin' : t.sub, visible: true }) : t));
       if (!Array.isArray(base.rtHidden)) base.rtHidden = [];
       // Заготовки (ph) появились в этой версии: установке со своими сохранёнными ярлыками добавляем их один раз
       // в начало списка. Удалённые пользователем после этого не возвращаются (phSeeded).
