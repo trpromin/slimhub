@@ -346,7 +346,7 @@
     sheetOpts() {
       const sh = this.state.sheet;
       if (!sh) return [];
-      if (sh.kind === 'account') return [{ id: 'close', icon: I.x, label: T('Отмена'), sub: '' }, { id: 'refresh', icon: I.restart, label: T('Обновить медиатеку'), sub: T('загрузить списки заново') }, { id: 'logout', pri: true, icon: I.logout, label: T('Выход из профиля'), sub: T('из Jellyfin на этом ТВ') }];
+      if (sh.kind === 'account') return [{ id: 'close', icon: I.x, label: T('Отмена'), sub: '' }, { id: 'refresh', icon: I.restart, label: T('Обновить медиатеку'), sub: T('загрузить списки заново') }, { id: 'logout', dng: true, icon: I.logout, label: T('Выход из профиля'), sub: T('из Jellyfin на этом ТВ') }];
       const it = this.full(sh.it);
       const o = [];
       if (it.type === 'Series') {
@@ -798,7 +798,7 @@
             </div>
           </div>
           <div class="opts">
-            ${opts.map((o, i) => html`<button class=${'opt' + (o.pri ? ' pri' : '') + (s.zone === 'sheet' && i === Math.min(s.opt, opts.length - 1) ? ' f' : '') + (o.toggle && s.panel === o.id ? ' act' : '')}
+            ${opts.map((o, i) => html`<button class=${'opt' + (o.pri ? ' pri' : '') + (o.dng ? ' dng' : '') + (s.zone === 'sheet' && i === Math.min(s.opt, opts.length - 1) ? ' f' : '') + (o.toggle && s.panel === o.id ? ' act' : '')}
                 onClick=${() => { this.setState({ opt: i }); this.sheetAct(o.id); }}>
               <span class="ico">${o.icon(26)}</span>
               <span class="l"><b>${o.label}</b>${o.sub ? html`<small>${o.sub}</small>` : null}</span>
