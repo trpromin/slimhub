@@ -10,6 +10,9 @@
 | `/opt/slimhub/slimhub/web/defaults.js` | Репозиторий | Заводские настройки и ярлыки |
 | `/etc/slimhub/sway.conf` | Репозиторий | Конфигурация sway для ТВ |
 | `~/.config/sway/config` | Вы / установщик | `include /etc/slimhub/sway.conf` и ваши добавления |
+| `~/.config/slimhub/cinema.json` | Фильмотека | Адрес сервера Jellyfin, токен Quick Connect, имя пользователя, идентификатор устройства (права 600). Удалить — войти заново ([Фильмотека](11-cinema.md)) |
+| `~/.cache/slimhub/cinema/img/` | Фильмотека | Кэш постеров и фото актёров (до 400 МБ), можно удалить |
+| `~/.local/state/slimhub/cinema.log` | Фильмотека | Журнал (до 2 × 1 МБ) |
 
 После ручной правки `config.json` или добавления обоев перезапустите лаунчер:
 Настройки → Система → «Перезапустить лаунчер» или `systemctl --user restart slimhub`.

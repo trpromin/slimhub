@@ -118,6 +118,43 @@ Python выполняет команду в пуле потоков и отве�
 Внутри `stats`: интернет проверяется раз в 20 с, VPN и Wi-Fi раз в 10 с, хранилище раз в 15 с — между проверками
 отправляется последнее значение. Размеры — в байтах.
 
+## Мост Фильмотеки
+
+«Фильмотека» (`slimhub-cinema`) — отдельная программа со своим окном (app_id `io.github.trpromin.slimhub.cinema`,
+стол 3). Устроена как лаунчер: страница `slimhub-cinema://app/index.html` из `slimhub/cinema/web`, общие файлы
+лаунчера (Preact, шрифты, `stage.js`) — по адресу `slimhub-cinema://app/web/…`, картинки Jellyfin —
+`slimhub-cinema://img/Items/…`: Python забирает их с токеном и кэширует в `~/.cache/slimhub/cinema/img`.
+Перед загрузкой страницы в `window.CINEMA_BOOT` кладётся `{native, version, language, scaleMode, account:{loggedIn,
+server, serverName, userName}, mpv}`.
+
+`Cinema.call(cmd, args)` → `webkit.messageHandlers.cinema.postMessage({id, cmd, args})`, ответ — `window.cinema.reply(id, result)`:
+`{ok: true, …}` или `{ok: false, code}` (`network`, `auth`, `qc_disabled`, `bad_url`, `not_found`, `server`, `no_mpv`, `busy`…).
+
+| Команда | Аргументы | Ответ |
+|---|---|---|
+| `discover` | — | `{servers:[{url, name, version}], default}`: сохранённый адрес, Jellyfin из Runtipi, `localhost:8096`, `:8091` |
+| `qcStart` | `{server}` | `{code, server, serverName}`; ход входа — событием `qc` |
+| `qcCancel` | — | Прекратить ожидание кода |
+| `logout` | — | Выйти на сервере и забыть токен: `{account}` |
+| `views` | — | `{views:[{id, name, kind: movies\|tvshows\|boxsets}], account}` |
+| `items` | `{kind: movies\|tvshows\|boxsets\|collection, parent}` | `{items:[…]}` — элементы медиатеки или коллекции |
+| `detail` | `{id}` | `{item}` — с людьми (фото), данными файла `media` и значком качества |
+| `seasons` | `{seriesId}` | `{seasons, nextUp}` |
+| `episodes` | `{seriesId, seasonId}` | `{episodes}` |
+| `nextUp` | `{seriesId}` | `{item}` — следующая серия |
+| `play` | `{id, fromStart}` | Запустить mpv; конец — событием `playback` |
+| `home` | — | К лаунчеру (стол 1), Фильмотека остаётся в фоне |
+
+Элемент списка: `{id, type: Movie|Series|BoxSet|Season|Episode, name, year, genres, minutes, age, rating, overview, people:[{id,
+name, role, type, img}], played, progress, positionTicks, unplayed, children, poster, backdrop, badge, seriesId, seasonId, season, episode}`
+(`slimhub/cinema/jellyfin.py → item_summary`).
+
+| Событие | Когда | Данные |
+|---|---|---|
+| `qc` | вход Quick Connect | `{state: ok, userName, …}`, `{state: expired}` или `{state: error, code}` |
+| `auth` | сервер отверг токен | `{expired: true, account}` — интерфейс возвращается ко входу |
+| `playback` | mpv закрылся | `{id, positionTicks, ended, failed, error}` — интерфейс обновляет прогресс |
+
 ## Мультиязычность ядра
 
 `i18n.py` переводит строки, которые ядро отдаёт интерфейсу: ошибки команд, состояния VPN,
@@ -191,7 +228,15 @@ slimhub/
 │       ├── fonts/                Inter, Manrope (OFL)
 │       ├── wallpapers/           встроенные заставки
 │       └── vendor/               Preact + htm (MIT), qrcode-generator (MIT, QR-код входа в VPN)
-├── tests/                        модульные тесты (разбор данных, VPN, RAID, переводы, погода, Runtipi)
+│   └── cinema/                   «Фильмотека» — ТВ-оболочка для Jellyfin (slimhub-cinema, docs/11-cinema.md)
+│       ├── app.py                окно GTK4 + WebKitGTK, схема slimhub-cinema://, мост, кэш картинок, журнал
+│       ├── service.py            учётная запись, поиск сервера, Quick Connect, запросы медиатек (без GTK)
+│       ├── jellyfin.py           клиент API Jellyfin 10.8 … 12.x (urllib), приведение ответов к виду интерфейса
+│       ├── player.py             mpv: запуск, JSON IPC, дорожки, внешние субтитры, отчёты о просмотре
+│       ├── mpv/slimhub-osc.lua   кнопки плеера для пульта (вместо osc mpv)
+│       └── web/                  index.html, app.css, app.js (Preact + htm), bridge.js (мост и демо), i18n.js
+├── tests/                        модульные тесты (разбор данных, VPN, RAID, переводы, погода, Runtipi, Фильмотека)
+│   ├── fake_jellyfin.py          поддельный сервер Jellyfin (режимы 12 и 10.8) для тестов и разработки Фильмотеки
 │   └── integration/              raid-loop.sh — мастер RAID на loop-устройствах; osk-sway.sh — экранная клавиатура в sway без экрана
 └── docs/                         эта документация
 ```
