@@ -1482,7 +1482,7 @@
   <div style="display: flex; gap: 18px; align-items: center">
     ${kb('← → ↑ ↓', T('выбор'))}
     ${kb('Enter', T('открыть'))}
-    ${kb('⌫', T('назад'))}
+    ${kb('Esc', T('назад'))}
     ${kb('Home', tight ? T('главная') : T('вернуться сюда'))}
   </div>`;
       const en = this.energyVals();

@@ -184,6 +184,23 @@ class Library:
         views = [v for v in (jf.view_summary(x) for x in c.views()) if v]
         return {"ok": True, "views": views, "account": self.account_public()}
 
+    def cmd_pulse(self, a) -> dict:
+        """Пинг сервера и «отпечатки» медиатек для проверки обновлений: по одному лёгкому запросу на медиатеку —
+        общее число элементов и последний изменённый (дата добавления и дата изменения). Изменилось число или этот
+        элемент — в медиатеке что-то добавили, удалили или поправили (метаданные, постер). Ошибка network/server означает, что связи с сервером нет."""
+        c = self._need()
+        views = [v for v in (jf.view_summary(x) for x in c.views()) if v]
+        types = {"movies": "Movie", "tvshows": "Series,Season,Episode", "boxsets": "BoxSet"}   # у сериалов следим и за сериями
+        fp = {}
+        for v in views:
+            res = c._user_get("/Items", "/Users/{uid}/Items", {
+                "ParentId": v["id"], "IncludeItemTypes": types[v["kind"]], "Recursive": "true",
+                "SortBy": "DateLastSaved", "SortOrder": "Descending", "Limit": 1, "EnableTotalRecordCount": "true",
+                "Fields": "DateCreated,DateLastSaved", "EnableImages": "false", "EnableUserData": "false"}) or {}
+            top = (res.get("Items") or [{}])[0]
+            fp[v["id"]] = f"{res.get('TotalRecordCount')}:{top.get('Id')}:{top.get('DateCreated')}:{top.get('DateLastSaved')}"
+        return {"ok": True, "fp": fp, "views": [v["id"] for v in views]}
+
     def cmd_items(self, a) -> dict:
         c = self._need()
         base = {"SortBy": "SortName,ProductionYear", "SortOrder": "Ascending", "Fields": jf.LIST_FIELDS,

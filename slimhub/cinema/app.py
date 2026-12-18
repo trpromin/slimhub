@@ -36,6 +36,7 @@ from slimhub import APP_ID, __version__, config, i18n  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 
 from . import jellyfin as jf  # noqa: E402
+from . import themes  # noqa: E402
 from .player import Player  # noqa: E402
 from .service import Library  # noqa: E402
 
@@ -106,6 +107,7 @@ class CinemaApp(Gtk.Application):
         cfg = config.load_config()
         self.settings = config.load_settings() or {}
         i18n.set_language(os.environ.get("SLIMHUB_LANG") or self.settings.get("language") or cfg.get("language"))
+        self.theme = self.settings.get("theme") if self.settings.get("theme") in themes.THEMES else themes.DEFAULT
         self.view = None
         self.window = None
         self.ready = False
@@ -114,13 +116,14 @@ class CinemaApp(Gtk.Application):
         self.lib = Library(config.config_dir() / "cinema.json", __version__,
                            docker=(cfg.get("docker") or {}).get("socket"), runtipi=cfg.get("runtipi"))
         self.lib.on_event = self.push
-        self.player = Player(self.on_player, lang=i18n.get_language())
+        self.player = Player(self.on_player, lang=i18n.get_language(), theme=self.theme)
         self.images = ImageCache(config.cache_dir() / "cinema" / "img")
 
     # ---------- окно ----------
     def do_activate(self):
         if self.window:
             self.window.present()
+            self.push("activated", {})   # вход из лаунчера: интерфейс проверит, не обновилась ли медиатека
             return
         ctx = WebKit.WebContext.get_default()
         ctx.register_uri_scheme(SCHEME, self.on_scheme)
@@ -149,13 +152,14 @@ class CinemaApp(Gtk.Application):
         if not self.args.dev:
             view.connect("context-menu", lambda *a: True)
 
-        win = Gtk.ApplicationWindow(application=self, title="Фильмотека")
+        win = Gtk.ApplicationWindow(application=self, title="Кинотеатр")
         prepare_text_input(win)
         win.set_default_size(1280, 720)
         win.set_child(view)
         if not self.args.windowed:
             win.fullscreen()
         self.window = win
+        win.connect("notify::is-active", lambda w, _p: self.push("activated", {}) if w.is_active() else None)
         view.load_uri(SCHEME + "://app/index.html")
         win.present()
         view.grab_focus()
@@ -170,6 +174,7 @@ class CinemaApp(Gtk.Application):
     def boot_data(self) -> dict:
         return {"native": True, "version": __version__, "language": i18n.get_language(),
                 "scaleMode": self.settings.get("scaleMode") or "adaptive",
+                "theme": self.theme, "themeVars": themes.css_vars(self.theme),
                 "account": self.lib.account_public(), "mpv": bool(shutil.which("mpv"))}
 
     # ---------- схема ----------
@@ -327,7 +332,7 @@ def main(argv=None) -> int:
     except OSError:
         pass
     GLib.set_prgname(CINEMA_ID)
-    GLib.set_application_name("Фильмотека")
+    GLib.set_application_name("Кинотеатр")
     app = CinemaApp(args)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])

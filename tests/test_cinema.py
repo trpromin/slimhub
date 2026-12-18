@@ -140,6 +140,21 @@ class LibraryTest(Base):
         inside = self.lib.cmd_items({"kind": "collection", "parent": boxes[0]["id"]})["items"]
         self.assertEqual(len(inside), 2)
 
+    def test_pulse_detects_library_changes(self):
+        self.login()
+        a = self.lib.cmd_pulse({})
+        self.assertTrue(a["ok"])
+        self.assertEqual(sorted(a["fp"]), ["v-box", "v-movies", "v-tv"])     # музыка не проверяется
+        self.assertEqual(a["fp"], self.lib.cmd_pulse({})["fp"])              # без изменений отпечатки те же
+        fake.MOVIES.append(dict(fake.MOVIES[-1], Id="m-new", Name="Новинка"))
+        try:
+            b = self.lib.cmd_pulse({})["fp"]
+        finally:
+            fake.MOVIES.pop()
+        self.assertNotEqual(a["fp"]["v-movies"], b["v-movies"])
+        self.assertEqual(a["fp"]["v-tv"], b["v-tv"])
+        self.assertEqual(a["fp"]["v-box"], b["v-box"])
+
     def test_series(self):
         self.login()
         res = self.lib.cmd_seasons({"seriesId": "s1"})

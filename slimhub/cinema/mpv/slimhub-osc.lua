@@ -18,6 +18,9 @@ local o = {
     seek_step = 10,
     font = 'Inter',
     lang = 'ru',
+    accent = '#C91D28',        -- тема лаунчера (cinema/themes.py): акцент, светлый акцент, цвет значков на заливке
+    accent_light = '#FF6B73',
+    ink = '#FFFFFF',
 }
 opt.read_options(o, 'slimhub_osc')
 
@@ -46,9 +49,14 @@ local LANGS = { rus = 'Русский', ru = 'Русский', eng = 'English', 
                 de = 'Deutsch', ukr = 'Українська', fre = 'Français', fra = 'Français', spa = 'Español',
                 ita = 'Italiano', jpn = '日本語', jap = '日本語' }
 
--- цвета ASS: &HBBGGRR&
+-- цвета ASS: &HBBGGRR& (из #RRGGBB)
+local function ass(hex)
+    local r, g, b = tostring(hex):match('^#?(%x%x)(%x%x)(%x%x)$')
+    if not r then return '&HFFFFFF&' end
+    return '&H' .. (b .. g .. r):upper() .. '&'
+end
 local C = {
-    accent = '&HF8BD38&', accentLight = '&HFCD37D&', dark = '&H2E2006&',
+    accent = ass(o.accent), accentLight = ass(o.accent_light), dark = ass(o.ink),
     text = '&HF3EDE6&', muted = '&HCCC0B4&', dim = '&HA7988B&', soft = '&HDFD4C9&',
     panel = '&H221A14&', black = '&H0A0604&', white = '&HFFFFFF&',
 }

@@ -98,6 +98,8 @@
       C.on('qc', d => this.onQc(d));
       C.on('auth', d => this.toLogin(T(ERR.auth), d && d.account));
       C.on('playback', d => this.onPlayback(d));
+      C.on('activated', () => this.pulse('activated'));
+      this.pulseTimer = setInterval(() => this.pulse('timer'), 5 * 60 * 1000);
       if (this.state.phase === 'lib') this.loadViews(); else this.startLogin();
     }
 
@@ -177,6 +179,7 @@
       const saved = store.get('view');
       const v = views.find(x => x.id === saved) || views[0];
       this.setState({ views, account: Object.assign({}, this.state.account, r.account), busy: false, loadErr: null });
+      if (!this.fp) this.pulse('init');   // исходные «отпечатки» медиатек для последующих сравнений
       if (v) this.openView(v.id, views); else this.setStack([]);
     }
 
@@ -265,7 +268,50 @@
       if (sel !== scr.sel) this.setScreen({ sel });
     }
 
+    // Адреса картинок — в одном месте: предзагрузка и отрисовка должны запрашивать ровно один и тот же URL, иначе кэш не сработает
+    posterUrl(it) {
+      if (!it) return null;
+      const isEp = it.type === 'Episode';
+      return img(isEp ? (it.poster || it.backdrop) : it.poster, isEp ? 'maxWidth=600&quality=85' : 'maxHeight=600&quality=85');
+    }
+    backUrl(it) { return it ? img(it.backdrop, 'maxWidth=1920&quality=80') : null; }
+
+    // Предзагрузка: постеры следующих 5 и предыдущих 2 элементов списка, фоны — следующих 2 и предыдущего.
+    // Откладывается, чтобы при быстрой прокрутке не забивать пул загрузки (шесть потоков) ненужными запросами.
+    schedulePreload() {
+      clearTimeout(this.preTimer);
+      this.preTimer = setTimeout(() => this.preload(), 150);
+    }
+
+    preload() {
+      const scr = this.cur();
+      if (!scr || !window.Cinema.native) return;
+      const vis = this.visible(scr);
+      if (!vis.length) return;
+      const sel = Math.min(scr.sel, vis.length - 1);
+      const want = [];
+      const add = u => { if (u && !want.includes(u)) want.push(u); };
+      const at = i => (vis[i] ? vis[i].it : null);
+      for (let d = 1; d <= 5; d++) add(this.posterUrl(at(sel + d)));
+      add(this.backUrl(at(sel + 1)));
+      add(this.backUrl(at(sel + 2)));
+      for (let d = 1; d <= 2; d++) add(this.posterUrl(at(sel - d)));
+      add(this.backUrl(at(sel - 1)));
+      this.preSeen = this.preSeen || new Map();   // url -> Image (держим ссылку, чтобы загрузку не отменил сборщик мусора)
+      for (const u of want) {
+        if (this.preSeen.has(u)) continue;
+        const im = new Image();
+        im.decoding = 'async';
+        im.src = u;
+        if (im.decode) im.decode().catch(() => {});
+        this.preSeen.set(u, im);
+      }
+      // не копим бесконечно: оставляем последние 60
+      while (this.preSeen.size > 60) this.preSeen.delete(this.preSeen.keys().next().value);
+    }
+
     scheduleDetail() {
+      this.schedulePreload();
       clearTimeout(this.detTimer);
       const it = this.selected();
       if (!it || this.state.details[it.id] || it.type === 'BoxSet') return;
@@ -300,7 +346,7 @@
     sheetOpts() {
       const sh = this.state.sheet;
       if (!sh) return [];
-      if (sh.kind === 'account') return [{ id: 'logout', pri: true, icon: I.logout, label: T('Выйти'), sub: T('из Jellyfin на этом ТВ') }, { id: 'close', icon: I.x, label: T('Отмена'), sub: '' }];
+      if (sh.kind === 'account') return [{ id: 'close', icon: I.x, label: T('Отмена'), sub: '' }, { id: 'refresh', icon: I.restart, label: T('Обновить медиатеку'), sub: T('загрузить списки заново') }, { id: 'logout', pri: true, icon: I.logout, label: T('Выход из профиля'), sub: T('из Jellyfin на этом ТВ') }];
       const it = this.full(sh.it);
       const o = [];
       if (it.type === 'Series') {
@@ -322,6 +368,7 @@
     async sheetAct(id) {
       const sh = this.state.sheet;
       if (id === 'close') return this.closeSheet();
+      if (id === 'refresh') return this.refreshLibrary();
       if (id === 'logout') {
         const r = await C.call('logout');
         this.cache = {};
@@ -345,7 +392,68 @@
       this.closeSheet();
     }
 
+    // ================= связь с сервером и обновление библиотеки =================
+    // Проверка идёт при входе из лаунчера, раз в 5 минут и после возврата из mpv. Тот же запрос служит «пингом»:
+    // две неудачи подряд — баннер «Нет связи с сервером», он сам исчезает, когда связь вернулась.
+    async pulse(reason) {
+      if (this.state.phase !== 'lib' || this.pulsing || !C.native) return;
+      if (reason !== 'player' && reason !== 'init' && reason !== 'manual' && Date.now() - (this.lastPulse || 0) < 20000) return;   // активация приходит пачкой
+      this.pulsing = true; this.lastPulse = Date.now();
+      let r;
+      try { r = await C.call('pulse'); } finally { this.pulsing = false; }
+      if (!r.ok) {
+        if (r.code === 'network' || r.code === 'server') {
+          this.pulseFails = (this.pulseFails || 0) + 1;
+          if (this.pulseFails >= 2 && !this.state.offline) this.setState({ offline: true });
+        }
+        return;
+      }
+      this.pulseFails = 0;
+      if (this.state.offline) this.setState({ offline: false });
+      const old = this.fp;
+      this.fp = r.fp;
+      if (!old) return;
+      const ids = Object.keys(r.fp);
+      if (ids.length !== Object.keys(old).length || ids.some(id => !(id in old))) { this.cache = {}; return this.loadViews(); }   // медиатеку добавили или убрали
+      const changed = ids.filter(id => r.fp[id] !== old[id]);
+      for (const id of changed) delete this.cache[id];
+      if (changed.includes(this.viewId)) this.refreshView(this.viewId);
+    }
+
+    // Ручное обновление (меню профиля): всегда перечитывает медиатеки и открытый список, даже если сервер «ничего не менял»
+    async refreshLibrary() {
+      this.closeSheet();
+      this.cache = {};
+      this.fp = null;                       // новые исходные отпечатки для проверок после ручного обновления
+      const r = await C.call('views');
+      if (!r.ok) return r.code === 'auth' ? null : this.toast(errText(r), true);
+      this.setState({ views: r.views, account: Object.assign({}, this.state.account, r.account), loadErr: null });
+      this.pulse('manual');
+      if (r.views.some(v => v.id === this.viewId)) return this.refreshView(this.viewId);
+      if (r.views.length) return this.openView(r.views[0].id, r.views);
+      this.setStack([]);
+    }
+
+    // Обновляет список открытой медиатеки на месте: выбранный элемент остаётся выбранным
+    async refreshView(id) {
+      const v = this.state.views.find(x => x.id === id);
+      if (!v) return;
+      const r = await C.call('items', { kind: v.kind, parent: v.id });
+      if (!r.ok) { if (this.fp) this.fp[id] = null; return; }   // не вышло — следующая проверка попробует снова
+      this.cache[id] = r.items;
+      const base = this.stack[0];
+      if (this.viewId !== id || !base || base.kind !== 'view') return;
+      const vis = this.visible(base);
+      const keep = vis[Math.min(base.sel, vis.length - 1)];
+      const next = Object.assign({}, base, { items: r.items, loading: false, error: null });
+      const idx = keep ? this.visible(next).findIndex(x => x.it.id === keep.it.id) : -1;
+      next.sel = idx >= 0 ? idx : Math.min(base.sel, Math.max(0, this.visible(next).length - 1));
+      this.setStack([next].concat(this.stack.slice(1)), null, () => this.scheduleDetail());
+      this.toast(T('Медиатека «{n}» обновлена', { n: v.name }));
+    }
+
     async onPlayback(d) {
+      this.pulse('player');
       if (d.failed) this.toast(T('Не удалось воспроизвести.') + (d.error ? ' ' + d.error : ''), true);
       // свежий прогресс с сервера: строка списка, карточка и «Продолжить»
       const fresh = await this.fetchDetail(d.id, true);
@@ -384,7 +492,7 @@
       if (item.id === 'search') return this.focusInput();
       if (item.id === 'view') { this.setState({ zone: 'list' }); return this.openView(item.v.id); }
       if (item.id === 'season') { this.setState({ zone: 'list' }); return this.loadSeason(item.se.id); }
-      if (item.id === 'user') return this.setState({ sheet: { kind: 'account' }, opt: 1, zone: 'sheet', panel: null });
+      if (item.id === 'user') return this.setState({ sheet: { kind: 'account' }, opt: 0, zone: 'sheet', panel: null });
     }
 
     goBack() {
@@ -468,6 +576,7 @@
       const s = this.state;
       return html`
         ${s.phase === 'login' ? this.renderLogin() : this.renderLib()}
+        ${s.offline ? html`<div class="toast err" style="top:148px" role="alert">${T('Нет связи с сервером')}</div>` : null}
         ${s.toast ? html`<div class=${'toast' + (s.toast.err ? ' err' : '')} role="status">${s.toast.text}</div>` : null}`;
     }
 
@@ -485,7 +594,7 @@
       return html`<div class="login">
         <div class="lbox">
           <div class="left">
-            <div style="display:flex;align-items:center;gap:12px"><span class="mark">${I.film(24)}</span><span class="h1">${T('Фильмотека')}</span></div>
+            <div style="display:flex;align-items:center;gap:12px"><span class="mark">${I.film(24)}</span><span class="h1">${T('Кинотеатр')}</span></div>
             <h1>${T('Вход в Jellyfin')}</h1>
             <ol class="steps">
               <li>${T('Откройте Jellyfin на телефоне или компьютере и войдите.')}</li>
@@ -520,7 +629,7 @@
       const it = this.full(vis[sel] && vis[sel].it);
       const top = this.topItems();
       const tf = s.zone === 'top' ? Math.min(s.topIdx, top.length - 1) : -1;
-      const title = !scr || scr.kind === 'view' ? T('Фильмотека') : scr.parent.name;
+      const title = !scr || scr.kind === 'view' ? T('Кинотеатр') : scr.parent.name;
       const n = vis.length;
       const off = 24 + Math.min(0, 2 * PITCH - sel * PITCH);
       const thumb = n > 1 ? Math.round(sel / (n - 1) * (516 - 44)) : 0;
@@ -560,8 +669,8 @@
 
         <div class="foot">
           ${s.zone === 'top'
-            ? html`<span><b>←/→</b> ${T('выбрать')}</span><span><b>OK</b> ${T('открыть')}</span><span><b>↓</b> ${T('к списку')}</span>`
-            : html`<span><b>↑/↓</b> ${T('выбрать')}</span><span><b>OK</b> ${scr && scr.kind === 'series' ? T('меню серии') : T('меню')}</span><span><b>←</b> ${T('поиск и медиатеки')}</span><span><b>Back</b> ${s.query ? T('сбросить поиск') : s.stack.length > 1 ? T('назад') : T('в лаунчер')}</span>`}
+            ? html`<span><b>← →</b> ${T('выбрать')}</span><span><b>Enter</b> ${T('открыть')}</span><span><b>↓</b> ${T('к списку')}</span>`
+            : html`<span><b>↑ ↓</b> ${T('выбрать')}</span><span><b>Enter</b> ${scr && scr.kind === 'series' ? T('меню серии') : T('меню')}</span><span><b>←</b> ${T('поиск и медиатеки')}</span><span><b>Esc</b> ${s.query ? T('сбросить поиск') : s.stack.length > 1 ? T('назад') : T('в лаунчер')}</span>`}
           ${n ? html`<span class="cnt" style="margin-left:auto"><b>${sel + 1}</b> ${T('из')} ${n}</span>` : null}
         </div>
         ${this.renderSheet()}`;
@@ -571,7 +680,7 @@
       // две последние картинки: текущая и предыдущая — плавная смена
       const key = it ? (it.backdrop || it.poster || it.id) : null;
       if (key && key !== this.lastBack) { this.prevBack = this.lastBackEl; this.lastBack = key; }
-      const style = x => x ? (img(x.backdrop, 'maxWidth=1920&quality=80') ? `background-image:url("${img(x.backdrop, 'maxWidth=1920&quality=80')}")` : x.poster && img(x.poster, 'maxHeight=900&quality=80') ? `background-image:url("${img(x.poster, 'maxHeight=900&quality=80')}");filter:blur(18px) brightness(.7);transform:scale(1.1)` : `background:radial-gradient(ellipse 80% 90% at 78% 35%, ${(x.demoColors || ['hsl(' + hue(x.name) + ',40%,26%)'])[0]} 0%, ${(x.demoColors || [0, 'hsl(' + hue(x.name) + ',50%,6%)'])[1]} 70%)`) : '';
+      const style = x => x ? (this.backUrl(x) ? `background-image:url("${this.backUrl(x)}")` : x.poster && img(x.poster, 'maxHeight=900&quality=80') ? `background-image:url("${img(x.poster, 'maxHeight=900&quality=80')}");filter:blur(18px) brightness(.7);transform:scale(1.1)` : `background:radial-gradient(ellipse 80% 90% at 78% 35%, ${(x.demoColors || ['hsl(' + hue(x.name) + ',40%,26%)'])[0]} 0%, ${(x.demoColors || [0, 'hsl(' + hue(x.name) + ',50%,6%)'])[1]} 70%)`) : '';
       const curEl = it ? { k: key, st: style(it) } : null;
       this.lastBackEl = curEl;
       const prev = this.prevBack && curEl && this.prevBack.k !== curEl.k ? this.prevBack : null;
@@ -600,9 +709,7 @@
     renderDetail(it) {
       const actors = (it.people || []).filter(p => p.type === 'Actor').slice(0, 3);
       const isEp = it.type === 'Episode';
-      const poster = isEp ? (it.poster || it.backdrop) : it.poster;
-      const posterSize = isEp ? 'maxWidth=600&quality=85' : 'maxHeight=600&quality=85';
-      const pu = img(poster, posterSize);
+      const pu = this.posterUrl(it);
       let genre = (it.genres || []).join(', ');
       if (isEp) genre = T('Сезон {s} · Серия {e}', { s: it.season, e: it.episode });
       if (it.type === 'BoxSet') genre = T('Коллекция');
@@ -668,8 +775,7 @@
               <span class="ava">${initials((s.account || {}).userName)}</span>
               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
                 <span style="font:700 24px Manrope,sans-serif">${(s.account || {}).userName || ''}</span>
-                <span style="font-size:14px;color:#9FB0C2">${(s.account || {}).serverName || ''} · ${(s.account || {}).server || ''}</span></div>
-              <button class="xb" onClick=${() => this.closeSheet()} aria-label=${T('Закрыть')}>${I.x(20)}</button></div>`
+                <span style="font-size:14px;color:#9FB0C2">${(s.account || {}).serverName || ''} · ${(s.account || {}).server || ''}</span></div></div>`
             : it ? html`<div class="shead">
               <span class="mini" style=${pu ? `background-image:url("${pu}"), ${fallbackBg(it)}` : `background:${fallbackBg(it)}`}></span>
               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">

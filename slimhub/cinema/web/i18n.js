@@ -11,7 +11,7 @@
   const D = {
     en: {
       ',': '.', 'ГБ': 'GB', 'Мбит/с': 'Mbit/s', '{h} ч {m} мин': '{h} h {m} min', '{m} мин': '{m} min',
-      'Фильмотека': 'Cinema', 'Вход в Jellyfin': 'Sign in to Jellyfin',
+      'Кинотеатр': 'Cinema', 'Вход в Jellyfin': 'Sign in to Jellyfin',
       'Откройте Jellyfin на телефоне или компьютере и войдите.': 'Open Jellyfin on your phone or computer and sign in.',
       'Профиль': 'Profile', 'Введите код с экрана и подтвердите.': 'Enter the code from the screen and confirm.',
       'Сервер': 'Server', 'Код': 'Code', 'Ждём подтверждения…': 'Waiting for confirmation…',
@@ -22,7 +22,7 @@
       'Ищем сервер Jellyfin…': 'Looking for a Jellyfin server…', 'Получаем код…': 'Getting a code…',
       'Подключиться': 'Connect', 'Отмена': 'Cancel', 'Новый код': 'New code', 'Другой сервер': 'Other server',
       'Название, описание или актёр': 'Title, description or actor', 'Сезон {n}': 'Season {n}',
-      'Загрузка…': 'Loading…', 'OK — повторить': 'OK — try again', 'Ничего не найдено по запросу «{q}».': 'Nothing found for “{q}”.',
+      'Загрузка…': 'Loading…', 'Нет связи с сервером': 'No connection to the server', 'Обновить медиатеку': 'Refresh library', 'загрузить списки заново': 'reload the lists', 'Выход из профиля': 'Sign out of profile', 'Медиатека «{n}» обновлена': 'Library “{n}” updated', 'OK — повторить': 'OK — try again', 'Ничего не найдено по запросу «{q}».': 'Nothing found for “{q}”.',
       'Здесь пока пусто.': 'Nothing here yet.', 'В Jellyfin нет медиатек с фильмами, сериалами или коллекциями.': 'Jellyfin has no movie, TV show or collection libraries.',
       'выбрать': 'select', 'открыть': 'open', 'к списку': 'to the list', 'меню серии': 'episode menu', 'меню': 'menu',
       'поиск и медиатеки': 'search and libraries', 'сбросить поиск': 'clear search', 'назад': 'back', 'в лаунчер': 'to the launcher', 'из': 'of',
@@ -44,7 +44,7 @@
     },
     de: {
       ',': ',', 'ГБ': 'GB', 'Мбит/с': 'Mbit/s', '{h} ч {m} мин': '{h} Std {m} Min', '{m} мин': '{m} Min',
-      'Фильмотека': 'Filmothek', 'Вход в Jellyfin': 'Bei Jellyfin anmelden',
+      'Кинотеатр': 'Kino', 'Вход в Jellyfin': 'Bei Jellyfin anmelden',
       'Откройте Jellyfin на телефоне или компьютере и войдите.': 'Öffne Jellyfin auf dem Handy oder Computer und melde dich an.',
       'Профиль': 'Profil', 'Введите код с экрана и подтвердите.': 'Gib den Code vom Bildschirm ein und bestätige.',
       'Сервер': 'Server', 'Код': 'Code', 'Ждём подтверждения…': 'Warte auf Bestätigung…',
@@ -55,7 +55,7 @@
       'Ищем сервер Jellyfin…': 'Suche Jellyfin-Server…', 'Получаем код…': 'Hole Code…',
       'Подключиться': 'Verbinden', 'Отмена': 'Abbrechen', 'Новый код': 'Neuer Code', 'Другой сервер': 'Anderer Server',
       'Название, описание или актёр': 'Titel, Beschreibung oder Schauspieler', 'Сезон {n}': 'Staffel {n}',
-      'Загрузка…': 'Lädt…', 'OK — повторить': 'OK — erneut versuchen', 'Ничего не найдено по запросу «{q}».': 'Nichts gefunden für „{q}“.',
+      'Загрузка…': 'Lädt…', 'Нет связи с сервером': 'Keine Verbindung zum Server', 'Обновить медиатеку': 'Mediathek aktualisieren', 'загрузить списки заново': 'Listen neu laden', 'Выход из профиля': 'Vom Profil abmelden', 'Медиатека «{n}» обновлена': 'Mediathek „{n}“ aktualisiert', 'OK — повторить': 'OK — erneut versuchen', 'Ничего не найдено по запросу «{q}».': 'Nichts gefunden für „{q}“.',
       'Здесь пока пусто.': 'Hier ist noch nichts.', 'В Jellyfin нет медиатек с фильмами, сериалами или коллекциями.': 'Jellyfin hat keine Mediatheken mit Filmen, Serien oder Sammlungen.',
       'выбрать': 'wählen', 'открыть': 'öffnen', 'к списку': 'zur Liste', 'меню серии': 'Folgenmenü', 'меню': 'Menü',
       'поиск и медиатеки': 'Suche und Mediatheken', 'сбросить поиск': 'Suche löschen', 'назад': 'zurück', 'в лаунчер': 'zum Launcher', 'из': 'von',
