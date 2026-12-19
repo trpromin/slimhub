@@ -6,7 +6,7 @@
 --
 -- Пульт: ←/→ ±10 с · OK пауза · ↑ звук и субтитры · ↓ кнопки · Back выход (к фильму).
 -- Позицию просмотра хранит Jellyfin (player.py), поэтому выход — обычный quit, без watch-later.
--- Рисуется в координатах 1280×720 и масштабируется под экран.
+-- Рисуется в координатах 1280 × (720…800, по пропорциям экрана) и масштабируется под экран.
 
 local mp = require 'mp'
 local opt = require 'mp.options'
@@ -48,7 +48,10 @@ local T = {
 }
 local L = T[o.lang] or T.ru
 
-local W, H = 1280, 720
+-- Полотно: ширина 1280, высота по пропорциям экрана (16:9 → 720, 16:10 → 800). Иначе на экране не 16:9 всё
+-- растягивается неравномерно: кнопки и круги выглядят сплюснутыми с боков. Нижняя часть (прогресс, кнопки)
+-- рисуется со сдвигом B = H − 720, чтобы оставаться у нижнего края.
+local W, H, B = 1280, 720, 0
 local SPEEDS = { 1.0, 1.25, 1.5, 2.0 }
 local LANGS = { rus = 'Русский', ru = 'Русский', eng = 'English', en = 'English', ger = 'Deutsch', deu = 'Deutsch',
                 de = 'Deutsch', ukr = 'Українська', fre = 'Français', fra = 'Français', spa = 'Español',
@@ -274,9 +277,9 @@ local function button_width(b)
 end
 
 local function draw_button(b, x, focused)
-    local y, h = 594, 64
+    local y, h = 594 + B, 64
     if b.big then
-        y, h = 586, 80
+        y, h = 586 + B, 80
         local fill = focused and C.accentLight or C.accent
         if focused then box(x - 4, y - 4, b.w + 8, h + 8, 28, C.white, 0.9) end
         box(x, y, b.w, h, 24, fill, 1)
@@ -360,13 +363,13 @@ local function render()
     local title = mp.get_property('media-title') or ''
 
     if paused then
-        circle(640, 318, 56, C.black, 0.6)
-        icon(640 - 26, 318 - 26, 2.2, ICON.pause, C.text)
+        circle(W / 2, H / 2 - 42, 56, C.black, 0.6)
+        icon(W / 2 - 26, H / 2 - 68, 2.2, ICON.pause, C.text)
     end
 
     if state.visible or state.panel then
         vgrad(0, 170, 0.85, 0)
-        vgrad(390, 720, 0, 0.92, 30)
+        vgrad(390 + B, H, 0, 0.92, 30)
 
         -- верх
         box(48, 28, 48, 48, 14, C.white, 0.16)
@@ -381,7 +384,7 @@ local function render()
         end
 
         -- прогресс
-        local bx, bwid, by = 48, W - 96, 530
+        local bx, bwid, by = 48, W - 96, 530 + B
         local frac = dur > 0 and math.min(1, pos / dur) or 0
         box(bx, by, bwid, 8, 4, C.white, 0.2)
         local cache = mp.get_property_number('demuxer-cache-time')
@@ -398,7 +401,7 @@ local function render()
         box(bubx - 36, by - 36, 72, 26, 8, C.panel, 0.92)
         text(bubx, by - 23, bub, 14, '&HFFF9F0&', true, 5)
 
-        text(48, 552, '{\\b1}' .. hms(pos) .. '{\\b0\\1c' .. C.soft .. '} / ' .. hms(dur), 15, C.white, false, 7)
+        text(48, 552 + B, '{\\b1}' .. hms(pos) .. '{\\b0\\1c' .. C.soft .. '} / ' .. hms(dur), 15, C.white, false, 7)
         if dur > 0 then
             local speed = mp.get_property_number('speed') or 1
             local rest = (dur - pos) / speed
@@ -407,7 +410,7 @@ local function render()
                 or string.format('%d %s', rmin, L.min)
             local ends = os.date('%H:%M', os.time() + math.floor(rest))
             local s = (L.left ~= '' and (L.left .. ' ') or '') .. rtxt .. ' · ' .. L.ends .. ' ' .. ends
-            text(W - 48, 552, esc(s), 15, C.soft, false, 9)
+            text(W - 48, 552 + B, esc(s), 15, C.soft, false, 9)
         end
 
         -- кнопки
@@ -568,6 +571,14 @@ mp.register_script_message('state', function(panel, focus)
     show()
 end)
 
+mp.observe_property('osd-dimensions', 'native', function(_, d)
+    if d and d.w and d.h and d.w > 0 and d.h > 0 then
+        H = math.floor(W * d.h / d.w + 0.5)
+        B = H - 720
+        overlay.res_y = H
+        render()
+    end
+end)
 mp.observe_property('pause', 'bool', function() show() end)
 mp.observe_property('track-list', 'native', function() if state.visible or state.panel then render() end end)
 mp.add_periodic_timer(0.5, function() if state.visible or state.panel then render() end end)
