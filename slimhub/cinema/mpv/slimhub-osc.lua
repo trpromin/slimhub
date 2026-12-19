@@ -547,17 +547,17 @@ local function bind_extra(list, fn)
     for name in tostring(list or ''):gmatch('%S+') do bind(name, fn) end
 end
 -- «Назад»: только кнопки из Настройки → Управление (закрыть панель дорожек / скрыть кнопки / выйти к кинотеатру).
--- Backspace и прочие «лишние» кнопки плеер не закрывают. Настроек нет (запуск вне лаунчера) — Esc, Backspace, Back.
+-- Backspace и прочие «лишние» кнопки плеер не закрывают. Настроек нет (запуск вне лаунчера) — Esc и Backspace.
 if o.key_back ~= '' then
     bind_extra(o.key_back, keys.BACK)
-    -- встроенные Esc, Backspace и Back mpv не должны делать своё (выход из полного экрана, сброс скорости)
+    -- встроенные Esc и Backspace mpv не должны делать своё (выход из полного экрана, сброс скорости)
     local mine = {}
     for name in o.key_back:gmatch('%S+') do mine[name] = true end
-    for _, name in ipairs({ 'ESC', 'BS', 'BACK' }) do
+    for _, name in ipairs({ 'ESC', 'BS' }) do
         if not mine[name] then bind(name, function() end) end
     end
 else
-    bind('ESC', keys.BACK); bind('BS', keys.BACK); bind('BACK', keys.BACK)
+    bind('ESC', keys.BACK); bind('BS', keys.BACK)
 end
 bind_extra(o.key_play, keys.SPACE)
 bind_extra(o.key_rewind, function() mp.commandv('seek', -60, 'relative') end)
