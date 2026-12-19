@@ -5,6 +5,9 @@
 Куки и вход сохраняются в ~/.local/share/slimhub/webapp. Самоподписанные сертификаты
 принимаются только для адресов домашней сети (localhost, 192.168.x.x, 10.x, 172.16–31.x, *.local, *.lan).
 
+Масштаб страниц (по умолчанию 175 %) и управление с пульта (стрелки по ссылкам и кнопкам, OK — нажать) —
+config.json → kiosk.zoom, kiosk.remote.
+
 «Назад» (кнопки из Настройки → Управление, а также Esc и «Назад» пульта, пока они не отданы другому действию):
 предыдущая страница, а с первой — на главный экран; окно остаётся в фоне. Backspace и буквы «назад» здесь не
 работают, даже если назначены: они нужны для набора текста на страницах.
@@ -25,8 +28,9 @@ gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, keymap  # noqa: E402
-from slimhub.config import cache_dir, data_dir, load_settings  # noqa: E402
+from slimhub.config import cache_dir, data_dir, load_config, load_settings  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
+from slimhub.cinema import themes  # noqa: E402
 
 
 def is_local_host(host: str) -> bool:
@@ -73,6 +77,20 @@ class WebApp(Gtk.Application):
         session.get_cookie_manager().set_persistent_storage(
             str(data_dir() / "webapp" / "cookies.sqlite"), WebKit.CookiePersistentStorage.SQLITE)
         view = WebKit.WebView(network_session=session)
+        settings, kiosk = load_settings() or {}, load_config().get("kiosk") or {}
+        try:
+            view.set_zoom_level(min(3.0, max(0.5, float(kiosk.get("zoom", 1.75)))))   # масштаб страниц, 1.75 = 175 %
+        except (TypeError, ValueError):
+            view.set_zoom_level(1.75)
+        if kiosk.get("remote", True):
+            # Управление с пульта: стрелки ходят по ссылкам, кнопкам и полям (пространственная навигация WebKit),
+            # OK нажимает; выбранный элемент обведён цветом темы лаунчера, даже если сайт прячет обводку фокуса.
+            view.get_settings().set_property("enable-spatial-navigation", True)
+            acc = themes.get(settings.get("theme"))["acc"]
+            css = (f"a:focus,button:focus,input:focus,select:focus,textarea:focus,[tabindex]:focus,[role=button]:focus,"
+                   f"[contenteditable]:focus{{outline:3px solid {acc}!important;outline-offset:2px!important}}")
+            view.get_user_content_manager().add_style_sheet(WebKit.UserStyleSheet.new(
+                css, WebKit.UserContentInjectedFrames.ALL_FRAMES, WebKit.UserStyleLevel.USER, None, None))
         rgba = Gdk.RGBA()
         rgba.parse("#000000")
         view.set_background_color(rgba)
@@ -81,7 +99,7 @@ class WebApp(Gtk.Application):
         prepare_text_input(win)   # экранная клавиатура slimhub-osk (imfix.py)
         win.set_default_size(1280, 720)
         win.set_child(view)
-        self.view, self.back = view, back_keys(load_settings())
+        self.view, self.back = view, back_keys(settings)
         keys = Gtk.EventControllerKey()
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)   # раньше страницы: она не перехватит «назад»
         keys.connect("key-pressed", self.on_key)
