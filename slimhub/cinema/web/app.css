@@ -30,7 +30,6 @@ input{font:inherit}
 .pill.on:hover,.pill.on.f{background:#000;border-color:var(--acc)}
 .tb{flex:none;width:52px;height:52px;border-radius:14px;border:1px solid transparent;background:rgba(0,0,0,.32);color:var(--ink);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:background .25s,border-color .25s}
 .tb:hover,.tb.f{background:rgba(0,0,0,.9);border-color:var(--acc)}
-.nb .top .pill,.nb .top .pill:hover,.nb .top .pill.f,.nb .top .fld,.nb .top .fld:hover,.nb .top .fld.f,.nb .top .tb,.nb .top .tb:hover,.nb .top .tb.f{border-color:transparent!important}
 .ava{width:44px;height:44px;border-radius:50%;background:var(--acc-soft);color:var(--acc2);display:flex;align-items:center;justify-content:center;font:700 16px Manrope,sans-serif;flex:none;border:1px solid rgba(255,255,255,.14);transition:border-color .2s}
 .ava:hover,.ava.f{border-color:var(--acc)}
 
@@ -158,10 +157,9 @@ input{font:inherit}
 .busy{position:absolute;left:68px;top:160px;display:flex;align-items:center;gap:14px;color:var(--soft)}
 @keyframes fadein{from{opacity:0}to{opacity:1}}
 
-/* рамки у кнопок меню, входа и справочных плиток: в покое нет, при наведении и фокусе — акцент; «Рамка у ярлыков» выключена — нигде (nb) */
+/* рамки у кнопок меню, входа и справочных плиток: в покое нет, при наведении и фокусе — акцент (не зависит от настройки «Рамка у ярлыков» лаунчера) */
 .opt,.btn,.xb,.kv,.code,.ava{border-color:transparent}
 .opt.pri,.btn.pri{border-color:transparent}
 .opt.act{border-color:transparent}
 .opt:hover,.opt.f,.btn:hover,.btn.f,.xb:hover,.ava:hover,.ava.f{border-color:var(--acc)}
 .opt.dng:hover,.opt.dng.f{border-color:#fff}
-.nb .opt,.nb .opt:hover,.nb .opt.f,.nb .btn,.nb .btn:hover,.nb .btn.f,.nb .xb,.nb .xb:hover,.nb .ava,.nb .ava:hover,.nb .ava.f,.nb .kv,.nb .code,.nb .pill,.nb .pill:hover,.nb .pill.f,.nb .fld,.nb .fld:hover,.nb .fld.f,.nb .tb,.nb .tb:hover,.nb .tb.f{border-color:transparent!important}
