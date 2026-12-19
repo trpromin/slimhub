@@ -19,6 +19,7 @@ import ipaddress
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 from urllib.parse import urlparse
 
 import gi
@@ -43,6 +44,8 @@ def is_local_host(host: str) -> bool:
     except ValueError:
         return False
 
+
+NAV_JS = Path(__file__).with_name("kiosknav.js")
 
 # Имя клавиши GDK → e.key браузера (как их хранит «Управление»)
 GDK_TO_WEB = {"Escape": "Escape", "Back": "BrowserBack", "BackSpace": "Backspace", "Delete": "Delete",
@@ -83,13 +86,16 @@ class WebApp(Gtk.Application):
         except (TypeError, ValueError):
             view.set_zoom_level(1.75)
         if kiosk.get("remote", True):
-            # Управление с пульта: стрелки ходят по ссылкам, кнопкам и полям (пространственная навигация WebKit),
-            # OK нажимает; выбранный элемент обведён цветом темы лаунчера, даже если сайт прячет обводку фокуса.
-            view.get_settings().set_property("enable-spatial-navigation", True)
+            # Управление с пульта (kiosknav.js): стрелки ходят по ссылкам, кнопкам и полям, OK нажимает;
+            # выбранный элемент обведён цветом темы лаунчера, даже если сайт прячет обводку фокуса.
+            ucm = view.get_user_content_manager()
+            ucm.add_script(WebKit.UserScript.new(
+                NAV_JS.read_text(encoding="utf-8"), WebKit.UserContentInjectedFrames.TOP_FRAME,
+                WebKit.UserScriptInjectionTime.END, None, None))
             acc = themes.get(settings.get("theme"))["acc"]
             css = (f"a:focus,button:focus,input:focus,select:focus,textarea:focus,[tabindex]:focus,[role=button]:focus,"
                    f"[contenteditable]:focus{{outline:3px solid {acc}!important;outline-offset:2px!important}}")
-            view.get_user_content_manager().add_style_sheet(WebKit.UserStyleSheet.new(
+            ucm.add_style_sheet(WebKit.UserStyleSheet.new(
                 css, WebKit.UserContentInjectedFrames.ALL_FRAMES, WebKit.UserStyleLevel.USER, None, None))
         rgba = Gdk.RGBA()
         rgba.parse("#000000")

@@ -192,6 +192,7 @@ slimhub/
 │   └── vpn/                      обёртка slimhub-vpn-cli, правило sudo, unit slimhub-vpn.service
 ├── slimhub/                      пакет Python → /opt/slimhub/slimhub
 │   ├── app.py                    окно GTK4 + WebKitGTK, схема slimhub://, мост, сбор данных
+│   ├── kiosknav.js               управление с пульта на сайтах в киоске (стрелки по элементам)
 │   ├── webapp.py                 окно-киоск WebKit: веб-ярлыки, «Назад» — история, затем лаунчер
 │   ├── imfix.py                  text-input заранее, чтобы экранная клавиатура видела поля WebKit
 │   ├── osk/                      экранная клавиатура slimhub-osk
