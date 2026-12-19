@@ -82,4 +82,6 @@
     if (b) { b.click(); return 'button'; }
     return 'none';
   };
+  // для проверки: какие действия Media Session зарегистрировал сайт
+  window.__slimhubMedia.actions = () => Object.keys(handlers).filter(k => typeof handlers[k] === 'function');
 })();

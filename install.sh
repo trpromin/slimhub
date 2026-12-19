@@ -193,6 +193,8 @@ if [ "$APT" -eq 1 ]; then
   [ "$RUNTIPI" -eq 1 ] && PKGS+=(intel-gpu-tools)
   # «Фильмотека»: плеер mpv (прямое воспроизведение с аппаратным декодированием), шрифт Inter для его кнопок
   [ "$CINEMA" -eq 1 ] && PKGS+=(mpv fonts-inter)
+  # Звук и видео в окне-киоске (WebKitGTK играет через GStreamer): потоковые AAC/MP3/H.264 музыкальных и видеосайтов
+  PKGS+=(gstreamer1.0-plugins-bad gstreamer1.0-libav)
   # HDMI-CEC: cec-ctl и cec-follower (v4l-utils), inputattach для Pulse-Eight, ir-keytable для раскладки пульта
   [ "$CEC" -eq 1 ] && PKGS+=(v4l-utils inputattach ir-keytable)
   # Экранная клавиатура: окно на GTK3 с gtk-layer-shell (gtk4-layer-shell в Ubuntu 24.04 нет)

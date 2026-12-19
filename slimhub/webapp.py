@@ -54,9 +54,10 @@ MEDIA_JS = Path(__file__).with_name("kioskmedia.js")
 # Имя клавиши GDK → e.key браузера (как их хранит «Управление»)
 GDK_TO_WEB = {"Escape": "Escape", "Back": "BrowserBack", "BackSpace": "Backspace", "Delete": "Delete",
               "Menu": "ContextMenu", "Home": "Home", "XF86Back": "BrowserBack",
-              "XF86AudioPlay": "MediaPlayPause", "XF86AudioPause": "MediaPause", "XF86AudioStop": "MediaStop",
-              "XF86AudioNext": "MediaTrackNext", "XF86AudioPrev": "MediaTrackPrevious",
-              "XF86AudioRewind": "MediaRewind", "XF86AudioForward": "MediaFastForward"}
+              # мультимедийные клавиши: GTK называет их без приставки XF86 (AudioPlay, AudioNext…)
+              "AudioPlay": "MediaPlayPause", "AudioPause": "MediaPause", "AudioStop": "MediaStop",
+              "AudioNext": "MediaTrackNext", "AudioPrev": "MediaTrackPrevious",
+              "AudioRewind": "MediaRewind", "AudioForward": "MediaFastForward"}
 
 
 def media_keys(settings: dict | None) -> dict[str, str]:
