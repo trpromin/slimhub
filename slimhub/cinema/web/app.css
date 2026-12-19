@@ -42,10 +42,11 @@ input{font:inherit}
   mask-image:linear-gradient(to bottom,transparent 0,transparent 24px,#000 24px,#000 calc(100% - 56px),transparent 100%)}
 .rows{display:flex;flex-direction:column;gap:4px;transition:transform .22s ease-out}
 /* строка списка: без рамки; выбранная — «стекло»: затемнение с акцентным свечением слева, текст сдвигается вправо */
-.row{position:relative;isolation:isolate;flex:none;width:352px;height:48px;padding:0 14px 0 16px;display:flex;align-items:center;gap:12px;border-radius:12px;color:#B4C0CC;transition:background .2s,color .2s,padding-left .25s cubic-bezier(.2,.8,.2,1)}
+.row{position:relative;isolation:isolate;flex:none;width:352px;height:48px;padding:0 14px 0 16px;display:flex;align-items:center;gap:12px;border-radius:12px;color:#B4C0CC;transition:background .2s,color .2s,opacity .2s,padding-left .25s cubic-bezier(.2,.8,.2,1)}
 .row::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;opacity:0;transition:opacity .25s;
   background:linear-gradient(90deg,rgba(var(--acc-rgb),.5) 0,rgba(var(--acc-rgb),.16) 34%,rgba(0,0,0,.5) 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),inset 0 -1px 0 rgba(0,0,0,.35)}
 .row:hover{background:rgba(255,255,255,.07)}
+.row.gone{opacity:0;pointer-events:none;transition:none}
 .row.on{color:#fff;padding-left:24px}
 .row.on::before{opacity:1}
 .row.on:hover{background:none}

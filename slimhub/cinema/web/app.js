@@ -666,7 +666,7 @@
         ${scr && n ? html`<div class="sbar" aria-hidden="true"><i style=${'top:' + thumb + 'px'}></i></div>` : null}
         <div class="list" onWheel=${e => this.onWheel(e)}>
           <div class="rows" style=${'transform:translateY(' + off + 'px)'}>
-            ${vis.map((v, i) => this.renderRow(v, i === sel, i, s.zone !== 'list'))}
+            ${vis.map((v, i) => this.renderRow(v, i === sel, i, s.zone !== 'list', i < sel - 2))}
           </div>
         </div>
         ${!scr || scr.loading || s.busy ? html`<div class="busy"><span class="spin"></span>${T('Загрузка…')}</div>`
@@ -697,7 +697,7 @@
         ${curEl ? html`<div class="back on" key=${'b' + curEl.k} style=${curEl.st + ';animation:fadein .8s'}></div>` : null}`;
     }
 
-    renderRow(v, on, i, dim) {
+    renderRow(v, on, i, dim, gone) {   // gone — строки выше двух над выбранной: скрыты сразу, чтобы при прокрутке не мелькал обрезанный край
       const it = v.it, q = (this.query || '').trim();
       let right;
       if (v.why) right = html`<span class="why">${v.why}</span>`;
@@ -705,7 +705,7 @@
       else if (it.type === 'BoxSet') right = it.children ? html`<span class="y">${it.children}</span>` : null;
       else right = html`<span class="y">${it.year || ''}</span>`;
       const label = it.type === 'Episode' && it.episode != null ? it.episode + '. ' + it.name : it.name;
-      return html`<button key=${it.id} class=${'row' + (on ? ' on' : '') + (on && dim ? ' dim' : '')}
+      return html`<button key=${it.id} class=${'row' + (on ? ' on' : '') + (on && dim ? ' dim' : '') + (gone ? ' gone' : '')}
           onClick=${() => { this.setScreen({ sel: i }); this.setState({ zone: 'list' }); this.open(it); }}>
         <span class="t">${mark(label, q)}</span>
         ${it.progress > 0 && !it.played ? html`<span class="pc">${it.progress}%</span>` : null}
