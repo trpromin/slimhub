@@ -125,6 +125,12 @@ class Keymap(unittest.TestCase):
         self.assertIsNone(keymap.mpv_name("Unidentified"))
         self.assertIsNone(keymap.mpv_name(None))
 
+    def test_mpv_back_fallback(self):
+        # «Назад» пульта (BrowserBack) в mpv — GO_BACK; Esc и GO_BACK работают, пока их не отдали другому действию
+        self.assertEqual(keymap.mpv_name("BrowserBack"), "GO_BACK")
+        self.assertEqual(keymap.mpv_keys({"keys": {"back": [None, "Escape"]}})["back"], ["ESC", "GO_BACK"])
+        self.assertEqual(keymap.mpv_keys({"keys": {"back": ["x", None], "menu": ["BrowserBack", None]}})["back"], ["x", "ESC"])
+
     def test_mpv_keys_defaults_and_custom(self):
         d = keymap.mpv_keys({})
         self.assertEqual(d["play"], ["PLAYPAUSE", "p"])

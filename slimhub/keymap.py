@@ -24,6 +24,9 @@ POWER_KEY_MODES = ("menu", "off", "none")
 FIXED = ("up", "down", "left", "right", "ok")
 RESERVED = ("ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter")
 
+# Встроенные кнопки «назад» (как FALLBACK в keys.js): работают, пока не назначены другому действию
+BACK_FALLBACK = ("Escape", "BrowserBack", "GoBack")
+
 # Браузерное имя клавиши → имя клавиши mpv (input.conf)
 WEB_TO_MPV = {
     "ArrowUp": "UP", "ArrowDown": "DOWN", "ArrowLeft": "LEFT", "ArrowRight": "RIGHT",
@@ -33,7 +36,7 @@ WEB_TO_MPV = {
     "MediaRewind": "REWIND", "MediaFastForward": "FORWARD", "MediaStop": "STOP",
     "MediaTrackNext": "NEXT", "MediaTrackPrevious": "PREV",
     "AudioVolumeUp": "VOLUME_UP", "AudioVolumeDown": "VOLUME_DOWN", "AudioVolumeMute": "MUTE",
-    "BrowserBack": "BACK", "ContextMenu": "MENU",
+    "BrowserBack": "GO_BACK", "GoBack": "GO_BACK", "ContextMenu": "MENU",   # в mpv нет имени BACK, только GO_BACK
 }
 
 
@@ -76,7 +79,12 @@ def mpv_keys(settings: dict | None, actions=("play", "rewind", "forward", "back"
     keys = normalize((settings or {}).get("keys"))
     out: dict[str, list[str]] = {}
     for act in actions:
-        names = [n for n in (mpv_name(k) for k in keys[act]) if n]
+        web = list(keys[act])
+        if act == "back":
+            # Как в лаунчере (keys.js, FALLBACK): Esc и «Назад» пульта работают как «назад», пока их не отдали другому действию
+            held = {mpv_name(k) for a, v in keys.items() if a != "back" for k in v}
+            web += [k for k in BACK_FALLBACK if mpv_name(k) not in held]
+        names = [n for n in (mpv_name(k) for k in web) if n]
         out[act] = list(dict.fromkeys(names))
     return out
 
