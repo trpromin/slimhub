@@ -318,14 +318,21 @@ class _Session:
 
     def __init__(self):
         try:
-            self.p = subprocess.Popen([BTCTL], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                      env=_env(), bufsize=0)
+            # Агент регистрируется сам при запуске (--agent): команды «agent off / agent …» выполнялись бы
+            # без ожидания друг друга, и снятие старого агента приходило после «уже зарегистрирован» — агента не оставалось.
+            self.p = subprocess.Popen([BTCTL, "--agent", "KeyboardDisplay"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, env=_env(), bufsize=0)
         except FileNotFoundError as e:
             raise BtctlMissing() from e
         self.buf = ""
         self.eof = False
+        self.log: list[str] = []   # весь диалог (команды и ответы) — в журнал при неудаче
+
+    def transcript(self) -> str:
+        return "".join(self.log)[-3000:]
 
     def send(self, line: str) -> None:
+        self.log.append("> " + line + "\n")
         try:
             self.p.stdin.write((line + "\n").encode())
             self.p.stdin.flush()
@@ -343,7 +350,9 @@ class _Session:
         if not chunk:
             self.eof = True
             return
-        self.buf = (self.buf + _clean(chunk.decode("utf-8", "replace")))[-16384:]
+        text = _clean(chunk.decode("utf-8", "replace"))
+        self.log.append(text)
+        self.buf = (self.buf + text)[-16384:]
 
     def expect(self, patterns: list[re.Pattern], timeout: float, stop=None) -> tuple[int, re.Match] | None:
         """Ждать первое по тексту совпадение с одним из шаблонов; прочитанное до него отбрасывается."""
@@ -375,7 +384,11 @@ def _open_session() -> _Session:
     return _Session()
 
 
-PASSKEY_RX = re.compile(r"Passkey:\s*(\d{1,6})")                    # клавиатура: набрать этот код
+AGENT_OK_RX = re.compile(r"Agent registered|Agent is already registered")
+DEFAULT_OK_RX = re.compile(r"Default agent request successful")
+DEFAULT_FAIL_RX = re.compile(r"Failed to request default agent:?\s*(.*)")
+PAIRABLE_RX = re.compile(r"Changing pairable on succeeded|Pairable: yes|Failed to set pairable")
+PASSKEY_RX = re.compile(r"Passkey:\s*(\d{1,6})")                   # клавиатура: набрать этот код
 CONFIRM_RX = re.compile(r"Confirm passkey\s+(\d{1,6})")            # телефон: код на обоих экранах
 PIN_RX = re.compile(r"Enter PIN code:")                            # старая клавиатура (Bluetooth 2.0): PIN придумываем сами
 ENTER_RX = re.compile(r"Enter passkey")                            # устройство показывает код и просит ввести его здесь
@@ -475,6 +488,8 @@ def _work(mac: str, gen: int) -> None:
     finally:
         if s is not None:
             s.close()
+            if code not in (None, "cancelled") and hasattr(s, "log"):
+                log.warning("Bluetooth: диалог bluetoothctl с %s:\n%s", mac, s.transcript())
         j.set(gen, session=None)
     with j.lock:
         if gen != j.gen:
@@ -496,12 +511,18 @@ def _pair_and_connect(s: _Session, mac: str, gen: int) -> tuple[str | None, str]
     j = _job
     stop = lambda: j.stopped(gen)  # noqa: E731
     upd = lambda **kw: j.set(gen, **kw)  # noqa: E731
-    s.send("agent off")
-    s.send("agent KeyboardDisplay")
+    # Агент — по шагам, дожидаясь ответа на каждый: без агента BlueZ не может подтвердить код,
+    # и телефон пишет «неверный PIN-код».
+    if not s.expect([AGENT_OK_RX], 8, stop):
+        return ("cancelled" if stop() else "agent"), ""
     s.send("default-agent")
+    m = s.expect([DEFAULT_OK_RX, DEFAULT_FAIL_RX], 5, stop)
+    if not m or m[0] != 0:
+        return ("cancelled" if stop() else "agent"), (m[1].group(0) if m else "")
     # По умолчанию у адаптера Pairable: no (AlwaysPairable=false): BlueZ тогда не сохраняет сопряжение,
     # а телефон пишет «устройство не разрешает подключение». Включаем на время этого сеанса.
     s.send("pairable on")
+    s.expect([PAIRABLE_RX], 5, stop)
     d = _info(mac)
     if d is None:   # BlueZ уже забыл найденное устройство (через ~30 с после поиска) — ищем снова
         upd(step="find")

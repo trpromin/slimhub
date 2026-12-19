@@ -176,6 +176,7 @@
   "bt.err_timeout": "Das Gerät hat nicht rechtzeitig geantwortet",
   "bt.err_unsupported": "Das Gerät verlangt die Eingabe eines darauf angezeigten Codes: Diese Kopplungsart unterstützt der Launcher nicht",
   "bt.err_not_bonded": "Die Kopplung wurde nicht gespeichert: Gerät in den Kopplungsmodus versetzen und erneut versuchen",
+  "bt.err_agent": "Der Bluetooth-Agent konnte nicht registriert werden (Dienst bluetooth: journalctl -u bluetooth)",
   "bt.err_cancelled": "Verbindung abgebrochen",
   "bt.err_failed": "Fehlgeschlagen: {reason}"
 }

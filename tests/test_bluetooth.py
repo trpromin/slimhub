@@ -103,6 +103,7 @@ class FakeSession(bluetooth._Session):
         self.buf = ""
         self.eof = False
         self.q: queue.Queue = queue.Queue()
+        self.q.put("Waiting to connect to bluetoothd...[bluetoothctl]> Agent registered\n")   # --agent при запуске
         self.sent = []
         self.typed = threading.Event()
 
@@ -110,7 +111,11 @@ class FakeSession(bluetooth._Session):
         self.sent.append(line)
         cmd, _, mac = line.partition(" ")
         bz = self.bz
-        if cmd == "pair":
+        if line == "default-agent":
+            self.q.put("Default agent request successful\n")
+        elif line == "pairable on":
+            self.q.put("Changing pairable on succeeded\n")
+        elif cmd == "pair":
             if mac == K2:
                 self.q.put("Attempting to pair with " + mac + "\n[CHG] Device " + mac + " Connected: yes\n[agent] Passkey: 482913\n")
                 threading.Thread(target=self._after_typing, args=(mac,), daemon=True).start()
@@ -294,9 +299,26 @@ class TestConnect(BtCase):
         self.assertEqual(st["state"], "done")
         self.assertIsNone(st["passkey"])
         s = self.sessions[0].sent
-        self.assertLess(s.index("agent KeyboardDisplay"), s.index("pair " + K2))
+        self.assertNotIn("agent off", s)   # агент не снимается: его регистрирует --agent при запуске
+        self.assertLess(s.index("default-agent"), s.index("pair " + K2))
         self.assertLess(s.index("pairable on"), s.index("pair " + K2))
         self.assertLess(s.index("trust " + K2), s.index("connect " + K2))
+
+    def test_no_agent_is_error(self):
+        """Агент не зарегистрировался — сопряжение не начинается (иначе телефон пишет «неверный PIN»)."""
+        bz = self.bz
+
+        class NoAgent(FakeSession):
+            def send(s, line):
+                if line == "default-agent":
+                    s.sent.append(line)
+                    s.q.put("Failed to request default agent: org.bluez.Error.DoesNotExist\n")
+                else:
+                    super().send(line)
+        bluetooth._open_session = lambda: NoAgent(bz)
+        bluetooth.connect_start(K2)
+        st = self.wait_state("failed", "done")
+        self.assertEqual(st["code"], "agent")
 
     def test_pairing_failure(self):
         bluetooth.connect_start(PH)
@@ -311,14 +333,15 @@ class TestConnect(BtCase):
 
         class NoBond(FakeSession):
             def send(s, line):
-                s.sent.append(line)
                 if line == "pair " + PH:
+                    s.sent.append(line)
                     s.q.put("[agent] Confirm passkey 123456 (yes/no): ")
                 elif line == "yes":
+                    s.sent.append(line)
                     bz.devs[PH]["Connected"] = "yes"
                     s.q.put("\nPairing successful\n")
-                elif line == "quit":
-                    s.eof = True
+                else:
+                    super().send(line)
         bluetooth._open_session = lambda: NoBond(bz)
         bluetooth.connect_start(PH)
         st = self.wait_state("failed", "done")
