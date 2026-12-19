@@ -993,7 +993,8 @@
       this.wake();
       const inInput = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
       // Окно назначения кнопки: следующая нажатая кнопка становится выбранной.
-      if (s.learn) {
+      // Стрелки и OK не назначаются: в этом окне они ходят по кнопкам («Отмена», «Стандартная», «Убрать»).
+      if (s.learn && !K.RESERVED.includes(e.key)) {
         e.preventDefault();
         if (!e.repeat && !MODIFIER_KEYS.has(e.key)) this.assignKey(s.learn, K.norm(e.key));
         return;
@@ -1122,7 +1123,7 @@
     assignKey(l, key) {
       if (key === 'Tab') { this.notify(T('Tab нужен для переходов по экрану. Выберите другую кнопку')); return; }
       const r = K.assign(this.state.keys, l.act, l.slot, key);
-      if (r.rejected) { this.notify(T('Эту кнопку занять нельзя: на ней стрелки и OK')); return; }   // окно остаётся: можно нажать другую
+      if (r.rejected) return;   // стрелки и OK сюда не доходят (они ходят по кнопкам окна)
       const lab = a => T((K.ACTIONS.find(x => x[0] === a) || [a, a])[1]);
       clearTimeout(this.learnT);
       this.setState({ keys: r.map, learn: null, remoteLast: key || '' });

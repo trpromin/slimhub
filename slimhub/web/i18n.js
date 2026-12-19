@@ -1353,10 +1353,8 @@
   });
 
   Object.assign(D.en, {
-    "Эту кнопку занять нельзя: на ней стрелки и OK": "This button cannot be used: it is for the arrows and OK"
   });
   Object.assign(D.de, {
-    "Эту кнопку занять нельзя: на ней стрелки и OK": "Diese Taste kann nicht belegt werden: sie gehört zu Pfeilen und OK"
   });
 
   const boot = window.SLIMHUB_BOOT || {};
