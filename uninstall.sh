@@ -18,6 +18,8 @@ done
 
 rm -rf /opt/slimhub /etc/slimhub
 rm -f /usr/local/bin/slimhub /usr/local/bin/slimhub-webapp /usr/local/bin/slimhub-osk /usr/local/bin/slimhub-cinema /usr/local/bin/slimhub-home-on-empty /usr/local/bin/slimhub-pip /usr/local/bin/slimhub-autopause /usr/local/bin/slimhub-remote /etc/udev/hwdb.d/70-slimhub-remotes.hwdb
+pkill -f slimhub-autopause 2>/dev/null || true
+systemd-hwdb update 2>/dev/null || true
 rm -f /etc/systemd/user/slimhub.service /etc/systemd/user/slimhub-osk.service
 rm -rf /etc/systemd/user/slimhub.service.d
 if [ -f /etc/apparmor.d/slimhub-bwrap ]; then

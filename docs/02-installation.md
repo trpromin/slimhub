@@ -26,7 +26,7 @@ sudo reboot
 ### Что делает `install.sh`
 
 1. Ставит пакеты: `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-webkit-6.0`, `sway`, `swayidle`, `foot`,
-   `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`, `docker-compose-v2`, `cockpit`, `cockpit-storaged` (и `cockpit-networkmanager`, если работает NetworkManager), `intel-gpu-tools`, `mpv`, `fonts-inter`
+   `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`, `docker-compose-v2`, `cockpit`, `cockpit-storaged` (и `cockpit-networkmanager`, если работает NetworkManager), `intel-gpu-tools`, `mpv`, `fonts-inter`, `gstreamer1.0-plugins-bad`, `gstreamer1.0-libav` (звук и видео сайтов в киосках)
    Firefox (snap), если его ещё нет. [Киоски](05-integrations.md#киоск) открываются во встроенном окне WebKit, отдельный браузер для них не нужен. Затем: включает Cockpit, ставит AdGuard VPN через `install-vpn.sh`,
    запускает установщик Runtipi (`/opt/runtipi`). Jellyfin, Immich и другие серверные приложения ставятся в Runtipi,
    лаунчер сам добавляет их ярлыки; `install.sh` заранее готовит им доступ к видеокарте (`user-config`) и проверяет,
@@ -35,7 +35,7 @@ sudo reboot
    (сервер по-прежнему резолвит имена через DNS роутера). Не трогать — `--keep-dns-stub`.
    Каждый шаг отключается своим `--no-…`.
    Установка из интернета выполняется скриптами runtipi.io и AdGuard.
-2. Копирует программу в `/opt/slimhub`, создаёт команды `/usr/local/bin/slimhub` и `/usr/local/bin/slimhub-webapp`.
+2. Копирует программу в `/opt/slimhub`, создаёт команды `/usr/local/bin/slimhub`, `slimhub-webapp` (окно-киоск), `slimhub-cinema`, `slimhub-osk` и `slimhub-remote` (привязка кнопок радиопульта), а также служебные `slimhub-autopause` (пауза фильма, когда плеер ушёл с экрана) и `slimhub-home-on-empty`; кладёт привязки радиопультов в `/etc/udev/hwdb.d/70-slimhub-remotes.hwdb`.
 3. Устанавливает службу `slimhub.service` (systemd --user) и конфигурацию sway `/etc/slimhub/sway.conf`.
 4. Записывает `~/.config/sway/config` со строкой `include /etc/slimhub/sway.conf` и автозапуском Firefox.
    Если файл уже был, старая версия сохраняется рядом как `config.before-slimhub.<дата>`.
@@ -66,6 +66,7 @@ sudo reboot
 | `--no-vpn` | Не запускать `install-vpn.sh` (AdGuard VPN CLI и служба `slimhub-vpn`). Его можно запустить отдельно |
 | `--no-cinema` (`--no-jellyfin`) | Не ставить mpv для [Фильмотеки](11-cinema.md) (ярлык «Кинотеатр»). Сервер Jellyfin это не затрагивает |
 | `--no-runtipi` | Не ставить Runtipi (`/opt/runtipi`, порты 80/443) и не готовить `user-config` для его приложений |
+| `--no-chromium` | Устарел и ничего не делает: Chromium больше не ставится, киоски открываются во встроенном окне WebKit |
 | `--no-immich`, `--no-jellyfin-server`, `--media-dir` | Устарели и ничего не делают: Jellyfin и Immich ставятся в Runtipi, а Jellyfin видит `/mnt`, `/srv` и `/media` целиком |
 | `--no-cec` | Не настраивать HDMI-CEC: пульт телевизора через USB-адаптер Pulse-Eight ([Интеграции](05-integrations.md#пульт-телевизора-hdmi-cec)) |
 | `--no-raid` | Не ставить мастер RAID (создание массива и замена диска в настройках лаунчера): пакеты `mdadm`, `smartmontools`, `rsync`, помощник `slimhub-raid` и правило sudo ([Интеграции](05-integrations.md#мастер-диски-и-raid-без-cockpit-и-консоли)) |

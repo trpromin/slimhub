@@ -13,11 +13,11 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
   endless scrolling; deterministic keyboard / TV-remote navigation. Arrows follow logical rows and zones (including settings tabs and grouped controls) instead of
   jumping to the nearest pixel.
 - **Shortcuts** for installed programs (found via `.desktop` files, incl. Flatpak and Snap) and for any URL —
-  as a Firefox tab or a separate chrome-less window. Each app gets its own sway workspace and keeps running
+  as a Firefox tab or a separate chrome-less window (built-in WebKit; remote arrows move between page elements, 175 % zoom, play/pause and track keys control music sites). Each app gets its own sway workspace and keeps running
   in the background; `Home` brings you back.
 - **Cinema for Jellyfin** — the “Кинотеатр” tile opens a remote-friendly Jellyfin shell: sign-in with Quick Connect,
   movies, TV shows and collections as a list with a detail card, cast and file info, search by title, description or actor;
-  playback in mpv (direct play, hardware decoding, own TV controls) with watch progress reported back to Jellyfin.
+  playback in mpv (direct play, hardware decoding, own TV controls, pauses when you leave it) with watch progress reported back to Jellyfin.
 - **Runtipi integration** — installed apps appear as shortcuts automatically, with launcher-style icons;
   hidden apps can be restored from the “New tile” dialog.
 - **Shortcut editor** — add programs or web UIs, choose an icon, reorder or hide tiles (shortcuts are hidden, not deleted); placeholders for
