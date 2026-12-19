@@ -327,13 +327,23 @@ cat > "$BIN/slimhub-osk" <<EOF
 export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -P -m slimhub.osk "\$@"
 EOF
+cat > "$BIN/slimhub-remote" <<EOF
+#!/bin/sh
+# Slimhub: привязка кнопок радиопульта к клавишам (slimhub-remote scan | list | add | remove)
+export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
+exec /usr/bin/python3 -P -m slimhub.remotes "\$@"
+EOF
 cat > "$BIN/slimhub-cinema" <<EOF
 #!/bin/sh
 # Slimhub: «Фильмотека», ТВ-оболочка для Jellyfin (ярлык «Кинотеатр»)
 export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -P -m slimhub.cinema "\$@"
 EOF
-chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema"
+chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema" "$BIN/slimhub-remote"
+# Радиопульты: общие привязки кнопок (hwdb). Свои привязки лежат в 71-slimhub-remotes-user.hwdb и при обновлении не трогаются.
+install -Dm644 "$REPO/system/remotes/70-slimhub-remotes.hwdb" /etc/udev/hwdb.d/70-slimhub-remotes.hwdb
+systemd-hwdb update 2>/dev/null || true
+udevadm trigger --subsystem-match=input --action=change 2>/dev/null || true
 install -Dm755 "$REPO/system/slimhub-home-on-empty" "$BIN/slimhub-home-on-empty"
 install -Dm755 "$REPO/system/slimhub-pip" "$BIN/slimhub-pip"
 
