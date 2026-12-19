@@ -997,7 +997,8 @@
         return;
       }
       // Буквы и знаки в полях ввода — это текст, а не кнопки управления.
-      if (inInput && e.key.length === 1) return;
+      // (Backspace и Delete стирают символы, даже если их назначили на действие)
+      if (inInput && (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete')) return;
       const act = K.actionOf(s.keys, e);
       if (s.settings && s.tab === 'keys' && !e.repeat && !MODIFIER_KEYS.has(e.key)) this.setState({ remoteLast: K.norm(e.key) });
       // Кнопка питания никогда не выключает сразу: окно «Питание», вопрос или ничего (настройка).
@@ -2689,8 +2690,9 @@ ${s.toasts.length > 0 ? html`
     }
   }
   window.addEventListener('resize', fit);
-  // Контекстное меню (правая кнопка мыши, клавиша Menu) не открываем: у лаунчера своё меню, а меню WebKit
-  // (Назад, Обновить…) на ТВ только мешает. Клавиша Menu открывает настройки (onKey). Python закрывает меню и на своей стороне.
+  // Контекстное меню (правая кнопка мыши, клавиша Menu на пульте) не открываем: в поле ввода оно (Cut, Copy, Paste, Undo…)
+  // всплывало в углу экрана и ломало управление. Сигнал WebKit context-menu для этого меню не срабатывает, помогает только
+  // отмена события в странице. Клавиша Menu открывает настройки (onKey). В киоск-окнах браузера меню остаётся.
   document.addEventListener('contextmenu', e => e.preventDefault(), true);
   // Сцена никогда не прокручивается целиком (защита от прокрутки при фокусе и колесе).
   document.addEventListener('scroll', e => {
