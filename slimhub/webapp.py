@@ -5,6 +5,9 @@
 Куки и вход сохраняются в ~/.local/share/slimhub/webapp. Самоподписанные сертификаты
 принимаются только для адресов домашней сети (localhost, 192.168.x.x, 10.x, 172.16–31.x, *.local, *.lan).
 
+Пуск/пауза и треки (кнопки «Пуск/пауза», «Перемотка назад/вперёд» из Управления и мультимедийные кнопки пульта)
+управляют плеером сайта — kioskmedia.js (Яндекс Музыка, Spotify и сайты с Media Session).
+
 Масштаб страниц (по умолчанию 175 %) и управление с пульта (стрелки по ссылкам и кнопкам, OK — нажать) —
 config.json → kiosk.zoom, kiosk.remote.
 
@@ -46,10 +49,27 @@ def is_local_host(host: str) -> bool:
 
 
 NAV_JS = Path(__file__).with_name("kiosknav.js")
+MEDIA_JS = Path(__file__).with_name("kioskmedia.js")
 
 # Имя клавиши GDK → e.key браузера (как их хранит «Управление»)
 GDK_TO_WEB = {"Escape": "Escape", "Back": "BrowserBack", "BackSpace": "Backspace", "Delete": "Delete",
-              "Menu": "ContextMenu", "Home": "Home", "XF86Back": "BrowserBack"}
+              "Menu": "ContextMenu", "Home": "Home", "XF86Back": "BrowserBack",
+              "XF86AudioPlay": "MediaPlayPause", "XF86AudioPause": "MediaPause", "XF86AudioStop": "MediaStop",
+              "XF86AudioNext": "MediaTrackNext", "XF86AudioPrev": "MediaTrackPrevious",
+              "XF86AudioRewind": "MediaRewind", "XF86AudioForward": "MediaFastForward"}
+
+
+def media_keys(settings: dict | None) -> dict[str, str]:
+    """e.key → команда плеера сайта (toggle / next / prev): кнопки «Пуск/пауза», «Перемотка назад/вперёд»
+    из Управления и мультимедийные кнопки пульта. Буквы не берём: они нужны для набора текста."""
+    keys = keymap.normalize((settings or {}).get("keys"))
+    out = {"MediaPlayPause": "toggle", "MediaPlay": "toggle", "MediaPause": "toggle",
+           "MediaTrackNext": "next", "MediaTrackPrevious": "prev"}
+    for act, cmd in (("play", "toggle"), ("forward", "next"), ("rewind", "prev")):
+        for k in keys[act]:
+            if k and len(k) > 1:
+                out[k] = cmd
+    return out
 
 
 def back_keys(settings: dict | None) -> set[str]:
@@ -105,7 +125,13 @@ class WebApp(Gtk.Application):
         prepare_text_input(win)   # экранная клавиатура slimhub-osk (imfix.py)
         win.set_default_size(1280, 720)
         win.set_child(view)
-        self.view, self.back = view, back_keys(settings)
+        self.view, self.back, self.media = view, back_keys(settings), media_keys(settings)
+        # Пуск/пауза и треки с пульта на музыкальных сайтах (kioskmedia.js): до скриптов сайта, чтобы перехватить
+        # регистрацию Media Session. Воспроизведение по кнопке пульта — без требования «жеста» на странице.
+        view.get_user_content_manager().add_script(WebKit.UserScript.new(
+            MEDIA_JS.read_text(encoding="utf-8"), WebKit.UserContentInjectedFrames.TOP_FRAME,
+            WebKit.UserScriptInjectionTime.START, None, None))
+        view.get_settings().set_property("media-playback-requires-user-gesture", False)
         # Сайты-приложения (Runtipi) при открытии сами переходят со стартовой страницы дальше (/ → /login) и оставляют
         # её в истории; вернуться на неё — белый экран. Такую стартовую страницу «Назад» пропускает.
         self.acted, self.start_redirects = False, False
@@ -139,6 +165,10 @@ class WebApp(Gtk.Application):
         self.acted = True
         name = Gdk.keyval_name(keyval) or ""
         web = GDK_TO_WEB.get(name) or (name if name[:1] == "F" and name[1:].isdigit() else "")
+        if web in self.media:
+            self.view.evaluate_javascript(f"window.__slimhubMedia && window.__slimhubMedia('{self.media[web]}')",
+                                          -1, None, None, None, None, None)
+            return True
         if not web or web not in self.back:
             return False
         if self.back_target_ok():
