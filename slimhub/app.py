@@ -30,7 +30,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, config, docker, i18n, power, raid, remotes, stats, storage, vpn, weather, wifi  # noqa: E402
+from slimhub import actions, apps, bluetooth, config, docker, i18n, power, raid, remotes, stats, storage, vpn, weather, wifi  # noqa: E402
 
 log = logging.getLogger("slimhub")
 
@@ -60,7 +60,7 @@ class Collector(threading.Thread):
         self.energy = power.EnergyMeter(ecfg, config.state_dir() / "energy.json")   # и при выключенном подсчёте: список накопителей
         self.next = {}
         self.cache = {"inet": False, "vpn": vpn.unknown_state(), "raid": {}, "storage": {"kind": "none"},
-                      "wifi": wifi.unknown_state()}
+                      "wifi": wifi.unknown_state(), "bt": bluetooth.unknown_state()}
 
     def due(self, key: str, every: float, now: float) -> bool:
         if now >= self.next.get(key, 0):
@@ -70,7 +70,7 @@ class Collector(threading.Thread):
 
     def kick(self, *keys: str):
         """Обновить указанные источники немедленно (например, после переключения VPN)."""
-        for k in keys or ("stats", "containers", "vpn", "internet", "storage", "raid", "wifi"):
+        for k in keys or ("stats", "containers", "vpn", "internet", "storage", "raid", "wifi", "bt"):
             self.next[k] = 0
         self.kick_ev.set()
 
@@ -89,6 +89,8 @@ class Collector(threading.Thread):
                     self.cache["vpn"] = vpn.status(self.cfg["vpn"])
                 if self.due("wifi", iv.get("wifi", 10), now):
                     self.cache["wifi"] = wifi.state()
+                if self.due("bt", iv.get("bluetooth", 10), now):
+                    self.cache["bt"] = bluetooth.state()
                 if self.due("raid", iv["raid"], now):
                     self.cache["raid"] = raid.hint(self.cfg["raid"])
                 if self.due("storage", max(iv["stats"], 15), now):
@@ -107,6 +109,7 @@ class Collector(threading.Thread):
                         "inet": self.cache["inet"],
                         "vpn": self.cache["vpn"],
                         "wifi": self.cache["wifi"],
+                        "bt": self.cache["bt"],
                         "raid": self.cache["raid"],
                         "energy": energy if self.energy_on else None,
                     })
@@ -415,6 +418,39 @@ class SlimhubApp(Gtk.Application):
     def cmd_wifiRadio(self, a):
         res = wifi.set_radio(bool(a.get("on")))
         self.collector.kick("wifi", "stats")
+        return res
+
+    # ---- Bluetooth (окно «Bluetooth»): BlueZ через bluetoothctl ----
+    def cmd_btList(self, a):
+        """Сопряжённые и найденные рядом устройства. scan — искать заново (~8 с)."""
+        return bluetooth.devices(bool(a.get("scan")))
+
+    def cmd_btConnect(self, a):
+        """Подключение в фоне: action = start {mac} | status | cancel. Сопряжение с кодом — через status (state passkey)."""
+        act = a.get("action") if isinstance(a.get("action"), str) else "status"
+        if act == "start":
+            return bluetooth.connect_start(a.get("mac"))
+        if act == "cancel":
+            res = bluetooth.connect_cancel()
+        else:
+            res = bluetooth.connect_status()
+        if res.get("state") in ("done", "cancelled", "failed"):
+            self.collector.kick("bt", "stats")
+        return res
+
+    def cmd_btDisconnect(self, a):
+        res = bluetooth.disconnect(a.get("mac"))
+        self.collector.kick("bt", "stats")
+        return res
+
+    def cmd_btForget(self, a):
+        res = bluetooth.forget(a.get("mac"))
+        self.collector.kick("bt", "stats")
+        return res
+
+    def cmd_btPower(self, a):
+        res = bluetooth.set_power(bool(a.get("on")))
+        self.collector.kick("bt", "stats")
         return res
 
     # ---- мастер RAID: состояние читается без прав root, изменения делает только помощник slimhub-raid ----

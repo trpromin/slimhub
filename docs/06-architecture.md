@@ -21,6 +21,7 @@ flowchart LR
   py --> meteo[Open-Meteo]
   py --> power[systemctl reboot / poweroff]
   py -->|nmcli, polkit| nm[NetworkManager: только Wi-Fi]
+  py -->|bluetoothctl, группа bluetooth| bz[BlueZ: bluetoothd]
 ```
 
 ## Компоненты
@@ -98,6 +99,11 @@ Python выполняет команду в пуле потоков и отве�
 | `wifiCancel` | — | Прервать идущее подключение («Отмена»): созданный профиль удаляется |
 | `wifiForget` | `{ssid}` | Удалить сохранённые профили сети |
 | `wifiRadio` | `{on: bool}` | Включить или выключить Wi-Fi |
+| `btList` | `{scan?}` | Устройства: `{ok, powered, blocked, devices:[{mac, name, named, icon, kind: kbd\|mouse\|pad\|headphones\|speaker\|phone\|computer\|tv\|other, paired, trusted, connected, battery, rssi}]}`; сначала сопряжённые, затем найденные рядом; `scan` — искать заново (~8 с) |
+| `btConnect` | `{action: start\|status\|cancel, mac?}` | Подключение в фоне: `{ok, state: working\|passkey\|done\|failed\|cancelled, step: find\|pair\|connect, name, kind, passkey, confirm, code, error}`. `passkey` — код, который набирают на клавиатуре |
+| `btDisconnect` | `{mac}` | Отключить устройство |
+| `btForget` | `{mac}` | Удалить сопряжение |
+| `btPower` | `{on: bool}` | Включить или выключить адаптер Bluetooth |
 | `raidInfo` | — | Диски, массивы и состояние мастера «Диски и RAID» (читается без прав root) |
 | `raidPlan` | `{disks: [имя, …]}` | Какие уровни RAID доступны для выбранных дисков |
 | `raidCreate` | `{level, disks}` | Создать массив: помощник `slimhub-raid create` через sudo |
@@ -110,12 +116,12 @@ Python выполняет команду в пуле потоков и отве�
 
 | Событие | Период | Данные |
 |---|---|---|
-| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{state,installed,logged_in,connected,location,error}, wifi:{available,reason,iface,radio,connected,ssid,signal,security,band}, raid, energy:{ok,watts,source,parts:{cpu,disks,board,memory},memory:{dimms,type,detected},disks,hours[24],avg24,dayKwh,avgDayKwh,avgDays,forecastBasis}}` |
+| `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{state,installed,logged_in,connected,location,error}, wifi:{available,reason,iface,radio,connected,ssid,signal,security,band}, bt:{available,reason,powered,blocked,connected:[{mac,name}]}, raid, energy:{ok,watts,source,parts:{cpu,disks,board,memory},memory:{dimms,type,detected},disks,hours[24],avg24,dayKwh,avgDayKwh,avgDays,forecastBasis}}` |
 | `containers` | 5 с | `{ok, list:[{name, app, state: up\|restart\|down, uptime}]}` или `{ok:false, error}` |
 | `weather` | 30 мин и по запросу | `{ok, temp, code, text, icon, city}` или `{ok:false, error}` |
 | `home` | по нажатию Home | `{}`: sway перехватывает Home и сообщает лаунчеру через D-Bus; лаунчер закрывает окна и ставит фокус на выбранный ярлык |
 
-Внутри `stats`: интернет проверяется раз в 20 с, VPN и Wi-Fi раз в 10 с, хранилище раз в 15 с — между проверками
+Внутри `stats`: интернет проверяется раз в 20 с, VPN, Wi-Fi и Bluetooth раз в 10 с, хранилище раз в 15 с — между проверками
 отправляется последнее значение. Размеры — в байтах.
 
 ## Мост Фильмотеки
@@ -211,6 +217,7 @@ slimhub/
 │   ├── remotes.py                slimhub-remote: радиопульты, привязка кодов кнопок к клавишам (udev hwdb)
 │   ├── docker.py                 контейнеры через сокет Docker
 │   ├── wifi.py                   Wi-Fi: список сетей, подключение, сохранённые сети (nmcli)
+│   ├── bluetooth.py              Bluetooth: устройства, сопряжение с кодом, подключение (bluetoothctl)
 │   ├── vpn.py                    клиент службы slimhub-vpn (HTTP 127.0.0.1)
 │   ├── vpnd.py                   служба slimhub-vpn: GET/POST /api/vpn → /usr/local/lib/slimhub-vpn
 │   ├── weather.py                Open-Meteo

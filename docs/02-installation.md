@@ -49,7 +49,10 @@ sudo reboot
    `/etc/udev/rules.d/70-slimhub-cec.rules`. Адаптер Pulse-Eight можно подключить в любой момент — служба запустится сама
    (см. [Интеграции](05-integrations.md#пульт-телевизора-hdmi-cec)). Отключается `--no-cec`.
 9. Wi-Fi: USB-адаптер в режиме «диска» (Realtek `0bda:1a2b`) переключает в режим Wi-Fi (`usb-modeswitch` и правило udev). Если есть адаптер, ставит `network-manager` и `cockpit-networkmanager`; NetworkManager управляет только Wi-Fi,
-   проводная сеть остаётся у netplan/systemd-networkd. Подключение к сети — в лаунчере: Настройки → Система → «Сети Wi-Fi» ([Интеграции](05-integrations.md#wi-fi)).
+   проводная сеть остаётся у netplan/systemd-networkd. Подключение к сети — в лаунчере: Настройки → Система → «Сеть и VPN» → «Wi-Fi» ([Интеграции](05-integrations.md#wi-fi)).
+10. Bluetooth: если есть адаптер, ставит `bluez` и `libspa-0.2-bluetooth` (звук PipeWire на наушники и колонки), включает службу
+   `bluetooth` и добавляет пользователя в группу `bluetooth`. Подключение устройств — в лаунчере: Настройки → Система → «Сеть и VPN» →
+   «Bluetooth» ([Интеграции](05-integrations.md#bluetooth)).
 
 ### Параметры
 
@@ -76,6 +79,7 @@ sudo reboot
 | `--free-dns-port` | Освободить порт 53: отключить заглушку `systemd-resolved` (файл `/etc/systemd/resolved.conf.d/slimhub-no-stub.conf`), даже без Runtipi. С Runtipi это делается и без параметра: иначе AdGuard Home и Pi-hole из Runtipi не запускаются ([Диагностика](08-troubleshooting.md)). Если заглушка всё ещё занимает порт, установщик предупредит. `uninstall.sh` возвращает как было |
 | `--keep-dns-stub` | Не отключать заглушку `systemd-resolved` (порт 53 остаётся занятым, DNS-серверы из Runtipi не запустятся). Если она была отключена прошлой установкой — вернуть |
 | `--no-wifi` | Не ставить NetworkManager для Wi-Fi. По умолчанию ставится, только если есть адаптер Wi-Fi, и управляет только Wi-Fi ([Интеграции](05-integrations.md#wi-fi)) |
+| `--no-bluetooth` | Не ставить BlueZ и не добавлять пользователя в группу `bluetooth`. По умолчанию ставится, только если есть адаптер Bluetooth ([Интеграции](05-integrations.md#bluetooth)) |
 | `--software-cursor` / `--no-software-cursor` | Программный курсор мыши (`WLR_NO_HARDWARE_CURSORS=1` в `/etc/slimhub/sway.env`). В виртуальных машинах включается сам: аппаратный курсор там часто не виден. `--no-software-cursor` отключает |
 | `--no-health-log` | Не ставить журналирование: по умолчанию `slimhub-health.timer` каждые 30 с пишет в журнал нагрузку, PSI и steal (`journalctl -t slimhub-health`), а журнал systemd хранится на диске (до 300 МБ). См. [Решение проблем](08-troubleshooting.md) |
 | `--software-render` | Программная отрисовка лаунчера для виртуальных машин (VMware, VirtualBox): GTK через cairo (`GSK_RENDERER=cairo`), WebKit через Mesa llvmpipe (`LIBGL_ALWAYS_SOFTWARE=1`), без виртуального 3D-GPU. Около 5% ядра в простое |

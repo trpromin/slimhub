@@ -187,10 +187,25 @@
   const sigBars = p => (p >= 75 ? 4 : p >= 55 ? 3 : p >= 35 ? 2 : 1);
   const sigWord = p => T(p >= 75 ? 'отличный' : p >= 55 ? 'хороший' : p >= 35 ? 'средний' : 'слабый');
   const bandText = b => (b ? num(Number(b), b === '2.4' ? 1 : 0) + ' ' + T('ГГц') : '');
+  // Bluetooth: вид устройства (bluetooth.py, по значку BlueZ) → подпись и картинка.
+  const BT_KIND = { kbd: 'Клавиатура', mouse: 'Мышь', pad: 'Геймпад', headphones: 'Наушники', speaker: 'Колонка', phone: 'Телефон', computer: 'Компьютер', tv: 'Телевизор', other: 'Устройство' };
+  const btIcon = (kind, color) => {
+    const svg = inner => html`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke=${color} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+    switch (kind) {
+      case 'kbd': return svg(html`<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>`);
+      case 'mouse': return svg(html`<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/>`);
+      case 'pad': return svg(html`<path d="M6 8h12a4 4 0 0 1 4 4v2a3 3 0 0 1-5.2 2L15 14H9l-1.8 2A3 3 0 0 1 2 14v-2a4 4 0 0 1 4-4z"/><path d="M7 10v3M5.5 11.5h3M16 11h.01M18 13h.01"/>`);
+      case 'headphones': return svg(html`<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>`);
+      case 'speaker': return svg(html`<rect x="5" y="2" width="14" height="20" rx="2"/><circle cx="12" cy="14" r="4"/><path d="M12 6h.01"/>`);
+      case 'phone': return svg(html`<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>`);
+      case 'computer': case 'tv': return svg(html`<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>`);
+      default: return svg(html`<path d="M7 7l10 10-5 5V2l5 5L7 17"/>`);
+    }
+  };
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['learn', 'confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'chOpen', 'kbOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['learn', 'confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -267,6 +282,8 @@
         confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, enOpen: false, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, ctOpen: false, setClosing: false, ctClosing: false,
         // окно «Сети Wi-Fi»: шаг list | pass | connecting | err, список сетей (null — ещё не получен), выбранная сеть и пароль
         wifiOpen: false, wifiStep: 'list', wifiNets: null, wifiScan: false, wifiRadio: true, wifiCur: null, wifiListErr: '', wifiSel: null, wifiPass: '', wifiErr: '', wifiCode: '',
+        // окно «Bluetooth»: шаг list | code | connecting | err, устройства (null — ещё не получены), выбранное, код сопряжения
+        btOpen: false, btStep: 'list', btDevs: null, btScan: false, btPower: true, btListErr: '', btSel: null, btErr: '', btPass: null, btConfirm: false,
         stats: null, containers: null, weather: null, apps: null, fault: 'none',
         enPriceText: null,   // поле «Цена за 1 кВт·ч», пока его правят (null — показывается energyPrice)
         tileEdit: null, eName: '', eSub: '', eIcon: 'apps', eMode: 'app', eTarget: '', eErr: ''   // окно «Ярлык»
@@ -324,6 +341,7 @@
       clearInterval(this.raidTimer); this.raidTimer = null;
       this.stopVpnLogin();
       if (this.state.wifiOpen) this.closeWifi();
+      if (this.state.btOpen) this.closeBt();
       delete this.focusMem.main;   // не возвращаться на кнопку вверху/внизу, с которой открывали окно
       this.setState({
         openId: null,   // демо: заглушка приложения
@@ -358,6 +376,7 @@
       if (s.chOpen) { this.setState({ chOpen: null }); return true; }
       if (s.kbOpen) { this.setState({ kbOpen: false }); return true; }
       if (s.wifiOpen) { this.wifiBack(); return true; }   // с пароля и ошибки — к списку, со списка — закрыть
+      if (s.btOpen) { this.btBack(); return true; }       // с кода, подключения и ошибки — к списку, со списка — закрыть
       if (s.raidOpen) { this.raidBack(); return true; }
       if (s.langOpen) { this.setState({ langOpen: false }); return true; }
       if (s.powerOpen) { this.setState({ powerOpen: false }); return true; }
@@ -890,7 +909,8 @@
     // получают свои номера wfScanSeq / wfConnSeq: ответ прежнего запуска (после «Назад» или закрытия окна) ничего не меняет.
     openWifi() {
       this.idle = 0;
-      this.setState({ wifiOpen: true, wifiStep: 'list', wifiNets: null, wifiListErr: '', wifiSel: null, wifiPass: '', wifiErr: '', wifiCode: '' }, () => this.wifiLoad(true));
+      const w = (this.state.stats && this.state.stats.wifi) || {};
+      this.setState({ wifiOpen: true, wifiStep: 'list', wifiNets: null, wifiRadio: w.radio !== false, wifiListErr: '', wifiSel: null, wifiPass: '', wifiErr: '', wifiCode: '' }, () => this.wifiLoad(true));
     }
     closeWifi() {
       if (this.state.wifiStep === 'connecting') S.call('wifiCancel', {});
@@ -963,11 +983,121 @@
         if (this.state.wifiOpen) this.wifiLoad(false);
       });
     }
-    wifiRadioOn() {
-      S.call('wifiRadio', { on: true }).then(r => {
+    // Переключатель в заголовке окна и кнопка «Включить Wi-Fi». Выключение рвёт подключение; при включении
+    // NetworkManager сам возвращается к сохранённой сети (autoconnect), список ищется заново.
+    wifiRadioSet(on) {
+      if (this.wfRadioBusy) return;
+      this.wfRadioBusy = true;
+      this.wfScanSeq = (this.wfScanSeq || 0) + 1;   // ответ идущего поиска уже не нужен
+      S.call('wifiRadio', { on }).then(r => {
+        this.wfRadioBusy = false;
         if (!r || !r.ok) return this.notify(T('Не выполнено: {err}', { err: (r && r.error) || T('ошибка') }));
-        this.notify(T('Wi-Fi включён'));
+        this.notify(on ? T('Wi-Fi включён') : T('Wi-Fi выключен'));
+        if (!on) return this.setState({ wifiRadio: false, wifiNets: [], wifiCur: null, wifiScan: false, wifiListErr: '' });
+        this.setState({ wifiRadio: true, wifiNets: null, wifiScan: true, wifiListErr: '' });
         if (this.state.wifiOpen) setTimeout(() => { if (this.state.wifiOpen) this.wifiLoad(true); }, 1500);   // адаптеру нужно время на запуск
+      });
+    }
+
+    // ---------- Bluetooth ----------
+    // Окно «Bluetooth» (Настройки → Система → «Сеть и VPN»), как в артефакте: «Мои устройства» и «Доступные устройства»,
+    // нажатие подключает или отключает. Подключение идёт в фоне (bluetooth.py), окно опрашивает его раз в секунду:
+    // клавиатуре при сопряжении показывается код (шаг code), его набирают на ней и нажимают Enter.
+    // Поиск и подключение получают свои номера btScanSeq / btConnSeq, как у Wi-Fi.
+    openBt() {
+      this.idle = 0;
+      const b = (this.state.stats && this.state.stats.bt) || {};
+      this.setState({ btOpen: true, btStep: 'list', btDevs: null, btPower: b.powered !== false, btListErr: '', btSel: null, btErr: '', btPass: null }, () => this.btLoad(true));
+    }
+    closeBt() {
+      if (this.state.btStep === 'connecting' || this.state.btStep === 'code') S.call('btConnect', { action: 'cancel' });
+      this.btScanSeq = (this.btScanSeq || 0) + 1; this.btConnSeq = (this.btConnSeq || 0) + 1;
+      clearTimeout(this.btPollT);
+      this.setState({ btOpen: false, btStep: 'list', btSel: null, btErr: '', btPass: null, btScan: false });
+    }
+    btBack() {
+      const st = this.state.btStep;
+      if (st === 'list') return this.closeBt();
+      if (st === 'connecting' || st === 'code') S.call('btConnect', { action: 'cancel' });
+      this.btConnSeq = (this.btConnSeq || 0) + 1;
+      clearTimeout(this.btPollT);
+      this.setState({ btStep: 'list', btSel: null, btErr: '', btPass: null }, () => this.btLoad(false));
+    }
+    // Список: сразу то, что BlueZ уже знает; scan — затем поиск заново (~8 с, «Поиск устройств…»).
+    btLoad(scan) {
+      const seq = this.btScanSeq = (this.btScanSeq || 0) + 1;
+      const live = () => seq === this.btScanSeq && this.state.btOpen;
+      const apply = r => {
+        if (!live()) return false;
+        if (r && r.ok) { this.setState({ btDevs: r.devices || [], btPower: r.powered !== false, btListErr: '' }); return r.powered !== false; }
+        this.setState({ btDevs: this.state.btDevs || [], btListErr: (r && r.error) || T('нет ответа') });
+        return false;
+      };
+      this.setState({ btScan: !!scan });
+      S.call('btList', {}).then(r => {
+        if (!apply(r) || !scan) { if (live()) this.setState({ btScan: false }); return; }
+        S.call('btList', { scan: true }).then(r2 => { apply(r2); if (live()) this.setState({ btScan: false }); });
+      });
+    }
+    btPick(d) {
+      if (d.connected) return this.btDisconnect(d);
+      this.btConnect(d);
+    }
+    btConnect(d) {
+      const seq = this.btConnSeq = (this.btConnSeq || 0) + 1;
+      const live = () => seq === this.btConnSeq && this.state.btOpen;
+      clearTimeout(this.btPollT);
+      this.setState({ btStep: 'connecting', btSel: d, btErr: '', btPass: null, btConfirm: false });
+      const handle = r => {
+        if (!live()) return;
+        const st = r && r.state;
+        if (!r || (!r.ok && st !== 'failed')) return this.setState({ btStep: 'err', btErr: (r && r.error) || T('нет ответа') }, () => this.btFocus('[data-autofocus]'));
+        if (st === 'working' || st === 'passkey') {
+          if (st === 'passkey' && (this.state.btStep !== 'code' || this.state.btPass !== r.passkey)) this.setState({ btStep: 'code', btPass: r.passkey, btConfirm: !!r.confirm });
+          else if (st === 'working' && this.state.btStep !== 'connecting') this.setState({ btStep: 'connecting', btPass: null });
+          this.btPollT = setTimeout(() => S.call('btConnect', { action: 'status' }).then(handle), 1000);
+          return;
+        }
+        if (st === 'done') {
+          const audio = d.kind === 'headphones' || d.kind === 'speaker';
+          this.notify(T('Bluetooth: подключено «{x}»', { x: r.name || d.name }) + (audio ? T('. Звук идёт на него') : ''));
+          this.setState({ btStep: 'list', btSel: null, btPass: null }, () => this.btLoad(false));
+          return;
+        }
+        if (st === 'failed') this.setState({ btStep: 'err', btErr: r.error || T('ошибка') }, () => this.btFocus('[data-autofocus]'));
+      };
+      S.call('btConnect', { action: 'start', mac: d.mac }).then(handle);
+    }
+    btFocus(sel) {
+      const root = this.modalRoot('btOpen'), el = root && root.querySelector(sel);
+      if (el) focusEl(el);
+    }
+    btDisconnect(d) {
+      S.call('btDisconnect', { mac: d.mac }).then(r => {
+        if (!r || !r.ok) return this.notify(T('Не выполнено: {err}', { err: (r && r.error) || T('ошибка') }));
+        this.notify(T('Bluetooth: «{x}» отключено', { x: d.name }));
+        if (this.state.btOpen) this.btLoad(false);
+      });
+    }
+    btForget(d) {
+      S.call('btForget', { mac: d.mac }).then(r => {
+        if (!r || !r.ok) return this.notify(T('Не выполнено: {err}', { err: (r && r.error) || T('ошибка') }));
+        this.notify(T('Устройство «{x}» удалено', { x: d.name }));
+        if (this.state.btOpen) this.btLoad(false);
+      });
+    }
+    // Переключатель в заголовке окна и кнопка «Включить Bluetooth».
+    btPowerSet(on) {
+      if (this.btPowerBusy) return;
+      this.btPowerBusy = true;
+      this.btScanSeq = (this.btScanSeq || 0) + 1;
+      S.call('btPower', { on }).then(r => {
+        this.btPowerBusy = false;
+        if (!r || !r.ok) return this.notify(T('Не выполнено: {err}', { err: (r && r.error) || T('ошибка') }));
+        this.notify(on ? T('Bluetooth включён') : T('Bluetooth выключен'));
+        if (!on) return this.setState({ btPower: false, btDevs: [], btScan: false, btListErr: '' });
+        this.setState({ btPower: true, btDevs: null, btScan: true, btListErr: '' });
+        if (this.state.btOpen) setTimeout(() => { if (this.state.btOpen) this.btLoad(true); }, 1000);
       });
     }
 
@@ -1505,17 +1635,30 @@
   </div>`;
     }
 
-    // Строка «Wi-Fi» в Настройки → Система → «Сеть и VPN». Нет адаптера — строки нет (проводной сервер).
+    // Кнопка «Wi-Fi ›» в Настройки → Система → «Сеть и VPN»: справа сеть или состояние. Нет адаптера — кнопки нет
+    // (проводной сервер); NetworkManager недоступен — строка без кнопки с причиной под ней.
     wifiVals() {
       const w = this.state.stats && this.state.stats.wifi;
       if (!w || w.reason === 'no_adapter' || w.reason === 'pending') return null;
       const WHY = { no_nm: 'NetworkManager не установлен: sudo ./install.sh', nm_down: 'NetworkManager не запущен', nm_error: 'NetworkManager не ответил',
         unmanaged: 'Адаптером Wi-Fi управляет не NetworkManager', no_device: 'NetworkManager не видит адаптер Wi-Fi' };
-      if (!w.available) return { title: 'Wi-Fi · ' + T('недоступен'), sub: T(WHY[w.reason] || 'NetworkManager не ответил'), subColor: ORANGE, btn: false };
-      if (!w.radio) return { title: 'Wi-Fi · ' + T('выключен'), sub: T('Включить можно в окне «Сети Wi-Fi».'), subColor: ORANGE, btn: true };
-      if (!w.connected) return { title: 'Wi-Fi · ' + T('не подключён'), sub: T('Выберите сеть из списка'), subColor: ORANGE, btn: true };
-      const sub = [w.signal != null ? T('сигнал {x}', { x: sigWord(w.signal) }) : null, w.security || (w.signal != null ? T('открытая сеть') : null), bandText(w.band)].filter(Boolean).join(' · ');
-      return { title: 'Wi-Fi · ' + w.ssid, sub: sub || T('подключено'), subColor: '#8B98A7', btn: true };
+      if (!w.available) return { val: T('недоступен'), color: ORANGE, sub: T(WHY[w.reason] || 'NetworkManager не ответил'), btn: false };
+      if (!w.radio) return { val: T('выключен'), color: ORANGE, btn: true };
+      if (!w.connected) return { val: T('не подключён'), color: ORANGE, btn: true };
+      return { val: w.ssid, color: '#8B98A7', btn: true };
+    }
+
+    // Кнопка «Bluetooth ›» там же: справа подключённые устройства или состояние. Нет адаптера — кнопки нет.
+    btVals() {
+      const b = this.state.stats && this.state.stats.bt;
+      if (!b || b.reason === 'no_adapter' || b.reason === 'pending') return null;
+      const WHY = { no_bluez: 'BlueZ не установлен: sudo ./install.sh', bluez_down: 'Служба Bluetooth не запущена',
+        bluez_error: 'Служба Bluetooth не ответила', no_controller: 'Служба Bluetooth не видит адаптер', denied: 'Нет прав на Bluetooth: sudo ./install.sh (группа bluetooth)' };
+      if (!b.available) return { val: T('недоступен'), color: ORANGE, sub: T(WHY[b.reason] || 'Служба Bluetooth не ответила'), btn: false };
+      if (!b.powered) return { val: T('выключен'), color: ORANGE, btn: true };
+      const names = (b.connected || []).map(d => d.name);
+      if (!names.length) return { val: T('нет устройств'), color: ORANGE, btn: true };
+      return { val: names.join(', '), color: '#8B98A7', btn: true };
     }
 
     // ---------- отрисовка ----------
@@ -1836,6 +1979,7 @@ ${s.kbOpen ? this.renderKb() : null}
 ${s.chOpen ? this.renderChoice() : null}
 ${s.learn ? this.renderLearn() : null}
 ${s.wifiOpen ? this.renderWifi() : null}
+${s.btOpen ? this.renderBt() : null}
 ${s.raidOpen ? this.renderRaid() : null}
 
 ${s.addOpen ? this.renderAdd() : null}
@@ -2105,7 +2249,9 @@ ${s.toasts.length > 0 ? html`
       const spin = px => html`<span aria-hidden="true" style=${'flex: none; width: ' + px + 'px; height: ' + px + 'px; box-sizing: border-box; border-radius: 50%; border: ' + (px > 18 ? 3 : 2) + 'px solid rgba(255,255,255,.2); border-top-color: var(--acc); animation: spin .8s linear infinite'}></span>`;
       const meta = x => [x.security || T('открытая сеть'), bandText(x.band)].filter(Boolean);
       const statsW = (s.stats && s.stats.wifi) || {};
-      const cur = s.wifiNets ? s.wifiCur : (statsW.connected ? statsW.ssid : null);
+      // пока список не получен, сеть берём из общей статистики (радио — тоже оттуда, при открытии окна)
+      const radio = s.wifiRadio;
+      const cur = !radio ? null : (s.wifiNets ? s.wifiCur : (statsW.connected ? statsW.ssid : null));
       let body;
       if (step === 'pass' && n) {
         const enter = e => { if (e.key === 'Enter') { e.preventDefault(); this.wifiSubmit(); } };
@@ -2140,12 +2286,7 @@ ${s.toasts.length > 0 ? html`
         body = html`
       ${s.wifiScan ? html`<div style="display: flex; align-items: center; gap: 10px; font-size: 14px; color: #8B98A7">${spin(16)}${T('Поиск сетей…')}</div>` : null}
       ${s.wifiListErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.wifiListErr}</span>` : null}
-      ${!s.wifiRadio ? html`
-      <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 0">
-        <span style="font-size: 15px; color: #B4C0CC">${T('Wi-Fi выключен.')}</span>
-        <button class="btn pri" data-autofocus onClick=${() => this.wifiRadioOn()}>${T('Включить Wi-Fi')}</button>
-      </div>` : null}
-      ${s.wifiRadio && s.wifiNets && !nets.length && !s.wifiScan && !s.wifiListErr ? html`<span style="font-size: 14px; color: #8B98A7">${T('Сетей не найдено.')}</span>` : null}
+      ${s.wifiNets && !nets.length && !s.wifiScan && !s.wifiListErr ? html`<span style="font-size: 14px; color: #8B98A7">${T('Сетей не найдено.')}</span>` : null}
       ${nets.length ? html`
       <div style="display: flex; flex-direction: column; gap: 8px; max-height: 330px; overflow-y: auto; margin: 0 -6px; padding: 2px 6px">
         ${nets.map(x => {
@@ -2166,16 +2307,129 @@ ${s.toasts.length > 0 ? html`
       </div>` : null}
       <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${T('Доступные сети Wi-Fi.')}</span>
       <div data-nav-row style=${row}>
-        <button class="btn" onClick=${close}>${T('Закрыть')}</button>
-        <button class="btn" disabled=${s.wifiScan || !s.wifiRadio} onClick=${() => this.wifiLoad(true)}>${T('Обновить список')}</button>
+        <button class="btn" data-autofocus onClick=${close}>${T('Закрыть')}</button>
+        <button class="btn" disabled=${s.wifiScan} onClick=${() => this.wifiLoad(true)}>${T('Обновить список')}</button>
       </div>`;
       }
+      // Радио выключено: вместо списка — заглушка с кнопкой включения (шаги пароля и подключения сюда не доходят).
+      if (!radio && step === 'list') body = html`
+      ${s.wifiListErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.wifiListErr}</span>` : null}
+      <div style="height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center">
+        <span style="font: 700 18px Manrope, sans-serif">${T('Wi-Fi выключен')}</span>
+        <span style="font-size: 14px; color: #B4C0CC">${T('Включите его, чтобы увидеть доступные сети.')}</span>
+      </div>
+      <div data-nav-row style=${row}>
+        <button class="btn" onClick=${close}>${T('Закрыть')}</button>
+        <button class="btn pri" data-autofocus onClick=${() => this.wifiRadioSet(true)}>${T('Включить Wi-Fi')}</button>
+      </div>`;
       return html`
   <div data-modal="wifiOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div role="dialog" aria-label="Wi-Fi" onClick=${e => e.stopPropagation()} style="width: 600px; max-height: 680px; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
-      <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; min-width: 0">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; min-width: 0">
         <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">Wi-Fi</span>
-        <span style=${'font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (cur ? GREEN : ORANGE)}>● ${cur ? T('Подключено: {x}', { x: cur }) : T('Нет подключения')}</span>
+        <span style="display: flex; align-items: center; gap: 14px; min-width: 0">
+          <span style=${'font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (!radio ? GREY : (cur ? GREEN : ORANGE))}>● ${!radio ? T('Выключен') : (cur ? T('Подключено: {x}', { x: cur }) : T('Нет подключения'))}</span>
+          <button class=${radio ? 'sw on' : 'sw'} aria-label="Wi-Fi" aria-pressed=${radio ? 'true' : 'false'} onClick=${() => this.wifiRadioSet(!radio)}></button>
+        </span>
+      </div>
+      ${body}
+    </div>
+  </div>`;
+    }
+
+    // Окно «Bluetooth» (как в артефакте): переключатель в заголовке, «Мои устройства» и «Доступные устройства»,
+    // код сопряжения для клавиатуры, подключение и ошибка.
+    renderBt() {
+      const s = this.state, step = s.btStep, d = s.btSel, on = s.btPower;
+      const close = () => this.closeBt(), back = () => this.btBack();
+      const row = 'display: flex; gap: 10px; justify-content: flex-end';
+      const spin = px => html`<span aria-hidden="true" style=${'flex: none; width: ' + px + 'px; height: ' + px + 'px; box-sizing: border-box; border-radius: 50%; border: ' + (px > 18 ? 3 : 2) + 'px solid rgba(255,255,255,.2); border-top-color: var(--acc); animation: spin .8s linear infinite'}></span>`;
+      const statsB = (s.stats && s.stats.bt) || {};
+      const nConn = !on ? 0 : (s.btDevs ? s.btDevs.filter(x => x.connected).length : (statsB.connected || []).length);
+      let body;
+      if (step === 'code' && d) {
+        const code = String(s.btPass || '').replace(/^(\d{3})(\d{3})$/, '$1 $2');
+        body = html`
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 8px 0">
+        <span style="font: 700 18px Manrope, sans-serif; overflow-wrap: anywhere">${d.name}</span>
+        <span style="font-size: 14px; color: #B4C0CC">${s.btConfirm ? T('Проверьте, что на устройстве тот же код, и подтвердите') : T('Наберите этот код на клавиатуре и нажмите Enter')}</span>
+        <span role="status" aria-label=${T('Код сопряжения: {x}', { x: s.btPass || '' })} style="font: 700 52px Manrope, sans-serif; letter-spacing: .14em; padding: 12px 28px; border-radius: 14px; border: 1px solid var(--on-bd); background: rgba(255,255,255,.05)">${code}</span>
+        <span style="display: flex; align-items: center; gap: 10px; font-size: 14px; color: #8B98A7">${spin(16)}${s.btConfirm ? T('Жду подтверждения…') : T('Жду ввода кода…')}</span>
+      </div>
+      <div data-nav-row style=${row}><button class="btn" data-autofocus onClick=${back}>${T('Отмена')}</button></div>`;
+      } else if (step === 'connecting' && d) {
+        body = html`
+      <div style="height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center">
+        ${spin(26)}<span style="font-size: 16px; overflow-wrap: anywhere">${T('Подключаюсь к «{x}»…', { x: d.name })}</span>
+      </div>
+      <div data-nav-row style=${row}><button class="btn" data-autofocus onClick=${back}>${T('Отмена')}</button></div>`;
+      } else if (step === 'err' && d) {
+        body = html`
+      <div style="min-height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center">
+        <span aria-hidden="true" style="width: 44px; height: 44px; box-sizing: border-box; border-radius: 50%; background: rgba(248,113,113,.14); border: 2px solid #F87171; color: #F87171; display: flex; align-items: center; justify-content: center; font-size: 24px">!</span>
+        <span style="font: 700 18px Manrope, sans-serif; overflow-wrap: anywhere">${T('Не удалось подключиться к «{x}»', { x: d.name })}</span>
+        <span style="font-size: 14px; color: #B4C0CC; line-height: 1.5">${s.btErr}</span>
+      </div>
+      <div data-nav-row style=${row}>
+        <button class="btn" onClick=${back}>${T('К списку')}</button>
+        <button class="btn pri" data-autofocus onClick=${() => this.btConnect(d)}>${T('Повторить')}</button>
+      </div>`;
+      } else if (!on) {
+        body = html`
+      ${s.btListErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.btListErr}</span>` : null}
+      <div style="height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center">
+        <span style="font: 700 18px Manrope, sans-serif">${T('Bluetooth выключен')}</span>
+        <span style="font-size: 14px; color: #B4C0CC">${T('Включите его, чтобы подключить пульт, клавиатуру или наушники.')}</span>
+      </div>
+      <div data-nav-row style=${row}>
+        <button class="btn" onClick=${close}>${T('Закрыть')}</button>
+        <button class="btn pri" data-autofocus onClick=${() => this.btPowerSet(true)}>${T('Включить Bluetooth')}</button>
+      </div>`;
+      } else {
+        const devs = s.btDevs || [];
+        const head = t => html`<span style="font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #8B98A7; padding: 6px 2px 0">${t}</span>`;
+        const item = x => {
+          const c = x.connected;
+          const meta = [T(BT_KIND[x.kind] || BT_KIND.other), c ? T('подключено') : (x.paired ? T('не подключено') : T('режим сопряжения')),
+            c && x.battery != null ? T('заряд {x} %', { x: x.battery }) : null].filter(Boolean).join(' · ');
+          return html`
+        <div data-nav-row style="display: flex; align-items: center; gap: 8px">
+          <button class="wrow" onClick=${() => this.btPick(x)} style=${c ? 'border-color: var(--on-bd)' : ''}>
+            <span style="display: flex; align-items: center; gap: 14px; min-width: 0">
+              <span aria-hidden="true" style="flex: none; width: 40px; height: 40px; border-radius: 10px; background: rgba(255,255,255,.07); display: flex; align-items: center; justify-content: center">${btIcon(x.kind, c ? GREEN : '#C9D4DF')}</span>
+              <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: left"><span style="font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${x.name}</span><span style=${'font-size: 12px; color: ' + (c ? GREEN : '#8B98A7')}>${meta}</span></span>
+            </span>
+            <span style=${'flex: none; font-size: 13px; color: ' + (c ? '#B4C0CC' : '#E6EDF3')}>${c ? T('Отключить') : (x.paired ? T('Подключить') : T('Сопрячь'))}</span>
+          </button>
+          ${x.paired ? html`<button class="ib" aria-label=${T('Удалить устройство «{x}»', { x: x.name })} onClick=${() => this.btForget(x)}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>` : null}
+        </div>`;
+        };
+        const mine = devs.filter(x => x.paired), near = devs.filter(x => !x.paired);
+        body = html`
+      ${s.btScan ? html`<div style="display: flex; align-items: center; gap: 10px; font-size: 14px; color: #8B98A7">${spin(16)}${T('Поиск устройств…')}</div>` : null}
+      ${s.btListErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.btListErr}</span>` : null}
+      ${s.btDevs && !devs.length && !s.btScan && !s.btListErr ? html`<span style="font-size: 14px; color: #8B98A7">${T('Устройств не найдено.')}</span>` : null}
+      ${devs.length ? html`
+      <div style="display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto; margin: 0 -6px; padding: 2px 6px">
+        ${mine.length ? head(T('Мои устройства')) : null}${mine.map(item)}
+        ${near.length ? head(T('Доступные устройства')) : null}${near.map(item)}
+      </div>` : null}
+      <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${T('Чтобы подключить новое устройство, переведите его в режим сопряжения.')}</span>
+      <div data-nav-row style=${row}>
+        <button class="btn" data-autofocus onClick=${close}>${T('Закрыть')}</button>
+        <button class="btn" disabled=${s.btScan} onClick=${() => this.btLoad(true)}>${T('Найти устройства')}</button>
+      </div>`;
+      }
+      const headTxt = !on ? T('Выключен') : (nConn ? T('Подключено: {x}', { x: nConn }) : T('Нет подключённых'));
+      return html`
+  <div data-modal="btOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label="Bluetooth" onClick=${e => e.stopPropagation()} style="width: 600px; max-height: 680px; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; min-width: 0">
+        <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">Bluetooth</span>
+        <span style="display: flex; align-items: center; gap: 14px; min-width: 0">
+          <span style=${'font-size: 14px; white-space: nowrap; color: ' + (!on ? GREY : (nConn ? GREEN : ORANGE))}>● ${headTxt}</span>
+          <button class=${on ? 'sw on' : 'sw'} aria-label="Bluetooth" aria-pressed=${on ? 'true' : 'false'} disabled=${step === 'connecting' || step === 'code'} onClick=${() => this.btPowerSet(!on)}></button>
+        </span>
       </div>
       ${body}
     </div>
@@ -2464,7 +2718,7 @@ ${s.toasts.length > 0 ? html`
       const { s, sys, sw, mk, pills, toggleRow, flip, list, icon, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff } = o;
       const tabs = [['system', T('Система')], ['tiles', T('Ярлыки')], ['screen', T('Интерфейс')], ['weather', T('Регион')], ['keys', T('Управление')]];
       const close = () => this.closeSettings();
-      const wf = this.wifiVals();
+      const wf = this.wifiVals(), bt = this.btVals();
       const mrow = m => html`
             <div style="display: flex; flex-direction: column; gap: 8px">
               <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="font-weight: 600">${m.label}</span><span style=${'color: ' + m.col}>${m.val}</span></div>
@@ -2671,10 +2925,23 @@ ${s.toasts.length > 0 ? html`
         <section class="grp"><span class="gh">${T('Сеть и VPN')}</span>
           ${sys.statuses.map(r => html`
             <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="color: #8B98A7">${r.label}</span><span style=${'color: ' + r.color}>● ${r.text}</span></div>`)}
-          ${wf ? html`
-          <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
-            <div style="display: flex; flex-direction: column; gap: 3px; min-width: 0"><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${wf.title}</span><span style=${'font-size: 13px; color: ' + wf.subColor}>${wf.sub}</span></div>
-            ${wf.btn ? html`<button class="btn" onClick=${() => this.openWifi()} style="white-space: nowrap">${T('Сети Wi-Fi')}</button>` : null}
+          ${wf && wf.btn ? html`
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openWifi()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>Wi-Fi</span><span style=${'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ' + wf.color}>${wf.val} ›</span>
+          </button>` : null}
+          ${wf && !wf.btn ? html`
+          <div style="display: flex; flex-direction: column; gap: 3px">
+            <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px"><span style="font-weight: 600">Wi-Fi</span><span style=${'color: ' + wf.color}>${wf.val}</span></div>
+            <span style="font-size: 13px; color: #8B98A7">${wf.sub}</span>
+          </div>` : null}
+          ${bt && bt.btn ? html`
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openBt()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>Bluetooth</span><span style=${'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ' + bt.color}>${bt.val} ›</span>
+          </button>` : null}
+          ${bt && !bt.btn ? html`
+          <div style="display: flex; flex-direction: column; gap: 3px">
+            <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px"><span style="font-weight: 600">Bluetooth</span><span style=${'color: ' + bt.color}>${bt.val}</span></div>
+            <span style="font-size: 13px; color: #8B98A7">${bt.sub}</span>
           </div>` : null}
           <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
             <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">AdGuard VPN · ${sys.vpnText}</span><span style=${'font-size: 13px; color: ' + (sys.vpnLogin ? '#F4A261' : '#8B98A7')}>${sys.vpnSub}</span></div>
@@ -2686,12 +2953,11 @@ ${s.toasts.length > 0 ? html`
           </div>`}
         </section>
         <section class="grp" style=${sys.raidColor === RED ? 'border-color: rgba(248,113,113,.4)' : ''}><span class="gh">${T('Хранилище')}</span>
-          <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="color: #8B98A7">RAID</span><span style=${'color: ' + sys.raidColor}>● ${sys.raidStatus}</span></div>
           ${mrow(sys.meters[3])}
-          <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
-            <span style=${'font-size: 13px; color: ' + (sys.raidAttn ? '#F4A261' : '#8B98A7')}>${sys.raidSub}</span>
-            <button class=${sys.raidAttn ? 'btn pri' : 'btn'} onClick=${() => this.openRaid()} style="white-space: nowrap">${T('Диски и RAID')}</button>
-          </div>
+          <button class=${sys.raidAttn ? 'btn pri' : 'btn'} data-nav aria-haspopup="dialog" onClick=${() => this.openRaid()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Диски и RAID')}</span><span style=${'color: ' + sys.raidColor}>● ${sys.raidStatus} ›</span>
+          </button>
+          <span style=${'font-size: 13px; margin-top: -6px; color: ' + (sys.raidAttn ? '#F4A261' : '#8B98A7')}>${sys.raidSub}</span>
         </section>
         <section class="grp"><span class="gh">${T('Сервер')}</span>
           <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px 18px; font-size: 14px">

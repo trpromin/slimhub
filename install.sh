@@ -30,6 +30,7 @@ CINEMA=1
 RUNTIPI=1
 CEC=1
 WIFI=1
+BLUETOOTH=1
 FREE_DNS_PORT=auto   # auto — освободить порт 53, если ставится Runtipi (там AdGuard Home и Pi-hole)
 RAID=1
 OSK=1
@@ -54,6 +55,7 @@ usage() {
   --no-runtipi        не устанавливать Runtipi (магазин приложений: Jellyfin, Immich и др., порты 80/443)
   --no-cec            не настраивать HDMI-CEC (пульт телевизора через USB-адаптер Pulse-Eight)
   --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi из лаунчера)
+  --no-bluetooth      не ставить BlueZ (подключение пультов, клавиатур и наушников по Bluetooth из лаунчера)
   --no-raid           не ставить мастер RAID (создание массива и замена диска в настройках лаунчера, помощник slimhub-raid)
   --no-osk            не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
   --no-dmi            не ставить помощника slimhub-dmi (число планок памяти для энергопотребления: без него считается 2)
@@ -92,6 +94,7 @@ while [ $# -gt 0 ]; do
     --no-immich|--no-jellyfin-server) echo "!! $1 больше не нужен: Jellyfin и Immich ставятся в Runtipi" >&2 ;;
     --no-cec) CEC=0 ;;
     --no-wifi) WIFI=0 ;;
+    --no-bluetooth) BLUETOOTH=0 ;;
     --free-dns-port) FREE_DNS_PORT=1 ;;
     --keep-dns-stub) FREE_DNS_PORT=0 ;;
     --no-raid) RAID=0 ;;
@@ -184,6 +187,13 @@ if [ "$APT" -eq 1 ]; then
     [ "$COCKPIT" -eq 1 ] && PKGS+=(cockpit-networkmanager)
   elif [ "$WIFI" -eq 1 ]; then
     say "Адаптер Wi-Fi не найден — NetworkManager не ставлю (появится адаптер — запустите install.sh снова)"
+  fi
+  # Bluetooth: если есть адаптер, ставим BlueZ (bluetoothctl для окна «Bluetooth» в лаунчере) и модуль Bluetooth
+  # для PipeWire — без него наушники и колонки подключаются, но звук на них не идёт.
+  if [ "$BLUETOOTH" -eq 1 ] && ls -d /sys/class/bluetooth/hci* >/dev/null 2>&1; then
+    PKGS+=(bluez libspa-0.2-bluetooth)
+  elif [ "$BLUETOOTH" -eq 1 ]; then
+    say "Адаптер Bluetooth не найден — BlueZ не ставлю (появится адаптер — запустите install.sh снова)"
   fi
   # Мастер RAID: mdadm (массивы), smartmontools (проверка нового диска перед заменой), rsync (перенос медиатеки на массив)
   [ "$RAID" -eq 1 ] && PKGS+=(mdadm smartmontools rsync)
@@ -701,6 +711,16 @@ if [ "$DOCKER_GROUP" -eq 1 ]; then
     fi
   else
     warn "группа docker не найдена (запуск с --no-apt?) — список контейнеров появится после установки docker.io и повторного запуска install.sh"
+  fi
+fi
+
+# Bluetooth: служба bluetoothd и группа bluetooth. Лаунчер — служба systemd --user вне активной сессии,
+# поэтому правило D-Bus «для пользователя у консоли» к нему не относится; группа bluetooth пускает его к bluetoothd.
+if [ "$BLUETOOTH" -eq 1 ] && command -v bluetoothctl >/dev/null 2>&1; then
+  systemctl enable --now bluetooth.service >/dev/null 2>&1 || warn "служба bluetooth не запустилась: systemctl status bluetooth"
+  if getent group bluetooth >/dev/null && ! id -nG "$USER_NAME" | tr ' ' '\n' | grep -qx bluetooth; then
+    say "Добавляю $USER_NAME в группу bluetooth (окно «Bluetooth» в лаунчере)"
+    usermod -aG bluetooth "$USER_NAME"
   fi
 fi
 

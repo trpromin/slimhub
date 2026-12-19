@@ -79,6 +79,37 @@
       return { available: true, reason: null, iface: 'wlan0', radio: wifi.radio, connected: !!(n && wifi.radio),
         ssid: n ? n.ssid : null, signal: n ? n.signal : null, security: n ? n.security : null, band: n ? n.band : null };
     };
+    // Bluetooth в демо (как в артефакте): пульт и K380 подключены, наушники сохранены. Новые появляются после поиска:
+    // Keychron K2 просит набрать код, Galaxy S23 не отвечает, наушники и колонка — одно устройство звука за раз.
+    const bt = { powered: true, saved: ['rc', 'kb', 'hp'], cur: ['rc', 'kb'], seen: false, job: null };
+    const btAll = [['rc', 'Air Mouse G20', 'mouse', 92, -42], ['kb', 'Logitech K380', 'kbd', 78, -50], ['hp', 'Sony WH-1000XM4', 'headphones', 54, -61],
+      ['kb2', 'Keychron K2', 'kbd', null, -48], ['pad', 'Xbox Wireless Controller', 'pad', null, -55], ['bar', 'JBL Bar 500', 'speaker', null, -63],
+      ['ph', 'Galaxy S23', 'phone', null, -70]].map((r, i) => ({ id: r[0], mac: 'DE:MO:00:00:00:0' + (i + 1), name: r[1], kind: r[2], bat: r[3], rssi: r[4] }));
+    const btById = mac => btAll.find(d => d.mac === mac);
+    const btDevices = () => btAll.filter(d => bt.saved.includes(d.id) || bt.seen).map(d => {
+      const paired = bt.saved.includes(d.id), connected = bt.cur.includes(d.id);
+      return { mac: d.mac, name: d.name, named: true, icon: null, kind: d.kind, paired, trusted: paired, connected, battery: connected ? d.bat : null, rssi: d.rssi };
+    }).sort((a, b) => (b.paired - a.paired) || (b.connected - a.connected) || (b.rssi - a.rssi));
+    const btState = () => ({ available: true, reason: null, powered: bt.powered, blocked: false,
+      connected: bt.powered ? btAll.filter(d => bt.cur.includes(d.id)).map(d => ({ mac: d.mac, name: d.name })) : [] });
+    const btDone = d => {
+      const audio = k => k === 'headphones' || k === 'speaker';
+      bt.cur = bt.cur.filter(id => !(audio(d.kind) && audio((btAll.find(x => x.id === id) || {}).kind))).concat(d.id);
+      if (!bt.saved.includes(d.id)) bt.saved.push(d.id);
+      setTimeout(() => emit('stats', stats()), 100);
+    };
+    // Ход подключения считается по времени от начала, как опрашивает окно: работа → (код) → готово или ошибка.
+    const btJob = () => {
+      const j = bt.job;
+      if (!j) return { ok: true, state: 'idle' };
+      const d = btById(j.mac), t = Date.now() - j.at, base = { mac: j.mac, name: d.name, kind: d.kind, passkey: null, confirm: false, code: null, error: null };
+      if (j.state === 'cancelled' || j.state === 'done' || j.state === 'failed') return Object.assign(base, j.res || {}, { ok: j.state !== 'failed', state: j.state });
+      const paired = bt.saved.includes(d.id);
+      if (d.id === 'ph' && t > 1500) { j.state = 'failed'; j.res = { code: 'unreachable', error: T('устройство не отвечает: включите его и переведите в режим сопряжения') }; return btJob(); }
+      if (d.id === 'kb2' && !paired && t > 900 && t < 5200) return Object.assign(base, { ok: true, state: 'passkey', step: 'pair', passkey: '482913' });
+      if (t > (d.id === 'kb2' && !paired ? 6200 : 1300)) { j.state = 'done'; btDone(d); return btJob(); }
+      return Object.assign(base, { ok: true, state: 'working', step: paired ? 'connect' : 'pair' });
+    };
     const storeKey = 'slimhub.settings';
     // Энергопотребление как у power.py (RAPL + модель): средняя мощность по часам суток — ночью простой, вечером Jellyfin.
     const EN_HOURS = [14.8, 14.6, 14.5, 14.5, 14.6, 15.0, 15.9, 16.4, 15.7, 15.2, 15.6, 16.8, 15.4, 15.1, 15.3, 16.2, 17.9, 19.6, 24.8, 27.1, 26.4, 22.3, 18.2, 16.0];
@@ -112,6 +143,7 @@
         lan: { up: lan, wireless: false, speed: 1000, ip: lan ? '192.168.1.20' : null },
         inet,
         wifi: wifiState(),
+        bt: btState(),
         raid: raidHint(),
         energy: en,
         vpn: f === 'vpnlogin' || !st.logged
@@ -199,6 +231,20 @@
         setTimeout(() => emit('stats', stats()), 100); return { ok: true, removed: 1 };
       },
       wifiRadio: a => { wifi.radio = !!a.on; setTimeout(() => emit('stats', stats()), 100); return { ok: true }; },
+      btList: a => new Promise(res => setTimeout(() => {
+        if (a.scan && bt.powered) bt.seen = true;
+        res({ ok: true, powered: bt.powered, blocked: false, devices: bt.powered ? btDevices() : [] });
+      }, a.scan ? 1500 : 50)),
+      btConnect: a => {
+        if (a.action === 'start') {
+          if (bt.job && (bt.job.state === 'working')) return { ok: false, code: 'busy', error: T('уже идёт другое подключение') };
+          bt.job = { mac: a.mac, at: Date.now(), state: 'working', res: null };
+        } else if (a.action === 'cancel' && bt.job && bt.job.state === 'working') bt.job.state = 'cancelled';
+        return btJob();
+      },
+      btDisconnect: a => { const d = btById(a.mac); if (d) bt.cur = bt.cur.filter(x => x !== d.id); setTimeout(() => emit('stats', stats()), 100); return { ok: true }; },
+      btForget: a => { const d = btById(a.mac); if (d) { bt.saved = bt.saved.filter(x => x !== d.id); bt.cur = bt.cur.filter(x => x !== d.id); } setTimeout(() => emit('stats', stats()), 100); return { ok: true }; },
+      btPower: a => { bt.powered = !!a.on; if (!bt.powered) { bt.cur = []; bt.seen = false; } setTimeout(() => emit('stats', stats()), 100); return { ok: true }; },
       raidInfo: () => raidInfo(),
       raidPlan: a => {
         const ds = raidDisks().filter(d => (a.disks || []).includes(d.name)), n = ds.length, m = Math.min(...ds.map(d => d.size));
