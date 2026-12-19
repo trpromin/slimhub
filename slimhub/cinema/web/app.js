@@ -640,7 +640,7 @@
       const tf = s.zone === 'top' ? Math.min(s.topIdx, top.length - 1) : -1;
       const title = !scr || scr.kind === 'view' ? T('Кинотеатр') : scr.parent.name;
       const n = vis.length;
-      const off = 24 + (2 - sel) * PITCH;   // выбранная строка всегда на одном месте; выше неё видны максимум две (третья скрыта маской)
+      const off = 24 + Math.min(0, 2 * PITCH - sel * PITCH);
       const thumb = n > 1 ? Math.round(sel / (n - 1) * (516 - 44)) : 0;
       const backs = this.backdrops(scr, it);
       const account = s.account || {};
