@@ -182,7 +182,7 @@ slimhub/
 │   ├── chromium-policy.json      политика Chromium/Chrome для киосков
 │   ├── apparmor-bwrap            профиль AppArmor для bubblewrap (WebKitGTK)
 │   ├── slimhub-home-on-empty     возврат на стол 1 при закрытии последнего окна
-│   ├── slimhub-pip               Home во время фильма: mpv в окошко справа вверху (картинка в картинке)
+│   ├── slimhub-autopause         пауза фильма (mpv), когда он ушёл с экрана
 │   ├── slimhub-health*           журнал нагрузки раз в 30 с (служба и таймер), journald-slimhub.conf
 │   ├── raid/                     помощник slimhub-raid и правило sudo
 │   ├── wifi/, networkmanager-wifi-only.conf   USB Wi-Fi: переключение режима, NetworkManager только для Wi-Fi

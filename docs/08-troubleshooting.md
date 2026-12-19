@@ -133,9 +133,9 @@ GTK4 не может работать с GL в ВМ. Включите 3D-уск�
 Sway остаётся на пустом столе. Служебная программа `slimhub-home-on-empty` (запускается из `sway.conf`) при закрытии
 последнего окна на столе возвращает на стол 1. Проверка: `pgrep -af slimhub-home-on-empty`; вручную — кнопка Home.
 
-**Home не сворачивает фильм в окошко, или окошко не разворачивается.**
-Проверьте, что установлен `/usr/local/bin/slimhub-pip` (`install.sh`), sway перезапущен и работает служба:
-`pgrep -af 'slimhub-pip watch'`. Окно плеера должно иметь app_id `mpv` (`swaymsg -t get_tree | grep app_id`).
+**Фильм не встаёт на паузу, когда уходишь с его стола.**
+Проверьте, что установлен `/usr/local/bin/slimhub-autopause` (`install.sh`), sway перезапущен и служба работает:
+`pgrep -af slimhub-autopause`. Окно плеера должно иметь app_id `mpv` (`swaymsg -t get_tree | grep app_id`).
 
 **Лаунчер не на весь экран или не на первом столе.**
 Правило `assign [app_id="^io\.github\.trpromin\.slimhub$"]` должно быть в конфигурации sway.

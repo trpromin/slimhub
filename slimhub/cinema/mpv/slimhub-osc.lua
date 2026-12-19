@@ -354,13 +354,6 @@ end
 
 local function render()
     buf = {}
-    -- «картинка в картинке»: окно маленькое (не на весь экран) — без кнопок и подсказок, только видео
-    if not mp.get_property_native('fullscreen') then
-        state.panel = nil; state.focus = nil
-        overlay.data = ''
-        overlay:update()
-        return
-    end
     local pos = mp.get_property_number('time-pos') or 0
     local dur = mp.get_property_number('duration') or 0
     local paused = mp.get_property_native('pause')
@@ -564,7 +557,6 @@ mp.register_script_message('state', function(panel, focus)
     show()
 end)
 
-mp.observe_property('fullscreen', 'bool', function() show() end)   -- в окошко и обратно
 mp.observe_property('pause', 'bool', function() show() end)
 mp.observe_property('track-list', 'native', function() if state.visible or state.panel then render() end end)
 mp.add_periodic_timer(0.5, function() if state.visible or state.panel then render() end end)

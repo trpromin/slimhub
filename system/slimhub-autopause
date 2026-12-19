@@ -1,0 +1,61 @@
+#!/usr/bin/python3
+"""Slimhub: пауза плеера Фильмотеки (mpv), когда он не на экране.
+
+Служба (запускается из sway.conf): следит за переключением рабочих столов. Как только открыт стол без окна mpv
+(Home, другой ярлык, Firefox…), фильм ставится на паузу через сокет IPC mpv. Возобновить — вернуться на стол с фильмом
+и нажать OK / пуск.
+"""
+import glob
+import json
+import os
+import socket
+import subprocess
+
+APP_ID = "mpv"
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+
+
+def msg(*args):
+    return json.loads(subprocess.check_output(["swaymsg", "-t", *args], text=True, timeout=5))
+
+
+def mpv_workspace(node, ws=None):
+    """Номер стола с окном mpv или None."""
+    if node.get("type") == "workspace":
+        ws = node.get("num")
+    if node.get("app_id") == APP_ID and not node.get("nodes") and not node.get("floating_nodes"):
+        return ws
+    for k in node.get("nodes", []) + node.get("floating_nodes", []):
+        r = mpv_workspace(k, ws)
+        if r is not None:
+            return r
+    return None
+
+
+def pause_all():
+    for path in glob.glob(os.path.join(RUNTIME, "slimhub-cinema-mpv-*.sock")):
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(2)
+                s.connect(path)
+                s.sendall(b'{"command":["set_property","pause",true]}\n')
+        except OSError:
+            continue
+
+
+def main():
+    p = subprocess.Popen(["swaymsg", "-t", "subscribe", "-m", '["workspace"]'], stdout=subprocess.PIPE, text=True)
+    for line in p.stdout:
+        try:
+            ev = json.loads(line)
+            if ev.get("change") != "focus" or "current" not in ev:
+                continue
+            ws = mpv_workspace(msg("get_tree"))
+            if ws is not None and ev["current"].get("num") != ws:
+                pause_all()
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError):
+            continue
+
+
+if __name__ == "__main__":
+    main()
