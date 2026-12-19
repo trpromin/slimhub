@@ -62,7 +62,6 @@
 
   "actions.no_target": "Der Verknüpfung fehlt ein Befehl oder eine Adresse",
   "actions.bad_url": "Die Adresse muss mit http:// oder https:// beginnen",
-  "actions.chromium_missing": "Chromium oder Chrome nicht gefunden (config.json → kiosk)",
   "actions.program_missing": "Programm nicht gefunden: {name}",
   "actions.bad_command": "ungültiger Befehl: {error}",
   "actions.unknown_action": "unbekannte Aktion",

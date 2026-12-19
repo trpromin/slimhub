@@ -51,23 +51,6 @@ DEFAULT_CONFIG: dict = {
         "command": "firefox",
         "workspace": 2,
     },
-    "kiosk": {
-        # Окна-киоски для URL-ярлыков: auto — Chromium/Chrome, если установлен, иначе встроенное окно WebKit;
-        # chromium — только Chromium/Chrome; webkit — только встроенное окно.
-        "engine": "auto",
-        "browsers": ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"],
-        "flags": [
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--password-store=basic",       # без запроса пароля связки ключей (в sway её нет)
-            "--allow-insecure-localhost",   # самоподписанный сертификат Cockpit на localhost
-            "--ozone-platform-hint=auto",   # нативный Wayland
-            "--hide-crash-restore-bubble",
-        ],
-        # Флаги для экранной клавиатуры (--enable-wayland-ime, --wayland-text-input-version=3) добавляются
-        # к flags сами; false — не добавлять.
-        "ime": True,
-    },
     "osk": {
         # Экранная клавиатура slimhub-osk. Режим (auto | always | off) — в настройках лаунчера.
         # Через сколько минут после набора на физической клавиатуре экранная снова появляется сама;

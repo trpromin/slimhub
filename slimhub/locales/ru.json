@@ -62,7 +62,6 @@
 
   "actions.no_target": "у ярлыка нет команды или адреса",
   "actions.bad_url": "адрес должен начинаться с http:// или https://",
-  "actions.chromium_missing": "Chromium или Chrome не найден (config.json → kiosk)",
   "actions.program_missing": "программа не найдена: {name}",
   "actions.bad_command": "неверная команда: {error}",
   "actions.unknown_action": "неизвестное действие",

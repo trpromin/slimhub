@@ -175,30 +175,10 @@ class TestSway(unittest.TestCase):
         self.assertEqual(actions.workspace_windows(tree, 9), 0)
 
     def test_kiosk_argv(self):
-        import shutil as _sh
-        from unittest import mock
-        tile = {"name": "Фото"}
-        cfg = {"engine": "auto", "browsers": ["chromium"], "flags": ["--no-first-run"]}
-        with mock.patch.object(_sh, "which", lambda n: "/usr/bin/chromium" if n == "chromium" else None):
-            self.assertEqual(actions.kiosk_argv(tile, "http://localhost:2283", cfg),
-                             ["/usr/bin/chromium", "--no-first-run", "--enable-wayland-ime",
-                              "--wayland-text-input-version=3", "--app=http://localhost:2283"])
-            # флаги экранной клавиатуры не дублируются и выключаются через "ime": false
-            own = {**cfg, "flags": ["--wayland-text-input-version=1"]}
-            self.assertEqual(actions.kiosk_argv(tile, "http://x", own)[1:-1],
-                             ["--wayland-text-input-version=1", "--enable-wayland-ime"])
-            self.assertEqual(actions.kiosk_argv(tile, "http://x", {**cfg, "ime": False}),
-                             ["/usr/bin/chromium", "--no-first-run", "--app=http://x"])
-            # webkit задан явно — Chromium не используется
-            argv = actions.kiosk_argv(tile, "http://x", {**cfg, "engine": "webkit"})
-            self.assertEqual(argv[-4:], ["slimhub.webapp", "--title", "Фото", "http://x"])
-        with mock.patch.object(_sh, "which", lambda n: None), mock.patch("os.path.exists", lambda p: False):
-            # auto без Chromium — встроенное окно
-            self.assertIn("slimhub.webapp", actions.kiosk_argv(tile, "http://x", cfg))
-            # chromium обязателен, но не найден — понятная ошибка
-            r = actions.open_tile({"kind": "url", "mode": "app", "target": "http://x"}, {}, {**cfg, "engine": "chromium"})
-            self.assertFalse(r["ok"])
-            self.assertIn("Chromium", r["error"])
+        # киоск — всегда встроенное окно WebKit (Chromium из Slimhub убран)
+        argv = actions.kiosk_argv({"name": "Фото"}, "http://localhost:2283")
+        self.assertEqual(argv[-4:], ["slimhub.webapp", "--title", "Фото", "http://localhost:2283"])
+        self.assertEqual(actions.kiosk_argv({}, "http://x")[-3:], ["--title", "http://x", "http://x"])   # без имени — заголовок = адрес
 
     def test_open_validation(self):
         self.assertFalse(actions.open_tile({"kind": "url", "target": "ftp://x"}, {})["ok"])

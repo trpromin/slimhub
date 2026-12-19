@@ -30,7 +30,7 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
 - **Wi-Fi from the launcher** — list of nearby networks, connect with a password (on-screen keyboard), forget saved
   networks; NetworkManager manages only the Wi-Fi adapter, the wired network is left alone.
 - **On-screen keyboard for every app** — `slimhub-osk`, a Wayland input method: appears in text fields of the
-  launcher, Firefox and Chromium kiosks, types straight into the field, works with remote arrow keys,
+  launcher, Firefox and kiosk windows, types straight into the field, works with remote arrow keys,
   hides itself when you type on a physical keyboard (ru/en/de, symbols, number pad).
 - **TV remote over HDMI-CEC** — with a Pulse-Eight USB-CEC adapter the TV remote drives the launcher and apps;
   the adapter is detected automatically when plugged in.

@@ -31,7 +31,7 @@ flowchart LR
 | `slimhub.service` | `/etc/systemd/user/` | Служба systemd --user, перезапускает лаунчер при сбое |
 | Лаунчер | `/opt/slimhub/slimhub/app.py` | Окно GTK4 на весь экран с WebKitGTK 6.0, мост JS ↔ Python, сбор данных |
 | Интерфейс | `/opt/slimhub/slimhub/web/` | HTML/CSS/JS на Preact + htm, без сборки и без интернета |
-| Киоск | Chromium/Chrome `--app` или `slimhub/webapp.py` | Окно без панелей для веб-ярлыков в режиме «Киоск» |
+| Киоск | `slimhub/webapp.py` (WebKitGTK) | Окно без панелей для веб-ярлыков в режиме «Киоск» |
 | `slimhub-osk.service` | `/opt/slimhub/slimhub/osk/` | Экранная клавиатура: метод ввода Wayland для полей всех программ, окно GTK3 + gtk-layer-shell |
 | Фильмотека | `/opt/slimhub/slimhub/cinema/` | ТВ-оболочка для Jellyfin: окно GTK4 + WebKit, плеер mpv ([Фильмотека](11-cinema.md)) |
 
@@ -179,7 +179,6 @@ slimhub/
 │   ├── slimhub-osk.service       служба экранной клавиатуры (systemd --user)
 │   ├── sway.conf                 конфигурация sway → /etc/slimhub/sway.conf
 │   ├── polkit.rules.in           шаблон правила polkit: перезагрузка, выключение и Wi-Fi (NetworkManager)
-│   ├── chromium-policy.json      политика Chromium/Chrome для киосков
 │   ├── apparmor-bwrap            профиль AppArmor для bubblewrap (WebKitGTK)
 │   ├── slimhub-home-on-empty     возврат на стол 1 при закрытии последнего окна
 │   ├── slimhub-autopause         пауза фильма (mpv), когда он ушёл с экрана
@@ -193,7 +192,7 @@ slimhub/
 │   └── vpn/                      обёртка slimhub-vpn-cli, правило sudo, unit slimhub-vpn.service
 ├── slimhub/                      пакет Python → /opt/slimhub/slimhub
 │   ├── app.py                    окно GTK4 + WebKitGTK, схема slimhub://, мост, сбор данных
-│   ├── webapp.py                 встроенное окно-киоск WebKit (если нет Chromium)
+│   ├── webapp.py                 окно-киоск WebKit: веб-ярлыки, «Назад» — история, затем лаунчер
 │   ├── imfix.py                  text-input заранее, чтобы экранная клавиатура видела поля WebKit
 │   ├── osk/                      экранная клавиатура slimhub-osk
 │   │   ├── wire.py               протокол Wayland на чистом Python (сокет, SCM_RIGHTS)

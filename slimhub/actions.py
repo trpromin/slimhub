@@ -89,39 +89,15 @@ def spawn(argv: list[str]) -> None:
                      start_new_session=True, close_fds=True)
 
 
-def find_chromium(kiosk: dict) -> str | None:
-    """Первый найденный браузер на Chromium из config.json → kiosk.browsers."""
-    for name in kiosk.get("browsers") or []:
-        path = shutil.which(name) or (f"/snap/bin/{name}" if os.path.exists(f"/snap/bin/{name}") else None)
-        if path:
-            return path
-    return None
+def kiosk_argv(tile: dict, target: str) -> list[str]:
+    """Команда окна-киоска: встроенное окно WebKit (slimhub.webapp) без панелей, на весь экран.
 
-
-# Экранная клавиатура (slimhub-osk) в Chromium: без этих флагов Chromium на Wayland не сообщает
-# о полях ввода (text-input-v3), и клавиатура в киосках не появлялась бы. Добавляются сами, если их нет
-# в kiosk.flags; выключить — "ime": false в разделе kiosk config.json.
-CHROMIUM_IME_FLAGS = ("--enable-wayland-ime", "--wayland-text-input-version=3")
-
-
-def kiosk_argv(tile: dict, target: str, kiosk: dict) -> list[str]:
-    """Команда окна-киоска: Chromium/Chrome в режиме --app или встроенное окно WebKit.
-
-    Режим --app: окно без вкладок, адресной строки и меню. Все окна-киоски работают в одном
-    процессе браузера, повторный запуск открывает новое окно на текущем рабочем столе.
-    sway разворачивает такие окна на весь экран (правило for_window в sway.conf).
+    Каждый запуск — новое окно на текущем рабочем столе. «Назад» в окне — предыдущая страница, с первой — на главный экран.
     """
-    engine = (kiosk.get("engine") or "auto").lower()
-    browser = find_chromium(kiosk) if engine in ("auto", "chromium") else None
-    if browser:
-        flags = list(kiosk.get("flags") or [])
-        if kiosk.get("ime", True):
-            flags += [f for f in CHROMIUM_IME_FLAGS if f.split("=")[0] not in {x.split("=")[0] for x in flags}]
-        return [browser, *flags, "--app=" + target]
     return [sys.executable, "-P", "-m", "slimhub.webapp", "--title", tile.get("name") or target, target]
 
 
-def open_tile(tile: dict, browser: dict, kiosk: dict | None = None) -> dict:
+def open_tile(tile: dict, browser: dict) -> dict:
     kind = tile.get("kind")
     target = (tile.get("target") or "").strip()
     if not target:
@@ -135,10 +111,7 @@ def open_tile(tile: dict, browser: dict, kiosk: dict | None = None) -> dict:
                 # fresh: открыть новое окно, даже если на столе уже есть (например, терминал Cockpit).
                 if ws and goto_workspace(ws) and has_windows(ws) and not tile.get("fresh"):
                     return {"ok": True, "switched": True}
-                kiosk = kiosk or {}
-                if (kiosk.get("engine") or "auto").lower() == "chromium" and not find_chromium(kiosk):
-                    return {"ok": False, "error": i18n.t("actions.chromium_missing")}
-                spawn(kiosk_argv(tile, target, kiosk))
+                spawn(kiosk_argv(tile, target))
                 return {"ok": True}
             ws = int(browser.get("workspace") or 2)
             goto_workspace(ws)

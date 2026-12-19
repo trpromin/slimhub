@@ -335,7 +335,7 @@ class SlimhubApp(Gtk.Application):
 
     def cmd_open(self, a):
         tile = a.get("tile") or {}
-        return actions.open_tile(tile, self.cfg["browser"], self.cfg["kiosk"])
+        return actions.open_tile(tile, self.cfg["browser"])
 
     def cmd_remoteInfo(self, a):
         """Что видит система: USB-приёмники пультов и их устройства (для «Кнопка не определяется»)."""

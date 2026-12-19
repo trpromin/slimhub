@@ -149,14 +149,13 @@ Sway остаётся на пустом столе. Служебная прог�
 Ошибка показывается всплывающей подсказкой. Частая причина — команды нет в `PATH` службы:
 проверьте `systemctl --user show-environment | grep PATH` и укажите полный путь в ярлыке.
 
-**Киоск открывается обычным окном с панелями или не на весь экран.**
-Проверьте `swaymsg -t get_tree | grep app_id`: у киоска Chromium `app_id` начинается с `chrome-`. Если там
-`chromium` или `google-chrome`, окно открыто без `--app` — проверьте режим ярлыка (кнопка «Киоск / Вкладка»).
-Если Chromium не установлен, киоск откроется во встроенном окне WebKit: `snap install chromium`.
+**Киоск открывается не на весь экран.**
+Проверьте `swaymsg -t get_tree | grep app_id`: у киоска `app_id` — `io.github.trpromin.slimhub.webapp`, для него в
+`/etc/slimhub/sway.conf` есть правило `fullscreen enable`. Окно с другим `app_id` открыто не из ярлыка-киоска.
 
-**В киоске предлагают перевести страницу или войти в Google.**
-Нет политики: `ls /etc/chromium-browser/policies/managed/` (snap) или `/etc/opt/chrome/policies/managed/` (Chrome)
-должен содержать `slimhub.json`. Повторите `sudo ./install.sh` и перезапустите браузер. Проверка — адрес `chrome://policy`.
+**В киоске «Назад» не срабатывает.**
+Окно читает кнопки из `settings.json` при открытии: после смены «Назад» в Управлении закройте киоск (Win+Q) и
+откройте снова. Backspace и буквы как «назад» в киоске не работают — они нужны для набора текста.
 
 **URL-ярлыки не открываются.**
 Firefox должен работать на столе 2 или запускаться командой `firefox`. Другой браузер — `config.json → browser.command`.

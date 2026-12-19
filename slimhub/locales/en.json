@@ -62,7 +62,6 @@
 
   "actions.no_target": "the shortcut has no command or address",
   "actions.bad_url": "the address must start with http:// or https://",
-  "actions.chromium_missing": "Chromium or Chrome not found (config.json → kiosk)",
   "actions.program_missing": "program not found: {name}",
   "actions.bad_command": "invalid command: {error}",
   "actions.unknown_action": "unknown action",

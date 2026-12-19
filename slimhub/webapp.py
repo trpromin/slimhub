@@ -4,11 +4,17 @@
 
 Куки и вход сохраняются в ~/.local/share/slimhub/webapp. Самоподписанные сертификаты
 принимаются только для адресов домашней сети (localhost, 192.168.x.x, 10.x, 172.16–31.x, *.local, *.lan).
+
+«Назад» (кнопки из Настройки → Управление, а также Esc и «Назад» пульта, пока они не отданы другому действию):
+предыдущая страница, а с первой — на главный экран; окно остаётся в фоне. Backspace и буквы «назад» здесь не
+работают, даже если назначены: они нужны для набора текста на страницах.
 """
 from __future__ import annotations
 
 import argparse
 import ipaddress
+import shutil
+import subprocess
 import sys
 from urllib.parse import urlparse
 
@@ -18,8 +24,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
-from slimhub import APP_ID  # noqa: E402
-from slimhub.config import cache_dir, data_dir  # noqa: E402
+from slimhub import APP_ID, keymap  # noqa: E402
+from slimhub.config import cache_dir, data_dir, load_settings  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 
 
@@ -32,6 +38,29 @@ def is_local_host(host: str) -> bool:
         return ip.is_private or ip.is_loopback or ip.is_link_local
     except ValueError:
         return False
+
+
+# Имя клавиши GDK → e.key браузера (как их хранит «Управление»)
+GDK_TO_WEB = {"Escape": "Escape", "Back": "BrowserBack", "BackSpace": "Backspace", "Delete": "Delete",
+              "Menu": "ContextMenu", "Home": "Home", "XF86Back": "BrowserBack"}
+
+
+def back_keys(settings: dict | None) -> set[str]:
+    """Кнопки «назад» для окна: назначенные + Esc и «Назад» пульта, пока они не у другого действия; без Backspace и букв."""
+    keys = keymap.normalize((settings or {}).get("keys"))
+    held = {k for a, v in keys.items() if a != "back" for k in v if k}
+    out = {k for k in keys["back"] if k} | {k for k in ("Escape", "BrowserBack") if k not in held}
+    return {k for k in out if k != "Backspace" and len(k) > 1}
+
+
+def go_home():
+    """К лаунчеру (стол 1), как Home: окно остаётся в фоне."""
+    if shutil.which("swaymsg"):
+        subprocess.run(["swaymsg", "workspace", "number", "1"], capture_output=True, timeout=5)
+    if shutil.which("gdbus"):
+        subprocess.run(["gdbus", "call", "--session", "--dest", APP_ID, "--object-path", "/" + APP_ID.replace(".", "/"),
+                        "--method", "org.freedesktop.Application.ActivateAction", "home", "[]", "{}"],
+                       capture_output=True, timeout=5)
 
 
 class WebApp(Gtk.Application):
@@ -52,10 +81,26 @@ class WebApp(Gtk.Application):
         prepare_text_input(win)   # экранная клавиатура slimhub-osk (imfix.py)
         win.set_default_size(1280, 720)
         win.set_child(view)
+        self.view, self.back = view, back_keys(load_settings())
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)   # раньше страницы: она не перехватит «назад»
+        keys.connect("key-pressed", self.on_key)
+        win.add_controller(keys)
         if not self.windowed:
             win.fullscreen()
         view.load_uri(self.url)
         win.present()
+
+    def on_key(self, _ctrl, keyval, _keycode, _state):
+        name = Gdk.keyval_name(keyval) or ""
+        web = GDK_TO_WEB.get(name) or (name if name[:1] == "F" and name[1:].isdigit() else "")
+        if not web or web not in self.back:
+            return False
+        if self.view.can_go_back():
+            self.view.go_back()
+        else:
+            go_home()
+        return True
 
     def on_tls(self, view, failing_uri, certificate, errors, session):
         host = urlparse(failing_uri).hostname or ""

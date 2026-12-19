@@ -27,7 +27,7 @@ sudo reboot
 
 1. Ставит пакеты: `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-webkit-6.0`, `sway`, `swayidle`, `foot`,
    `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`, `docker-compose-v2`, `cockpit`, `cockpit-storaged` (и `cockpit-networkmanager`, если работает NetworkManager), `intel-gpu-tools`, `mpv`, `fonts-inter`
-   Firefox и Chromium (snap), если их ещё нет. Chromium нужен для [киосков](05-integrations.md#киоск). Затем: включает Cockpit, ставит AdGuard VPN через `install-vpn.sh`,
+   Firefox (snap), если его ещё нет. [Киоски](05-integrations.md#киоск) открываются во встроенном окне WebKit, отдельный браузер для них не нужен. Затем: включает Cockpit, ставит AdGuard VPN через `install-vpn.sh`,
    запускает установщик Runtipi (`/opt/runtipi`). Jellyfin, Immich и другие серверные приложения ставятся в Runtipi,
    лаунчер сам добавляет их ярлыки; `install.sh` заранее готовит им доступ к видеокарте (`user-config`) и проверяет,
    где лежит медиатека ([Интеграции](05-integrations.md#приложения-runtipi-jellyfin-immich-и-другие)).
@@ -60,7 +60,6 @@ sudo reboot
 | `--no-sway-config` | Не трогать `~/.config/sway/config` (подключите `/etc/slimhub/sway.conf` сами) |
 | `--no-docker-group` | Не добавлять в группу `docker`. Внимание: эта группа даёт права, равные root |
 | `--no-firefox` | Не ставить Firefox |
-| `--no-chromium` | Не ставить Chromium (snap). Киоски откроются во встроенном окне WebKit |
 | `--no-polkit` | Перезагрузка и выключение будут спрашивать пароль (из лаунчера не сработают) |
 | `--no-apt` | Не ставить пакеты, только файлы Slimhub |
 | `--no-cockpit` | Не ставить Cockpit (веб-панель, `https://localhost:9090`) |

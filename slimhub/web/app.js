@@ -1876,8 +1876,8 @@ ${s.toasts.length > 0 ? html`
         window: cur.kind === 'app' ? T(cur.sub) : (isTab ? 'Firefox' : T('Киоск')),
         detail: cur.kind === 'app'
           ? T('Окно на весь экран на своём рабочем столе. Если программа уже запущена, лаунчер только переключает стол.')
-          : (isTab ? T('Firefox работает в фоне на рабочем столе {ws} — открывается новая вкладка с адресом {url}', { ws: bws, url: cur.target }) : T('Киоск: окно браузера без вкладок и адресной строки, на весь экран, на своём рабочем столе. Назад — Home на пульте или клавиша Win.')),
-        cmd: cur.kind === 'app' ? 'swaymsg workspace number ' + cur.ws + '  ||  ' + cur.target : (isTab ? 'swaymsg workspace number ' + cur.ws + '  &&  firefox --new-tab ' + cur.target : 'swaymsg workspace number ' + cur.ws + '  ||  chromium --app=' + cur.target)
+          : (isTab ? T('Firefox работает в фоне на рабочем столе {ws} — открывается новая вкладка с адресом {url}', { ws: bws, url: cur.target }) : T('Киоск: окно без вкладок и адресной строки, на весь экран, на своём рабочем столе. «Назад» — предыдущая страница, с первой — главный экран; Home или Win — сразу на главный экран.')),
+        cmd: cur.kind === 'app' ? 'swaymsg workspace number ' + cur.ws + '  ||  ' + cur.target : (isTab ? 'swaymsg workspace number ' + cur.ws + '  &&  firefox --new-tab ' + cur.target : 'swaymsg workspace number ' + cur.ws + '  ||  slimhub-webapp ' + cur.target)
       };
       return html`
   <div style="position: absolute; inset: 0; background: #06080B; display: flex; flex-direction: column; animation: zoom .35s cubic-bezier(.2,.8,.2,1) both">

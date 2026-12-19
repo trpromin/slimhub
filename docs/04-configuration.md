@@ -28,13 +28,6 @@
     "command": "firefox",
     "workspace": 2
   },
-  "kiosk": {
-    "engine": "auto",
-    "browsers": ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"],
-    "flags": ["--no-first-run", "--no-default-browser-check", "--password-store=basic",
-              "--allow-insecure-localhost", "--ozone-platform-hint=auto", "--hide-crash-restore-bubble"],
-    "ime": true
-  },
   "osk": {
     "physical_timeout_min": 30,
     "layouts": ["en"],
@@ -71,10 +64,6 @@
 | `language` | Язык по умолчанию: `en`, `ru`, `de`; `auto` — по `LANG` / `LC_ALL`. Выбор в Настройки → Язык и регион → «Язык интерфейса» (`language` в `settings.json`) важнее этого ключа, а переменная `SLIMHUB_LANG` важнее всего |
 | `browser.command` | Браузер для URL-ярлыков «вкладка». Вызывается как `<command> --new-tab <url>` |
 | `browser.workspace` | Рабочий стол браузера. Если меняете, поправьте и `assign [app_id="^firefox$"]` в sway |
-| `kiosk.engine` | Чем открывать киоски: `auto` — Chromium/Chrome, если найден, иначе встроенное окно WebKit; `chromium` — только Chromium/Chrome; `webkit` — только встроенное окно |
-| `kiosk.browsers` | Какие команды искать, по порядку. Первая найденная используется |
-| `kiosk.flags` | Параметры Chromium. Список заменяется целиком — копируйте его полностью и добавляйте своё |
-| `kiosk.ime` | `true` — добавлять к `flags` параметры для экранной клавиатуры (`--enable-wayland-ime --wayland-text-input-version=3`), если их там нет |
 | `osk.physical_timeout_min` | Через сколько минут после набора на физической клавиатуре экранная снова появляется сама. `0` — пока клавиатуру не отключат |
 | `osk.layouts` | Языки букв экранной клавиатуры (`ru`, `en`, `de`), по умолчанию только `en`. Запасное значение: если в Настройки → Язык и регион → «Раскладки клавиатуры» выбор ещё не сделан, берётся оно |
 | `osk.scale` | Размер экранной клавиатуры, от `0.5` до `2`. `1` — около половины высоты экрана |
