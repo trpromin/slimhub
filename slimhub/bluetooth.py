@@ -141,6 +141,8 @@ def parse_info(text: str) -> dict | None:
         "icon": icon,
         "kind": KIND_BY_ICON.get(icon or "", "other"),
         "paired": yes("Paired") or yes("Bonded"),
+        # Bonded (BlueZ 5.66+) — ключ сохранён; Paired без Bonded — временное сопряжение, пропадёт при отключении
+        "bonded": yes("Bonded") if "Bonded" in f else yes("Paired"),
         "trusted": yes("Trusted"),
         "connected": yes("Connected"),
         "battery": battery if battery is not None and 0 <= battery <= 100 else None,
@@ -329,7 +331,11 @@ class _Session:
         self.log: list[str] = []   # весь диалог (команды и ответы) — в журнал при неудаче
 
     def transcript(self) -> str:
-        return "".join(self.log)[-3000:]
+        """Диалог для журнала: без строк поиска (UUID, RSSI, данные рекламы) и пустых приглашений."""
+        text = "".join(self.log).replace("[bluetoothctl]>", "\n")
+        keep = [ln.strip() for ln in text.splitlines()
+                if ln.strip() and not re.search(r"UUIDs?:|RSSI|ManufacturerData|ServiceData|TxPower|AdvertisingFlags|^\s*[0-9a-f]{2}( [0-9a-f]{2})+", ln)]
+        return "\n".join(keep)[-4000:]
 
     def send(self, line: str) -> None:
         self.log.append("> " + line + "\n")
@@ -488,8 +494,9 @@ def _work(mac: str, gen: int) -> None:
     finally:
         if s is not None:
             s.close()
-            if code not in (None, "cancelled") and hasattr(s, "log"):
-                log.warning("Bluetooth: диалог bluetoothctl с %s:\n%s", mac, s.transcript())
+            if hasattr(s, "log"):
+                (log.info if code in (None, "cancelled") else log.warning)(
+                    "Bluetooth: диалог bluetoothctl с %s (%s):\n%s", mac, code or "ok", s.transcript())
         j.set(gen, session=None)
     with j.lock:
         if gen != j.gen:
@@ -569,8 +576,13 @@ def _pair_and_connect(s: _Session, mac: str, gen: int) -> tuple[str | None, str]
             else:
                 return "not_found", mt.group(0)
         upd(state="working", passkey=None, confirm=False)
-        paired = _info(mac)
-        if not paired or not paired["paired"]:   # «Pairing successful», но ключ не сохранён (сопряжение без связки)
+        # «Pairing successful», но ключ не сохранён (сопряжение без связки) — ошибка. Ключ пишется чуть позже сообщения.
+        for _ in range(6):
+            paired = _info(mac)
+            if paired and paired["bonded"]:
+                break
+            time.sleep(0.5)
+        else:
             return "not_bonded", ""
         s.send("trust " + mac)
         s.expect([re.compile(r"trust succeeded"), re.compile(r"Failed to set trust")], 5, stop)
