@@ -182,6 +182,7 @@ slimhub/
 │   ├── chromium-policy.json      политика Chromium/Chrome для киосков
 │   ├── apparmor-bwrap            профиль AppArmor для bubblewrap (WebKitGTK)
 │   ├── slimhub-home-on-empty     возврат на стол 1 при закрытии последнего окна
+│   ├── slimhub-pip               Home во время фильма: mpv в окошко справа вверху (картинка в картинке)
 │   ├── slimhub-health*           журнал нагрузки раз в 30 с (служба и таймер), journald-slimhub.conf
 │   ├── raid/                     помощник slimhub-raid и правило sudo
 │   ├── wifi/, networkmanager-wifi-only.conf   USB Wi-Fi: переключение режима, NetworkManager только для Wi-Fi
@@ -206,6 +207,7 @@ slimhub/
 │   ├── storage.py                ZFS и mdadm
 │   ├── raid.py                   мастер RAID: клиент помощника slimhub-raid, состояние дисков и операций
 │   ├── raidctl.py                slimhub-raid: сканирование дисков и (от root) создание массива, замена диска
+│   ├── remotes.py                slimhub-remote: радиопульты, привязка кодов кнопок к клавишам (udev hwdb)
 │   ├── docker.py                 контейнеры через сокет Docker
 │   ├── wifi.py                   Wi-Fi: список сетей, подключение, сохранённые сети (nmcli)
 │   ├── vpn.py                    клиент службы slimhub-vpn (HTTP 127.0.0.1)
