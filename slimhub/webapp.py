@@ -100,6 +100,14 @@ class WebApp(Gtk.Application):
         win.set_default_size(1280, 720)
         win.set_child(view)
         self.view, self.back = view, back_keys(settings)
+        # Сайты-приложения (Runtipi) при открытии сами переходят со стартовой страницы дальше (/ → /login) и оставляют
+        # её в истории; вернуться на неё — белый экран. Такую стартовую страницу «Назад» пропускает.
+        self.acted, self.start_redirects = False, False
+        view.connect("notify::uri", self.on_uri)
+        click = Gtk.GestureClick()
+        click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        click.connect("pressed", lambda *_: setattr(self, "acted", True))
+        win.add_controller(click)
         keys = Gtk.EventControllerKey()
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)   # раньше страницы: она не перехватит «назад»
         keys.connect("key-pressed", self.on_key)
@@ -109,12 +117,25 @@ class WebApp(Gtk.Application):
         view.load_uri(self.url)
         win.present()
 
+    def on_uri(self, view, _pspec):
+        # Адрес сменился, а пользователь ещё ничего не нажимал — это переадресация самой стартовой страницы
+        if not self.acted and view.get_back_forward_list().get_back_item() is not None:
+            self.start_redirects = True
+
+    def back_target_ok(self) -> bool:
+        """Есть ли куда вернуться: предыдущая страница, кроме стартовой, которая сама переадресовала дальше."""
+        bf = self.view.get_back_forward_list()
+        if bf.get_back_item() is None:
+            return False
+        return not (self.start_redirects and len(bf.get_back_list()) == 1)
+
     def on_key(self, _ctrl, keyval, _keycode, _state):
+        self.acted = True
         name = Gdk.keyval_name(keyval) or ""
         web = GDK_TO_WEB.get(name) or (name if name[:1] == "F" and name[1:].isdigit() else "")
         if not web or web not in self.back:
             return False
-        if self.view.can_go_back():
+        if self.back_target_ok():
             self.view.go_back()
         else:
             go_home()
