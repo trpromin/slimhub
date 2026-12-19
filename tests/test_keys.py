@@ -47,6 +47,24 @@ class WebKeys(unittest.TestCase):
         self.assertEqual(act("Unidentified", 461), "back")   # «Назад» на пультах webOS
         self.assertIsNone(act("q"))
 
+    def test_navigation_keys_are_fixed(self):
+        # стрелки и OK не переназначаются, их кнопки нельзя отдать другому действию
+        self.assertEqual(js("K.FIXED"), ["up", "down", "left", "right", "ok"])
+        for act in ("up", "down", "left", "right", "ok"):
+            r = js("K.assign(K.defaults(), %s, 1, 'w')" % json.dumps(act))
+            self.assertTrue(r["rejected"], act)
+            self.assertEqual(r["map"][act], keymap.DEFAULT_KEYS[act])
+        for key in ("ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"):
+            r = js("K.assign(K.defaults(), 'mute', 1, %s)" % json.dumps(key))
+            self.assertTrue(r["rejected"], key)
+            self.assertEqual(r["map"]["mute"], keymap.DEFAULT_KEYS["mute"])
+        # занятая прежде настройка очищается при загрузке
+        raw = {"up": ["w", "x"], "mute": ["ArrowUp", "Enter"], "del": ["ArrowLeft", "z"]}
+        n = js("K.normalize(%s)" % json.dumps(raw))
+        self.assertEqual(n["up"], keymap.DEFAULT_KEYS["up"])
+        self.assertEqual(n["mute"], [None, None])
+        self.assertEqual(n["del"], [None, "z"])
+
     def test_back_keys_survive_rebinding(self):
         # «Назад» остаётся на Esc и кнопках пультов, пока клавишу не отдали другому действию
         m = "K.assign(K.defaults(), 'back', 0, 'b').map"
@@ -56,11 +74,11 @@ class WebKeys(unittest.TestCase):
         self.assertEqual(js("K.actionOf(%s, { key: 'Escape' })" % m2), "menu")
 
     def test_assign_swaps_taken_key(self):
-        r = js("K.assign(K.defaults(), 'down', 0, 'ArrowUp')")
-        self.assertEqual(r["map"]["down"][0], "ArrowUp")
-        self.assertEqual(r["map"]["up"][0], "ArrowDown")      # «Вверх» получила прежнюю кнопку «Вниз»
-        self.assertEqual(r["other"], ["up", 0])
-        self.assertEqual(r["old"], "ArrowDown")
+        r = js("K.assign(K.defaults(), 'volUp', 0, 'm')")
+        self.assertEqual(r["map"]["volUp"][0], "m")
+        self.assertEqual(r["map"]["mute"][1], "AudioVolumeUp")    # «Без звука» получила прежнюю кнопку «Громче»
+        self.assertEqual(r["other"], ["mute", 1])
+        self.assertEqual(r["old"], "AudioVolumeUp")
 
     def test_assign_free_key_and_clear(self):
         r = js("K.assign(K.defaults(), 'mute', 1, 'x')")
@@ -73,18 +91,23 @@ class WebKeys(unittest.TestCase):
         raw = {"up": ["W", ""], "down": "bad", "ok": ["Enter", 5], "nope": ["x", "y"], "mute": ["a" * 40, "Q"]}
         self.assertEqual(js("K.normalize(%s)" % json.dumps(raw)), keymap.normalize(raw))
 
-    def test_remapped_arrow_keeps_fallback(self):
-        # стрелки не пропадают, когда на «Вверх» назначили букву
-        m = "K.assign(K.defaults(), 'up', 1, 'w').map"
-        self.assertEqual(js("K.actionOf(%s, { key: 'w' })" % m), "up")
+    def test_arrows_stay_up(self):
+        m = "K.defaults()"
         self.assertEqual(js("K.actionOf(%s, { key: 'ArrowUp' })" % m), "up")
+        self.assertEqual(js("K.actionOf(%s, { key: 'Enter' })" % m), "ok")
 
 
 class Keymap(unittest.TestCase):
+    def test_normalize_keeps_navigation_fixed(self):
+        out = keymap.normalize({"up": ["w", "x"], "ok": [None, None], "mute": ["ArrowUp", "Enter"]})
+        self.assertEqual(out["up"], keymap.DEFAULT_KEYS["up"])
+        self.assertEqual(out["ok"], keymap.DEFAULT_KEYS["ok"])
+        self.assertEqual(out["mute"], [None, None])
+
     def test_normalize_fills_and_cleans(self):
-        out = keymap.normalize({"up": ["W", "x", "extra"], "down": "bad", "mute": [None, ""]})
-        self.assertEqual(out["up"], ["w", "x"])
-        self.assertEqual(out["down"], keymap.DEFAULT_KEYS["down"])
+        out = keymap.normalize({"play": ["W", "x", "extra"], "volUp": "bad", "mute": [None, ""]})
+        self.assertEqual(out["play"], ["w", "x"])
+        self.assertEqual(out["volUp"], keymap.DEFAULT_KEYS["volUp"])
         self.assertEqual(out["mute"], [None, None])
         self.assertEqual(set(out), set(keymap.DEFAULT_KEYS))
         self.assertEqual(keymap.normalize(None), keymap.DEFAULT_KEYS)

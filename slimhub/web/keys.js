@@ -47,6 +47,10 @@
     power: ['PowerOff', null]
   };
 
+  // Стрелки и OK переназначать нельзя: на них держится всё управление. Их кнопки нельзя отдать и другому действию.
+  const FIXED = ['up', 'down', 'left', 'right', 'ok'];
+  const RESERVED = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'];
+
   // Встроенные кнопки, которые работают, пока их не отдали другому действию: стрелки, «Назад» пультов, Home.
   const FALLBACK = {
     ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
@@ -68,13 +72,17 @@
   const defaults = () => JSON.parse(JSON.stringify(DEFAULT_KEYS));
 
   // Из сохранённого: нет действия или кнопка не строка — берём заводское; лишнее отбрасываем.
+  // Стрелки и OK всегда заводские, их кнопки у остальных действий убираются.
   function normalize(raw) {
     const out = defaults();
     if (!raw || typeof raw !== 'object') return out;
     Object.keys(DEFAULT_KEYS).forEach(a => {
       const v = raw[a];
-      if (!Array.isArray(v)) return;
-      out[a] = [0, 1].map(i => (typeof v[i] === 'string' && v[i] && v[i].length <= 32 ? norm(v[i]) : null));
+      if (FIXED.includes(a) || !Array.isArray(v)) return;
+      out[a] = [0, 1].map(i => {
+        const k = typeof v[i] === 'string' && v[i] && v[i].length <= 32 ? norm(v[i]) : null;
+        return RESERVED.includes(k) ? null : k;
+      });
     });
     return out;
   }
@@ -99,7 +107,9 @@
   }
 
   // Назначить кнопку: занятая другим действием меняется местами. Возвращает { map, other, old }.
+  // Стрелки и OK не переназначаются, а их кнопки не назначаются другим действиям: { map, rejected: true }.
   function assign(map, act, slot, key) {
+    if (FIXED.includes(act) || (key && RESERVED.includes(key))) return { map, other: null, old: null, rejected: true };
     const m = JSON.parse(JSON.stringify(map)), old = m[act][slot];
     const other = key ? holder(m, key, act, slot) : null;
     if (other) m[other[0]][other[1]] = old;
@@ -107,7 +117,7 @@
     return { map: m, other, old };
   }
 
-  const api = { GROUPS, POWER, ACTIONS, DEFAULT_KEYS, POWER_KEYS, norm, name, defaults, normalize, actionOf, holder, assign };
+  const api = { GROUPS, POWER, ACTIONS, DEFAULT_KEYS, POWER_KEYS, FIXED, RESERVED, norm, name, defaults, normalize, actionOf, holder, assign };
   if (typeof window !== 'undefined') window.SlimKeys = api;
   if (typeof module !== 'undefined') module.exports = api;
 })();

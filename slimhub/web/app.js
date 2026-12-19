@@ -1098,6 +1098,7 @@
     assignKey(l, key) {
       if (key === 'Tab') { this.notify(T('Tab нужен для переходов по экрану. Выберите другую кнопку')); return; }
       const r = K.assign(this.state.keys, l.act, l.slot, key);
+      if (r.rejected) { this.notify(T('Эту кнопку занять нельзя: на ней стрелки и OK')); return; }   // окно остаётся: можно нажать другую
       const lab = a => T((K.ACTIONS.find(x => x[0] === a) || [a, a])[1]);
       clearTimeout(this.learnT);
       this.setState({ keys: r.map, learn: null, remoteLast: key || '' });
@@ -2589,7 +2590,9 @@ ${s.toasts.length > 0 ? html`
           // Две кнопки у каждого действия: пульт и клавиатура. Нажатие открывает окно назначения (renderLearn).
           const cols = html`<span style="display: flex; gap: 8px; font: 500 12px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #8B98A7"><span style="width: 128px; text-align: center">${T('Пульт')}</span><span style="width: 128px; text-align: center">${T('Клавиатура')}</span></span>`;
           const hd = (title) => html`<span class="gh" style="display: flex; justify-content: space-between; align-items: center">${title}${cols}</span>`;
-          const keyBtn = (a, slot) => html`<button class="btn" data-nav aria-haspopup="dialog" aria-label=${T(a[1]) + ': ' + (slot ? T('клавиша клавиатуры') : T('кнопка пульта'))} onClick=${() => this.startLearn(a[0], slot)} style="width: 128px; height: 56px; padding: 0 14px; display: flex; justify-content: center; align-items: center; gap: 6px"><span style="font-weight: 600; font-size: 16px">${K.name(s.keys[a[0]][slot])}</span><span style="color: #8B98A7">›</span></button>`;
+          // Стрелки и OK не переназначаются: кнопки показаны, но нажать на них нельзя.
+          const fixedKey = (a, slot) => html`<span title=${T('Эту кнопку нельзя переназначить')} style="width: 128px; height: 56px; box-sizing: border-box; border: 1px solid rgba(255,255,255,.08); border-radius: 12px; display: flex; justify-content: center; align-items: center; font-weight: 600; font-size: 16px; color: #8B98A7">${K.name(s.keys[a[0]][slot])}</span>`;
+          const keyBtn = (a, slot) => K.FIXED.includes(a[0]) ? fixedKey(a, slot) : html`<button class="btn" data-nav aria-haspopup="dialog" aria-label=${T(a[1]) + ': ' + (slot ? T('клавиша клавиатуры') : T('кнопка пульта'))} onClick=${() => this.startLearn(a[0], slot)} style="width: 128px; height: 56px; padding: 0 14px; display: flex; justify-content: center; align-items: center; gap: 6px"><span style="font-weight: 600; font-size: 16px">${K.name(s.keys[a[0]][slot])}</span><span style="color: #8B98A7">›</span></button>`;
           const keyRow = a => html`
             <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px">
               <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="font-weight: 600">${T(a[1])}</span><span style="font-size: 13px; color: #8B98A7">${T(a[2])}</span></div>

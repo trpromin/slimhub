@@ -20,6 +20,10 @@ DEFAULT_KEYS: dict[str, list[str | None]] = {
 
 POWER_KEY_MODES = ("menu", "off", "none")
 
+# Стрелки и OK не переназначаются, а их кнопки нельзя отдать другому действию (как в keys.js)
+FIXED = ("up", "down", "left", "right", "ok")
+RESERVED = ("ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter")
+
 # Браузерное имя клавиши → имя клавиши mpv (input.conf)
 WEB_TO_MPV = {
     "ArrowUp": "UP", "ArrowDown": "DOWN", "ArrowLeft": "LEFT", "ArrowRight": "RIGHT",
@@ -40,7 +44,7 @@ def normalize(raw) -> dict[str, list[str | None]]:
         return out
     for act in DEFAULT_KEYS:
         v = raw.get(act)
-        if not isinstance(v, list):
+        if act in FIXED or not isinstance(v, list):
             continue
         slots: list[str | None] = []
         for i in range(2):
@@ -49,7 +53,7 @@ def normalize(raw) -> dict[str, list[str | None]]:
                 k = k.lower() if len(k) == 1 else k
             else:
                 k = None
-            slots.append(k)
+            slots.append(None if k in RESERVED else k)
         out[act] = slots
     return out
 

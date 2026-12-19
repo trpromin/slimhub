@@ -152,11 +152,18 @@ class TestPolicy(unittest.TestCase):
         self.p = policy.Policy("auto", physical_timeout=60, clock=lambda: self.now[0])
         self.c = policy.Controller(self.p)
 
-    def test_focus_shows_passive_and_arrows_leave(self):
+    def test_arrows_up_down_do_not_hide(self):
         self.assertEqual(self.c.focus_in()["view"], "passive")
-        r = self.c.key(policy.KEY_DOWN)                 # дальше по форме
-        self.assertEqual((r["view"], r["forward"]), ("hidden", True))
-        self.assertTrue(self.c.dismissed)
+        for k in (policy.KEY_DOWN, policy.KEY_UP):      # дальше по форме: клавиатура остаётся
+            r = self.c.key(k)
+            self.assertEqual((r["view"], r["forward"]), (None, True))
+            self.assertEqual(self.c.state, "passive")
+            self.assertFalse(self.c.dismissed)
+
+    def test_only_back_hides(self):
+        self.c.focus_in()
+        r = self.c.key(policy.KEY_BACK)
+        self.assertEqual((r["view"], self.c.dismissed), ("hidden", True))
         r = self.c.key(policy.KEY_ENTER)                # OK в том же поле — снова видна, с выделением
         self.assertEqual((r["view"], r["forward"]), ("active", False))
 
@@ -186,7 +193,8 @@ class TestPolicy(unittest.TestCase):
         self.p.physical_typed()
         self.c.focus_in()
         self.assertEqual(self.c.key(policy.KEY_COMPOSE)["view"], "active")
-        self.assertEqual(self.c.key(policy.KEY_COMPOSE)["view"], "hidden")
+        r = self.c.key(policy.KEY_COMPOSE)              # Menu клавиатуру не прячет, прячет только «Назад»
+        self.assertEqual((r["view"], r["forward"], self.c.state), (None, True, "active"))
 
     def test_modes(self):
         self.p.set_mode("always")

@@ -83,10 +83,11 @@ class Controller:
     """Состояние экранной клавиатуры и реакция на клавиши, пока поле ввода активно.
 
     hidden  — не видна; клавиши идут программе (Enter после «Назад» или Menu открывает снова);
-    passive — видна, но выделения нет: стрелки ↑/↓ уводят фокус из поля и прячут клавиатуру,
-              ←/→ двигают курсор в поле, OK переводит выделение на клавиатуру (так удобно идти
-              пультом по форме, не застревая в каждом поле);
-    active  — выделена клавиша: стрелки ходят по клавиатуре, OK нажимает, «Назад» прячет.
+    passive — видна, но выделения нет: стрелки ↑/↓ идут программе (к другому полю формы), клавиатура
+              остаётся на экране, ←/→ двигают курсор в поле, OK переводит выделение на клавиатуру;
+    active  — выделена клавиша: стрелки ходят по клавиатуре, OK нажимает.
+    Прячет клавиатуру только «Назад» (и набор на физической клавиатуре в режиме auto); если стрелка увела
+    фокус из полей ввода совсем, клавиатура исчезает сама вместе с полем.
 
     Методы возвращают действие для окна: (что сделать, клавишу передать программе?).
     """
@@ -138,7 +139,8 @@ class Controller:
                 return self._r(view="hidden", forward=True)
             return self._r(forward=True)
         if key in MENU_KEYS:
-            return self.open(active=True) if st == "hidden" else self.dismiss()
+            # Menu только показывает клавиатуру; спрятать её можно только кнопкой «Назад»
+            return self.open(active=True) if st == "hidden" else self._r(forward=True)
         if st == "hidden":
             if key in OK_KEYS and self.dismissed and self.policy.enabled and not self.policy.physical_recent:
                 return self.open(active=True)
@@ -149,12 +151,7 @@ class Controller:
             if key in OK_KEYS:
                 self.state = "active"
                 return self._r(view="active")
-            if key in (KEY_UP, KEY_DOWN):
-                # Уйти из поля стрелкой: клавиатура прячется, стрелка достаётся программе.
-                self.dismissed = True
-                self.state = "hidden"
-                return self._r(view="hidden", forward=True)
-            return self._r(forward=True)
+            return self._r(forward=True)   # ↑/↓ идут программе; клавиатуру они не прячут
         # active
         if key in ARROWS:
             return self._r(arrow=ARROWS[key])

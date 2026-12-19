@@ -1334,6 +1334,15 @@
     "Вызвано кнопкой питания. Сервер не выключится, пока вы не подтвердите.": "Durch die Ein/Aus-Taste geöffnet. Der Server fährt erst nach Bestätigung herunter."
   });
 
+  Object.assign(D.en, {
+    "Эту кнопку занять нельзя: на ней стрелки и OK": "This button cannot be used: it is for the arrows and OK",
+    "Эту кнопку нельзя переназначить": "This button cannot be reassigned"
+  });
+  Object.assign(D.de, {
+    "Эту кнопку занять нельзя: на ней стрелки и OK": "Diese Taste kann nicht belegt werden: sie gehört zu Pfeilen und OK",
+    "Эту кнопку нельзя переназначить": "Diese Taste kann nicht neu belegt werden"
+  });
+
   const boot = window.SLIMHUB_BOOT || {};
   let current = (boot.settings && boot.settings.language) || boot.language || 'ru';
   if (!D[current] && current !== 'ru') current = 'ru';
