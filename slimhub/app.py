@@ -181,6 +181,10 @@ class SlimhubApp(Gtk.Application):
         prepare_text_input(win)   # экранная клавиатура slimhub-osk (imfix.py)
         win.set_default_size(1280, 720)
         win.set_child(view)
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.on_key_capture)
+        win.add_controller(keys)
         if not self.args.windowed:
             win.fullscreen()
         self.window = win
@@ -188,6 +192,17 @@ class SlimhubApp(Gtk.Application):
         win.present()
         view.grab_focus()
         self.collector.start()
+
+    # Кнопка Menu пульта (CEC «Setup Menu» → KEY_COMPOSE → Menu): GTK/WebKit по ней показывал меню
+    # Cut/Copy/Paste/Undo/Redo/Select All в углу экрана и включал экранную клавиатуру, хотя страница клавишу уже
+    # обработала и событие contextmenu в странице не приходит. Забираем клавишу на уровне окна, до WebKit.
+    def on_key_capture(self, _ctl, keyval, _keycode, state):
+        if keyval == Gdk.KEY_Menu:
+            self.push("menukey", {})   # лаунчер сам открывает настройки (по настройке «Управление → Меню»)
+            return True
+        if keyval == Gdk.KEY_F10 and state & Gdk.ModifierType.SHIFT_MASK:
+            return True
+        return False
 
     def do_shutdown(self):
         self.collector.stop_ev.set()

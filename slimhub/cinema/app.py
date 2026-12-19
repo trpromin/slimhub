@@ -158,6 +158,11 @@ class CinemaApp(Gtk.Application):
         prepare_text_input(win)
         win.set_default_size(1280, 720)
         win.set_child(view)
+        # Кнопка Menu пульта: без меню Cut/Copy/Paste в углу экрана (то же, что в лаунчере, app.py on_key_capture)
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", lambda _c, kv, _kc, st: kv == Gdk.KEY_Menu or (kv == Gdk.KEY_F10 and bool(st & Gdk.ModifierType.SHIFT_MASK)))
+        win.add_controller(keys)
         if not self.args.windowed:
             win.fullscreen()
         self.window = win
