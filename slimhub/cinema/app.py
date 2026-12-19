@@ -108,6 +108,8 @@ class CinemaApp(Gtk.Application):
         self.settings = config.load_settings() or {}
         i18n.set_language(os.environ.get("SLIMHUB_LANG") or self.settings.get("language") or cfg.get("language"))
         self.theme = self.settings.get("theme") if self.settings.get("theme") in themes.THEMES else themes.DEFAULT
+        self.tile_border = bool(self.settings.get("tileBorder"))
+        self.settings_mtime = self._settings_mtime()
         self.view = None
         self.window = None
         self.ready = False
@@ -159,10 +161,37 @@ class CinemaApp(Gtk.Application):
         if not self.args.windowed:
             win.fullscreen()
         self.window = win
-        win.connect("notify::is-active", lambda w, _p: self.push("activated", {}) if w.is_active() else None)
+        win.connect("notify::is-active", lambda w, _p: (self.poll_settings(), self.push("activated", {})) if w.is_active() else None)
+        GLib.timeout_add_seconds(2, self.poll_settings)   # тема и «Рамка у ярлыков» из настроек лаунчера — на лету
         view.load_uri(SCHEME + "://app/index.html")
         win.present()
         view.grab_focus()
+
+    @staticmethod
+    def _settings_mtime() -> int:
+        try:
+            return (config.config_dir() / "settings.json").stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    def poll_settings(self) -> bool:
+        """Лаунчер пишет settings.json при каждом изменении; сменилась тема или рамка — обновляем окно и плеер без перезапуска."""
+        mt = self._settings_mtime()
+        if mt == self.settings_mtime:
+            return True
+        self.settings_mtime = mt
+        st = config.load_settings()
+        if st is None:      # файл как раз переписывается — проверим в следующий раз
+            self.settings_mtime = 0
+            return True
+        self.settings = st
+        theme = st.get("theme") if st.get("theme") in themes.THEMES else themes.DEFAULT
+        border = bool(st.get("tileBorder"))
+        if theme != self.theme or border != self.tile_border:
+            self.theme, self.tile_border = theme, border
+            self.player.theme = theme       # со следующего запуска mpv
+            self.push("look", {"theme": theme, "themeVars": themes.css_vars(theme), "tileBorder": border})
+        return True
 
     def do_shutdown(self):
         self.player.stop()
@@ -174,7 +203,7 @@ class CinemaApp(Gtk.Application):
     def boot_data(self) -> dict:
         return {"native": True, "version": __version__, "language": i18n.get_language(),
                 "scaleMode": self.settings.get("scaleMode") or "adaptive",
-                "theme": self.theme, "themeVars": themes.css_vars(self.theme),
+                "theme": self.theme, "themeVars": themes.css_vars(self.theme), "tileBorder": self.tile_border,
                 "account": self.lib.account_public(), "mpv": bool(shutil.which("mpv"))}
 
     # ---------- схема ----------
