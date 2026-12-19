@@ -101,7 +101,9 @@ def parse_show(text: str) -> dict | None:
     if not m:
         return None
     ps = re.search(r"^\s*PowerState:\s*(\S+)", text, re.M)   # BlueZ 5.66+: on | off | off-blocked | …
-    return {"powered": m.group(1) == "yes", "blocked": bool(ps and "blocked" in ps.group(1))}
+    al = re.search(r"^\s*Alias:\s*(.+)$", text, re.M)        # имя, под которым сервер видят другие устройства
+    return {"powered": m.group(1) == "yes", "blocked": bool(ps and "blocked" in ps.group(1)),
+            "alias": al.group(1).strip() if al else None}
 
 
 def parse_devices(text: str) -> list[tuple[str, str]]:
@@ -254,7 +256,7 @@ def devices(scan: bool = False) -> dict:
         if ctl is None:
             return _fail(why or "no_controller")
         if not ctl["powered"]:
-            return {"ok": True, "powered": False, "blocked": ctl["blocked"], "devices": []}
+            return {"ok": True, "powered": False, "blocked": ctl["blocked"], "alias": ctl["alias"], "devices": []}
         if scan:
             _run(["--timeout", str(SCAN_SECONDS), "scan", "on"], timeout=SCAN_SECONDS + 6)
         rc, out, err = _run(["devices"], timeout=8)
@@ -272,7 +274,7 @@ def devices(scan: bool = False) -> dict:
         mine = sorted((d for d in found if d["paired"]), key=lambda d: (not d["connected"], d["name"].lower()))
         near = sorted((d for d in found if not d["paired"]),
                       key=lambda d: (-(d["rssi"] if d["rssi"] is not None else -999), d["name"].lower()))[:MAX_NEW]
-        return {"ok": True, "powered": True, "blocked": False, "devices": mine + near}
+        return {"ok": True, "powered": True, "blocked": False, "alias": ctl["alias"], "devices": mine + near}
     except BtctlMissing:
         return _fail("no_bluez")
 

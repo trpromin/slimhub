@@ -205,7 +205,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['learn', 'confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['btReq', 'learn','confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -284,6 +284,9 @@
         wifiOpen: false, wifiStep: 'list', wifiNets: null, wifiScan: false, wifiRadio: true, wifiCur: null, wifiListErr: '', wifiSel: null, wifiPass: '', wifiErr: '', wifiCode: '',
         // окно «Bluetooth»: шаг list | code | connecting | err, устройства (null — ещё не получены), выбранное, код сопряжения
         btOpen: false, btStep: 'list', btDevs: null, btScan: false, btPower: true, btListErr: '', btSel: null, btErr: '', btPass: null, btConfirm: false,
+        btAlias: null, btVisible: false,
+        // запрос от устройства, которое само начало сопряжение (bt_agent.py): {id, mac, name, kind, type, passkey}
+        btReq: null,
         stats: null, containers: null, weather: null, apps: null, fault: 'none',
         enPriceText: null,   // поле «Цена за 1 кВт·ч», пока его правят (null — показывается energyPrice)
         tileEdit: null, eName: '', eSub: '', eIcon: 'apps', eMode: 'app', eTarget: '', eErr: ''   // окно «Ярлык»
@@ -364,6 +367,7 @@
     // «Назад» — на уровень ниже. true, если что-то закрыто.
     back() {
       const s = this.state;
+      if (s.btReq) { this.btAnswer(false); return true; }   // «Назад» на запросе устройства — отклонить
       if (s.learn) { this.setState({ learn: null }); return true; }
       if (s.confirm) { this.cancelConfirm(); return true; }
       if (s.tileEdit) { this.setState({ tileEdit: null }); return true; }   // без сохранения
@@ -408,6 +412,11 @@
       });
       S.on('containers', d => { this.setState({ containers: d }); this.syncRuntipi(d); });
       S.on('weather', d => this.setState({ weather: d }));
+      S.on('btReq', d => {
+        const r = (d && d.req) || null;
+        this.setState({ btReq: r });
+        if (r) this.wake();   // запрос пришёл, пока работала заставка или экран был выключен
+      });
       S.on('wake', () => this.wake());
       S.on('home', () => { setKbdMode(true); this.goHome(); });   // Home/«Домой» (sway → D-Bus → лаунчер)
       S.on('notify', d => this.notify(d && d.text ? d.text : String(d)));
@@ -1008,8 +1017,28 @@
       this.idle = 0;
       const b = (this.state.stats && this.state.stats.bt) || {};
       this.setState({ btOpen: true, btStep: 'list', btDevs: null, btPower: b.powered !== false, btListErr: '', btSel: null, btErr: '', btPass: null }, () => this.btLoad(true));
+      this.btSetVisible(true);
+    }
+    // Пока окно открыто, сервер виден другим устройствам и принимает сопряжение, которое начинает телефон.
+    btSetVisible(on) {
+      S.call('btVisible', { on }).then(r => {
+        if (r && r.ok) this.setState({ btVisible: !!r.visible, btAlias: r.alias || this.state.btAlias });
+        else this.setState({ btVisible: false });
+      });
+    }
+    // Ответ на запрос устройства: разрешить (оно станет доверенным) или отклонить.
+    btAnswer(accept) {
+      const r = this.state.btReq;
+      if (!r) return;
+      S.call('btAnswer', { id: r.id, accept: !!accept });
+      this.setState({ btReq: null });
+      if (accept && r.type !== 'display') {
+        this.notify(T('Bluetooth: «{x}» разрешено', { x: r.name }));
+        if (this.state.btOpen && this.state.btStep === 'list') setTimeout(() => { if (this.state.btOpen) this.btLoad(false); }, 3000);
+      }
     }
     closeBt() {
+      this.btSetVisible(false);
       if (this.state.btStep === 'connecting' || this.state.btStep === 'code') S.call('btConnect', { action: 'cancel' });
       this.btScanSeq = (this.btScanSeq || 0) + 1; this.btConnSeq = (this.btConnSeq || 0) + 1;
       clearTimeout(this.btPollT);
@@ -1029,7 +1058,7 @@
       const live = () => seq === this.btScanSeq && this.state.btOpen;
       const apply = r => {
         if (!live()) return false;
-        if (r && r.ok) { this.setState({ btDevs: r.devices || [], btPower: r.powered !== false, btListErr: '' }); return r.powered !== false; }
+        if (r && r.ok) { this.setState({ btDevs: r.devices || [], btPower: r.powered !== false, btListErr: '', btAlias: r.alias || this.state.btAlias }); return r.powered !== false; }
         this.setState({ btDevs: this.state.btDevs || [], btListErr: (r && r.error) || T('нет ответа') });
         return false;
       };
@@ -1095,9 +1124,9 @@
         this.btPowerBusy = false;
         if (!r || !r.ok) return this.notify(T('Не выполнено: {err}', { err: (r && r.error) || T('ошибка') }));
         this.notify(on ? T('Bluetooth включён') : T('Bluetooth выключен'));
-        if (!on) return this.setState({ btPower: false, btDevs: [], btScan: false, btListErr: '' });
+        if (!on) return this.setState({ btPower: false, btDevs: [], btScan: false, btListErr: '', btVisible: false });
         this.setState({ btPower: true, btDevs: null, btScan: true, btListErr: '' });
-        if (this.state.btOpen) setTimeout(() => { if (this.state.btOpen) this.btLoad(true); }, 1000);
+        if (this.state.btOpen) setTimeout(() => { if (this.state.btOpen) { this.btLoad(true); this.btSetVisible(true); } }, 1000);
       });
     }
 
@@ -1998,6 +2027,8 @@ ${s.confirm ? html`
     </div>
   </div>` : null}
 
+${s.btReq ? this.renderBtReq() : null}
+
 ${s.osd ? html`
   <div role="status" style="position: absolute; z-index: 50; top: 28px; left: 50%; transform: translateX(-50%); min-width: 260px; box-sizing: border-box; padding: 14px 22px; border-radius: 16px; background: #000; border: 1px solid rgba(255,255,255,.18); display: flex; flex-direction: column; gap: 10px; animation: down .25s both">
     <span style="font: 600 18px Inter, sans-serif; text-align: center">${s.osd.text}</span>
@@ -2337,6 +2368,31 @@ ${s.toasts.length > 0 ? html`
   </div>`;
     }
 
+    // Запрос от устройства, которое само начало сопряжение (телефон в приложении-пульте, клавиатура): поверх всего.
+    // confirm — тот же код на устройстве, auth/service — без кода, display — код набирают на самом устройстве.
+    renderBtReq() {
+      const r = this.state.btReq, code = String(r.passkey || '').replace(/^(\d{3})(\d{3})$/, '$1 $2');
+      const ask = r.type !== 'display';
+      const title = r.type === 'display' ? T('Наберите на «{x}» этот код и нажмите Enter', { x: r.name })
+        : (r.type === 'confirm' ? T('«{x}» хочет сопрячься с сервером', { x: r.name }) : T('«{x}» хочет подключиться к серверу', { x: r.name }));
+      return html`
+  <div data-modal="btReq" style="position: absolute; inset: 0; z-index: 40; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="alertdialog" aria-label=${T('Запрос Bluetooth')} style="width: 560px; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; animation: zoom .25s both">
+      <span aria-hidden="true" style="width: 56px; height: 56px; border-radius: 14px; background: rgba(255,255,255,.07); display: flex; align-items: center; justify-content: center">${btIcon(r.kind, '#C9D4DF')}</span>
+      <span style="font: 700 13px Manrope, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--acc-text)">${T('Запрос Bluetooth')}</span>
+      <span style="font: 700 22px Manrope, sans-serif; overflow-wrap: anywhere">${title}</span>
+      ${r.type === 'confirm' ? html`<span style="font-size: 14px; color: #B4C0CC">${T('Разрешите, если на устройстве тот же код')}</span>` : null}
+      ${code ? html`<span role="status" aria-label=${T('Код сопряжения: {x}', { x: r.passkey })} style="font: 700 52px Manrope, sans-serif; letter-spacing: .14em; padding: 12px 28px; border-radius: 14px; border: 1px solid var(--on-bd); background: rgba(255,255,255,.05)">${code}</span>` : null}
+      ${r.type === 'auth' || r.type === 'service' ? html`<span style="font-size: 14px; color: #B4C0CC">${T('Разрешайте, только если подключаете это устройство сами.')}</span>` : null}
+      <div data-nav-row style="display: flex; gap: 10px; justify-content: center; margin-top: 6px">
+        ${ask ? html`<button class="btn" onClick=${() => this.btAnswer(false)}>${T('Отклонить')}</button>
+        <button class="btn pri" data-autofocus onClick=${() => this.btAnswer(true)}>${T('Разрешить')}</button>`
+          : html`<button class="btn" data-autofocus onClick=${() => this.btAnswer(false)}>${T('Скрыть')}</button>`}
+      </div>
+    </div>
+  </div>`;
+    }
+
     // Окно «Bluetooth» (как в артефакте): переключатель в заголовке, «Мои устройства» и «Доступные устройства»,
     // код сопряжения для клавиатуры, подключение и ошибка.
     renderBt() {
@@ -2414,7 +2470,7 @@ ${s.toasts.length > 0 ? html`
         ${mine.length ? head(T('Мои устройства')) : null}${mine.map(item)}
         ${near.length ? head(T('Доступные устройства')) : null}${near.map(item)}
       </div>` : null}
-      <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${T('Чтобы подключить новое устройство, переведите его в режим сопряжения.')}</span>
+      <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${T('Чтобы подключить новое устройство, переведите его в режим сопряжения.')}${s.btVisible ? ' ' + T('Пока окно открыто, сервер виден как «{x}»: подключаться можно и с телефона.', { x: s.btAlias || 'slimhub' }) : ''}</span>
       <div data-nav-row style=${row}>
         <button class="btn" data-autofocus onClick=${close}>${T('Закрыть')}</button>
         <button class="btn" disabled=${s.btScan} onClick=${() => this.btLoad(true)}>${T('Найти устройства')}</button>

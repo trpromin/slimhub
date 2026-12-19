@@ -180,9 +180,9 @@ class BtCase(unittest.TestCase):
 
 class TestParsers(unittest.TestCase):
     def test_parse_show(self):
-        self.assertEqual(bluetooth.parse_show(SHOW_ON), {"powered": True, "blocked": False})
+        self.assertEqual(bluetooth.parse_show(SHOW_ON), {"powered": True, "blocked": False, "alias": "server"})
         off = SHOW_ON.replace("Powered: yes", "Powered: no").replace("PowerState: on", "PowerState: off-blocked")
-        self.assertEqual(bluetooth.parse_show(off), {"powered": False, "blocked": True})
+        self.assertEqual(bluetooth.parse_show(off), {"powered": False, "blocked": True, "alias": "server"})
         self.assertIsNone(bluetooth.parse_show("No default controller available\n"))
         self.assertIsNone(bluetooth.parse_show(""))
 
@@ -260,7 +260,7 @@ class TestDevices(BtCase):
 
     def test_powered_off(self):
         self.bz.powered = False
-        self.assertEqual(bluetooth.devices(scan=True), {"ok": True, "powered": False, "blocked": False, "devices": []})
+        self.assertEqual(bluetooth.devices(scan=True), {"ok": True, "powered": False, "blocked": False, "alias": "server", "devices": []})
 
     def test_disconnect_forget_power(self):
         self.assertTrue(bluetooth.disconnect(KB)["ok"])

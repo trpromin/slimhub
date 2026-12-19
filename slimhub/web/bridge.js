@@ -244,6 +244,23 @@
       },
       btDisconnect: a => { const d = btById(a.mac); if (d) bt.cur = bt.cur.filter(x => x !== d.id); setTimeout(() => emit('stats', stats()), 100); return { ok: true }; },
       btForget: a => { const d = btById(a.mac); if (d) { bt.saved = bt.saved.filter(x => x !== d.id); bt.cur = bt.cur.filter(x => x !== d.id); } setTimeout(() => emit('stats', stats()), 100); return { ok: true }; },
+      // Видимость сервера (окно «Bluetooth» открыто): в демо через 6 с Pixel 8 сам просит сопряжения — один раз.
+      btVisible: a => {
+        clearTimeout(bt.reqTimer);
+        if (a.on && bt.powered && !bt.asked) {
+          bt.reqTimer = setTimeout(() => { bt.asked = true; emit('btReq', { req: { id: 1, mac: 'DE:MO:00:00:00:08', name: 'Pixel 8', kind: 'phone', type: 'confirm', passkey: '739204' } }); }, 6000);
+        }
+        return { ok: true, visible: !!a.on && bt.powered, alias: 'slimhub' };
+      },
+      btAnswer: a => {
+        if (a.accept && !btAll.some(d => d.id === 'px')) {
+          btAll.push({ id: 'px', mac: 'DE:MO:00:00:00:08', name: 'Pixel 8', kind: 'phone', bat: 64, rssi: -45 });
+          bt.saved.push('px'); bt.cur.push('px');
+          setTimeout(() => emit('stats', stats()), 100);
+        }
+        emit('btReq', { req: null });
+        return { ok: true };
+      },
       btPower: a => { bt.powered = !!a.on; if (!bt.powered) { bt.cur = []; bt.seen = false; } setTimeout(() => emit('stats', stats()), 100); return { ok: true }; },
       raidInfo: () => raidInfo(),
       raidPlan: a => {

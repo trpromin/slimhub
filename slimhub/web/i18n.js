@@ -281,7 +281,18 @@
     "Найти устройства": "Find devices",
     "Нет подключённых": "None connected",
     "устройство не отвечает: включите его и переведите в режим сопряжения": "the device does not respond: turn it on and put it into pairing mode",
-    "уже идёт другое подключение": "another connection is already in progress"
+    "уже идёт другое подключение": "another connection is already in progress",
+    "Bluetooth: «{x}» разрешено": "Bluetooth: “{x}” allowed",
+    "Пока окно открыто, сервер виден как «{x}»: подключаться можно и с телефона.": "While this window is open, the server is visible as “{x}”: you can also connect from the phone.",
+    "Наберите на «{x}» этот код и нажмите Enter": "Type this code on “{x}” and press Enter",
+    "«{x}» хочет сопрячься с сервером": "“{x}” wants to pair with the server",
+    "«{x}» хочет подключиться к серверу": "“{x}” wants to connect to the server",
+    "Запрос Bluetooth": "Bluetooth request",
+    "Разрешите, если на устройстве тот же код": "Allow if the device shows the same code",
+    "Разрешайте, только если подключаете это устройство сами.": "Allow only if you are connecting this device yourself.",
+    "Отклонить": "Decline",
+    "Разрешить": "Allow",
+    "Скрыть": "Hide"
   });
   Object.assign(D.de, {
     "Мышь": "Maus",
@@ -326,7 +337,18 @@
     "Найти устройства": "Geräte suchen",
     "Нет подключённых": "Keine verbunden",
     "устройство не отвечает: включите его и переведите в режим сопряжения": "Das Gerät antwortet nicht: Einschalten und in den Kopplungsmodus versetzen",
-    "уже идёт другое подключение": "Es läuft bereits eine andere Verbindung"
+    "уже идёт другое подключение": "Es läuft bereits eine andere Verbindung",
+    "Bluetooth: «{x}» разрешено": "Bluetooth: „{x}“ erlaubt",
+    "Пока окно открыто, сервер виден как «{x}»: подключаться можно и с телефона.": "Solange dieses Fenster offen ist, ist der Server als „{x}“ sichtbar: Verbinden geht auch vom Telefon aus.",
+    "Наберите на «{x}» этот код и нажмите Enter": "Diesen Code auf „{x}“ eingeben und Enter drücken",
+    "«{x}» хочет сопрячься с сервером": "„{x}“ möchte sich mit dem Server koppeln",
+    "«{x}» хочет подключиться к серверу": "„{x}“ möchte sich mit dem Server verbinden",
+    "Запрос Bluetooth": "Bluetooth-Anfrage",
+    "Разрешите, если на устройстве тот же код": "Erlauben, wenn das Gerät denselben Code zeigt",
+    "Разрешайте, только если подключаете это устройство сами.": "Nur erlauben, wenn Sie dieses Gerät selbst verbinden.",
+    "Отклонить": "Ablehnen",
+    "Разрешить": "Erlauben",
+    "Скрыть": "Ausblenden"
   });
 
   // Остальной интерфейс: главный экран, окна, заставки, демо-режим

@@ -104,6 +104,8 @@ Python выполняет команду в пуле потоков и отве�
 | `btDisconnect` | `{mac}` | Отключить устройство |
 | `btForget` | `{mac}` | Удалить сопряжение |
 | `btPower` | `{on: bool}` | Включить или выключить адаптер Bluetooth |
+| `btVisible` | `{on: bool}` | Сервер виден другим устройствам и принимает сопряжение (пока открыто окно «Bluetooth», не дольше 10 мин): `{ok, visible, alias}` |
+| `btAnswer` | `{id, accept: bool}` | Ответ на запрос устройства из события `btReq`: разрешить (устройство станет доверенным) или отклонить |
 | `raidInfo` | — | Диски, массивы и состояние мастера «Диски и RAID» (читается без прав root) |
 | `raidPlan` | `{disks: [имя, …]}` | Какие уровни RAID доступны для выбранных дисков |
 | `raidCreate` | `{level, disks}` | Создать массив: помощник `slimhub-raid create` через sudo |
@@ -120,6 +122,7 @@ Python выполняет команду в пуле потоков и отве�
 | `containers` | 5 с | `{ok, list:[{name, app, state: up\|restart\|down, uptime}]}` или `{ok:false, error}` |
 | `weather` | 30 мин и по запросу | `{ok, temp, code, text, icon, city}` или `{ok:false, error}` |
 | `home` | по нажатию Home | `{}`: sway перехватывает Home и сообщает лаунчеру через D-Bus; лаунчер закрывает окна и ставит фокус на выбранный ярлык |
+| `btReq` | по запросу устройства | `{req: {id, mac, name, kind, type: confirm\|auth\|service\|display, passkey} \| null}`: устройство само начало сопряжение (агент `bt_agent.py`); `null` — запрос закрыт |
 
 Внутри `stats`: интернет проверяется раз в 20 с, VPN, Wi-Fi и Bluetooth раз в 10 с, хранилище раз в 15 с — между проверками
 отправляется последнее значение. Размеры — в байтах.
@@ -218,6 +221,7 @@ slimhub/
 │   ├── docker.py                 контейнеры через сокет Docker
 │   ├── wifi.py                   Wi-Fi: список сетей, подключение, сохранённые сети (nmcli)
 │   ├── bluetooth.py              Bluetooth: устройства, сопряжение с кодом, подключение (bluetoothctl)
+│   ├── bt_agent.py               агент BlueZ (D-Bus): запросы сопряжения от устройств → окно «Разрешить / Отклонить»
 │   ├── vpn.py                    клиент службы slimhub-vpn (HTTP 127.0.0.1)
 │   ├── vpnd.py                   служба slimhub-vpn: GET/POST /api/vpn → /usr/local/lib/slimhub-vpn
 │   ├── weather.py                Open-Meteo

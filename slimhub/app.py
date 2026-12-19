@@ -195,6 +195,21 @@ class SlimhubApp(Gtk.Application):
         win.present()
         view.grab_focus()
         self.collector.start()
+        self.start_bt_agent()
+
+    # Постоянный агент BlueZ: сопряжение, которое начинает само устройство (телефон-пульт, клавиатура),
+    # показывается окном «Разрешить / Отклонить». Без адаптера Bluetooth агент не нужен.
+    def start_bt_agent(self):
+        self.bt_agent = None
+        if not bluetooth.adapters():
+            return
+        try:
+            from slimhub import bt_agent
+            agent = bt_agent.Agent(lambda req: self.push("btReq", {"req": req}))
+            if agent.start():
+                self.bt_agent = agent
+        except Exception:  # noqa: BLE001 — без агента лаунчер работает, только запросы от устройств отклоняются
+            log.exception("Bluetooth: агент не запущен")
 
     # Кнопка Menu пульта (CEC «Setup Menu» → KEY_COMPOSE → Menu): GTK/WebKit по ней показывал меню
     # Cut/Copy/Paste/Undo/Redo/Select All в углу экрана и включал экранную клавиатуру, хотя страница клавишу уже
@@ -208,6 +223,8 @@ class SlimhubApp(Gtk.Application):
         return False
 
     def do_shutdown(self):
+        if getattr(self, "bt_agent", None):
+            self.bt_agent.set_visible(False)   # окно «Bluetooth» могло остаться открытым
         self.collector.stop_ev.set()
         if self.collector.energy_on:
             self.collector.energy.save()   # накопленные кВт·ч не теряются при перезапуске лаунчера
@@ -436,7 +453,24 @@ class SlimhubApp(Gtk.Application):
             res = bluetooth.connect_status()
         if res.get("state") in ("done", "cancelled", "failed"):
             self.collector.kick("bt", "stats")
+            if getattr(self, "bt_agent", None):   # сопряжение шло через агента bluetoothctl — вернуть свой
+                GLib.idle_add(self.bt_agent.reclaim)
         return res
+
+    def cmd_btAnswer(self, a):
+        """Ответ на запрос устройства (окно «Разрешить / Отклонить»): {id, accept}."""
+        agent = getattr(self, "bt_agent", None)
+        if agent is None:
+            return {"ok": False, "error": i18n.t("bt.err_agent")}
+        GLib.idle_add(agent.answer, a.get("id"), bool(a.get("accept")))
+        return {"ok": True}
+
+    def cmd_btVisible(self, a):
+        """Пока открыто окно «Bluetooth», сервер виден другим устройствам и принимает сопряжение: {on}."""
+        agent = getattr(self, "bt_agent", None)
+        if agent is None:
+            return {"ok": False, "error": i18n.t("bt.err_agent")}
+        return agent.set_visible(bool(a.get("on")))
 
     def cmd_btDisconnect(self, a):
         res = bluetooth.disconnect(a.get("mac"))
