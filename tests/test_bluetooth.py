@@ -295,6 +295,7 @@ class TestConnect(BtCase):
         self.assertIsNone(st["passkey"])
         s = self.sessions[0].sent
         self.assertLess(s.index("agent KeyboardDisplay"), s.index("pair " + K2))
+        self.assertLess(s.index("pairable on"), s.index("pair " + K2))
         self.assertLess(s.index("trust " + K2), s.index("connect " + K2))
 
     def test_pairing_failure(self):
@@ -303,6 +304,42 @@ class TestConnect(BtCase):
         self.assertEqual((st["state"], st["code"]), ("failed", "auth"))
         self.assertFalse(st["ok"])
         self.assertTrue(st["error"])
+
+    def test_phone_pairing_not_bonded(self):
+        """Адаптер не сохранил связку (Pairable: no): «Pairing successful», но Paired: no — это ошибка, а не «подключено»."""
+        bz = self.bz
+
+        class NoBond(FakeSession):
+            def send(s, line):
+                s.sent.append(line)
+                if line == "pair " + PH:
+                    s.q.put("[agent] Confirm passkey 123456 (yes/no): ")
+                elif line == "yes":
+                    bz.devs[PH]["Connected"] = "yes"
+                    s.q.put("\nPairing successful\n")
+                elif line == "quit":
+                    s.eof = True
+        bluetooth._open_session = lambda: NoBond(bz)
+        bluetooth.connect_start(PH)
+        st = self.wait_state("failed", "done")
+        self.assertEqual(st["code"], "not_bonded")
+
+    def test_connect_failure_with_link_up_is_failure(self):
+        """Канал поднялся (Connected: yes), но профиль нет — не «подключено»."""
+        bz = self.bz
+
+        class NoProfile(FakeSession):
+            def send(s, line):
+                if line.startswith("connect "):
+                    s.sent.append(line)
+                    bz.devs[HP]["Connected"] = "yes"
+                    s.q.put("Failed to connect: org.bluez.Error.Failed br-connection-profile-unavailable\n")
+                    return
+                super().send(line)
+        bluetooth._open_session = lambda: NoProfile(bz)
+        bluetooth.connect_start(HP)
+        st = self.wait_state("failed", "done")
+        self.assertEqual((st["state"], st["code"]), ("failed", "profile"))
 
     def test_cancel_and_restart(self):
         bluetooth.connect_start(K2)

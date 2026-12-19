@@ -718,6 +718,9 @@ fi
 # поэтому правило D-Bus «для пользователя у консоли» к нему не относится; группа bluetooth пускает его к bluetoothd.
 if [ "$BLUETOOTH" -eq 1 ] && command -v bluetoothctl >/dev/null 2>&1; then
   systemctl enable --now bluetooth.service >/dev/null 2>&1 || warn "служба bluetooth не запустилась: systemctl status bluetooth"
+  # WirePlumber, запущенный до установки libspa-0.2-bluetooth, Bluetooth не видит: без перезапуска BlueZ отвечает
+  # «Protocol not available» и ни наушники, ни звук с телефона не работают.
+  systemctl --user -M "$USER_NAME@" try-restart wireplumber.service >/dev/null 2>&1 || true
   if getent group bluetooth >/dev/null && ! id -nG "$USER_NAME" | tr ' ' '\n' | grep -qx bluetooth; then
     say "Добавляю $USER_NAME в группу bluetooth (окно «Bluetooth» в лаунчере)"
     usermod -aG bluetooth "$USER_NAME"

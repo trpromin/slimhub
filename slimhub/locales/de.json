@@ -175,6 +175,7 @@
   "bt.err_denied": "Keine Berechtigung für Bluetooth (Gruppe bluetooth, sudo ./install.sh)",
   "bt.err_timeout": "Das Gerät hat nicht rechtzeitig geantwortet",
   "bt.err_unsupported": "Das Gerät verlangt die Eingabe eines darauf angezeigten Codes: Diese Kopplungsart unterstützt der Launcher nicht",
+  "bt.err_not_bonded": "Die Kopplung wurde nicht gespeichert: Gerät in den Kopplungsmodus versetzen und erneut versuchen",
   "bt.err_cancelled": "Verbindung abgebrochen",
   "bt.err_failed": "Fehlgeschlagen: {reason}"
 }

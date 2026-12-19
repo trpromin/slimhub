@@ -175,6 +175,7 @@
   "bt.err_denied": "no permission to manage Bluetooth (bluetooth group, sudo ./install.sh)",
   "bt.err_timeout": "the device did not respond in time",
   "bt.err_unsupported": "the device asks to enter a code shown on it: the launcher does not support this kind of pairing",
+  "bt.err_not_bonded": "pairing was not saved: put the device into pairing mode and try again",
   "bt.err_cancelled": "connection cancelled",
   "bt.err_failed": "failed: {reason}"
 }

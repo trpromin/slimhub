@@ -499,6 +499,9 @@ def _pair_and_connect(s: _Session, mac: str, gen: int) -> tuple[str | None, str]
     s.send("agent off")
     s.send("agent KeyboardDisplay")
     s.send("default-agent")
+    # По умолчанию у адаптера Pairable: no (AlwaysPairable=false): BlueZ тогда не сохраняет сопряжение,
+    # а телефон пишет «устройство не разрешает подключение». Включаем на время этого сеанса.
+    s.send("pairable on")
     d = _info(mac)
     if d is None:   # BlueZ уже забыл найденное устройство (через ~30 с после поиска) — ищем снова
         upd(step="find")
@@ -545,6 +548,9 @@ def _pair_and_connect(s: _Session, mac: str, gen: int) -> tuple[str | None, str]
             else:
                 return "not_found", mt.group(0)
         upd(state="working", passkey=None, confirm=False)
+        paired = _info(mac)
+        if not paired or not paired["paired"]:   # «Pairing successful», но ключ не сохранён (сопряжение без связки)
+            return "not_bonded", ""
         s.send("trust " + mac)
         s.expect([re.compile(r"trust succeeded"), re.compile(r"Failed to set trust")], 5, stop)
 
@@ -558,7 +564,12 @@ def _pair_and_connect(s: _Session, mac: str, gen: int) -> tuple[str | None, str]
     raw = m[1].group(0) if m else ""
     if re.search(r"AlreadyConnected", raw):
         return None, ""
-    after = _info(mac)   # клавиатура после сопряжения подключается сама, «connect» тогда отвечает ошибкой
-    if after and after["connected"]:
-        return None, ""
+    # Клавиатура после сопряжения подключается сама, и «connect» отвечает InProgress — это успех, если она подключена.
+    # Прочие ошибки — неудача, даже если канал на миг поднялся (Connected: yes): у телефона, например, не поднялся
+    # ни один профиль, и пользоваться им нельзя.
+    if re.search(r"InProgress", raw):
+        time.sleep(2)
+        after = _info(mac)
+        if after and after["connected"]:
+            return None, ""
     return (classify(raw) if m else "timeout"), raw
