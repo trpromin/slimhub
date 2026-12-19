@@ -2234,9 +2234,9 @@ ${s.toasts.length > 0 ? html`
         ${row(T('Как в прошлый раз'), undefined, sel ? 'btn' : 'btn pri', () => this.pickVpnLoc(null))}
         ${!s.vpnLocs ? html`<span style="font-size: 14px; color: #8B98A7; padding: 6px 2px">${T('Получаю список серверов и пинг…')}</span>` : null}
         ${s.vpnLocsErr ? html`<span style="font-size: 14px; color: #FCA5A5; padding: 6px 2px">${s.vpnLocsErr}</span>` : null}
-        ${(s.vpnLocs || []).map(l => row(countryRu(l.iso, l.country) + (l.city ? ' · ' + l.city : ''), l.ping, isSel(l) ? 'btn pri' : 'btn', () => this.pickVpnLoc(l)))}
+        ${(s.vpnLocs || []).slice().sort((a, b) => countryRu(a.iso, a.country).localeCompare(countryRu(b.iso, b.country), locale()) || (a.city || '').localeCompare(b.city || '', locale())).map(l => row(countryRu(l.iso, l.country) + (l.city ? ' · ' + l.city : ''), l.ping, isSel(l) ? 'btn pri' : 'btn', () => this.pickVpnLoc(l)))}
       </div>
-      ${s.vpnLocs && s.vpnPremium ? html`<span style="font-size: 13px; color: #8B98A7">${T('Ещё мест на платном тарифе: {n}. Список отсортирован по пингу.', { n: s.vpnPremium })}</span>` : (s.vpnLocs && s.vpnLocs.length ? html`<span style="font-size: 13px; color: #8B98A7">${T('Список отсортирован по пингу.')}</span>` : null)}
+      ${s.vpnLocs && s.vpnPremium ? html`<span style="font-size: 13px; color: #8B98A7">${T('Ещё мест на платном тарифе: {n}. Список отсортирован по алфавиту.', { n: s.vpnPremium })}</span>` : (s.vpnLocs && s.vpnLocs.length ? html`<span style="font-size: 13px; color: #8B98A7">${T('Список отсортирован по алфавиту.')}</span>` : null)}
     </div>
   </div>`;
     }

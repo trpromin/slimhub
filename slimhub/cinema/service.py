@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +22,13 @@ log = logging.getLogger(__name__)
 FALLBACK_SERVERS = ["http://localhost:8096", "http://localhost:8091"]
 QC_POLL = 2.5          # с между проверками кода Quick Connect
 QC_TIMEOUT = 15 * 60   # код действует, пока сервер его не забудет; дольше не ждём
+
+
+def _title_key(name: str) -> tuple:
+    """Ключ сортировки по названию: без регистра, ё=е, числа по значению, значимые символы раньше пунктуации."""
+    s = (name or "").casefold().replace("ё", "е").lstrip(" \"'«»“”„([{.-–—!?:#")
+    parts = re.split(r"(\d+)", s)
+    return tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in parts if p)
 
 
 class Library:
@@ -221,6 +229,8 @@ class Library:
         items = [jf.item_summary(x) for x in c.items(q)]
         if kind == "collection":
             items = [x for x in items if x["type"] in ("Movie", "Series", "Video")]
+        else:   # по отображаемому названию, а не по SortName Jellyfin (он расходится с названием)
+            items.sort(key=lambda x: (_title_key(x["name"]), x.get("year") or 0))
         return {"ok": True, "items": items}
 
     def cmd_detail(self, a) -> dict:
