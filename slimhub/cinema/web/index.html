@@ -10,6 +10,19 @@
 </head>
 <body>
 <div id="stage"></div>
+<!-- Загрузка: знак и название Slimhub, как в заставке лаунчера, без подписей. Видна с первого кадра, прячется из app.js. -->
+<div id="cload" class="on" role="status" aria-label="Slimhub">
+  <div class="cl-in">
+    <svg class="cl-mark" viewBox="0 0 120 120" aria-hidden="true">
+      <circle class="cl-trk" cx="60" cy="60" r="52"/>
+      <circle class="cl-arc" cx="60" cy="60" r="52"/>
+      <rect class="cl-gl" x="35" y="38" width="50" height="32" rx="6"/>
+      <path class="cl-gl" d="M60 70v8M47 80h26"/>
+      <circle class="cl-dot" cx="60" cy="54" r="3.4"/>
+    </svg>
+    <div class="cl-word"><span>slim</span><i>hub</i></div>
+  </div>
+</div>
 <script src="../../web/vendor/preact-htm.umd.js"></script>
 <script src="../../web/stage.js"></script>
 <script src="i18n.js"></script>

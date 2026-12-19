@@ -94,6 +94,14 @@
       this.viewId = null;
     }
 
+    // Экран загрузки Slimhub (#cload в index.html): пока идёт вход на сервер и первая загрузка медиатеки
+    componentDidUpdate() {
+      const s = this.state, scr = this.cur();
+      const want = s.phase === 'lib' && !s.loadErr && (s.busy || (scr ? scr.kind === 'view' && scr.loading && !scr.items.length : s.views.length > 0));
+      const el = document.getElementById('cload');
+      if (el) el.classList.toggle('on', !!want);
+    }
+
     componentDidMount() {
       document.addEventListener('keydown', e => this.onKey(e), true);
       document.addEventListener('contextmenu', e => e.preventDefault(), true);   // без меню Cut/Copy/Paste в поле поиска (правая кнопка, клавиша Menu на пульте)
@@ -669,7 +677,7 @@
             ${vis.map((v, i) => this.renderRow(v, i === sel, i, s.zone !== 'list', i < sel - 2))}
           </div>
         </div>
-        ${!scr || scr.loading || s.busy ? html`<div class="busy"><span class="spin"></span>${T('Загрузка…')}</div>`
+        ${!scr || scr.loading || s.busy ? html`<div class="busy"><span class="spin"></span></div>`
           : scr.error || s.loadErr ? html`<div class="empty">${scr.error || s.loadErr}<br/><span style="color:var(--soft)">${T('OK — повторить')}</span></div>`
           : !n ? html`<div class="empty">${s.query ? T('Ничего не найдено по запросу «{q}».', { q: s.query }) : T('Здесь пока пусто.')}</div>` : null}
         ${!s.views.length && !s.busy && !s.loadErr ? html`<div class="empty">${T('В Jellyfin нет медиатек с фильмами, сериалами или коллекциями.')}</div>` : null}
