@@ -332,6 +332,10 @@ class SlimhubApp(Gtk.Application):
             return {"ok": True}
         return actions.power(action, self.cfg["power"])
 
+    def cmd_volume(self, a):
+        """Кнопки громкости из настроек «Управление»: up | down | mute | get → уровень и «без звука»."""
+        return actions.volume(a.get("action"))
+
     # --- экран завершения: этапы подготовки (JS вызывает их перед командой power) ---
     def cmd_closeApps(self, a):
         """Закрыть окна программ (кроме лаунчера), чтобы они сохранили данные до выключения."""
@@ -458,6 +462,11 @@ def main(argv=None) -> int:
     home = Gio.SimpleAction.new("home", None)
     home.connect("activate", lambda *_: app.push("home", {}))
     app.add_action(home)
+    # Кнопка питания (XF86PowerOff): logind её не обрабатывает (system/logind-slimhub.conf), sway переключает на стол 1
+    # и сообщает сюда; что делать — окно «Питание», выключение или ничего — решает лаунчер по настройке «Управление».
+    power_act = Gio.SimpleAction.new("power", None)
+    power_act.connect("activate", lambda *_: app.push("power", {}))
+    app.add_action(power_act)
     return app.run([sys.argv[0]])
 
 

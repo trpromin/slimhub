@@ -14,6 +14,13 @@ window.SLIMHUB_DEFAULTS = {
   showPower: false,        // кнопка питания в правом верхнем углу
   showAddTile: true,       // плитка «Добавить ярлык»
 
+  // Управление (Настройки → Управление): две кнопки у каждого действия — пульт и клавиатура (keys.js)
+  keys: window.SlimKeys.defaults(),
+  powerKey: 'menu',        // кнопка питания: menu (меню питания) | off (выключение с подтверждением) | none (ничего)
+  keyRepeat: true,         // повтор при удержании стрелки
+  keyRepeatDelay: 500,     // мс до начала повтора
+  keyRepeatRate: 150,      // мс между повторами
+
   // Оформление
   theme: 'red',            // red | teal | blue
   bg: 'cinema',            // cinema | wave | hex | dark | black | file:<имя файла>

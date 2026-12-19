@@ -11,6 +11,7 @@
   const DEFAULTS = window.SLIMHUB_DEFAULTS;
   const PERSIST = Object.keys(DEFAULTS);
   const clone = o => JSON.parse(JSON.stringify(o));
+  const K = window.SlimKeys;   // кнопки управления (keys.js)
   const GiB = 2 ** 30;
 
   // Сцена и её размер в точках (stage.js). Режим масштаба берётся из сохранённых настроек и меняется из «Экран».
@@ -189,7 +190,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'chOpen', 'kbOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['learn', 'confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'chOpen', 'kbOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -229,6 +230,11 @@
       if (!THEMES[base.theme]) base.theme = DEFAULTS.theme;
       if (!window.SlimStage.MODES.includes(base.scaleMode)) base.scaleMode = DEFAULTS.scaleMode;
       if (!['auto', 'always', 'off'].includes(base.osk)) base.osk = DEFAULTS.osk;
+      base.keys = K.normalize(base.keys);
+      if (!['menu', 'off', 'none'].includes(base.powerKey)) base.powerKey = DEFAULTS.powerKey;
+      base.keyRepeat = base.keyRepeat !== false;
+      if (![300, 500, 800].includes(base.keyRepeatDelay)) base.keyRepeatDelay = DEFAULTS.keyRepeatDelay;
+      if (![80, 150, 300].includes(base.keyRepeatRate)) base.keyRepeatRate = DEFAULTS.keyRepeatRate;
       base.kbLayouts = KB_LANGS.map(l => l[0]).filter(c => Array.isArray(base.kbLayouts) && base.kbLayouts.includes(c));
       if (!base.kbLayouts.length) base.kbLayouts = DEFAULTS.kbLayouts.slice();
       if (!(typeof base.energyPrice === 'number' && base.energyPrice >= 0 && base.energyPrice <= 1000)) base.energyPrice = DEFAULTS.energyPrice;
@@ -251,7 +257,8 @@
       }
       this.state = {
         ...base,
-        now: new Date(), openId: null, settings: false, tab: 'tiles', dimmed: false, preview: false, ci: 0,
+        now: new Date(), openId: null, settings: false, tab: 'system', dimmed: false, preview: false, ci: 0,
+        learn: null, osd: null, powerRemote: false, remoteLast: '',
         powerOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false,
         // размер сцены в точках (stage.js): ширина и высота полотна для раскладки
         stageW: STAGE.w, stageH: STAGE.h, barTight: false,
@@ -320,6 +327,7 @@
       delete this.focusMem.main;   // не возвращаться на кнопку вверху/внизу, с которой открывали окно
       this.setState({
         openId: null,   // демо: заглушка приложения
+        learn: null, powerRemote: false,
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
         vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, raidOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
         ctOpen: false, ctClosing: false, settings: false, setClosing: false
@@ -338,6 +346,7 @@
     // «Назад» — на уровень ниже. true, если что-то закрыто.
     back() {
       const s = this.state;
+      if (s.learn) { this.setState({ learn: null }); return true; }
       if (s.confirm) { this.cancelConfirm(); return true; }
       if (s.tileEdit) { this.setState({ tileEdit: null }); return true; }   // без сохранения
       if (s.addOpen && s.aDrop) { this.closeDrop(); return true; }       // сначала закрыть список программ
@@ -383,6 +392,7 @@
       S.on('wake', () => this.wake());
       S.on('home', () => { setKbdMode(true); this.goHome(); });   // Home/«Домой» (sway → D-Bus → лаунчер)
       S.on('notify', d => this.notify(d && d.text ? d.text : String(d)));
+      S.on('power', () => this.remotePower());   // кнопка питания (sway → D-Bus)
       this.onKeyBound = e => this.onKey(e);
       this.wakeBound = () => this.wake();
       document.addEventListener('keydown', this.onKeyBound);
@@ -973,25 +983,53 @@
     }
 
     // ---------- клавиатура и пульт ----------
+    // Кнопки берутся из настроек «Управление» (keys.js): e.key → действие → то, что делает лаунчер.
+    // Стрелки, «Назад», Home и Меню работают и на встроенных кнопках, пока те не отданы другому действию.
     onKey(e) {
-      const s = this.state, k = e.key;
+      const s = this.state;
       // Затемнение снимается первым нажатием, но само нажатие не теряется: стрелка сразу работает.
       this.wake();
       const inInput = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
+      // Окно назначения кнопки: следующая нажатая кнопка становится выбранной.
+      if (s.learn) {
+        e.preventDefault();
+        if (!e.repeat && !MODIFIER_KEYS.has(e.key)) this.assignKey(s.learn, K.norm(e.key));
+        return;
+      }
+      // Буквы и знаки в полях ввода — это текст, а не кнопки управления.
+      if (inInput && e.key.length === 1) return;
+      const act = K.actionOf(s.keys, e);
+      if (s.settings && s.tab === 'keys' && !e.repeat && !MODIFIER_KEYS.has(e.key)) this.setState({ remoteLast: K.norm(e.key) });
+      // Кнопка питания никогда не выключает сразу: окно «Питание», вопрос или ничего (настройка).
+      if (act === 'power') { e.preventDefault(); if (!e.repeat) this.remotePower(); return; }
       // Esc и кнопки пульта работают как «Назад» везде, и из поля ввода тоже.
-      if (isBackKey(e)) {
+      // Backspace стирает символ, а не закрывает окно, пока фокус в поле.
+      if (act === 'back' && !(inInput && e.key === 'Backspace')) {
         e.preventDefault();
         if (!e.repeat) this.back();   // удержание клавиши не закрывает все уровни подряд
         return;
       }
       // Home — всегда на главный экран, и из поля ввода тоже: на ТВ sway всё равно забирает клавишу себе (событие «home»)
-      if (k === 'Home') { e.preventDefault(); this.goHome(); return; }
-      if (k === 'ContextMenu' || k === 'F2') {
+      if (act === 'home') { e.preventDefault(); this.goHome(); return; }
+      if (act === 'menu') {
         e.preventDefault();
+        if (e.repeat) return;
         // Поверх списка контейнеров — закрыть его; под другими окнами настройки не открываем.
         const t = this.topModal();
-        if (!t || t === 'ctOpen') this.setState({ settings: true, tab: 'tiles', ctOpen: false, ctClosing: false });
+        if (!t || t === 'ctOpen') this.setState({ settings: true, tab: 'system', ctOpen: false, ctClosing: false });
         return;
+      }
+      if (act === 'volUp' || act === 'volDown' || act === 'mute') { e.preventDefault(); this.volume(act === 'volUp' ? 'up' : act === 'volDown' ? 'down' : 'mute'); return; }
+      // Пуск/пауза и перемотка: их ловит плеер Фильмотеки (mpv), здесь они не нужны, но клавишу не гасим.
+      if (act === 'play' || act === 'rewind' || act === 'forward') return;
+      if (act === 'del') { e.preventDefault(); if (!e.repeat) this.askDeleteTile(); return; }
+      if (act === 'mouseR') { e.preventDefault(); if (!e.repeat) this.editCurrentTile(); return; }
+      // Левая кнопка мыши и OK на нестандартной кнопке нажимают то, что в фокусе (Enter и пробел работают сами).
+      if ((act === 'mouseL' || act === 'ok') && e.key !== 'Enter' && e.key !== ' ') { e.preventDefault(); if (!e.repeat) this.pressOk(); return; }
+      let k = e.key;
+      if (act === 'up' || act === 'down' || act === 'left' || act === 'right') {
+        k = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }[act];
+        if (!inInput && !this.repeatOk(e)) { e.preventDefault(); return; }
       }
       const top = this.topModal(), modal = top && this.modalRoot(top);
       if (modal) {
@@ -1018,6 +1056,78 @@
         if (ae && ae.matches && ae.matches('[data-zone],[data-nav-index]')) return;
         e.preventDefault(); if (this.curAct) this.curAct();
       }
+    }
+    // Повтор стрелки при удержании: настройки «Удержание кнопки» (повтор вкл./выкл., задержка, скорость).
+    repeatOk(e) {
+      const s = this.state, now = performance.now();
+      if (!e.repeat) { this._keyAt = now; this._navAt = now; return true; }
+      if (!s.keyRepeat || now - (this._keyAt || 0) < s.keyRepeatDelay || now - (this._navAt || 0) < s.keyRepeatRate) return false;
+      this._navAt = now;
+      return true;
+    }
+    // «OK» и левая кнопка мыши с нестандартной кнопки: нажать кнопку в фокусе, на главном экране — выбранный ярлык.
+    pressOk() {
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && this.stageRef && this.stageRef.contains(ae) && typeof ae.click === 'function' && ae.tagName !== 'INPUT') { ae.click(); return; }
+      if (!this.topModal() && this.curAct) this.curAct();
+    }
+    // Правая кнопка мыши: изменить выбранный ярлык (окно «Ярлык»).
+    editCurrentTile() {
+      if (!this.topModal() && this.curTileId) this.openTileEdit(this.curTileId);
+    }
+    // Кнопка питания: действие выбрано в «Управление → Кнопка выключения». Окно «Питание» и вопрос открываются
+    // поверх главного экрана: остальные окна закрываются, как по Home.
+    remotePower() {
+      const s = this.state;
+      this.wake();
+      if (s.powerKey === 'none') return;
+      if (s.powerOpen || (s.confirm === 'poweroff')) return;
+      this.goHome();
+      if (s.powerKey === 'off') this.setState({ confirm: 'poweroff', confirmArg: null, confirmBack: null });
+      else this.setState({ powerOpen: true, powerRemote: true });
+    }
+    startLearn(act, slot) {
+      const l = { act, slot };
+      this.setState({ learn: l });
+      clearTimeout(this.learnT);
+      this.learnT = setTimeout(() => { if (this.state.learn === l) this.setState({ learn: null }); }, 15000);
+    }
+    assignKey(l, key) {
+      if (key === 'Tab') { this.notify(T('Tab нужен для переходов по экрану. Выберите другую кнопку')); return; }
+      const r = K.assign(this.state.keys, l.act, l.slot, key);
+      const lab = a => T((K.ACTIONS.find(x => x[0] === a) || [a, a])[1]);
+      clearTimeout(this.learnT);
+      this.setState({ keys: r.map, learn: null, remoteLast: key || '' });
+      this.notify(!key ? T('«{a}»: кнопка убрана', { a: lab(l.act) })
+        : r.other ? T('Кнопка {k} теперь у «{a}», а «{b}» получила {o}', { k: K.name(key), a: lab(l.act), b: lab(r.other[0]), o: K.name(r.old) })
+        : T('«{a}»: {k}', { a: lab(l.act), k: K.name(key) }));
+    }
+    resetKeys() {
+      this.setState({ keys: K.defaults(), learn: null, powerKey: DEFAULTS.powerKey, keyRepeat: DEFAULTS.keyRepeat, keyRepeatDelay: DEFAULTS.keyRepeatDelay, keyRepeatRate: DEFAULTS.keyRepeatRate, confirm: null, confirmBack: null });
+      this.notify(T('Управление сброшено'));
+    }
+    // Плашка сверху по центру: громкость, звук выключен. pct — шкала (null — без шкалы).
+    showOsd(o) {
+      this.setState({ osd: o });
+      clearTimeout(this.osdT);
+      this.osdT = setTimeout(() => this.setState({ osd: null }), 1600);
+    }
+    volume(action) {
+      S.call('volume', { action }).then(r => {
+        if (!r || !r.ok) return this.showOsd({ text: (r && r.error) || T('Громкость недоступна'), pct: null });
+        this.showOsd(r.muted ? { text: T('Звук выключен'), pct: 0 } : { text: T('Громкость {x} %', { x: r.level }), pct: Math.max(0, Math.min(100, r.level)) });
+      });
+    }
+    // Удаление ярлыка: открытого в окне «Ярлык» или выбранного на главном экране.
+    askDeleteTile() {
+      const s = this.state, id = s.tileEdit || (!this.topModal() ? this.curTileId : null);
+      if (!id) return this.notify(T('Нечего удалять: выберите ярлык'));
+      this.setState({ confirm: 'delete', confirmArg: id, confirmBack: null });
+    }
+    deleteTile(id) {
+      const s = this.state, t = s.tiles.find(x => x.id === id);
+      this.setState({ tiles: s.tiles.filter(x => x.id !== id), confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, ci: 0, ...(t && t.rt ? { rtHidden: [...s.rtHidden, t.id] } : {}) });
+      if (t) this.notify(T('Ярлык «{name}» удалён', { name: T(t.name) }));
     }
     // Стрелка на главном экране. Группы: top (кнопки вверху), content (ярлыки), bottom (кнопки внизу).
     // Карусель и список — одна ось: вдоль неё листается выбор, поперёк — выход в верхние/нижние кнопки.
@@ -1320,6 +1430,34 @@
   </div>`;
     }
 
+    // Окно назначения кнопки: в нём любая нажатая клавиша становится выбранной (onKey → assignKey).
+    renderLearn() {
+      const s = this.state, l = s.learn, a = K.ACTIONS.find(x => x[0] === l.act);
+      if (!a) return null;
+      const cur = s.keys[l.act][l.slot], def = K.DEFAULT_KEYS[l.act][l.slot];
+      const close = () => this.setState({ learn: null });
+      const title = T('Кнопка «{x}»', { x: T(a[1]) });
+      return html`
+  <div data-modal="learn" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${title} onClick=${e => e.stopPropagation()} style="width: 460px; max-height: 90%; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 22px; animation: zoom .25s both">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${title}</span>
+        <span style="font-size: 14px; color: #8B98A7">${l.slot ? T('Клавиатура') : T('Пульт')}</span>
+      </div>
+      <div role="status" style="display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 8px 0 4px">
+        <span style="min-width: 112px; box-sizing: border-box; padding: 18px 24px; text-align: center; border-radius: 16px; border: 2px solid var(--acc); background: var(--acc-soft); font: 700 30px Manrope, sans-serif">${K.name(cur)}</span>
+        <span style="font-size: 15px; color: #C9D4DF; text-align: center">${T('Нажмите новую кнопку на пульте или клавиатуре')}</span>
+      </div>
+      <div data-nav-row style="display: flex; gap: 10px; flex-wrap: wrap">
+        <button class="btn" onClick=${close} style="flex: 1 1 100px">${T('Отмена')}</button>
+        <button class="btn" onClick=${() => this.assignKey(l, def)} style="flex: 2 1 180px">${T('Стандартная: {x}', { x: def ? K.name(def) : T('нет') })}</button>
+        ${l.slot && cur ? html`<button class="btn" onClick=${() => this.assignKey(l, null)} style="flex: 1 1 100px">${T('Убрать')}</button>` : null}
+      </div>
+      <span style="font-size: 13px; color: #8B98A7">${T('Если кнопка уже занята, действия поменяются кнопками. Окно закроется само через 15 секунд.')}</span>
+    </div>
+  </div>`;
+    }
+
     renderEnPrice() {
       const s = this.state, en = this.energyVals();
       const enter = e => { if (e.key === 'Enter') { e.preventDefault(); this.closeEnPrice(); } };
@@ -1381,7 +1519,7 @@
       ];
       const cn = Math.max(citems.length, 1);
       const ci = s.loop ? ((s.ci % cn) + cn) % cn : Math.min(Math.max(s.ci, 0), cn - 1);
-      this.cn = cn; this.ciNow = ci; this.curAct = citems[ci] ? citems[ci].act : null;
+      this.cn = cn; this.ciNow = ci; this.curAct = citems[ci] ? citems[ci].act : null; this.curTileId = vis[ci] ? vis[ci].id : null;
       // Сетка: колонки считаются из ширины сцены (поля по 150) и размера плитки (200 + промежуток 28),
       // рядов на странице — из высоты (2 при 720, больше на портретном экране).
       // Строки заданы явно — стрелки ходят по ним, без измерения координат.
@@ -1421,12 +1559,17 @@
       const isPhoto = ['cinema', 'wave', 'hex'].includes(s.bg) || !!cb;
 
       // подтверждения
+      const delT = s.tiles.find(t => t.id === s.confirmArg);
       const conf = {
+        keysReset: [T('Сбросить управление?'), T('Кнопки, повтор при удержании и кнопка питания вернутся к стандартным.'), T('Сбросить'), 'btn dng'],
+        delete: delT && delT.ph
+          ? [T('Удалить пример «{name}»?', { name: T(delT.name) }), T('Пример больше не появится.'), T('Удалить'), 'btn dng']
+          : [T('Удалить ярлык «{name}»?', { name: delT ? T(delT.name) : '' }), delT && delT.rt ? T('Приложение в Runtipi останется.') : T('Программа на сервере останется.'), T('Удалить'), 'btn dng'],
         relaunch: [T('Перезапустить лаунчер?'), T('Открытые приложения продолжат работать.'), T('Перезапустить'), 'btn pri'],
         reboot: [T('Перезагрузить сервер?'), T('Медиатека, фото и сетевые папки будут недоступны около минуты.'), T('Перезагрузить'), 'btn pri'],
         poweroff: [T('Выключить сервер?'), T('Медиатека, фото и сетевые папки станут недоступны. Включить снова — кнопкой на корпусе.'), T('Выключить'), 'btn dng']
       }[s.confirm] || ['', '', '', 'btn'];
-      const doConfirm = () => this.power(s.confirm);
+      const doConfirm = () => (s.confirm === 'keysReset' ? this.resetKeys() : s.confirm === 'delete' ? this.deleteTile(s.confirmArg) : this.power(s.confirm));
       // Из меню питания: «Отмена»/«Назад» в подтверждении возвращает в меню питания (на уровень ниже).
       const ask = c => () => this.setState({ confirm: c, confirmBack: this.state.powerOpen ? 'power' : null, powerOpen: false });
       const askRelaunch = ask('relaunch'), askReboot = ask('reboot'), askOff = ask('poweroff');
@@ -1519,11 +1662,11 @@
         <span style="font-size: 12px; color: #8B98A7">${wSub}</span>
       </div>
     </div>
-    <button class="tb" data-nav data-zone="top" aria-label=${T('Настройки')} onClick=${() => this.setState({ settings: true, tab: 'tiles' })}>
+    <button class="tb" data-nav data-zone="top" aria-label=${T('Настройки')} onClick=${() => this.setState({ settings: true, tab: 'system' })}>
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
     ${s.showPower ? html`
-    <button class="tb" data-nav data-zone="top" aria-label=${T('Питание')} onClick=${() => this.setState({ powerOpen: true })}>
+    <button class="tb" data-nav data-zone="top" aria-label=${T('Питание')} onClick=${() => this.setState({ powerOpen: true, powerRemote: false })}>
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/></svg>
     </button>` : null}
   </div>
@@ -1633,6 +1776,7 @@ ${s.powerOpen ? html`
   <div data-modal="powerOpen" onClick=${() => this.setState({ powerOpen: false })} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div role="dialog" aria-label=${T('Питание')} onClick=${e => e.stopPropagation()} style="width: 340px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Питание')}</span>
+      ${s.powerRemote ? html`<span style="font-size: 14px; color: #8B98A7">${T('Вызвано кнопкой питания. Сервер не выключится, пока вы не подтвердите.')}</span>` : null}
       <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
         <button class="btn" onClick=${() => this.setState({ powerOpen: false })}>${T('Отмена')}</button>
         <button class="btn" onClick=${askRelaunch}>${T('Перезапустить лаунчер')}</button>
@@ -1664,6 +1808,7 @@ ${s.enOpen ? this.renderEnPrice() : null}
 ${s.cityOpen ? this.renderCity() : null}
 ${s.kbOpen ? this.renderKb() : null}
 ${s.chOpen ? this.renderChoice() : null}
+${s.learn ? this.renderLearn() : null}
 ${s.wifiOpen ? this.renderWifi() : null}
 ${s.raidOpen ? this.renderRaid() : null}
 
@@ -1681,6 +1826,12 @@ ${s.confirm ? html`
         <button class=${conf[3]} onClick=${doConfirm}>${conf[2]}</button>
       </div>
     </div>
+  </div>` : null}
+
+${s.osd ? html`
+  <div role="status" style="position: absolute; z-index: 50; top: 28px; left: 50%; transform: translateX(-50%); min-width: 260px; box-sizing: border-box; padding: 14px 22px; border-radius: 16px; background: #000; border: 1px solid rgba(255,255,255,.18); display: flex; flex-direction: column; gap: 10px; animation: down .25s both">
+    <span style="font: 600 18px Inter, sans-serif; text-align: center">${s.osd.text}</span>
+    ${s.osd.pct != null ? html`<div style="height: 8px; border-radius: 4px; background: rgba(255,255,255,.18); overflow: hidden"><div style=${'height: 100%; width: ' + s.osd.pct + '%; background: var(--acc); transition: width .2s'}></div></div>` : null}
   </div>` : null}
 
 ${s.toasts.length > 0 ? html`
@@ -1809,6 +1960,7 @@ ${s.toasts.length > 0 ? html`
       ${note ? html`<span style="font-size: 13px; color: #8B98A7; line-height: 1.5; word-break: break-word">${note}</span>` : null}
       ${s.eErr ? html`<span style="font-size: 13px; color: #FCA5A5">${s.eErr}</span>` : null}
       <div data-nav-row style="display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 4px">
+        <button class="btn dng" onClick=${() => this.askDeleteTile()} style="margin-right: auto">${T('Удалить')}</button>
         <button class="btn" onClick=${close}>${T('Отмена')}</button>
         <button class="btn pri" onClick=${save}>${T('Сохранить')}</button>
       </div>
@@ -2284,7 +2436,7 @@ ${s.toasts.length > 0 ? html`
 
     renderSettings(o) {
       const { s, sys, sw, mk, pills, toggleRow, flip, list, icon, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff } = o;
-      const tabs = [['tiles', T('Ярлыки')], ['screen', T('Интерфейс')], ['weather', T('Язык и регион')], ['system', T('Система')]];
+      const tabs = [['system', T('Система')], ['tiles', T('Ярлыки')], ['screen', T('Интерфейс')], ['weather', T('Регион')], ['keys', T('Управление')]];
       const close = () => this.closeSettings();
       const wf = this.wifiVals();
       const mrow = m => html`
@@ -2429,6 +2581,38 @@ ${s.toasts.length > 0 ? html`
         <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('24-часовой формат')}</span><button class=${sw(s.h24)} aria-label=${T('24-часовой формат')} onClick=${flip('h24', T('Формат времени: 12 часов'), T('Формат времени: 24 часа'))}></button></div>
         </section>` : null}
 
+      ${s.tab === 'keys' ? html`
+        ${(() => {
+          // Две кнопки у каждого действия: пульт и клавиатура. Нажатие открывает окно назначения (renderLearn).
+          const cols = html`<span style="display: flex; gap: 8px; font: 500 12px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #8B98A7"><span style="width: 128px; text-align: center">${T('Пульт')}</span><span style="width: 128px; text-align: center">${T('Клавиатура')}</span></span>`;
+          const hd = (title) => html`<span class="gh" style="display: flex; justify-content: space-between; align-items: center">${title}${cols}</span>`;
+          const keyBtn = (a, slot) => html`<button class="btn" data-nav aria-haspopup="dialog" aria-label=${T(a[1]) + ': ' + (slot ? T('клавиша клавиатуры') : T('кнопка пульта'))} onClick=${() => this.startLearn(a[0], slot)} style="width: 128px; height: 56px; padding: 0 14px; display: flex; justify-content: center; align-items: center; gap: 6px"><span style="font-weight: 600; font-size: 16px">${K.name(s.keys[a[0]][slot])}</span><span style="color: #8B98A7">›</span></button>`;
+          const keyRow = a => html`
+            <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px">
+              <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="font-weight: 600">${T(a[1])}</span><span style="font-size: 13px; color: #8B98A7">${T(a[2])}</span></div>
+              <div style="display: flex; gap: 8px; flex: none">${keyBtn(a, 0)}${keyBtn(a, 1)}</div>
+            </div>`;
+          const last = s.remoteLast, hit = last && K.ACTIONS.find(a => s.keys[a[0]].includes(last));
+          return html`
+        <section class="grp">${hd(T('Кнопка выключения'))}
+          ${choice('pwr', T('При нажатии'), mk([['menu', T('Показывать меню питания')], ['off', T('Выключать сервер')], ['none', T('Ничего')]], s.powerKey, 'powerKey', x => ({ menu: T('Кнопка питания: меню'), off: T('Кнопка питания: выключение'), none: T('Кнопка питания отключена') })[x[0]]), { note: T('Выключение всегда просит подтверждение.') })}
+          ${keyRow(K.POWER)}
+        </section>
+        ${K.GROUPS.map(g => html`<section class="grp">${hd(T(g[0]))}${g[1].map(keyRow)}</section>`)}
+        <section class="grp"><span class="gh">${T('Удержание кнопки')}</span>
+          ${toggleRow(T('Повтор при удержании'), T('Листать карусель при удержании.'), s.keyRepeat, flip('keyRepeat', T('Повтор при удержании выключен'), T('Повтор при удержании включен')))}
+          ${choice('rdel', T('Задержка перед повтором'), mk([[300, T('0,3 с')], [500, T('0,5 с')], [800, T('0,8 с')]], s.keyRepeatDelay, 'keyRepeatDelay', x => T('Задержка перед повтором: {x}', { x: x[1] })), { note: T('Сколько держать до повтора.') })}
+          ${choice('rrate', T('Скорость повтора'), mk([[300, T('Медленно')], [150, T('Средне')], [80, T('Быстро')]], s.keyRepeatRate, 'keyRepeatRate', x => T('Скорость повтора: {x}', { x: x[1].toLowerCase() })))}
+        </section>
+        <section class="grp"><span class="gh">${T('Проверка кнопок')}</span>
+          <div role="status" style="display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 56px; padding: 8px 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,.1)">
+            <span style="color: #8B98A7">${last ? (hit ? T(hit[1]) : T('не назначена')) : T('Нажмите любую кнопку пульта')}</span>
+            <span style="font: 700 22px Manrope, sans-serif">${last ? K.name(last) : '—'}</span>
+          </div>
+          <button class="btn" onClick=${() => this.setState({ confirm: 'keysReset' })} style="align-self: flex-start">${T('Вернуть кнопки по умолчанию')}</button>
+        </section>`;
+        })()}` : null}
+
       ${s.tab === 'system' ? html`
         ${sys.attn.length ? html`
         <section role="region" aria-label=${T('Требует внимания: {n}', { n: sys.attn.length })} style="border-radius: 16px; border: 1px solid rgba(244,162,97,.5); background: rgba(244,162,97,.08); padding: 16px 20px 6px; display: flex; flex-direction: column">
@@ -2505,6 +2689,9 @@ ${s.toasts.length > 0 ? html`
     }
   }
   window.addEventListener('resize', fit);
+  // Контекстное меню (правая кнопка мыши, клавиша Menu) не открываем: у лаунчера своё меню, а меню WebKit
+  // (Назад, Обновить…) на ТВ только мешает. Клавиша Menu открывает настройки (onKey). Python закрывает меню и на своей стороне.
+  document.addEventListener('contextmenu', e => e.preventDefault(), true);
   // Сцена никогда не прокручивается целиком (защита от прокрутки при фокусе и колесе).
   document.addEventListener('scroll', e => {
     const t = e.target;

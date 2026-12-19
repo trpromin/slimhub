@@ -357,6 +357,13 @@ else
 fi
 install -Dm644 "$REPO/system/sway.conf" "$ETC/sway.conf"
 
+# Кнопка питания: logind её не обрабатывает (иначе сервер выключался бы сразу), решает лаунчер (окно «Питание»).
+install -Dm644 "$REPO/system/logind-slimhub.conf" /etc/systemd/logind.conf.d/90-slimhub-power.conf
+if [ -d /run/systemd/system ]; then
+  # reload читает logind.conf.d без перезапуска сеансов; на сервере без logind ничего страшного
+  systemctl kill -s HUP systemd-logind 2>/dev/null || warn "не удалось перечитать настройки logind (подействуют после перезагрузки)"
+fi
+
 # Переменные окружения для sway: читаются блоком в ~/.profile перед запуском sway.
 {
   echo "# Slimhub: переменные окружения sway (создаётся install.sh, перезаписывается при обновлении)."

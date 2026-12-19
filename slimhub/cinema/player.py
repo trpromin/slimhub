@@ -18,6 +18,8 @@ import threading
 import time
 from pathlib import Path
 
+from slimhub import keymap
+
 from . import themes
 from .jellyfin import TICKS, Client, JellyfinError
 
@@ -58,7 +60,8 @@ def external_subs(client: Client, item_id: str, src: dict) -> list[dict]:
 
 
 def build_argv(mpv: str, url: str, sock: str, start_sec: float, title: str, meta: str, badge: str, lang: str,
-               auth: str, alang: str = "", slang: str = "", theme: str | None = None) -> list[str]:
+               auth: str, alang: str = "", slang: str = "", theme: str | None = None,
+               keys: dict | None = None) -> list[str]:
     th = themes.get(theme)
     argv = [mpv, url,
             "--fs", "--force-window=immediate", "--keep-open=no", "--idle=no", "--no-terminal",
@@ -75,6 +78,10 @@ def build_argv(mpv: str, url: str, sock: str, start_sec: float, title: str, meta
             "--script-opts-append=slimhub_osc-accent=" + th["acc"],
             "--script-opts-append=slimhub_osc-accent_light=" + th["text"],
             "--script-opts-append=slimhub_osc-ink=" + th["ink"]]
+    # Кнопки пуск/пауза и перемотка из Настройки → Управление (имена клавиш mpv через пробел)
+    for act, names in (keys or {}).items():
+        if names:
+            argv.append(f"--script-opts-append=slimhub_osc-key_{act}=" + " ".join(names))
     if start_sec > 1:
         argv.append(f"--start={start_sec:.1f}")
     if alang:
@@ -258,9 +265,11 @@ class Session:
 
 
 class Player:
-    def __init__(self, on_event, lang: str = "ru", mpv: str | None = None, theme: str | None = None):
+    def __init__(self, on_event, lang: str = "ru", mpv: str | None = None, theme: str | None = None,
+                 keys: dict | None = None):
         self.on_event = on_event
         self.theme = theme
+        self.keys = keys or {}      # действие → имена клавиш mpv (keymap.mpv_keys), со следующего запуска mpv
         self.lang = lang
         self.mpv = mpv or shutil.which("mpv")
         self.session: Session | None = None
@@ -292,7 +301,7 @@ class Player:
             prefs = prefs or {}
             argv = build_argv(self.mpv, url, sock, start_ticks / TICKS, item.get("name") or "", item.get("meta") or "",
                               item.get("badge") or "", self.lang, client.auth_header(),
-                              prefs.get("alang", ""), prefs.get("slang", ""), self.theme)
+                              prefs.get("alang", ""), prefs.get("slang", ""), self.theme, self.keys)
             self.session = Session(client, item, info, src, argv, sock, self._ended)
             self.session.start()
             return {"ok": True}

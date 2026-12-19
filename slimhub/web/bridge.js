@@ -27,7 +27,7 @@
   // ---------- Демо-режим ----------
   const demo = (() => {
     if (native) return null;
-    const st = { cpu: 18, ram: 3.1, vpn: false, logged: false, loc: 'FRANKFURT', fault: 'none' };   // VPN: вход ещё не выполнен, как в артефакте
+    const st = { vol: 40, muted: false, cpu: 18, ram: 3.1, vpn: false, logged: false, loc: 'FRANKFURT', fault: 'none' };   // VPN: вход ещё не выполнен, как в артефакте
     // Демо-список в формате службы (adguardvpn-cli list-locations): английские названия, пинг в мс.
     const demoLocs = [['DE', 'Germany', 'Frankfurt', 24], ['NL', 'Netherlands', 'Amsterdam', 31], ['CH', 'Switzerland', 'Zurich', 38],
       ['FR', 'France', 'Paris', 42], ['PL', 'Poland', 'Warsaw', 47], ['SE', 'Sweden', 'Stockholm', 55], ['GB', 'United Kingdom', 'London', 58],
@@ -148,6 +148,13 @@
         { name: 'Bluetooth', sub: 'blueman', icon: 'apps', target: 'blueman-manager' }
       ] }),
       power: a => ({ ok: true, demo: true }),
+      // Громкость в демо: шаг 5 %, «без звука» запоминается (на сервере — wpctl, actions.volume)
+      volume: a => {
+        if (a.action === 'mute') st.muted = !st.muted;
+        else if (a.action === 'up') { st.vol = Math.min(100, st.vol + 5); st.muted = false; }
+        else if (a.action === 'down') { st.vol = Math.max(0, st.vol - 5); st.muted = false; }
+        return { ok: true, level: st.vol, muted: st.muted };
+      },
       closeApps: () => ({ ok: true, closed: 0, left: 0 }),
       stopBackground: () => ({ ok: true }),
       resumeBackground: () => ({ ok: true }),

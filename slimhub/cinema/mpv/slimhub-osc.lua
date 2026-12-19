@@ -21,6 +21,10 @@ local o = {
     accent = '#C91D28',        -- тема лаунчера (cinema/themes.py): акцент, светлый акцент, цвет значков на заливке
     accent_light = '#FF6B73',
     ink = '#FFFFFF',
+    -- кнопки из Настройки → Управление: имена клавиш mpv через пробел (slimhub/keymap.py)
+    key_play = '',
+    key_rewind = '',
+    key_forward = '',
 }
 opt.read_options(o, 'slimhub_osc')
 
@@ -527,6 +531,13 @@ bind('REWIND', function() mp.commandv('seek', -60, 'relative') end)
 bind('FORWARD', function() mp.commandv('seek', 60, 'relative') end)
 bind('XF86_STOP', function() mp.commandv('quit') end)
 bind('MOUSE_MOVE', function() end)
+-- свои кнопки: пуск/пауза и перемотка на минуту
+local function bind_extra(list, fn)
+    for name in tostring(list or ''):gmatch('%S+') do bind(name, fn) end
+end
+bind_extra(o.key_play, keys.SPACE)
+bind_extra(o.key_rewind, function() mp.commandv('seek', -60, 'relative') end)
+bind_extra(o.key_forward, function() mp.commandv('seek', 60, 'relative') end)
 
 -- для предпросмотра и управления снаружи: script-message slimhub-osc state <panel|-> <focus|->
 mp.register_script_message('state', function(panel, focus)

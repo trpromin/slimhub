@@ -48,6 +48,7 @@ class WebApp(Gtk.Application):
         rgba.parse("#000000")
         view.set_background_color(rgba)
         view.connect("load-failed-with-tls-errors", self.on_tls, session)
+        view.connect("context-menu", lambda *a: True)   # без меню WebKit (правая кнопка мыши, клавиша Menu)
         win = Gtk.ApplicationWindow(application=self, title=self.title)
         prepare_text_input(win)   # экранная клавиатура slimhub-osk (imfix.py)
         win.set_default_size(1280, 720)

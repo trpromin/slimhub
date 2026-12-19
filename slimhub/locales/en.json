@@ -68,6 +68,8 @@
   "actions.unknown_action": "unknown action",
   "actions.no_permission": "permission denied (polkit)",
   "actions.swayidle_unavailable": "swayidle is unavailable",
+  "actions.wpctl_missing": "PipeWire (wpctl) not found",
+  "actions.volume_unknown": "could not read the volume",
 
   "error.unknown_command": "unknown command {cmd}",
   "error.bad_language": "unknown language",

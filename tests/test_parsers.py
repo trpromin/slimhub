@@ -249,8 +249,9 @@ class TestWebDefaults(unittest.TestCase):
         node = shutil.which("node")
         if not node:
             self.skipTest("node не установлен")
-        js = Path(__file__).resolve().parents[1] / "slimhub" / "web" / "defaults.js"
-        code = "global.window={};require(%r);const d=window.SLIMHUB_DEFAULTS;if(!Array.isArray(d.tiles)||!d.tiles.length)process.exit(1);console.log(d.tiles.length)" % str(js)
+        web = Path(__file__).resolve().parents[1] / "slimhub" / "web"
+        js, keys_js = web / "defaults.js", web / "keys.js"   # defaults.js берёт заводские кнопки из keys.js
+        code = "global.window={};require(%r);require(%r);const d=window.SLIMHUB_DEFAULTS;if(!Array.isArray(d.tiles)||!d.tiles.length)process.exit(1);console.log(d.tiles.length)" % (str(keys_js), str(js))
         r = subprocess.run([node, "-e", code], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 

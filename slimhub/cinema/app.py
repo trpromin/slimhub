@@ -32,7 +32,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
-from slimhub import APP_ID, __version__, config, i18n  # noqa: E402
+from slimhub import APP_ID, __version__, config, i18n, keymap  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 
 from . import jellyfin as jf  # noqa: E402
@@ -118,7 +118,7 @@ class CinemaApp(Gtk.Application):
         self.lib = Library(config.config_dir() / "cinema.json", __version__,
                            docker=(cfg.get("docker") or {}).get("socket"), runtipi=cfg.get("runtipi"))
         self.lib.on_event = self.push
-        self.player = Player(self.on_player, lang=i18n.get_language(), theme=self.theme)
+        self.player = Player(self.on_player, lang=i18n.get_language(), theme=self.theme, keys=keymap.mpv_keys(self.settings))
         self.images = ImageCache(config.cache_dir() / "cinema" / "img")
 
     # ---------- окно ----------
@@ -185,6 +185,7 @@ class CinemaApp(Gtk.Application):
             self.settings_mtime = 0
             return True
         self.settings = st
+        self.player.keys = keymap.mpv_keys(st)      # кнопки плеера из «Управления»: со следующего запуска mpv
         theme = st.get("theme") if st.get("theme") in themes.THEMES else themes.DEFAULT
         border = bool(st.get("tileBorder"))
         if theme != self.theme or border != self.tile_border:

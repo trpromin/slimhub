@@ -1,0 +1,83 @@
+"""Кнопки управления (Настройки → Управление): пульт и клавиатура.
+
+Лаунчер хранит их в settings.json (ключ keys): у каждого действия две кнопки — пульт и клавиатура,
+значение — e.key нажатой клавиши (ArrowUp, F2, MediaPlayPause; буквы строчные), null — не назначена.
+Те же заводские значения лежат в slimhub/web/keys.js; tests/test_keys.py следит, чтобы они совпадали.
+
+Плеер Фильмотеки (mpv) не знает про браузерные имена клавиш, поэтому отсюда же берётся перевод в имена mpv:
+пуск/пауза и перемотка работают на тех кнопках, которые выбраны в настройках.
+"""
+from __future__ import annotations
+
+DEFAULT_KEYS: dict[str, list[str | None]] = {
+    "up": ["ArrowUp", None], "down": ["ArrowDown", None], "left": ["ArrowLeft", None], "right": ["ArrowRight", None],
+    "ok": ["Enter", None], "back": ["Escape", "BrowserBack"], "home": ["Home", None], "menu": ["F2", "ContextMenu"],
+    "volUp": ["AudioVolumeUp", "+"], "volDown": ["AudioVolumeDown", "-"], "mute": ["AudioVolumeMute", "m"],
+    "play": ["MediaPlayPause", "p"], "rewind": ["MediaRewind", "j"], "forward": ["MediaFastForward", "l"],
+    "mouseL": [None, None], "mouseR": [None, None], "del": ["Delete", None],
+    "power": ["PowerOff", None],
+}
+
+POWER_KEY_MODES = ("menu", "off", "none")
+
+# Браузерное имя клавиши → имя клавиши mpv (input.conf)
+WEB_TO_MPV = {
+    "ArrowUp": "UP", "ArrowDown": "DOWN", "ArrowLeft": "LEFT", "ArrowRight": "RIGHT",
+    "Enter": "ENTER", "Escape": "ESC", "Backspace": "BS", " ": "SPACE", "Delete": "DEL", "Tab": "TAB",
+    "Home": "HOME", "End": "END", "PageUp": "PGUP", "PageDown": "PGDWN", "Insert": "INS",
+    "MediaPlayPause": "PLAYPAUSE", "MediaPlay": "PLAY", "MediaPause": "PAUSE",
+    "MediaRewind": "REWIND", "MediaFastForward": "FORWARD", "MediaStop": "STOP",
+    "MediaTrackNext": "NEXT", "MediaTrackPrevious": "PREV",
+    "AudioVolumeUp": "VOLUME_UP", "AudioVolumeDown": "VOLUME_DOWN", "AudioVolumeMute": "MUTE",
+    "BrowserBack": "BACK", "ContextMenu": "MENU",
+}
+
+
+def normalize(raw) -> dict[str, list[str | None]]:
+    """Сохранённые кнопки → полный набор: чего нет или испорчено — заводские, лишнее отбрасывается."""
+    out = {a: list(v) for a, v in DEFAULT_KEYS.items()}
+    if not isinstance(raw, dict):
+        return out
+    for act in DEFAULT_KEYS:
+        v = raw.get(act)
+        if not isinstance(v, list):
+            continue
+        slots: list[str | None] = []
+        for i in range(2):
+            k = v[i] if i < len(v) else None
+            if isinstance(k, str) and 0 < len(k) <= 32:
+                k = k.lower() if len(k) == 1 else k
+            else:
+                k = None
+            slots.append(k)
+        out[act] = slots
+    return out
+
+
+def mpv_name(web_key: str | None) -> str | None:
+    """Имя клавиши mpv для браузерного e.key или None, если для такой клавиши имени нет."""
+    if not web_key:
+        return None
+    if web_key in WEB_TO_MPV:
+        return WEB_TO_MPV[web_key]
+    if len(web_key) == 1 and web_key.isprintable():
+        return web_key
+    if web_key[0] == "F" and web_key[1:].isdigit() and 1 <= int(web_key[1:]) <= 12:
+        return web_key
+    return None
+
+
+def mpv_keys(settings: dict | None, actions=("play", "rewind", "forward")) -> dict[str, list[str]]:
+    """Кнопки плеера из settings.json: действие → список имён клавиш mpv (пустой — привязок нет)."""
+    keys = normalize((settings or {}).get("keys"))
+    out: dict[str, list[str]] = {}
+    for act in actions:
+        names = [n for n in (mpv_name(k) for k in keys[act]) if n]
+        out[act] = list(dict.fromkeys(names))
+    return out
+
+
+def power_mode(settings: dict | None) -> str:
+    """Что делает кнопка питания: menu — окно «Питание», off — выключение с подтверждением, none — ничего."""
+    m = (settings or {}).get("powerKey")
+    return m if m in POWER_KEY_MODES else "menu"

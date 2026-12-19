@@ -68,6 +68,8 @@
   "actions.unknown_action": "неизвестное действие",
   "actions.no_permission": "нет прав (polkit)",
   "actions.swayidle_unavailable": "swayidle недоступен",
+  "actions.wpctl_missing": "PipeWire (wpctl) не найден",
+  "actions.volume_unknown": "не удалось узнать громкость",
 
   "error.unknown_command": "нет команды {cmd}",
   "error.bad_language": "неизвестный язык",

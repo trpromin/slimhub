@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -246,6 +247,44 @@ def power(action: str, cfg: dict) -> dict:
         msg = (r.stderr or r.stdout or "").strip().splitlines()
         return {"ok": False, "error": (msg[-1] if msg else i18n.t("actions.no_permission"))[:160]}
     return {"ok": True}
+
+
+# ---------------- громкость ----------------
+
+SINK = "@DEFAULT_AUDIO_SINK@"
+VOLUME_STEP = "5%"
+
+
+def parse_volume(text: str) -> dict | None:
+    """Вывод `wpctl get-volume`: «Volume: 0.45» или «Volume: 0.45 [MUTED]» → {level: 45, muted: bool}."""
+    m = re.search(r"Volume:\s*([0-9]*\.?[0-9]+)(\s*\[MUTED\])?", text or "")
+    if not m:
+        return None
+    return {"level": int(round(float(m.group(1)) * 100)), "muted": bool(m.group(2))}
+
+
+def volume(action: str) -> dict:
+    """Кнопки громкости лаунчера (Настройки → Управление): up | down | mute | get. Через PipeWire (wpctl), как в sway.conf."""
+    cmds = {
+        "up": ["set-volume", "-l", "1.0", SINK, VOLUME_STEP + "+"],
+        "down": ["set-volume", SINK, VOLUME_STEP + "-"],
+        "mute": ["set-mute", SINK, "toggle"],
+        "get": None,
+    }
+    if action not in cmds:
+        return {"ok": False, "error": i18n.t("actions.unknown_action")}
+    if not shutil.which("wpctl"):
+        return {"ok": False, "error": i18n.t("actions.wpctl_missing")}
+    try:
+        if cmds[action]:
+            subprocess.run(["wpctl", *cmds[action]], capture_output=True, text=True, timeout=3, stdin=subprocess.DEVNULL, check=True)
+        r = subprocess.run(["wpctl", "get-volume", SINK], capture_output=True, text=True, timeout=3, stdin=subprocess.DEVNULL, check=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        return {"ok": False, "error": str(e)[:160]}
+    v = parse_volume(r.stdout)
+    if v is None:
+        return {"ok": False, "error": i18n.t("actions.volume_unknown")}
+    return {"ok": True, **v}
 
 
 # ---------------- выключение экрана ----------------

@@ -96,6 +96,7 @@
 
     componentDidMount() {
       document.addEventListener('keydown', e => this.onKey(e), true);
+      document.addEventListener('contextmenu', e => e.preventDefault(), true);   // без меню WebKit (правая кнопка, клавиша Menu)
       C.on('qc', d => this.onQc(d));
       C.on('auth', d => this.toLogin(T(ERR.auth), d && d.account));
       C.on('playback', d => this.onPlayback(d));
