@@ -25,6 +25,7 @@ local o = {
     key_play = '',
     key_rewind = '',
     key_forward = '',
+    key_back = '',
 }
 opt.read_options(o, 'slimhub_osc')
 
@@ -353,6 +354,13 @@ end
 
 local function render()
     buf = {}
+    -- «картинка в картинке»: окно маленькое (не на весь экран) — без кнопок и подсказок, только видео
+    if not mp.get_property_native('fullscreen') then
+        state.panel = nil; state.focus = nil
+        overlay.data = ''
+        overlay:update()
+        return
+    end
     local pos = mp.get_property_number('time-pos') or 0
     local dur = mp.get_property_number('duration') or 0
     local paused = mp.get_property_native('pause')
@@ -412,6 +420,14 @@ local function render()
         -- кнопки
         buttons = button_defs()
         for _, b in ipairs(buttons) do b.w = button_width(b) end
+        -- одинаковая ширина: боковые кнопки (звук, субтитры, скорость) — по самой широкой, «−10 с» и «+10 с» — между собой
+        local sw, cwid = 0, 0
+        for _, b in ipairs(buttons) do
+            if b.side ~= 'c' then sw = math.max(sw, b.w) elseif not b.big then cwid = math.max(cwid, b.w) end
+        end
+        for _, b in ipairs(buttons) do
+            if b.side ~= 'c' then b.w = sw elseif not b.big then b.w = cwid end
+        end
         local lx = 48
         for i, b in ipairs(buttons) do
             if b.side == 'l' then b.x = lx; lx = lx + b.w + 14 end
@@ -535,6 +551,7 @@ bind('MOUSE_MOVE', function() end)
 local function bind_extra(list, fn)
     for name in tostring(list or ''):gmatch('%S+') do bind(name, fn) end
 end
+bind_extra(o.key_back, keys.BACK)   -- «назад» из настроек: закрыть панель дорожек / скрыть кнопки / выйти к кинотеатру
 bind_extra(o.key_play, keys.SPACE)
 bind_extra(o.key_rewind, function() mp.commandv('seek', -60, 'relative') end)
 bind_extra(o.key_forward, function() mp.commandv('seek', 60, 'relative') end)
@@ -547,6 +564,7 @@ mp.register_script_message('state', function(panel, focus)
     show()
 end)
 
+mp.observe_property('fullscreen', 'bool', function() show() end)   -- в окошко и обратно
 mp.observe_property('pause', 'bool', function() show() end)
 mp.observe_property('track-list', 'native', function() if state.visible or state.panel then render() end end)
 mp.add_periodic_timer(0.5, function() if state.visible or state.panel then render() end end)

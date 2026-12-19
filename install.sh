@@ -335,6 +335,7 @@ exec /usr/bin/python3 -P -m slimhub.cinema "\$@"
 EOF
 chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema"
 install -Dm755 "$REPO/system/slimhub-home-on-empty" "$BIN/slimhub-home-on-empty"
+install -Dm755 "$REPO/system/slimhub-pip" "$BIN/slimhub-pip"
 
 # «Кинотеатр» работает в одном экземпляре и после выхода в лаунчер остаётся в фоне со старым кодом: вход из
 # лаунчера лишь показывает его. Закрываем, чтобы следующий запуск взял обновлённые файлы. Пока играет mpv — не трогаем.

@@ -1,0 +1,120 @@
+#!/usr/bin/python3
+"""Slimhub: «картинка в картинке» для плеера Фильмотеки (mpv).
+
+  slimhub-pip home   — Home / «Домой» (sway.conf): если на текущем столе играет mpv на весь экран, он уменьшается
+                       в маленькое окно справа вверху (под погодой и кнопками лаунчера) и остаётся поверх всех столов;
+                       затем, как раньше, стол 1 и сообщение лаунчеру.
+  slimhub-pip watch  — служба (sway.conf): когда пользователь возвращается на стол, где смотрел фильм,
+                       окно снова разворачивается на весь экран.
+"""
+import json
+import os
+import subprocess
+import sys
+
+APP_ID = "mpv"
+STATE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "slimhub-pip")
+# Положение окна относительно экрана: правый край как у шапки лаунчера (отступ 56 из 1280), верх — под кнопками
+WIDTH, RIGHT, TOP = 0.25, 56 / 1280, 112 / 720
+
+GDBUS = ["gdbus", "call", "--session", "--dest", "io.github.trpromin.slimhub", "--object-path",
+         "/io/github/trpromin/slimhub", "--method", "org.freedesktop.Application.ActivateAction", "home", "[]", "{}"]
+
+
+def sway(*args):
+    return subprocess.run(["swaymsg", *args], capture_output=True, text=True, timeout=5)
+
+
+def tree():
+    return json.loads(sway("-t", "get_tree").stdout)
+
+
+def find_mpv(node, ws=None, out=None):
+    """(окно mpv, номер стола, плавающее ли) или None."""
+    if node.get("type") == "workspace":
+        ws = node.get("num")
+    for k in node.get("nodes", []):
+        r = find_mpv(k, ws)
+        if r:
+            return r
+    for k in node.get("floating_nodes", []):
+        r = find_mpv(k, ws)
+        if r:
+            return (r[0], r[1], True)
+    if node.get("app_id") == APP_ID and not node.get("nodes") and not node.get("floating_nodes"):
+        return (node, ws, node.get("type") == "floating_con")
+    return None
+
+
+def focused_ws():
+    return next((w for w in json.loads(sway("-t", "get_workspaces").stdout) if w.get("focused")), None)
+
+
+def enter():
+    ws = focused_ws()
+    found = find_mpv(tree())
+    if not ws or not found:
+        return
+    win, num, floating = found
+    if floating or num != ws.get("num") or not win.get("fullscreen_mode"):
+        return
+    r = ws["rect"]
+    w = int(r["width"] * WIDTH)
+    h = int(w * 9 / 16)
+    x = int(r["x"] + r["width"] * (1 - RIGHT) - w)
+    y = int(r["y"] + r["height"] * TOP)
+    with open(STATE, "w") as f:
+        f.write(str(num))
+    crit = f'[app_id="^{APP_ID}$"]'
+    sway(f"{crit} fullscreen disable, floating enable, sticky enable, resize set {w} {h}, move position {x} {y}")
+
+
+def leave():
+    """Развернуть mpv обратно: вызывается, когда фокус вернулся на стол, где шёл фильм."""
+    crit = f'[app_id="^{APP_ID}$"]'
+    sway(f"{crit} sticky disable, floating disable, fullscreen enable, focus")
+    try:
+        os.unlink(STATE)
+    except OSError:
+        pass
+
+
+def watch():
+    try:
+        os.unlink(STATE)
+    except OSError:
+        pass
+    p = subprocess.Popen(["swaymsg", "-t", "subscribe", "-m", '["workspace", "window"]'],
+                         stdout=subprocess.PIPE, text=True)
+    for line in p.stdout:
+        try:
+            ev = json.loads(line)
+            if not os.path.exists(STATE):
+                continue
+            if "container" in ev and ev.get("change") == "close" and ev["container"].get("app_id") == APP_ID:
+                os.unlink(STATE)   # фильм закрыт в окошке
+                continue
+            if ev.get("change") != "focus" or "current" not in ev:
+                continue
+            origin = int(open(STATE).read().strip() or 0)
+            if ev["current"].get("num") == origin:
+                leave()
+        except (ValueError, OSError, KeyError, subprocess.SubprocessError):
+            continue
+
+
+def home():
+    try:
+        enter()
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError):
+        pass
+    sway("workspace", "number", "1")
+    sway(r'[app_id="^io\.github\.trpromin\.slimhub$"] focus')   # плавающее окно плеера фокус не забирает
+    try:
+        subprocess.run(GDBUS, capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+if __name__ == "__main__":
+    {"home": home, "watch": watch}.get(sys.argv[1] if len(sys.argv) > 1 else "home", home)()
