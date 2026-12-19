@@ -258,7 +258,7 @@
       this.state = {
         ...base,
         now: new Date(), openId: null, settings: false, tab: 'system', dimmed: false, preview: false, ci: 0,
-        learn: null, osd: null, powerRemote: false, remoteLast: '',
+        learn: null, osd: null, powerRemote: false, remoteLast: '', rcHelp: null,
         powerOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false,
         // размер сцены в точках (stage.js): ширина и высота полотна для раскладки
         stageW: STAGE.w, stageH: STAGE.h, barTight: false,
@@ -1002,7 +1002,11 @@
       // (Backspace и Delete стирают символы, даже если их назначили на действие)
       if (inInput && (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete')) return;
       const act = K.actionOf(s.keys, e);
-      if (s.settings && s.tab === 'keys' && !e.repeat && !MODIFIER_KEYS.has(e.key)) this.setState({ remoteLast: K.norm(e.key) });
+      if (s.settings && s.tab === 'keys' && !e.repeat && !MODIFIER_KEYS.has(e.key)) {
+        const h = s.rcHelp;
+        // Мастер «Кнопка не определяется»: кнопка дошла до лаунчера (первые 0,5 с — это нажатие самой кнопки мастера)
+        this.setState({ remoteLast: K.norm(e.key), ...(h && h.phase === 'wait' && Date.now() - h.t > 500 ? { rcHelp: { ...h, phase: 'ok', key: K.norm(e.key) } } : {}) });
+      }
       // Кнопка питания никогда не выключает сразу: окно «Питание», вопрос или ничего (настройка).
       if (act === 'power') { e.preventDefault(); if (!e.repeat) this.remotePower(); return; }
       // Esc и кнопки пульта работают как «Назад» везде, и из поля ввода тоже.
@@ -1020,6 +1024,14 @@
         // Поверх списка контейнеров — закрыть его; под другими окнами настройки не открываем.
         const t = this.topModal();
         if (!t || t === 'ctOpen') this.setState({ settings: true, tab: 'system', ctOpen: false, ctClosing: false });
+        return;
+      }
+      if (act === 'containers') {
+        e.preventDefault();
+        if (e.repeat) return;
+        // Открыть список контейнеров; повторное нажатие закрывает; поверх других окон не открываем.
+        const t = this.topModal();
+        if (!t || t === 'ctOpen') this.toggleCt();
         return;
       }
       if (act === 'volUp' || act === 'volDown' || act === 'mute') { e.preventDefault(); this.volume(act === 'volUp' ? 'up' : act === 'volDown' ? 'down' : 'mute'); return; }
@@ -1089,6 +1101,18 @@
       if (s.powerKey === 'off') this.setState({ confirm: 'poweroff', confirmArg: null, confirmBack: null });
       else this.setState({ powerOpen: true, powerRemote: true });
     }
+    // «Кнопка не определяется»: ждём нажатие 10 секунд; если лаунчер ничего не получил — показываем, что видит система.
+    startRcHelp() {
+      const h = { phase: 'wait', t: Date.now() };
+      this.setState({ rcHelp: h });
+      clearTimeout(this.rcT);
+      this.rcT = setTimeout(async () => {
+        if (this.state.rcHelp !== h && !(this.state.rcHelp && this.state.rcHelp.t === h.t)) return;
+        const r = await S.call('remoteInfo', {});
+        const cur = this.state.rcHelp;
+        if (cur && cur.t === h.t && cur.phase === 'wait') this.setState({ rcHelp: { ...cur, phase: 'none', devs: (r && r.devices) || [] } });
+      }, 10000);
+    }
     startLearn(act, slot) {
       const l = { act, slot };
       this.setState({ learn: l });
@@ -1133,13 +1157,13 @@
       this.setState({ tiles: s.tiles.filter(x => x.id !== id), confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, ci: 0, ...(t && t.rt ? { rtHidden: [...s.rtHidden, t.id] } : {}) });
       if (t) this.notify(T('Ярлык «{name}» удалён', { name: T(t.name) }));
     }
-    // Стрелка на главном экране. Группы: top (кнопки вверху), content (ярлыки), bottom (кнопки внизу).
-    // Карусель и список — одна ось: вдоль неё листается выбор, поперёк — выход в верхние/нижние кнопки.
+    // Стрелка на главном экране: только по ярлыкам (группа content).
+    // Карусель и список — одна ось: вдоль неё листается выбор, поперёк стрелки ничего не делают.
     navMove(key) {
       const stage = this.stageRef, dir = SlimNav.KEYS[key];
       if (!stage || !dir) return;
       const layout = this.state.layout, list = layout === 'list';
-      const cands = visibleFocusables(stage).filter(el => !el.matches('[data-tile-index]') || el.getAttribute('tabindex') === '0');
+      const cands = visibleFocusables(stage).filter(el => !el.dataset.zone && (!el.matches('[data-tile-index]') || el.getAttribute('tabindex') === '0'));
       const cur = stage.querySelector('[data-nav-index].sel, [data-tile-index][tabindex="0"]');
       let ae = document.activeElement;
       // Фокуса нет (клик мышью в пустое место, закрытое окно): ставим его на выбранный ярлык и сразу выполняем движение.
@@ -1152,14 +1176,11 @@
         if (dir === prev) { this.go(-1); return; }
         if (dir === next) { this.go(1); return; }
       }
-      const exits = {
-        content: Object.assign({ up: 'top', down: 'bottom' }, list ? { right: 'top' } : {}),
-        top: Object.assign({ down: 'content' }, list ? { left: 'content' } : {}),
-        bottom: { up: 'content' }
-      };
+      // Стрелки ходят только по ярлыкам: кнопки вверху (настройки, питание) и «Контейнеры» внизу вне навигации —
+      // настройки открывает кнопка «меню», к контейнерам — мышь.
       const to = SlimNav.move(ae, cands, dir, {
         group: el => el.dataset.zone || 'content',
-        exits,
+        exits: {},
         enter: g => (g === 'content' ? cur : null)
       });
       if (to) { focusEl(to); return; }
@@ -2613,7 +2634,23 @@ ${s.toasts.length > 0 ? html`
             <span style="color: #8B98A7">${last ? (hit ? T(hit[1]) : T('не назначена')) : T('Нажмите любую кнопку пульта')}</span>
             <span style="font: 700 22px Manrope, sans-serif">${last ? K.name(last) : '—'}</span>
           </div>
-          <button class="btn" onClick=${() => this.setState({ confirm: 'keysReset' })} style="align-self: flex-start">${T('Вернуть кнопки по умолчанию')}</button>
+          ${(() => {
+            const h = s.rcHelp, devs = (h && h.devs) || [];
+            const hint = d => d.hidraw && !d.keys ? T('кнопки есть только в hidraw — ядро не превращает их в клавиши') : d.hidraw && d.input ? T('часть кнопок может не превращаться в клавиши') : T('устройство ввода есть');
+            const verdict = !h ? null : h.phase === 'wait' ? T('Нажмите кнопку, которая не определяется… (10 с)')
+              : h.phase === 'ok' ? T('Кнопка дошла до лаунчера: {k}. Назначьте её действию выше.', { k: K.name(h.key) })
+              : !devs.length ? T('Лаунчер ничего не получил, USB-приёмника пульта в системе нет. Проверьте, что он вставлен (lsusb).')
+              : T('Лаунчер ничего не получил. Приёмник виден, но эта кнопка до системы не доходит или не превращается в клавишу. Инструкция: «Пульт не передаёт часть кнопок» в документации (slimhub-remote).');
+            return html`
+          <div style="display: flex; gap: 12px; flex-wrap: wrap; align-self: flex-start">
+            <button class="btn" onClick=${() => this.setState({ confirm: 'keysReset' })}>${T('Вернуть кнопки по умолчанию')}</button>
+            <button class="btn" aria-haspopup="dialog" onClick=${() => this.startRcHelp()}>${T('Кнопка не определяется')}</button>
+          </div>
+          ${h ? html`<div role="status" style="padding: 12px 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; gap: 6px">
+            <span>${verdict}</span>
+            ${h.phase === 'none' ? devs.map(d => html`<span style="font-size: 13px; color: #8B98A7">${d.id} · ${d.name || '?'} — ${hint(d)}</span>`) : null}
+          </div>` : null}`;
+          })()}
         </section>`;
         })()}` : null}
 

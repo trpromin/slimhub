@@ -5,7 +5,7 @@
 Те же заводские значения лежат в slimhub/web/keys.js; tests/test_keys.py следит, чтобы они совпадали.
 
 Плеер Фильмотеки (mpv) не знает про браузерные имена клавиш, поэтому отсюда же берётся перевод в имена mpv:
-пуск/пауза и перемотка работают на тех кнопках, которые выбраны в настройках.
+пуск/пауза, перемотка и «назад» работают на тех кнопках, которые выбраны в настройках.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ DEFAULT_KEYS: dict[str, list[str | None]] = {
     "ok": ["Enter", None], "back": ["Escape", "BrowserBack"], "home": ["Home", None], "menu": ["F2", "ContextMenu"],
     "volUp": ["AudioVolumeUp", "+"], "volDown": ["AudioVolumeDown", "-"], "mute": ["AudioVolumeMute", "m"],
     "play": ["MediaPlayPause", "p"], "rewind": ["MediaRewind", "j"], "forward": ["MediaFastForward", "l"],
-    "mouseL": [None, None], "mouseR": [None, None], "del": ["Delete", None],
+    "mouseL": [None, None], "mouseR": [None, None], "del": ["Delete", None], "containers": [None, None],
     "power": ["PowerOff", None],
 }
 
@@ -71,7 +71,7 @@ def mpv_name(web_key: str | None) -> str | None:
     return None
 
 
-def mpv_keys(settings: dict | None, actions=("play", "rewind", "forward")) -> dict[str, list[str]]:
+def mpv_keys(settings: dict | None, actions=("play", "rewind", "forward", "back")) -> dict[str, list[str]]:
     """Кнопки плеера из settings.json: действие → список имён клавиш mpv (пустой — привязок нет)."""
     keys = normalize((settings or {}).get("keys"))
     out: dict[str, list[str]] = {}

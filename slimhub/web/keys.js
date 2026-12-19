@@ -14,7 +14,8 @@
     ['Навигация', [
       ['back', 'Назад', 'Закрыть окно'],
       ['home', 'Домой', 'На главный экран'],
-      ['menu', 'Меню', 'Настройки']
+      ['menu', 'Меню', 'Настройки'],
+      ['containers', 'Контейнеры', 'Список контейнеров']
     ]],
     ['Звук и воспроизведение', [
       ['volUp', 'Громкость +', 'Громче'],
@@ -43,7 +44,7 @@
     ok: ['Enter', null], back: ['Escape', 'BrowserBack'], home: ['Home', null], menu: ['F2', 'ContextMenu'],
     volUp: ['AudioVolumeUp', '+'], volDown: ['AudioVolumeDown', '-'], mute: ['AudioVolumeMute', 'm'],
     play: ['MediaPlayPause', 'p'], rewind: ['MediaRewind', 'j'], forward: ['MediaFastForward', 'l'],
-    mouseL: [null, null], mouseR: [null, null], del: ['Delete', null],
+    mouseL: [null, null], mouseR: [null, null], del: ['Delete', null], containers: [null, null],
     power: ['PowerOff', null]
   };
 
