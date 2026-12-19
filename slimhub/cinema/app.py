@@ -161,7 +161,7 @@ class CinemaApp(Gtk.Application):
         # Кнопка Menu пульта: без меню Cut/Copy/Paste в углу экрана (то же, что в лаунчере, app.py on_key_capture)
         keys = Gtk.EventControllerKey()
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        keys.connect("key-pressed", lambda _c, kv, _kc, st: kv == Gdk.KEY_Menu or (kv == Gdk.KEY_F10 and bool(st & Gdk.ModifierType.SHIFT_MASK)))
+        keys.connect("key-pressed", self.on_key_capture)
         win.add_controller(keys)
         if not self.args.windowed:
             win.fullscreen()
@@ -171,6 +171,13 @@ class CinemaApp(Gtk.Application):
         view.load_uri(SCHEME + "://app/index.html")
         win.present()
         view.grab_focus()
+
+    def on_key_capture(self, _c, kv, _kc, st):
+        # Menu пульта в веб-страницу не доходит — передаём как событие «menu»: в кинотеатре это то же, что стрелка влево (к поиску и медиатекам)
+        if kv == Gdk.KEY_Menu or (kv == Gdk.KEY_F10 and bool(st & Gdk.ModifierType.SHIFT_MASK)):
+            self.push("menu", {})
+            return True
+        return False
 
     @staticmethod
     def _settings_mtime() -> int:

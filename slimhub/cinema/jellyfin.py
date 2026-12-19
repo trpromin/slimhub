@@ -388,6 +388,7 @@ def media_info(item: dict) -> dict | None:
         "subs": stxt + (f" +{len(subs) - 6}" if len(subs) > 6 else ""),
         "container": (src.get("Container") or "").upper(),
         "size": size,
+        "channels": " · ".join(dict.fromkeys(c for c in (_channels(s.get("Channels")) for s in audios[:3]) if c)),
         "bitrate": src.get("Bitrate") or 0,
         "file": Path(src.get("Path") or item.get("Path") or "").name,
     }

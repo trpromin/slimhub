@@ -98,6 +98,7 @@
       document.addEventListener('keydown', e => this.onKey(e), true);
       document.addEventListener('contextmenu', e => e.preventDefault(), true);   // без меню Cut/Copy/Paste в поле поиска (правая кнопка, клавиша Menu на пульте)
       C.on('qc', d => this.onQc(d));
+      C.on('menu', () => this.onMenuKey());
       C.on('auth', d => this.toLogin(T(ERR.auth), d && d.account));
       C.on('playback', d => this.onPlayback(d));
       C.on('activated', () => this.pulse('activated'));
@@ -355,15 +356,15 @@
         const nu = sh.nextUp;
         o.push({ id: 'playNext', pri: true, icon: I.play, label: nu ? T('Смотреть') : T('Сезоны и серии'), sub: nu ? T('S{s} E{e} · {n}', { s: nu.season, e: nu.episode, n: nu.name }) : (sh.nuLoaded ? T('всё просмотрено') : '…') });
         if (nu) o.push({ id: 'seasons', icon: I.list, label: T('Сезоны и серии'), sub: it.children ? plural(it.children, 'сезон') : '' });
-        o.push({ id: 'cast', icon: I.people, label: T('Актёры'), sub: T('в ролях и создатели'), toggle: true });
+        o.push({ id: 'cast', icon: I.people, label: T('Создатели'), sub: T('в ролях и создатели'), toggle: true });
         return o;
       }
       const hasProg = it.progress > 0 && it.positionTicks > 0;
       o.push({ id: 'play', pri: true, icon: I.play, label: hasProg ? T('Продолжить') : T('Смотреть'), sub: hasProg ? T('с {t}', { t: hms(it.positionTicks / TICKS) }) : T('с начала') });
       if (hasProg) o.push({ id: 'restart', icon: I.restart, label: T('С начала'), sub: '0:00:00' });
-      o.push({ id: 'cast', icon: I.people, label: T('Актёры'), sub: T('в ролях и создатели'), toggle: true });
+      o.push({ id: 'cast', icon: I.people, label: T('Создатели'), sub: T('в ролях и создатели'), toggle: true });
       const m = it.media;
-      o.push({ id: 'file', icon: I.file, label: T('Инфо о файле'), sub: m ? [m.video.split(' · ').slice(0, 2).join(' '), gb(m.size)].filter(Boolean).join(' · ') : '…', toggle: true });
+      o.push({ id: 'file', icon: I.file, label: T('О файле'), sub: m ? [m.video.split(' · ').slice(0, 2).join(' '), gb(m.size)].filter(Boolean).join(' · ') : '…', toggle: true });
       return o;
     }
 
@@ -546,9 +547,15 @@
       else if (k === 'PageDown') this.move(10);
       else if (k === 'PageUp') this.move(-10);
       else if (k === 'Enter' || k === ' ') { if (scr && scr.error) { scr.kind === 'view' ? this.openView(scr.view.id) : this.goBack(); } else this.open(this.selected()); }
-      else if (k === 'ArrowRight') { const it = this.selected(); if (it) this.open(it); }
-      else if (k === 'ArrowLeft') this.setState({ zone: 'top', topIdx: 0 });
+      else if (k === 'ArrowLeft') this.setState({ zone: 'top', topIdx: 0 });   // «вправо» ничего не открывает: меню фильма — только Enter
       else if (isBack(e)) this.goBack();
+    }
+
+    // Menu на пульте — как «влево» в списке: на панель поиска и медиатек
+    onMenuKey() {
+      const s = this.state;
+      if (s.phase !== 'lib' || s.zone !== 'list') return;
+      this.setState({ zone: 'top', topIdx: 0 });
     }
 
     onLoginKey(e, inInput) {
@@ -633,7 +640,7 @@
       const tf = s.zone === 'top' ? Math.min(s.topIdx, top.length - 1) : -1;
       const title = !scr || scr.kind === 'view' ? T('Кинотеатр') : scr.parent.name;
       const n = vis.length;
-      const off = 24 + Math.min(0, 2 * PITCH - sel * PITCH);
+      const off = 24 + (2 - sel) * PITCH;   // выбранная строка всегда на одном месте; выше неё видны максимум две (третья скрыта маской)
       const thumb = n > 1 ? Math.round(sel / (n - 1) * (516 - 44)) : 0;
       const backs = this.backdrops(scr, it);
       const account = s.account || {};
@@ -709,7 +716,6 @@
     }
 
     renderDetail(it) {
-      const actors = (it.people || []).filter(p => p.type === 'Actor').slice(0, 3);
       const isEp = it.type === 'Episode';
       const pu = this.posterUrl(it);
       let genre = (it.genres || []).join(', ');
@@ -741,9 +747,6 @@
             ${it.played ? html`<div class="prog">${I.check(16)} ${T('Просмотрено')}</div>` : null}
           </div>
         </div>
-        ${actors.length ? html`<div style="display:flex;flex-direction:column;gap:12px">
-          <div class="cap">${T('В ролях')}</div>
-          <div class="cast">${actors.map((p, k) => this.face(p, k, true))}</div></div>` : null}
       </section>`;
     }
 
@@ -765,7 +768,7 @@
       const CREW = [['Director', 'Режиссёр'], ['Writer', 'Сценарий'], ['Composer', 'Музыка'], ['Producer', 'Продюсер']];
       const crew = CREW.map(([t, label]) => ({ label: T(label), names: people.filter(p => p.type === t).slice(0, 2).map(p => p.name).join(', ') })).filter(x => x.names).slice(0, 3);
       const m = it && it.media;
-      const kv = m ? [['Видео', m.video], ['Аудио', m.audio], ['Субтитры', m.subs || T('нет')], ['Контейнер', m.container], ['Размер', gb(m.size)], ['Битрейт', mbit(m.bitrate)]] : [];
+      const kv = m ? [['Видео', m.video], ['Аудио', m.audio], ['Субтитры', m.subs || T('нет')], ['Контейнер', m.container], ['Каналы', m.channels || '—'], ['Битрейт', mbit(m.bitrate)]] : [];
       const meta = it ? [it.year, it.type === 'Series' ? (it.children ? plural(it.children, 'сезон') : '') : dur(it.minutes), it.age, it.rating ? '★ ' + String(it.rating).replace('.', T(',')) : ''].filter(Boolean).join(' · ') : '';
       const pu = it ? img(it.type === 'Episode' ? (it.poster || it.backdrop) : it.poster, 'maxHeight=200') : null;
       const panelH = s.panel ? 202 : 0;
@@ -774,7 +777,6 @@
         <div class=${'sheet' + (on ? ' on' : '')} role="dialog" aria-label=${T('Меню')}>
           <div class="grab"></div>
           ${sh && sh.kind === 'account' ? html`<div class="shead">
-              <span class="ava">${initials((s.account || {}).userName)}</span>
               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
                 <span style="font:700 24px Manrope,sans-serif">${(s.account || {}).userName || ''}</span>
                 <span style="font-size:14px;color:#9FB0C2">${(s.account || {}).serverName || ''} · ${(s.account || {}).server || ''}</span></div></div>`
@@ -788,7 +790,7 @@
             <div class=${'pane' + (s.panel === 'cast' ? ' on' : '')}>
               <div class="pcast">
                 <div class="col"><div class="cap">${T('В ролях')}</div>
-                  ${actors.length ? actors.map((p, k) => html`<div class="prow">${this.face(p, k)}<span class="n">${p.name}</span><span class="r">${p.role}</span></div>`)
+                  ${actors.length ? actors.map((p, k) => html`<div class="prow">${this.face(p, k)}<span class="pt"><span class="n">${p.name}</span><span class="r">${p.role}</span></span></div>`)
                     : html`<div style="color:var(--muted)">${it && !this.state.details[it.id] && it.type !== 'Series' ? T('Загрузка…') : T('Нет данных об актёрах.')}</div>`}</div>
                 <div class="crew"><div class="cap">${T('Съёмочная группа')}</div>
                   ${crew.map(c => html`<div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;color:var(--muted)">${c.label}</span><span style="font-size:16px;font-weight:500">${c.names}</span></div>`)}</div>
