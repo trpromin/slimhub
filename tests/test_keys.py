@@ -32,6 +32,11 @@ class WebKeys(unittest.TestCase):
         self.assertEqual(sorted(ids), sorted(keymap.DEFAULT_KEYS))
         self.assertEqual(len(ids), len(set(ids)))
 
+    def test_fixed_actions_are_not_in_settings(self):
+        shown = js("K.GROUPS.reduce((a, g) => a.concat(g[1].map(x => x[0])), [K.POWER[0]])")
+        self.assertEqual(set(shown) & set(keymap.FIXED), set())
+        self.assertEqual(set(shown) | set(keymap.FIXED), set(keymap.DEFAULT_KEYS))
+
     def test_actions_from_defaults(self):
         def act(key, code=0):
             return js("K.actionOf(K.defaults(), { key: %s, keyCode: %d })" % (json.dumps(key), code))
