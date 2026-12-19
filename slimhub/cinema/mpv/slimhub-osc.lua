@@ -246,9 +246,9 @@ local function button_defs()
     local au, sb = current('audio'), current('sub')
     local paused = mp.get_property_native('pause')
     return {
-        { id = 'audio', label = L.sound, sub = au and cut(track_label(au), 16) or '—', icon = ICON.speaker, side = 'l',
+        { id = 'audio', label = L.sound, sub = au and cut(track_label(au), 12) or '—', icon = ICON.speaker, side = 'l',
           act = function() state.panel = 'audio' end },
-        { id = 'sub', label = L.subs, sub = sb and cut(track_label(sb), 16) or L.off, icon = ICON.cc, side = 'l',
+        { id = 'sub', label = L.subs, sub = sb and cut(track_label(sb), 12) or L.off, icon = ICON.cc, side = 'l',
           act = function() state.panel = 'sub' end },
         { id = 'rew', label = '10 ' .. L.sec, icon = ICON.rew, side = 'c', iconFirst = true,
           act = function() mp.commandv('seek', -o.seek_step, 'relative', 'exact') end },
@@ -274,7 +274,7 @@ local function button_width(b)
 end
 
 local function draw_button(b, x, focused)
-    local y, h = 594, 64
+    local y, h = 600, 52
     if b.big then
         y, h = 586, 80
         local fill = focused and C.accentLight or C.accent
@@ -418,6 +418,8 @@ local function render()
         for _, b in ipairs(buttons) do
             if b.side ~= 'c' then sw = math.max(sw, b.w) elseif not b.big then cwid = math.max(cwid, b.w) end
         end
+        -- не уже 170 / 140 точек: кнопки не выглядят сплюснутыми по ширине (высота 52)
+        sw, cwid = math.max(sw, 170), math.max(cwid, 140)
         for _, b in ipairs(buttons) do
             if b.side ~= 'c' then b.w = sw elseif not b.big then b.w = cwid end
         end
