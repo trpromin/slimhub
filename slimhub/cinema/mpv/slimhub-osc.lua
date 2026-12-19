@@ -532,12 +532,11 @@ end
 
 for _, k in ipairs({ 'LEFT', 'RIGHT', 'UP', 'DOWN' }) do bind(k, keys[k]) end
 bind('ENTER', keys.ENTER); bind('KP_ENTER', keys.ENTER)
-bind('ESC', keys.BACK); bind('BS', keys.BACK); bind('MBTN_BACK', keys.BACK)
+bind('MBTN_BACK', keys.BACK)   -- кнопка «назад» мыши; клавиатура и пульт — ниже, по настройкам лаунчера
 bind('SPACE', keys.SPACE); bind('PLAYPAUSE', keys.SPACE); bind('PLAY', keys.SPACE); bind('PAUSE', keys.SPACE)
 bind('MBTN_LEFT', keys.SPACE)
 bind('STOP', function() mp.commandv('quit') end)
 bind('q', function() mp.commandv('quit') end)
-bind('BACK', keys.BACK)
 bind('REWIND', function() mp.commandv('seek', -60, 'relative') end)
 bind('FORWARD', function() mp.commandv('seek', 60, 'relative') end)
 bind('XF86_STOP', function() mp.commandv('quit') end)
@@ -546,7 +545,19 @@ bind('MOUSE_MOVE', function() end)
 local function bind_extra(list, fn)
     for name in tostring(list or ''):gmatch('%S+') do bind(name, fn) end
 end
-bind_extra(o.key_back, keys.BACK)   -- «назад» из настроек: закрыть панель дорожек / скрыть кнопки / выйти к кинотеатру
+-- «Назад»: только кнопки из Настройки → Управление (закрыть панель дорожек / скрыть кнопки / выйти к кинотеатру).
+-- Backspace и прочие «лишние» кнопки плеер не закрывают. Настроек нет (запуск вне лаунчера) — Esc, Backspace, Back.
+if o.key_back ~= '' then
+    bind_extra(o.key_back, keys.BACK)
+    -- встроенные Esc, Backspace и Back mpv не должны делать своё (выход из полного экрана, сброс скорости)
+    local mine = {}
+    for name in o.key_back:gmatch('%S+') do mine[name] = true end
+    for _, name in ipairs({ 'ESC', 'BS', 'BACK' }) do
+        if not mine[name] then bind(name, function() end) end
+    end
+else
+    bind('ESC', keys.BACK); bind('BS', keys.BACK); bind('BACK', keys.BACK)
+end
 bind_extra(o.key_play, keys.SPACE)
 bind_extra(o.key_rewind, function() mp.commandv('seek', -60, 'relative') end)
 bind_extra(o.key_forward, function() mp.commandv('seek', 60, 'relative') end)
