@@ -357,7 +357,7 @@
 
   // ================= просмотр =================
   const ZL = [1, 1.5, 2, 3, 4];
-  function openViewer(list, i, from) { S.vlist = list; S.vi = i; S.vFrom = from; show('viewer'); }
+  function openViewer(list, i, from) { S.sheet = false; S.vlist = list; S.vi = i; S.vFrom = from; show('viewer'); }
   function apply() {
     const v = $('#vimg'), z = S.z;
     // размер самого снимка внутри окна (object-fit: contain), а не всего окна
@@ -405,7 +405,7 @@
     if (S.screen !== 'viewer') return;
     CUR = (r.photos || []).map(prep);
     if (!CUR.length) { toast(T('В альбоме пусто'), true); return; }
-    S.album = idx; S.albSel = idx; S.albumSel = 0; S.vlist = CUR; S.vi = 0; S.sheet = false;
+    S.album = idx; S.albSel = idx; S.albumSel = 0; S.vlist = CUR; S.vi = 0;
     if (SS.on) { SS.end = false; $('#vend').classList.remove('on'); }
     renderViewer(true);
     if (SS.on) ssSchedule();
@@ -427,7 +427,8 @@
     $('#vhints').innerHTML = h.map(x => `<span><b>${x[0]}</b>${esc(T(x[1]))}</span>`).join('');
   }
   function sheetInfo() {
-    const s = $('#vsheet'), p = S.vlist[S.vi]; s.classList.toggle('on', S.sheet); if (!S.sheet) return;
+    const s = $('#vsheet'), p = S.vlist && S.vlist[S.vi]; s.classList.toggle('on', S.sheet && !!p); $('#vinfobtn').classList.toggle('on', S.sheet);
+    if (!S.sheet || !p) return;
     s.innerHTML = [[T('Файл'), p.n], [T('Дата'), fmtDay(p)], [T('Размер'), mb(p.s) || '—'], [T('Разрешение'), p.w + ' × ' + p.h]]
       .map(r => `<div class="row"><span>${esc(r[0])}</span><span>${esc(r[1])}</span></div>`).join('');
   }
@@ -435,15 +436,14 @@
   function flip(d) {
     if (SS.on && SS.end) { ssNext(); return; }
     const n = S.vi + d; if (n < 0 || n >= S.vlist.length) return;
-    S.vi = n; S.sheet = false; renderViewer(true);
+    S.vi = n; renderViewer(true);
     if (SS.on) ssSchedule();
   }
   function closeViewer() {
     if (SS.on) { ssStop(); return; }
     if (S.z > 1) { S.z = 1; S.px = S.py = 0; apply(); return; }
-    if (S.sheet) { S.sheet = false; sheetInfo(); return; }
     if (!S.hide) { panels(false); return; }
-    const from = S.vFrom, list = S.vlist; S.vlist = null;
+    const from = S.vFrom, list = S.vlist; S.vlist = null; S.sheet = false; sheetInfo();
     // выбор в сетке — на последнем просмотренном снимке
     if (from === 'album') S.albumSel = Math.min(S.vi, CUR.length - 1); else S.sel = Math.min(S.vi, PH.length - 1);
     show(from === 'album' ? 'album' : 'photos');
@@ -475,11 +475,11 @@
   }
   function ssNext() {
     if (!SS.on) return;
-    if (SS.end) { SS.end = false; $('#vend').classList.remove('on'); S.vi = 0; S.sheet = false; renderViewer(true); ssSchedule(); return; }
+    if (SS.end) { SS.end = false; $('#vend').classList.remove('on'); S.vi = 0; renderViewer(true); ssSchedule(); return; }
     if (S.vi >= S.vlist.length - 1) { ssEndCard(); return; }
     S.vi++; renderViewer(true); ssSchedule();
   }
-  function ssStart() { SS.on = true; SS.end = false; S.sheet = false; panels(false); renderViewer(true); ssLabel(); ssSchedule(); }
+  function ssStart() { SS.on = true; SS.end = false; panels(false); renderViewer(true); ssLabel(); ssSchedule(); }
   function ssStop(quiet) {
     const was = SS.on; SS.on = false; SS.end = false; clearTimeout(SS.t);
     $('#vend').classList.remove('on'); ssBar(0); ssLabel();
