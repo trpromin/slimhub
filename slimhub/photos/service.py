@@ -29,6 +29,28 @@ log = logging.getLogger(__name__)
 
 # Где искать сервер, если адрес ещё не сохранён: Immich из Runtipi (порт берётся из Docker), затем обычные порты.
 FALLBACK_SERVERS = ["http://localhost:2283", "http://localhost:3001"]
+# Размер снимка из адреса страницы (slimhub-photos://img/<id>?s=thumb|preview) → размер Immich.
+SIZES = {"thumb": "thumbnail", "preview": "preview"}
+
+
+def cached_thumb(client: im.Client, cache, asset_id: str, size: str = "thumb", load: bool = True):
+    """Снимок Immich из дискового кэша или с сервера (с записью в кэш): (data, ctype) или None.
+    load=False — только убедиться, что он в кэше (прогрев): True/None. Ошибку сервера бросает ImmichError."""
+    k = cache.key(client.server, asset_id + "?" + size)
+    if not load:
+        if cache.has(k):
+            return True
+    else:
+        res = cache.get(k)
+        if res is not None:
+            return res
+    data, ctype = client.thumbnail(asset_id, SIZES[size])
+    if not (data and (ctype or "").startswith("image/")):
+        return None
+    cache.put(k, data, ctype)
+    return (data, ctype) if load else True
+
+
 PAIR_PORT = 8420
 PAIR_TTL = 15 * 60       # ссылка живёт столько, дальше нужен новый QR
 PAIR_TRIES = 8           # неудачных попыток ввода пароля на одну ссылку

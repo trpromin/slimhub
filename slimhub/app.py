@@ -30,7 +30,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, bluetooth, config, docker, i18n, power, raid, remotes, stats, storage, vpn, weather, wifi  # noqa: E402
+from slimhub import actions, apps, bluetooth, config, docker, i18n, power, preload, raid, remotes, stats, storage, vpn, weather, wifi  # noqa: E402
 
 log = logging.getLogger("slimhub")
 
@@ -134,6 +134,8 @@ class SlimhubApp(Gtk.Application):
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="slimhub-cmd")
         self.idle = actions.IdleManager(self.cfg["idle"])
         self.collector = Collector(self)
+        # «Улучшение быстродействия»: прогрев и скрытые окна. Уровень и ярлыки присылает интерфейс (команда preload).
+        self.preloader = preload.Preloader(preload.Usage(config.state_dir() / "usage.json"))
         self.window = None
         # Последние значения живых данных: страница, загрузившаяся позже (или перезагрузившаяся после сбоя WebKit),
         # получает их сразу, а не ждёт следующего опроса.
@@ -226,6 +228,7 @@ class SlimhubApp(Gtk.Application):
         if getattr(self, "bt_agent", None):
             self.bt_agent.set_visible(False)   # окно «Bluetooth» могло остаться открытым
         self.collector.stop_ev.set()
+        self.preloader.stop()      # скрытые окна живут в своих scope systemd: новая копия лаунчера найдёт их по pid-файлам
         if self.collector.energy_on:
             self.collector.energy.save()   # накопленные кВт·ч не теряются при перезапуске лаунчера
         self.weather_feed.stop()
@@ -355,7 +358,14 @@ class SlimhubApp(Gtk.Application):
 
     def cmd_open(self, a):
         tile = a.get("tile") or {}
-        return actions.open_tile(tile, self.cfg["browser"])
+        res = actions.open_tile(tile, self.cfg["browser"], reveal=preload.reveal)
+        if res.get("ok"):
+            self.preloader.opened(tile)    # частота и давность запусков: какие приложения готовить заранее
+        return res
+
+    def cmd_preload(self, a):
+        """«Улучшение быстродействия»: {level: off|low|medium|high|max, tiles: [ярлыки главного экрана]}."""
+        return self.preloader.configure(a.get("level"), a.get("tiles"))
 
     def cmd_remoteInfo(self, a):
         """Что видит система: USB-приёмники пультов и их устройства (для «Кнопка не определяется»)."""
@@ -384,6 +394,7 @@ class SlimhubApp(Gtk.Application):
         """Остановить фоновые опросы и таймер выключения экрана."""
         self.collector.paused.set()
         self.idle.stop()
+        self.preloader.pause()     # скрытые окна закрываются: в них нет ничего, что нужно сохранить
         if self.collector.energy_on:
             self.collector.energy.save()
         return {"ok": True}
@@ -391,6 +402,7 @@ class SlimhubApp(Gtk.Application):
     def cmd_resumeBackground(self, a):
         """Откат stopBackground, если команда питания не прошла и лаунчер остаётся на экране."""
         self.collector.paused.clear()
+        self.preloader.resume()
         self.collector.kick()
         return {"ok": True}
 

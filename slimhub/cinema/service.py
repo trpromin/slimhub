@@ -25,6 +25,36 @@ QC_POLL = 2.5          # с между проверками кода Quick Conne
 QC_TIMEOUT = 15 * 60   # код действует, пока сервер его не забудет; дольше не ждём
 
 
+# Размеры картинок, как их просит интерфейс (cinema/web/app.js → posterUrl, backUrl): по ним же ключи кэша.
+POSTER_SIZE = "maxHeight=600&quality=85"
+BACKDROP_SIZE = "maxWidth=1920&quality=80"
+
+
+def image_path(path: str, size: str) -> str:
+    """Путь картинки с размером — так его присылает страница (slimhub-cinema://img<path>&<size>)."""
+    return path + ("&" if "?" in path else "?") + size
+
+
+def cached_image(client: jf.Client, cache, path: str, load: bool = True):
+    """Картинка Jellyfin из дискового кэша или с сервера (с записью в кэш): (data, ctype) или None.
+    load=False — только убедиться, что она в кэше (прогрев): True/None. Ошибку сервера бросает JellyfinError."""
+    k = cache.key(client.server, path)
+    if not load:
+        if cache.has(k):
+            return True
+    else:
+        res = cache.get(k)
+        if res is not None:
+            return res
+    p, _, q = path.partition("?")
+    params = dict(x.split("=", 1) for x in q.split("&") if "=" in x)
+    data, ctype = client.image(p, params)
+    if not (data and ctype.startswith("image/")):
+        return None
+    cache.put(k, data, ctype)
+    return (data, ctype) if load else True
+
+
 def _title_key(name: str) -> tuple:
     """Ключ сортировки по названию: без регистра, ё=е, числа по значению, значимые символы раньше пунктуации."""
     s = (name or "").casefold().replace("ё", "е").lstrip(" \"'«»“”„([{.-–—!?:#")

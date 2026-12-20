@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import logging
 import os
@@ -21,7 +20,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import threading
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import unquote, urlparse
 
@@ -32,13 +30,14 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
-from slimhub import APP_ID, __version__, config, i18n, keymap  # noqa: E402
+from slimhub import APP_ID, __version__, config, i18n, keymap, preload  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
+from slimhub.imgcache import ImageCache  # noqa: E402,F401 — ImageCache берут отсюда и Фотографии
 
 from . import jellyfin as jf  # noqa: E402
 from . import themes  # noqa: E402
 from .player import Player  # noqa: E402
-from .service import Library  # noqa: E402
+from .service import Library, cached_image  # noqa: E402
 
 log = logging.getLogger("slimhub.cinema")
 
@@ -53,53 +52,6 @@ def _json(data) -> str:
     return json.dumps(data, ensure_ascii=True, separators=(",", ":"))
 
 
-class ImageCache:
-    """Картинки Jellyfin на диске: ключ — путь с тегом (тег меняется вместе с картинкой)."""
-
-    def __init__(self, root, limit_mb: int = 400):
-        self.root = root
-        self.limit = limit_mb * 2 ** 20
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.lock = threading.Lock()
-        self.writes = 0
-
-    def key(self, server: str, path: str) -> str:
-        return hashlib.sha1((server + path).encode()).hexdigest()
-
-    def get(self, k: str):
-        p = self.root / k
-        try:
-            data = p.read_bytes()
-            ctype = (self.root / (k + ".t")).read_text()
-            return data, ctype
-        except OSError:
-            return None
-
-    def put(self, k: str, data: bytes, ctype: str):
-        try:
-            (self.root / (k + ".t")).write_text(ctype)
-            (self.root / k).write_bytes(data)
-        except OSError:
-            return
-        with self.lock:
-            self.writes += 1
-            if self.writes % 200 == 0:
-                threading.Thread(target=self.trim, daemon=True).start()
-
-    def trim(self):
-        files = sorted((f for f in self.root.iterdir() if not f.name.endswith(".t")), key=lambda f: f.stat().st_atime)
-        total = sum(f.stat().st_size for f in files)
-        for f in files:
-            if total <= self.limit * 0.8:
-                break
-            total -= f.stat().st_size
-            for x in (f, self.root / (f.name + ".t")):
-                try:
-                    x.unlink()
-                except OSError:
-                    pass
-
-
 class CinemaApp(Gtk.Application):
     def __init__(self, args):
         super().__init__(application_id=CINEMA_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
@@ -112,6 +64,7 @@ class CinemaApp(Gtk.Application):
         self.settings_mtime = self._settings_mtime()
         self.view = None
         self.window = None
+        self.hidden = None      # скрытый старт (preload.HiddenStart), пока окно не показано
         self.ready = False
         self.pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="cinema-cmd")
         self.img_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="cinema-img")
@@ -124,7 +77,13 @@ class CinemaApp(Gtk.Application):
     # ---------- окно ----------
     def do_activate(self):
         if self.window:
+            first = self.hidden is not None
+            if first:
+                self.hidden.done()     # окно из скрытого старта показывается впервые
+                self.hidden = None
             self.window.present()
+            if first:
+                self.view.grab_focus()
             self.push("activated", {})   # вход из лаунчера: интерфейс проверит, не обновилась ли медиатека
             return
         ctx = WebKit.WebContext.get_default()
@@ -168,6 +127,12 @@ class CinemaApp(Gtk.Application):
         win.connect("notify::is-active", lambda w, _p: (self.poll_settings(), self.push("activated", {})) if w.is_active() else None)
         GLib.timeout_add_seconds(2, self.poll_settings)   # тема и «Рамка у ярлыков» из настроек лаунчера — на лету
         view.load_uri(SCHEME + "://app/index.html")
+        if self.args.preload:
+            # Скрытый старт («Улучшение быстродействия»): страница и медиатеки грузятся, окно не показывается.
+            # Ярлык (SIGUSR1 от лаунчера) или обычный запуск вызывают activate — окно появляется на текущем столе.
+            self.hidden = preload.HiddenStart(self.args.preload, self.activate)
+            self.hidden.arm()
+            return
         win.present()
         view.grab_focus()
 
@@ -278,18 +243,10 @@ class CinemaApp(Gtk.Application):
         res = None
         client = self.lib.client
         if client is not None and path.startswith("/Items/"):
-            k = self.images.key(client.server, path)
-            res = self.images.get(k)
-            if res is None:
-                try:
-                    p, _, q = path.partition("?")
-                    params = dict(x.split("=", 1) for x in q.split("&") if "=" in x)
-                    data, ctype = client.image(p, params)
-                    if data and ctype.startswith("image/"):
-                        res = (data, ctype)
-                        self.images.put(k, data, ctype)
-                except jf.JellyfinError as e:
-                    log.debug("картинка %s: %s", path, e)
+            try:
+                res = cached_image(client, self.images, path)
+            except jf.JellyfinError as e:
+                log.debug("картинка %s: %s", path, e)
         GLib.idle_add(lambda: (self.finish(req, *res) if res else self.fail(req), False)[1])
 
     def on_decide_policy(self, view, decision, dtype):
@@ -383,6 +340,7 @@ def main(argv=None) -> int:
     p.add_argument("--dev", action="store_true", help="инструменты разработчика WebKit")
     p.add_argument("--debug", action="store_true", help="подробный журнал")
     p.add_argument("--version", action="version", version="slimhub-cinema " + __version__)
+    p.add_argument("--preload", metavar="KEY", help="скрытый старт для быстрого открытия (лаунчер, slimhub/preload.py)")
     args = p.parse_args(argv)
     fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO, format=fmt)
@@ -398,6 +356,11 @@ def main(argv=None) -> int:
     GLib.set_prgname(CINEMA_ID)
     GLib.set_application_name("Кинотеатр")
     app = CinemaApp(args)
+    if args.preload:
+        # Уже запущены — не трогаем: обычный запуск показал бы окно той копии поверх лаунчера.
+        app.register(None)
+        if app.get_is_remote():
+            return 0
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
     return app.run([sys.argv[0]])

@@ -14,11 +14,13 @@ config.json → kiosk.zoom, kiosk.remote.
 «Назад» (кнопки из Настройки → Управление, а также Esc и «Назад» пульта, пока они не отданы другому действию):
 предыдущая страница, а с первой — на главный экран; окно остаётся в фоне. Backspace и буквы «назад» здесь не
 работают, даже если назначены: они нужны для набора текста на страницах.
+
+--preload <ключ> — скрытый старт («Улучшение быстродействия», preload.py): страница грузится без звука, окно
+появляется по SIGUSR1 от лаунчера, когда нажат ярлык.
 """
 from __future__ import annotations
 
 import argparse
-import ipaddress
 import shutil
 import subprocess
 import sys
@@ -31,21 +33,11 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
-from slimhub import APP_ID, keymap  # noqa: E402
+from slimhub import APP_ID, keymap, preload  # noqa: E402
+from slimhub.warm import is_local_host  # noqa: E402
 from slimhub.config import cache_dir, data_dir, load_config, load_settings  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.cinema import themes  # noqa: E402
-
-
-def is_local_host(host: str) -> bool:
-    host = (host or "").strip("[]").lower()
-    if host in ("localhost",) or host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa")):
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-        return ip.is_private or ip.is_loopback or ip.is_link_local
-    except ValueError:
-        return False
 
 
 NAV_JS = Path(__file__).with_name("kiosknav.js")
@@ -92,9 +84,11 @@ def go_home():
 
 
 class WebApp(Gtk.Application):
-    def __init__(self, url: str, title: str, windowed: bool):
+    def __init__(self, url: str, title: str, windowed: bool, preload_key: str | None = None):
         super().__init__(application_id=APP_ID + ".webapp", flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.url, self.title, self.windowed = url, title, windowed
+        self.preload_key = preload_key
+        self.hidden = None      # скрытый старт (preload.HiddenStart), пока окно не показано
 
     def do_activate(self):
         session = WebKit.NetworkSession.new(str(data_dir() / "webapp"), str(cache_dir() / "webapp"))
@@ -147,8 +141,31 @@ class WebApp(Gtk.Application):
         win.add_controller(keys)
         if not self.windowed:
             win.fullscreen()
+        self.win = win
+        if self.preload_key:
+            # Скрытый старт («Улучшение быстродействия»): страница грузится, окно не показывается. Звук и
+            # автовоспроизведение выключены, пока окно скрыто: музыкальный сайт не заиграет сам.
+            view.set_is_muted(True)
+            view.get_settings().set_property("media-playback-requires-user-gesture", True)
+            self.hidden = preload.HiddenStart(self.preload_key, self.reveal)
+            self.hidden.arm()
+            view.load_uri(self.url)
+            return
         view.load_uri(self.url)
         win.present()
+
+    def reveal(self):
+        """Нажат ярлык (SIGUSR1 от лаунчера): показать готовое окно на текущем столе."""
+        if not self.hidden:
+            return
+        stale = self.hidden.stale()
+        self.hidden.done()
+        self.hidden = None
+        self.view.set_is_muted(False)
+        self.view.get_settings().set_property("media-playback-requires-user-gesture", False)
+        if stale and not self.acted:
+            self.view.reload()      # страница ждала дольше 30 минут — данные на ней могли устареть
+        self.win.present()
 
     def on_uri(self, view, _pspec):
         # Адрес сменился, а пользователь ещё ничего не нажимал — это переадресация самой стартовой страницы
@@ -192,9 +209,10 @@ def main(argv=None) -> int:
     p.add_argument("url")
     p.add_argument("--title", default="Slimhub")
     p.add_argument("--windowed", action="store_true", help="не на весь экран")
+    p.add_argument("--preload", metavar="KEY", help="скрытый старт для быстрого открытия (лаунчер, slimhub/preload.py)")
     a = p.parse_args(argv)
     GLib.set_prgname(APP_ID + ".webapp")
-    return WebApp(a.url, a.title, a.windowed).run([sys.argv[0]])
+    return WebApp(a.url, a.title, a.windowed, a.preload).run([sys.argv[0]])
 
 
 if __name__ == "__main__":

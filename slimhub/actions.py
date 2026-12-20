@@ -97,7 +97,9 @@ def kiosk_argv(tile: dict, target: str) -> list[str]:
     return [sys.executable, "-P", "-m", "slimhub.webapp", "--title", tile.get("name") or target, target]
 
 
-def open_tile(tile: dict, browser: dict) -> dict:
+def open_tile(tile: dict, browser: dict, reveal=None) -> dict:
+    """Открыть ярлык. reveal(tile) → True: готовое скрытое окно показано (Улучшение быстродействия, preload.py),
+    запускать заново не нужно. Вызывается после переключения на стол ярлыка, если на нём ещё нет окон."""
     kind = tile.get("kind")
     target = (tile.get("target") or "").strip()
     if not target:
@@ -111,6 +113,8 @@ def open_tile(tile: dict, browser: dict) -> dict:
                 # fresh: открыть новое окно, даже если на столе уже есть (например, терминал Cockpit).
                 if ws and goto_workspace(ws) and has_windows(ws) and not tile.get("fresh"):
                     return {"ok": True, "switched": True}
+                if reveal and reveal(tile):
+                    return {"ok": True, "preloaded": True}
                 spawn(kiosk_argv(tile, target))
                 return {"ok": True}
             ws = int(browser.get("workspace") or 2)
@@ -124,6 +128,8 @@ def open_tile(tile: dict, browser: dict) -> dict:
         ws = int(tile.get("ws") or 0)
         if ws and goto_workspace(ws) and has_windows(ws):
             return {"ok": True, "switched": True}
+        if reveal and reveal(tile):
+            return {"ok": True, "preloaded": True}
         spawn(argv)
         return {"ok": True}
     except ValueError as e:

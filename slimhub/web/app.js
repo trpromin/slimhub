@@ -480,12 +480,13 @@
       window.addEventListener('pointerdown', this.onPointerEmptyBound);
       window.addEventListener('focus', this.wakeBound);
       S.call('setIdle', { screenOff: this.state.screenOff });
+      this.syncPreload();
       this.refreshWeather();
       this.weatherTimer = setInterval(() => this.refreshWeather(), 30 * 60 * 1000);
     }
     componentWillUnmount() {
       clearInterval(this.timer); clearInterval(this.weatherTimer); clearInterval(this.raidTimer); clearInterval(this.vpnLoginTimer);
-      clearTimeout(this.pv); clearTimeout(this.saveT); clearTimeout(this.wT);
+      clearTimeout(this.pv); clearTimeout(this.saveT); clearTimeout(this.wT); clearTimeout(this.preT);
       document.removeEventListener('keydown', this.onKeyBound);
       document.removeEventListener('focusin', this.onFocusInBound);
       document.removeEventListener('focusout', this.onFocusOutBound);
@@ -512,6 +513,10 @@
         if (tight !== !!s.barTight) this.setState({ barTight: tight });
       }
       if (prevState.screenOff !== s.screenOff) S.call('setIdle', { screenOff: s.screenOff });
+      if (prevState.preload !== s.preload || prevState.tiles !== s.tiles) {
+        clearTimeout(this.preT);
+        this.preT = setTimeout(() => this.syncPreload(), 1500);
+      }
       if (prevState.scaleMode !== s.scaleMode) { scaleMode = s.scaleMode; fit(); }
       if (prevState.city !== s.city || prevState.units !== s.units) {
         clearTimeout(this.wT);
@@ -649,6 +654,13 @@
       S.call('open', { tile: t, browserWorkspace: browserWs }).then(r => {
         if (!r || !r.ok) this.notify(T('Не удалось открыть «{name}»: {err}', { name: T(t.name), err: (r && r.error) || T('ошибка') }));
       });
+    }
+    // Улучшение быстродействия: уровень и ярлыки главного экрана — ядру (preload.py решает, что готовить заранее).
+    syncPreload() {
+      if (!S.native) return;
+      const tiles = this.state.tiles.filter(t => t.visible !== false)
+        .map(t => ({ id: t.id, name: T(t.name), kind: t.kind, mode: t.mode, target: t.target, ws: t.ws, ph: t.ph || null }));
+      S.call('preload', { level: this.state.preload, tiles });
     }
     nextWs() { return Math.max(3, ...this.state.tiles.map(t => t.ws || 0)) + 1; }
     // ---------- окно «Новый ярлык»: программа, веб-адрес, скрытые приложения Runtipi ----------
@@ -2998,6 +3010,24 @@ ${s.toasts.length > 0 ? html`
         </section>` : null}
         <section class="grp"><span class="gh">${T('Ресурсы')}</span>
           ${sys.meters.slice(0, 3).map(mrow)}
+          ${(() => {
+            // Улучшение быстродействия (preload.py). Рекомендация — по объёму памяти сервера.
+            const ram = s.stats && s.stats.ram && s.stats.ram.total;
+            const rec = !ram || ram >= 7.5 * GiB ? 'high' : ram >= 3.5 * GiB ? 'medium' : 'low';
+            const lv = [
+              ['off', T('Отключено'), T('Приложения запускаются только по нажатию на ярлык.')],
+              ['low', T('Низкое'), T('Без окон: веб-ярлыки получают первый запрос, постеры Фильмотеки и снимки Фотографий заранее лежат в кэше. Памяти почти не нужно.')],
+              ['medium', T('Среднее'), T('Низкое и 3 приложения, которыми пользовались последними, — в скрытых окнах. Около 1 ГБ памяти.')],
+              ['high', T('Высокое'), T('Низкое и 5 последних приложений в скрытых окнах. Около 1,5–2 ГБ памяти.')],
+              ['max', T('Максимальное'), T('Низкое и все подходящие ярлыки главного экрана в скрытых окнах. Около 300 МБ на каждый.')]
+            ].map(x => [x[0], x[0] === rec ? T('{x} · рекомендуется', { x: x[1] }) : x[1], x[2], x[1]]);
+            const items = mk(lv, s.preload, 'preload', x => T('Улучшение быстродействия: {x}', { x: x[3].toLowerCase() }))
+              .map((it, i) => ({ ...it, desc: lv[i][2] }));
+            return choice('preload', T('Улучшение быстродействия'), items, {
+              val: (lv.find(x => x[0] === s.preload) || lv[0])[3],
+              note: T('Заранее готовятся киоски (веб-ярлыки в отдельном окне), Фильмотека и Фотографии: по нажатию окно появляется сразу. Другие программы запускаются как обычно. При свободной памяти меньше 1,5 ГБ новые окна не готовятся.')
+            });
+          })()}
         </section>
         <section class="grp"><span class="gh">${T('Сеть и VPN')}</span>
           ${sys.statuses.map(r => html`

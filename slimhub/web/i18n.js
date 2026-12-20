@@ -1477,6 +1477,40 @@
   Object.assign(D.de, {
   });
 
+  // Улучшение быстродействия: Настройки → Система → Ресурсы
+  Object.assign(D.en, {
+    "Улучшение быстродействия": "Faster app start",
+    "Улучшение быстродействия: {x}": "Faster app start: {x}",
+    "Отключено": "Off",
+    "Низкое": "Low",
+    "Среднее": "Medium",
+    "Высокое": "High",
+    "Максимальное": "Maximum",
+    "{x} · рекомендуется": "{x} · recommended",
+    "Приложения запускаются только по нажатию на ярлык.": "Apps start only when you select their shortcut.",
+    "Без окон: веб-ярлыки получают первый запрос, постеры Фильмотеки и снимки Фотографий заранее лежат в кэше. Памяти почти не нужно.": "No windows: web shortcuts get their first request, Cinema posters and Photos thumbnails are cached in advance. Uses almost no memory.",
+    "Низкое и 3 приложения, которыми пользовались последними, — в скрытых окнах. Около 1 ГБ памяти.": "Low, plus the 3 most recently used apps loaded in hidden windows. About 1 GB of memory.",
+    "Низкое и 5 последних приложений в скрытых окнах. Около 1,5–2 ГБ памяти.": "Low, plus the 5 most recently used apps in hidden windows. About 1.5–2 GB of memory.",
+    "Низкое и все подходящие ярлыки главного экрана в скрытых окнах. Около 300 МБ на каждый.": "Low, plus every suitable home screen shortcut in hidden windows. About 300 MB each.",
+    "Заранее готовятся киоски (веб-ярлыки в отдельном окне), Фильмотека и Фотографии: по нажатию окно появляется сразу. Другие программы запускаются как обычно. При свободной памяти меньше 1,5 ГБ новые окна не готовятся.": "Kiosks (web shortcuts in their own window), Cinema and Photos are prepared in advance and appear instantly when selected. Other programs start as usual. No new windows are prepared when less than 1.5 GB of memory is free."
+  });
+  Object.assign(D.de, {
+    "Улучшение быстродействия": "Schnellerer App-Start",
+    "Улучшение быстродействия: {x}": "Schnellerer App-Start: {x}",
+    "Отключено": "Aus",
+    "Низкое": "Niedrig",
+    "Среднее": "Mittel",
+    "Высокое": "Hoch",
+    "Максимальное": "Maximal",
+    "{x} · рекомендуется": "{x} · empfohlen",
+    "Приложения запускаются только по нажатию на ярлык.": "Apps starten erst, wenn ihre Verknüpfung gewählt wird.",
+    "Без окон: веб-ярлыки получают первый запрос, постеры Фильмотеки и снимки Фотографий заранее лежат в кэше. Памяти почти не нужно.": "Ohne Fenster: Web-Verknüpfungen erhalten ihre erste Anfrage, Kino-Poster und Foto-Vorschaubilder werden vorab zwischengespeichert. Braucht kaum Speicher.",
+    "Низкое и 3 приложения, которыми пользовались последними, — в скрытых окнах. Около 1 ГБ памяти.": "Niedrig, dazu die 3 zuletzt genutzten Apps in versteckten Fenstern. Etwa 1 GB Speicher.",
+    "Низкое и 5 последних приложений в скрытых окнах. Около 1,5–2 ГБ памяти.": "Niedrig, dazu die 5 zuletzt genutzten Apps in versteckten Fenstern. Etwa 1,5–2 GB Speicher.",
+    "Низкое и все подходящие ярлыки главного экрана в скрытых окнах. Около 300 МБ на каждый.": "Niedrig, dazu alle geeigneten Verknüpfungen des Startbildschirms in versteckten Fenstern. Etwa 300 MB pro Stück.",
+    "Заранее готовятся киоски (веб-ярлыки в отдельном окне), Фильмотека и Фотографии: по нажатию окно появляется сразу. Другие программы запускаются как обычно. При свободной памяти меньше 1,5 ГБ новые окна не готовятся.": "Kiosks (Web-Verknüpfungen im eigenen Fenster), Kino und Fotos werden vorbereitet und erscheinen sofort. Andere Programme starten wie gewohnt. Bei weniger als 1,5 GB freiem Speicher werden keine neuen Fenster vorbereitet."
+  });
+
   const boot = window.SLIMHUB_BOOT || {};
   let current = (boot.settings && boot.settings.language) || boot.language || 'ru';
   if (!D[current] && current !== 'ru') current = 'ru';

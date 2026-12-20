@@ -29,13 +29,13 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
-from slimhub import APP_ID, __version__, config, i18n, keymap  # noqa: E402
+from slimhub import APP_ID, __version__, config, i18n, keymap, preload  # noqa: E402
 from slimhub.cinema import themes  # noqa: E402
-from slimhub.cinema.app import ImageCache  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
+from slimhub.imgcache import ImageCache  # noqa: E402
 
 from . import immich as im  # noqa: E402
-from .service import Library  # noqa: E402
+from .service import SIZES, Library, cached_thumb  # noqa: E402
 
 log = logging.getLogger("slimhub.photos")
 
@@ -44,7 +44,6 @@ SCHEME = "slimhub-photos"
 WEB_DIR = config.PKG_DIR / "photos" / "web"
 MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".woff2": "font/woff2",
         ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg"}
-SIZES = {"thumb": "thumbnail", "preview": "preview"}
 
 
 def _json(data) -> str:
@@ -62,6 +61,7 @@ class PhotosApp(Gtk.Application):
         self.settings_mtime = self._settings_mtime()
         self.view = None
         self.window = None
+        self.hidden = None      # скрытый старт (preload.HiddenStart), пока окно не показано
         self.ready = False
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="photos-cmd")
         self.img_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="photos-img")
@@ -73,7 +73,13 @@ class PhotosApp(Gtk.Application):
     # ---------- окно ----------
     def do_activate(self):
         if self.window:
+            first = self.hidden is not None
+            if first:
+                self.hidden.done()     # окно из скрытого старта показывается впервые
+                self.hidden = None
             self.window.present()
+            if first:
+                self.view.grab_focus()
             self.push("activated", {})
             return
         ctx = WebKit.WebContext.get_default()
@@ -116,6 +122,12 @@ class PhotosApp(Gtk.Application):
         win.connect("notify::is-active", lambda w, _p: (self.poll_settings(), self.push("activated", {})) if w.is_active() else None)
         GLib.timeout_add_seconds(2, self.poll_settings)
         view.load_uri(SCHEME + "://app/index.html")
+        if self.args.preload:
+            # Скрытый старт («Улучшение быстродействия»): страница и библиотека грузятся, окно не показывается.
+            # Ярлык (SIGUSR1 от лаунчера) или обычный запуск вызывают activate — окно появляется на текущем столе.
+            self.hidden = preload.HiddenStart(self.args.preload, self.activate)
+            self.hidden.arm()
+            return
         win.present()
         view.grab_focus()
 
@@ -217,18 +229,12 @@ class PhotosApp(Gtk.Application):
         res = None
         client = self.lib.client
         if client is not None and size in SIZES and asset_id.replace("-", "").isalnum():
-            k = self.images.key(client.server, asset_id + "?" + size)
-            res = self.images.get(k)
-            if res is None:
-                try:
-                    data, ctype = client.thumbnail(asset_id, SIZES[size])
-                    if data and ctype.startswith("image/"):
-                        res = (data, ctype)
-                        self.images.put(k, data, ctype)
-                except im.ImmichError as e:
-                    log.debug("снимок %s: %s", asset_id, e)
-                    if e.code == "auth":
-                        self.lib.session_expired()
+            try:
+                res = cached_thumb(client, self.images, asset_id, size)
+            except im.ImmichError as e:
+                log.debug("снимок %s: %s", asset_id, e)
+                if e.code == "auth":
+                    self.lib.session_expired()
         GLib.idle_add(lambda: (self.finish(req, *res) if res else self.fail(req), False)[1])
 
     def on_decide_policy(self, view, decision, dtype):
@@ -310,6 +316,7 @@ def main(argv=None) -> int:
     p.add_argument("--dev", action="store_true", help="инструменты разработчика WebKit")
     p.add_argument("--debug", action="store_true", help="подробный журнал")
     p.add_argument("--version", action="version", version="slimhub-photos " + __version__)
+    p.add_argument("--preload", metavar="KEY", help="скрытый старт для быстрого открытия (лаунчер, slimhub/preload.py)")
     args = p.parse_args(argv)
     fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO, format=fmt)
@@ -324,6 +331,11 @@ def main(argv=None) -> int:
     GLib.set_prgname(PHOTOS_ID)
     GLib.set_application_name("Фотографии")
     app = PhotosApp(args)
+    if args.preload:
+        # Уже запущены — не трогаем: обычный запуск показал бы окно той копии поверх лаунчера.
+        app.register(None)
+        if app.get_is_remote():
+            return 0
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
     return app.run([sys.argv[0]])

@@ -24,6 +24,9 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
   popular apps fill the home screen until the real app is installed.
 - **Live system panel** — CPU load and temperature, memory, system disk, ZFS or mdadm RAID health,
   LAN/Wi-Fi link, internet reachability, AdGuard VPN status and toggle, Docker container list.
+- **Faster app start** — Settings → System → Resources, five levels from Off to Maximum: caches Cinema posters and
+  Photos thumbnails in advance and keeps the most used kiosks, Cinema and Photos loaded in hidden windows, so they
+  appear instantly; guarded by free-memory limits.
 - **Power consumption and cost** — watts at the wall right now from an averaged model (CPU from the RAPL energy counter
   when available, about ±15 %), a 24-hour chart, a breakdown (CPU, drives by activity, motherboard and memory by CPU load), kWh and cost for the last day and a
   monthly/yearly forecast from the 12-month average, at your price per kWh.
