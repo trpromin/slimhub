@@ -118,8 +118,8 @@ body:has([data-zone]:focus) .litem.sel:not(:where(html:not(.kbd) *):hover):not(:
 .rtop{display:flex;align-items:flex-start;justify-content:space-between;padding:30px 56px 0}
 .rtop h2{margin:0;font:800 34px Manrope,sans-serif;letter-spacing:-.01em}
 .rbody{flex:1;min-height:0;overflow-y:auto;padding:20px 56px 0;display:flex;flex-direction:column;gap:16px}
-.rfoot{flex:none;height:56px;border-top:1px solid rgba(255,255,255,.08);padding:0 56px;display:flex;align-items:center;gap:26px;font-size:14px;color:#8B98A7}
-.rfoot kbd{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:24px;padding:0 7px;margin-right:8px;border:1px solid rgba(255,255,255,.22);border-radius:7px;font:600 12px Inter,sans-serif;color:#C9D4DF}
+.rfoot{flex:none;height:52px;box-sizing:border-box;border-top:1px solid rgba(255,255,255,.08);padding:0 48px;display:flex;align-items:center;gap:18px;font-size:14px;color:#8B98A7}
+.rfoot kbd{display:inline-block;margin-right:6px;padding:2px 7px;border:1px solid #2A3644;border-radius:6px;font:500 14px Inter,sans-serif;color:#C9D4DF}
 .rsteps{display:flex;width:var(--w)}
 .rst{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:7px;position:relative;color:#8B98A7;font-size:14px;white-space:nowrap}
 .rst b{width:30px;height:30px;border-radius:50%;border:1px solid rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font:700 14px Manrope,sans-serif;background:#0A0B0F;position:relative;z-index:1}

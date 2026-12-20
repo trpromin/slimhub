@@ -2560,8 +2560,8 @@ ${s.toasts.length > 0 ? html`
   <div class="rwiz" data-modal="raidOpen" role="dialog" aria-label=${title}>
     <div class="rtop"><h2>${title}</h2>${stepperEl}</div>
     <div class="rbody">${body}</div>
-    <div class="rfoot"><span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd>${T('выбор')}</span><span><kbd>Enter</kbd>${T('подтвердить')}</span>
-      ${running ? html`<span style="color: #F4A261">${T('Не выключайте сервер, пока операция не закончится.')}</span><button class="btn" disabled style="margin-left: auto; height: 38px; padding: 0 18px; font-size: 14px">${T('Закрыть (после окончания)')}</button>` : html`<span><kbd>⌫</kbd>${T('назад')}</span>`}</div>
+    <div class="rfoot"><span><kbd>← → ↑ ↓</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('подтвердить')}</span>
+      ${running ? html`<span style="color: #F4A261">${T('Не выключайте сервер, пока операция не закончится.')}</span><button class="btn" disabled style="margin-left: auto; height: 38px; padding: 0 18px; font-size: 14px">${T('Закрыть (после окончания)')}</button>` : html`<span><kbd>Back</kbd>${T('назад')}</span>`}</div>
   </div>`;
 
       // ---------- главный экран: что сделать ----------
