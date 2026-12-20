@@ -18,7 +18,7 @@ input{font:inherit}
 .sp{flex:1}
 .count{font-size:15px;color:var(--muted)}
 .count b{color:var(--ink);font-weight:600}
-.tb{flex:none;width:52px;height:52px;border-radius:14px;border:1px solid transparent;background:rgba(0,0,0,.32);color:var(--ink);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(10px);transition:background .25s,border-color .25s}
+.tb{flex:none;width:52px;height:52px;border-radius:14px;border:1px solid transparent;background:rgba(0,0,0,.32);color:var(--soft);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(10px);transition:background .25s,border-color .25s}
 .tb:hover,.tb.f{background:rgba(0,0,0,.9);border-color:var(--acc)}
 /* меню шестерёнки: шторка снизу, как в Фильмотеке */
 .scrim{position:absolute;inset:0;z-index:30;background:rgba(4,6,10,.62);opacity:0;visibility:hidden;transition:opacity .4s,visibility 0s linear .45s}
@@ -120,8 +120,8 @@ input{font:inherit}
 
 /* просмотр */
 #viewer{background:#000;z-index:20}
-.vstage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.vimg{max-width:94%;max-height:86%;transition:transform .28s cubic-bezier(.2,.8,.2,1);will-change:transform;box-shadow:0 30px 90px rgba(0,0,0,.7)}
+.vstage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#000}
+.vimg{width:100%;height:100%;object-fit:contain;transition:transform .28s cubic-bezier(.2,.8,.2,1);will-change:transform;box-shadow:0 30px 90px rgba(0,0,0,.7)}
 .vimg.drag{transition:none}
 .vtop{position:absolute;left:0;right:0;top:0;height:104px;padding:24px 48px 0;display:flex;align-items:flex-start;gap:14px;background:linear-gradient(rgba(0,0,0,.75),transparent);transition:opacity .3s,transform .3s}
 .vbot{position:absolute;left:0;right:0;bottom:0;padding:60px 48px 28px;display:flex;align-items:center;gap:14px;background:linear-gradient(transparent,rgba(0,0,0,.85));transition:opacity .3s,transform .3s}
@@ -163,3 +163,10 @@ input{font:inherit}
 .lbtns{display:flex;gap:12px;flex-wrap:wrap}
 .tile{background-size:cover;background-position:center}
 .cover{background-size:cover;background-position:center}
+
+/* атрибут hidden должен скрывать и элементы с собственным display (сетка альбомов, пустые экраны) */
+[hidden]{display:none!important}
+
+/* подсказки в просмотре (слева внизу) */
+.hints{display:flex;gap:20px;flex-wrap:wrap;font-size:14px;color:var(--soft)}
+.hints b{color:var(--soft);font-weight:500;border:1px solid #2A3644;border-radius:6px;padding:2px 7px;margin-right:6px}

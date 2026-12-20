@@ -31,7 +31,7 @@
       'Сведения': 'Details', 'Масштаб {n}%': 'Zoom {n}%', 'Закрыть меню': 'Close menu', 'Меню': 'Menu', 'Файл': 'File', 'Дата': 'Date',
       'Размер': 'Size', 'Разрешение': 'Resolution', 'МБ': 'MB', 'Конец альбома': 'End of album', 'Конец библиотеки': 'End of library',
       'Последнее фото': 'Last photo', '{n} фото · показ начнётся сначала': '{n} photos · the show restarts from the beginning',
-      'Назад': 'Back', 'Вперёд': 'Forward', '{n} / {m}': '{n} / {m}'
+      'листать': 'browse', 'приблизить': 'zoom in', 'отдалить': 'zoom out', 'панель': 'controls', 'нажать': 'press', 'скрыть панель': 'hide controls', 'скрыть': 'hide', 'Назад': 'Back', 'Вперёд': 'Forward', '{n} / {m}': '{n} / {m}'
     },
     de: {
       'Фотографии': 'Fotos', 'Все фото': 'Alle Fotos', 'Альбомы': 'Alben', 'Настройки': 'Einstellungen', 'фото': 'Fotos', 'альбомов': 'Alben',
@@ -55,7 +55,7 @@
       'Сведения': 'Details', 'Масштаб {n}%': 'Zoom {n} %', 'Закрыть меню': 'Menü schließen', 'Меню': 'Menü', 'Файл': 'Datei', 'Дата': 'Datum',
       'Размер': 'Größe', 'Разрешение': 'Auflösung', 'МБ': 'MB', 'Конец альбома': 'Ende des Albums', 'Конец библиотеки': 'Ende der Bibliothek',
       'Последнее фото': 'Letztes Foto', '{n} фото · показ начнётся сначала': '{n} Fotos · die Show beginnt von vorn',
-      'Назад': 'Zurück', 'Вперёд': 'Weiter', '{n} / {m}': '{n} / {m}'
+      'листать': 'blättern', 'приблизить': 'vergrößern', 'отдалить': 'verkleinern', 'панель': 'Leiste', 'нажать': 'drücken', 'скрыть панель': 'Leiste ausblenden', 'скрыть': 'ausblenden', 'Назад': 'Zurück', 'Вперёд': 'Weiter', '{n} / {m}': '{n} / {m}'
     }
   };
 

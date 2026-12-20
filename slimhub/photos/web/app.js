@@ -51,7 +51,7 @@
   // ---------- состояние ----------
   const S = {
     phase: 'boot', screen: 'login', sel: 0, albSel: 0, album: null, albumSel: 0, vi: 0, vlist: null, vFrom: 'photos',
-    z: 1, px: 0, py: 0, hide: false, sheet: false, gear: false, topIdx: 0, menu: false, opt: 0,
+    z: 1, px: 0, py: 0, hide: true, ctl: -1, sheet: false, gear: false, topIdx: 0, menu: false, opt: 0,
     login: { state: 'search' }, loadErr: ''
   };
   let grid = null;      // сетка текущего экрана («Все фото» или внутри альбома)
@@ -80,7 +80,7 @@
     else if (name === 'albums') renderAlbums();
     else if (name === 'album') renderAlbum();
     else if (name === 'login') renderLogin();
-    else if (name === 'viewer') renderViewer(true);
+    else if (name === 'viewer') { panels(false); renderViewer(true); }
   }
 
   // ================= вход с телефона =================
@@ -121,7 +121,15 @@
     else if (d.state === 'expired') { S.login = { state: 'expired' }; renderLogin(); }
   });
   P.on('auth', () => { if (S.phase === 'lib') { toast(T('Сеанс истёк, войдите снова.'), true); startLogin(); } });
-  P.on('menu', () => { if (S.phase === 'lib' && ['photos', 'albums', 'album'].includes(S.screen)) { S.menu ? closeMenu() : openMenu(); } });
+  // Menu пульта: прыжок на верхний левый элемент (вкладка «Все фото» или «← Альбомы»); повторное нажатие — обратно в сетку.
+  // В просмотре — показать или спрятать панель управления.
+  P.on('menu', () => {
+    if (S.phase !== 'lib') return;
+    if (S.menu) { closeMenu(); return; }
+    if (S.screen === 'viewer') { panels(S.hide); return; }
+    if (!['photos', 'albums', 'album'].includes(S.screen)) return;
+    if (S.gear) gearOff(); else gearOn(0);
+  });
   $('#lbtn').onclick = () => startLogin();
 
   // ================= библиотека =================
@@ -333,10 +341,10 @@
     $$('.top button').forEach(b => b.classList.remove('f'));
     if (S.gear) { const el = topEls()[S.topIdx]; if (el) el.classList.add('f'); }
   }
-  function gearOn() {
+  function gearOn(idx) {
     const els = topEls(); S.gear = true;
     const on = els.findIndex(b => b.classList.contains('on'));
-    S.topIdx = on >= 0 ? on : 0;
+    S.topIdx = idx != null ? idx : (on >= 0 ? on : 0);
     gearFocus(); if (grid) grid.mark(); if (S.screen === 'albums') focusAlb();
   }
   function gearOff() { S.gear = false; gearFocus(); if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); }
@@ -346,7 +354,9 @@
   function openViewer(list, i, from) { S.vlist = list; S.vi = i; S.vFrom = from; show('viewer'); }
   function apply() {
     const v = $('#vimg'), z = S.z;
-    const rw = v.offsetWidth, rh = v.offsetHeight;
+    // размер самого снимка внутри окна (object-fit: contain), а не всего окна
+    let rw = v.offsetWidth, rh = v.offsetHeight;
+    if (v.naturalWidth && v.naturalHeight && rw && rh) { const k = Math.min(rw / v.naturalWidth, rh / v.naturalHeight); rw = v.naturalWidth * k; rh = v.naturalHeight * k; }
     const mx = Math.max(0, (rw * z - rw) / 2), my = Math.max(0, (rh * z - rh) / 2);
     S.px = Math.max(-mx, Math.min(mx, S.px)); S.py = Math.max(-my, Math.min(my, S.py));
     v.style.transform = `translate(${S.px}px,${S.py}px) scale(${z})`;
@@ -368,13 +378,27 @@
     $('#vtitle').textContent = a ? a.n : T('Все фото');
     $('#vsub').textContent = fmtDay(p);
     $('#vcount').textContent = T('{n} / {m}', { n: S.vi + 1, m: L.length });
-    $('#valb').textContent = [p.n, p.w && p.h ? p.w + ' × ' + p.h : '', mb(p.s)].filter(Boolean).join(' · ');
+    vHints();
     $('#vprev').style.visibility = S.vi > 0 ? 'visible' : 'hidden';
     $('#vnext').style.visibility = S.vi < L.length - 1 ? 'visible' : 'hidden';
     sheetInfo();
     requestAnimationFrame(apply);
     // соседние снимки подгружаются заранее
     [S.vi + 1, S.vi - 1].forEach(j => { if (L[j]) { const im = new Image(); im.src = P.imageUrl(L[j].id, 'preview'); } });
+  }
+  // Панель управления: скрыта по умолчанию. ↑ показывает и выбирает первую кнопку, ↓ или Back прячут.
+  const CTLS = ['#ssbtn', '#ssdelay', '#zout', '#zval', '#zin', '#vinfobtn'];
+  function panels(on) {
+    S.hide = !on; S.ctl = on ? 0 : -1;
+    $('#viewer').classList.toggle('hide', S.hide);
+    markCtl(); vHints();
+  }
+  function markCtl() { CTLS.forEach((sel, i) => $(sel).classList.toggle('f', !S.hide && i === S.ctl)); }
+  function vHints() {
+    const h = S.hide
+      ? [['←→', 'листать'], ['PgUp', 'приблизить'], ['PgDn', 'отдалить'], ['↑', 'панель'], ['Back', 'назад']]
+      : [['←→', 'выбор'], ['OK', 'нажать'], ['↓', 'скрыть панель'], ['Back', 'скрыть']];
+    $('#vhints').innerHTML = h.map(x => `<span><b>${x[0]}</b>${esc(T(x[1]))}</span>`).join('');
   }
   function sheetInfo() {
     const s = $('#vsheet'), p = S.vlist[S.vi]; s.classList.toggle('on', S.sheet); if (!S.sheet) return;
@@ -392,6 +416,7 @@
     if (SS.on) { ssStop(); return; }
     if (S.z > 1) { S.z = 1; S.px = S.py = 0; apply(); return; }
     if (S.sheet) { S.sheet = false; sheetInfo(); return; }
+    if (!S.hide) { panels(false); return; }
     const from = S.vFrom, list = S.vlist; S.vlist = null;
     // выбор в сетке — на последнем просмотренном снимке
     if (from === 'album') S.albumSel = Math.min(S.vi, CUR.length - 1); else S.sel = Math.min(S.vi, PH.length - 1);
@@ -428,12 +453,11 @@
     if (S.vi >= S.vlist.length - 1) { ssEndCard(); return; }
     S.vi++; renderViewer(true); ssSchedule();
   }
-  function ssStart() { SS.on = true; SS.end = false; S.sheet = false; S.hide = true; $('#viewer').classList.add('hide'); renderViewer(true); ssLabel(); ssSchedule(); }
+  function ssStart() { SS.on = true; SS.end = false; S.sheet = false; panels(false); renderViewer(true); ssLabel(); ssSchedule(); }
   function ssStop(quiet) {
     const was = SS.on; SS.on = false; SS.end = false; clearTimeout(SS.t);
     $('#vend').classList.remove('on'); ssBar(0); ssLabel();
-    if (was && !quiet) { S.hide = false; $('#viewer').classList.remove('hide'); }
-    if (quiet) { S.hide = false; $('#viewer').classList.remove('hide'); }
+    if (was && !quiet) panels(false);
   }
   $('#ssbtn').onclick = () => SS.on ? ssStop() : ssStart();
   $('#ssdelay').onclick = () => { SS.delay = DELAYS[(DELAYS.indexOf(SS.delay) + 1) % DELAYS.length]; store.set('ssDelay', SS.delay); ssLabel(); if (SS.on && !SS.end) ssSchedule(); };
@@ -447,7 +471,7 @@
   $('#zval').onclick = () => { S.z = 1; S.px = S.py = 0; apply(); };
   $('#vprev').onclick = () => flip(-1); $('#vnext').onclick = () => flip(1);
   $('#vinfobtn').onclick = () => { S.sheet = !S.sheet; sheetInfo(); };
-  $('#vimg').addEventListener('click', () => { S.hide = !S.hide; $('#viewer').classList.toggle('hide', S.hide); });
+  $('#vimg').addEventListener('click', () => panels(S.hide));
   ssLabel();
 
   // ================= клавиши =================
@@ -510,14 +534,22 @@
     }
     if (s === 'viewer') {
       if (k === 'p' || k === 'P') { SS.on ? ssStop() : ssStart(); return; }
+      if (k === 'PageUp' || k === '+' || k === '=') { zoom(1); return; }          // Pg+ — приблизить
+      if (k === 'PageDown' || k === '-' || k === '_') { zoom(-1); return; }       // Pg− — отдалить
+      if (back) { closeViewer(); return; }
+      if (!S.hide) {                                                                // панель открыта: ←/→ выбор кнопки, OK нажать
+        if (k === 'ArrowLeft') { S.ctl = Math.max(0, S.ctl - 1); markCtl(); }
+        else if (k === 'ArrowRight') { S.ctl = Math.min(CTLS.length - 1, S.ctl + 1); markCtl(); }
+        else if (k === 'ArrowDown') panels(false);
+        else if (k === 'Enter' || k === ' ') $(CTLS[S.ctl]).click();
+        return;
+      }
       if (SS.on && (k === 'Enter' || k === ' ')) { ssStop(); return; }
-      if (k === '+' || k === '=') zoom(1); else if (k === '-' || k === '_') zoom(-1);
-      else if (k === 'ArrowLeft') { if (S.z > 1) { S.px += 90; apply(); } else flip(-1); }
+      if (k === 'ArrowLeft') { if (S.z > 1) { S.px += 90; apply(); } else flip(-1); }
       else if (k === 'ArrowRight') { if (S.z > 1) { S.px -= 90; apply(); } else flip(1); }
-      else if (k === 'ArrowUp') { if (S.z > 1) { S.py += 90; apply(); } else zoom(1); }
-      else if (k === 'ArrowDown') { if (S.z > 1) { S.py -= 90; apply(); } else { S.hide = false; $('#viewer').classList.remove('hide'); } }
-      else if (k === 'Enter' || k === ' ') { S.hide = !S.hide; $('#viewer').classList.toggle('hide', S.hide); }
-      else if (back) closeViewer();
+      else if (k === 'ArrowUp') { if (S.z > 1) { S.py += 90; apply(); } else panels(true); }
+      else if (k === 'ArrowDown') { if (S.z > 1) { S.py -= 90; apply(); } }
+      else if (k === 'Enter' || k === ' ') panels(true);
     }
   }, true);
 
