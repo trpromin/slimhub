@@ -139,10 +139,13 @@
   $('#lbtn').onclick = () => startLogin();
 
   // ================= библиотека =================
+  const MIN_SPLASH = 2500;      // ручное обновление: заставка Slimhub не короче 2,5 с, чтобы было видно, что оно было
   async function loadLibrary(refresh) {
     S.phase = 'lib'; S.loadErr = '';
     loading(true);
+    const t0 = Date.now();
     const r = await P.call('library', { refresh: !!refresh });
+    if (refresh) { const left = MIN_SPLASH - (Date.now() - t0); if (left > 0) await new Promise(res => setTimeout(res, left)); }
     if (!r.ok) {
       if (r.code === 'auth') { loading(false); return startLogin(); }
       PH = []; ALB = []; S.loadErr = errText(r); loading(false); show('photos'); toast(S.loadErr, true); return;
@@ -197,7 +200,7 @@
         else {
           let h = '';
           for (let j = row.from; j < row.to; j++) {
-            h += `<button class="tile${j === o.sel() ? ' f' : ''}" data-i="${j}" style="position:absolute;top:0;left:${(j - row.from) * (G.tile + GAP)}px;width:${G.tile}px;height:${G.tile}px"><img alt="" draggable="false" src="${esc(P.imageUrl(items[j].id, 'thumb'))}"></button>`;
+            h += `<button class="tile${j === o.sel() ? ' f' + (S.gear || S.menu ? ' off' : '') : ''}" data-i="${j}" style="position:absolute;top:0;left:${(j - row.from) * (G.tile + GAP)}px;width:${G.tile}px;height:${G.tile}px"><img alt="" draggable="false" src="${esc(P.imageUrl(items[j].id, 'thumb'))}"></button>`;
           }
           el.innerHTML = h;
         }
@@ -211,7 +214,8 @@
     G.mark = function () {
       const s = o.sel();
       mount.querySelectorAll('.tile.f').forEach(t => t.classList.remove('f'));
-      const t = mount.querySelector(`.tile[data-i="${s}"]`); if (t && !S.gear) t.classList.add('f');
+      // фокус на верхней панели или в меню: рамка остаётся, но серая (класс off)
+      const t = mount.querySelector(`.tile[data-i="${s}"]`); if (t) { t.classList.add('f'); t.classList.toggle('off', S.gear || S.menu); }
     };
     G.ensure = function () {
       const s = o.sel(); if (!items.length) return;
@@ -280,14 +284,14 @@
     $('#alscroll').hidden = true; $('#aempty').hidden = true;
     if (!ALB.length) { g.hidden = true; emptyBlock($('#aempty'), T('Альбомов пока нет'), T('Создайте альбом в Immich.')); return; }
     ALB.forEach((a, k) => {
-      const b = document.createElement('button'); b.className = 'alb' + (k === S.albSel && !S.gear ? ' f' : '');
+      const b = document.createElement('button'); b.className = 'alb' + (k === S.albSel ? ' f' + (S.gear || S.menu ? ' off' : '') : '');
       b.innerHTML = `<div class="cover"><img alt="" draggable="false" src="${esc(P.imageUrl(a.cover, 'thumb'))}"></div><div class="n">${esc(a.n)}</div><div class="m">${a.c} ${T('фото')} · ${esc(a.to ? day(+a.to.slice(0, 4), +a.to.slice(5, 7) - 1, +a.to.slice(8, 10)) : '')}</div>`;
       b.onclick = () => openAlbum(k);
       g.appendChild(b);
     });
     focusAlb();
   }
-  function focusAlb() { $$('.alb').forEach((b, k) => b.classList.toggle('f', k === S.albSel && !S.gear)); const f = $('.alb.f'); if (f) f.scrollIntoView({ block: 'nearest' }); }
+  function focusAlb() { $$('.alb').forEach((b, k) => { b.classList.toggle('f', k === S.albSel); b.classList.toggle('off', k === S.albSel && (S.gear || S.menu)); }); const f = $('.alb.f'); if (f) f.scrollIntoView({ block: 'nearest' }); }
   async function openAlbum(k) {
     S.albSel = k; S.album = k; S.albumSel = 0; CUR = [];
     loading(true);
@@ -326,8 +330,8 @@
       b.onclick = () => menuAct(m.id); o.appendChild(b);
     });
   }
-  function openMenu() { S.menu = true; S.opt = 0; S.gear = false; gearFocus(); renderMenu(); $('#scrim').classList.add('on'); $('#sheet').classList.add('on'); if (grid) grid.mark(); }
-  function closeMenu() { S.menu = false; $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); }
+  function openMenu() { S.menu = true; S.opt = 0; S.gear = false; gearFocus(); renderMenu(); $('#scrim').classList.add('on'); $('#sheet').classList.add('on'); if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); }
+  function closeMenu() { const was = S.menu; S.menu = false; $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); if (was) { if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); } }
   async function menuAct(id) {
     closeMenu();
     if (id === 'refresh') loadLibrary(true);
