@@ -152,12 +152,12 @@ class TestPolicy(unittest.TestCase):
         self.p = policy.Policy("auto", physical_timeout=60, clock=lambda: self.now[0])
         self.c = policy.Controller(self.p)
 
-    def test_arrows_up_down_do_not_hide(self):
+    def test_arrows_navigate_keys_and_do_not_hide(self):
         self.assertEqual(self.c.focus_in()["view"], "passive")
-        for k in (policy.KEY_DOWN, policy.KEY_UP):      # дальше по форме: клавиатура остаётся
+        for view, k, d in (("active", policy.KEY_DOWN, "down"), (None, policy.KEY_UP, "up")):
             r = self.c.key(k)
-            self.assertEqual((r["view"], r["forward"]), (None, True))
-            self.assertEqual(self.c.state, "passive")
+            self.assertEqual((r["view"], r["arrow"], r["forward"]), (view, d, False))
+            self.assertEqual(self.c.state, "active")
             self.assertFalse(self.c.dismissed)
 
     def test_only_back_hides(self):

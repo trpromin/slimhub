@@ -1,0 +1,165 @@
+/* Фотографии Slimhub. Цвета и размеры — по макету «Slimhub Фотографии» (сцена 720 точек в высоту). */
+:root{--acc:#C91D28;--acc2:#FF6B73;--acc-ink:#FFFFFF;--acc-on:#3A1D1D;--acc-on-bd:#8A3333;--acc-on-ink:#FFFFFF;--acc-soft:rgba(201,29,40,.28);--acc-rgb:201,29,40;--ink:#E6EDF3;--soft:#C9D4DF;--muted:#8B98A7;--bg:#0B0F14;--head:Manrope,system-ui,sans-serif;--body:Inter,system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:var(--ink);font-family:Inter,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:none;background:none;padding:0;margin:0;cursor:pointer;text-align:left}
+button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+input{font:inherit}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:var(--bg);user-select:none}
+/* общие */
+.screen{position:absolute;inset:0;display:none}
+.screen.on{display:block}
+.cap{font:700 13px var(--head);letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+.top{position:absolute;top:28px;left:48px;right:48px;display:flex;align-items:center;gap:14px}
+.pill{height:46px;padding:0 20px;border-radius:12px;border:1px solid transparent;background:rgba(255,255,255,.06);color:var(--soft);font:500 16px var(--body);display:flex;align-items:center;gap:10px;white-space:nowrap;transition:background .2s,border-color .2s}
+.pill.on{background:#000;color:#fff}
+.pill:hover,.pill.f{border-color:var(--acc);background:rgba(0,0,0,.9)}
+.sp{flex:1}
+.count{font-size:15px;color:var(--muted)}
+.count b{color:var(--ink);font-weight:600}
+.tb{flex:none;width:52px;height:52px;border-radius:14px;border:1px solid transparent;background:rgba(0,0,0,.32);color:var(--ink);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(10px);transition:background .25s,border-color .25s}
+.tb:hover,.tb.f{background:rgba(0,0,0,.9);border-color:var(--acc)}
+/* меню шестерёнки: шторка снизу, как в Фильмотеке */
+.scrim{position:absolute;inset:0;z-index:30;background:rgba(4,6,10,.62);opacity:0;visibility:hidden;transition:opacity .4s,visibility 0s linear .45s}
+.scrim.on{opacity:1;visibility:visible;transition:opacity .4s}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:31;padding:12px 48px 30px;border-radius:28px 28px 0 0;border-top:1px solid rgba(255,255,255,.12);background:linear-gradient(#141A22,#0C1016);box-shadow:0 -24px 60px rgba(0,0,0,.55);transform:translateY(105%);visibility:hidden;display:flex;flex-direction:column;transition:transform .45s cubic-bezier(.2,.8,.2,1),visibility 0s linear .45s}
+.sheet.on{transform:none;visibility:visible;transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.grab{align-self:center;width:44px;height:4px;margin-bottom:14px;border-radius:2px;background:rgba(255,255,255,.25)}
+.shead{display:flex;flex-direction:column;gap:4px;margin-bottom:18px}
+.shead b{font:700 24px var(--head)}
+.shead span{font-size:14px;color:#9FB0C2}
+.opts{display:flex;gap:16px}
+.opt{flex:1 1 0;min-width:0;height:116px;padding:0 22px;display:flex;align-items:center;gap:14px;border-radius:18px;border:1px solid transparent;background:#000;color:var(--ink);transition:background .2s,border-color .2s,transform .2s}
+.opt:hover,.opt.f{border-color:var(--acc);background:rgba(255,255,255,.1)}
+.opt.f{transform:translateY(-3px)}
+.opt.dng{background:#E11D2A;color:#fff}
+.opt.dng:hover,.opt.dng.f{background:#F0303C;border-color:#fff}
+.opt .ico{flex:none;width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,.09);display:flex;align-items:center;justify-content:center}
+.opt.dng .ico{background:rgba(255,255,255,.18)}
+.opt .l{display:flex;flex-direction:column;gap:4px;min-width:0}
+.opt .l b{font-size:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opt .l small{font-size:14px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* слайдшоу */
+.cb.on{background:var(--acc-on);border-color:var(--acc-on-bd)}
+.ssprog{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--acc);z-index:26}
+.vend{position:absolute;inset:0;z-index:25;background:rgba(0,0,0,.8);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;opacity:0;visibility:hidden;transition:opacity .6s,visibility 0s linear .6s}
+.vend.on{opacity:1;visibility:visible;transition:opacity .6s}
+.vend .cap{color:var(--acc2)}
+.vend h2{margin:0;font:800 46px/1.1 var(--head);letter-spacing:-.02em;max-width:900px}
+.vend p{margin:0;font-size:19px;color:var(--soft)}
+.foot{position:absolute;left:48px;right:48px;bottom:0;height:52px;border-top:1px solid rgba(255,255,255,.08);display:flex;align-items:center;gap:20px;font-size:14px;color:var(--muted)}
+.foot b{color:var(--soft);font-weight:500;border:1px solid #2A3644;border-radius:6px;padding:2px 7px;margin-right:6px}
+.foot .fc{margin-left:auto;color:var(--muted)}
+.foot .fc b{border:0;padding:0;margin:0;color:var(--ink);font-weight:600}
+.svg-ico{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* загрузка: знак Slimhub, как в лаунчере (#cload в index.html) */
+#cload{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:radial-gradient(60% 62% at 50% 44%,rgba(var(--acc-rgb),.2),transparent 72%),#040508;opacity:0;visibility:hidden;transition:opacity .45s ease,visibility 0s linear .45s}
+#cload.on{opacity:1;visibility:visible;transition:opacity .2s ease,visibility 0s}
+.cl-in{display:flex;flex-direction:column;align-items:center}
+.cl-mark{width:180px;height:180px;overflow:visible}
+.cl-trk{fill:none;stroke:rgba(255,255,255,.1);stroke-width:3.2}
+.cl-arc{fill:none;stroke:var(--acc);stroke-width:3.2;stroke-linecap:round;stroke-dasharray:90 236.73;transform-origin:60px 60px;filter:drop-shadow(0 0 6px var(--acc));animation:clSpin 1.4s linear infinite}
+.cl-gl{fill:none;stroke:#E6EDF3;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.cl-dot{fill:var(--acc2);transform-origin:60px 54px;animation:clPulse 1.6s ease-in-out infinite}
+.cl-word{margin-top:33px;font:800 69px/1 Manrope,sans-serif;letter-spacing:-.03em}
+.cl-word i{font-style:normal;color:var(--acc2)}
+@keyframes clSpin{to{transform:rotate(360deg)}}
+@keyframes clPulse{50%{transform:scale(1.5);opacity:.7}}
+@media (prefers-reduced-motion:reduce){.cl-dot{animation:none!important}.cl-arc{animation:clSpin 3s linear infinite!important}}
+
+/* вход по QR */
+#login{background:radial-gradient(ellipse 70% 80% at 75% 30%,#0E3A52 0,#0B0F14 65%)}
+.lbox{position:absolute;left:150px;right:150px;top:0;bottom:0;display:flex;gap:70px;align-items:center}
+.lbox .left{flex:1;display:flex;flex-direction:column;gap:18px}
+.lbox h1{margin:0;font:700 44px/1.1 var(--head);letter-spacing:-.02em}
+.lbox p{margin:0;font-size:17px;line-height:1.55;color:var(--soft)}
+.steps{margin:0;padding:0 0 0 22px;font-size:17px;line-height:1.85;color:var(--soft)}
+.steps b{color:var(--ink);font-weight:600}
+.qrcard{flex:none;width:350px;border-radius:24px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);display:flex;flex-direction:column;align-items:center;gap:16px;padding:26px;text-align:center}
+.qrbox{background:#fff;border-radius:14px;padding:14px;width:240px;height:240px}
+.qrbox canvas{width:100%;height:100%;display:block;image-rendering:pixelated}
+.qrurl{font:500 14px var(--body);color:var(--soft);word-break:break-all}
+.qrst{display:flex;align-items:center;gap:12px;font-size:15px;color:var(--soft)}
+.spin{width:20px;height:20px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:var(--acc);animation:clSpin 1s linear infinite}
+.btn{min-height:46px;padding:0 20px;border-radius:14px;border:1px solid transparent;background:#000;color:var(--ink);font-size:16px;font-weight:500;display:inline-flex;align-items:center;gap:10px;transition:background .2s,border-color .2s}
+.btn:hover,.btn.f{border-color:var(--acc);background:rgba(255,255,255,.1)}
+.btn.pri{background:var(--acc-on);border-color:var(--acc-on-bd)}
+.lnote{font-size:14px;color:var(--muted);line-height:1.5}
+
+/* сетка фото */
+.scroller{position:absolute;left:0;right:0;top:92px;bottom:52px;overflow-y:auto;padding:4px 48px 40px;scrollbar-width:none;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 14px,#000 calc(100% - 28px),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 14px,#000 calc(100% - 28px),transparent 100%)}
+.scroller::-webkit-scrollbar{display:none}
+.sbar{position:absolute;right:20px;top:104px;bottom:70px;width:4px;border-radius:2px;background:rgba(255,255,255,.08)}
+.sbar i{position:absolute;left:0;right:0;border-radius:2px;background:var(--acc);height:60px;top:0}
+.grp{margin:14px 0 10px;display:flex;align-items:baseline;gap:12px}
+.grp:first-child{margin-top:0}
+.grp h3{margin:0;font:700 20px var(--head);letter-spacing:-.01em}
+.grp span{font-size:14px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.tile{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#141A22;border:2px solid transparent;padding:0;transition:transform .18s,border-color .18s,box-shadow .18s}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.tile:hover,.tile.f{border-color:var(--acc);transform:scale(1.04);z-index:3;box-shadow:0 12px 30px rgba(0,0,0,.6)}
+.tile .bd{position:absolute;left:8px;bottom:8px;padding:2px 8px;border-radius:6px;background:rgba(0,0,0,.6);font-size:12px;font-weight:600}
+
+/* альбомы */
+.albums{position:absolute;left:0;right:0;top:92px;bottom:52px;overflow-y:auto;padding:8px 48px 40px;scrollbar-width:none;display:grid;grid-template-columns:repeat(4,1fr);gap:22px 20px;align-content:start}
+.albums::-webkit-scrollbar{display:none}
+.alb{display:flex;flex-direction:column;gap:12px;border:0;padding:0}
+.cover{position:relative;aspect-ratio:4/3;border-radius:16px;overflow:hidden;border:2px solid transparent;background:#141A22;transition:transform .2s,border-color .2s,box-shadow .2s}
+.cover img{width:100%;height:100%;object-fit:cover;display:block}
+.alb:hover .cover,.alb.f .cover{border-color:var(--acc);transform:scale(1.03);box-shadow:0 18px 40px rgba(0,0,0,.6)}
+.alb .n{font:700 19px var(--head);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:2px}
+.alb .m{font-size:14px;color:var(--muted);padding-left:2px;margin-top:-6px}
+.alb.f .n{color:#fff}
+.atitle{display:flex;flex-direction:column;gap:4px}
+.atitle h2{margin:0;font:700 26px var(--head);letter-spacing:-.02em}
+.atitle span{font-size:14px;color:var(--muted)}
+
+/* просмотр */
+#viewer{background:#000;z-index:20}
+.vstage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.vimg{max-width:94%;max-height:86%;transition:transform .28s cubic-bezier(.2,.8,.2,1);will-change:transform;box-shadow:0 30px 90px rgba(0,0,0,.7)}
+.vimg.drag{transition:none}
+.vtop{position:absolute;left:0;right:0;top:0;height:104px;padding:24px 48px 0;display:flex;align-items:flex-start;gap:14px;background:linear-gradient(rgba(0,0,0,.75),transparent);transition:opacity .3s,transform .3s}
+.vbot{position:absolute;left:0;right:0;bottom:0;padding:60px 48px 28px;display:flex;align-items:center;gap:14px;background:linear-gradient(transparent,rgba(0,0,0,.85));transition:opacity .3s,transform .3s}
+.hide .vtop{opacity:0;transform:translateY(-12px)}
+.hide .vbot{opacity:0;transform:translateY(12px)}
+.vinfo{display:flex;flex-direction:column;gap:4px;min-width:0}
+.vinfo b{font:700 22px var(--head);letter-spacing:-.01em}
+.vinfo span{font-size:15px;color:var(--soft)}
+.vctl{display:flex;gap:10px}
+.cb{height:52px;min-width:52px;padding:0 16px;border-radius:14px;border:1px solid transparent;background:rgba(255,255,255,.1);color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;font:600 16px var(--body);backdrop-filter:blur(10px);transition:background .2s,border-color .2s}
+.cb:hover,.cb.f{border-color:var(--acc);background:rgba(0,0,0,.9)}
+.zlvl,#ssdelay{flex:none;font-variant-numeric:tabular-nums;justify-content:center;text-align:center}
+.zlvl{width:92px}
+#ssdelay{width:76px}
+#ssbtn{flex:none;width:190px;justify-content:center}
+.vnav{position:absolute;top:50%;width:56px;height:56px;margin-top:-28px;border-radius:50%;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;color:#fff;transition:opacity .3s;border:1px solid transparent}
+.vnav.l{left:28px}.vnav.r{right:28px}
+.vnav:hover{border-color:var(--acc)}
+.hide .vnav{opacity:0}
+.zbadge{position:absolute;left:48px;top:112px;padding:6px 12px;border-radius:10px;background:rgba(0,0,0,.6);font:600 14px var(--body);display:none}
+.zbadge.on{display:block}
+.pan{position:absolute;right:48px;bottom:84px;width:92px;height:62px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.55);overflow:hidden;display:none}
+.pan.on{display:block}
+.pan i{position:absolute;border:2px solid var(--acc2);border-radius:3px;background:rgba(255,107,115,.15)}
+.pan img{width:100%;height:100%;object-fit:cover;opacity:.7}
+.vsheet{position:absolute;right:48px;top:112px;width:320px;padding:20px;border-radius:18px;background:rgba(14,19,25,.94);border:1px solid rgba(255,255,255,.12);display:none;flex-direction:column;gap:12px}
+.vsheet.on{display:flex}
+.vsheet .row{display:flex;justify-content:space-between;gap:12px;font-size:15px}
+.vsheet .row span:first-child{color:var(--muted)}
+.vsheet .row span:last-child{font-weight:500;text-align:right}
+
+/* пустые состояния, ошибки, сообщения */
+.empty{position:absolute;left:48px;right:48px;top:140px;display:flex;flex-direction:column;gap:12px;align-items:flex-start;color:var(--soft);font-size:18px}
+.empty b{font:700 28px var(--head);color:var(--ink)}
+.toast{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);z-index:60;max-width:80%;padding:14px 22px;border-radius:14px;background:rgba(14,19,25,.96);border:1px solid rgba(255,255,255,.14);font-size:16px;opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s linear .3s}
+.toast.on{opacity:1;visibility:visible;transition:opacity .3s}
+.toast.err{border-color:#8A3333;color:#FCA5A5}
+.qrbox svg{width:100%;height:100%;display:block}
+.lbtns{display:flex;gap:12px;flex-wrap:wrap}
+.tile{background-size:cover;background-position:center}
+.cover{background-size:cover;background-position:center}

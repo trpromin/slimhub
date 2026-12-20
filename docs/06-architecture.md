@@ -35,6 +35,7 @@ flowchart LR
 | Киоск | `slimhub/webapp.py` (WebKitGTK) | Окно без панелей для веб-ярлыков в режиме «Киоск» |
 | `slimhub-osk.service` | `/opt/slimhub/slimhub/osk/` | Экранная клавиатура: метод ввода Wayland для полей всех программ, окно GTK3 + gtk-layer-shell |
 | Фильмотека | `/opt/slimhub/slimhub/cinema/` | ТВ-оболочка для Jellyfin: окно GTK4 + WebKit, плеер mpv ([Фильмотека](11-cinema.md)) |
+| Фотографии | `/opt/slimhub/slimhub/photos/` | ТВ-оболочка для Immich: окно GTK4 + WebKit, вход по QR ([Фотографии](12-photos.md)) |
 
 Лаунчер работает нативно, не в Docker: ему нужен прямой доступ к Wayland, `/dev/dri`, sway IPC, `/proc`,
 `zpool`/`mdstat` и `systemctl`. Docker остаётся для сервисов: Runtipi и его приложения (Jellyfin, Immich и др.).
@@ -46,6 +47,7 @@ flowchart LR
 | 1 | Лаунчер | `assign [app_id="^io\.github\.trpromin\.slimhub$"] workspace number 1` |
 | 2 | Firefox, всегда в фоне | `assign [app_id="^firefox$"] workspace number 2`, `exec firefox` в `~/.config/sway/config` |
 | 3 | Фильмотека (Jellyfin) и её плеер mpv | Поле `ws` ярлыка «Кинотеатр» |
+| 4 | Фотографии (Immich) | Поле `ws` ярлыка «Фотографии» |
 | 5–6 | Киоски заводских ярлыков: Runtipi, Cockpit | Поле `ws` ярлыка |
 | 7–9 | Примеры («Медиасервер», «Фото и видео», «Музыка»): страница приложения в магазине Runtipi | Поле `ws` ярлыка |
 | 4, 10+ | Добавленные программы, киоски и ярлыки приложений Runtipi | Следующий свободный номер при добавлении ярлыка |
@@ -242,6 +244,7 @@ slimhub/
 │       ├── fonts/                Inter, Manrope (OFL)
 │       ├── wallpapers/           встроенные заставки
 │       └── vendor/               Preact + htm (MIT), qrcode-generator (MIT, QR-код входа в VPN)
+│   ├── photos/                   «Фотографии» — ТВ-оболочка для Immich (slimhub-photos, docs/12-photos.md)
 │   └── cinema/                   «Фильмотека» — ТВ-оболочка для Jellyfin (slimhub-cinema, docs/11-cinema.md)
 │       ├── app.py                окно GTK4 + WebKitGTK, схема slimhub-cinema://, мост, кэш картинок, журнал
 │       ├── service.py            учётная запись, поиск сервера, Quick Connect, запросы медиатек (без GTK)

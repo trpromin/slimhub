@@ -1,0 +1,526 @@
+/* Фотографии Slimhub: интерфейс по макету «Slimhub Фотографии».
+ * Экраны: вход с телефона (QR) → все фото (сетка по месяцам) · альбомы → внутри альбома → просмотр со слайдшоу.
+ * Меню шестерёнки (шторка снизу): отмена, обновить библиотеку, выход из профиля.
+ * Управление с пульта: стрелки, OK, Back, PageUp/PageDown, P (слайдшоу), + и − (масштаб). Мышь и колесо тоже работают.
+ * Сетка виртуальная: в странице только видимые строки, поэтому тысячи снимков не тормозят ТВ.
+ */
+(function () {
+  'use strict';
+  const P = window.Photos;
+  const { T, lang, month, day } = window.PhotosI18n;
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+
+  const stage = $('#stage');
+  const scaleMode = (window.SlimStage.MODES || []).includes(P.boot.scaleMode) ? P.boot.scaleMode : 'adaptive';
+  const fit = () => { window.SlimStage.apply(stage, scaleMode); if (S.screen === 'photos' || S.screen === 'album') grid && grid.relayout(); };
+  const BACK_KEYS = ['Escape', 'BrowserBack', 'GoBack', 'Back', 'Exit'];
+  const BACK_CODES = [166, 461, 10009];
+  const isBack = e => BACK_KEYS.includes(e.key) || BACK_CODES.includes(e.keyCode);
+  const store = {
+    get(k) { try { return localStorage.getItem('photos.' + k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem('photos.' + k, v); } catch (e) { /* без хранилища — не запоминаем */ } }
+  };
+
+  // ---------- значки ----------
+  const ico = d => `<svg class="svg-ico" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+  const I = {
+    gear: ico('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'),
+    photos: ico('M3 7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM9 10m-1.8 0a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0M21 16l-5-5-8 8'),
+    albums: ico('M3 9a2.5 2.5 0 0 1 2.5-2.5h9A2.5 2.5 0 0 1 17 9v9a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 3 18zM7 4h12a2 2 0 0 1 2 2v10'),
+    back: ico('M15 5l-7 7 7 7'), left: ico('M15 5l-7 7 7 7'), right: ico('M9 5l7 7-7 7'),
+    x: ico('M6 6l12 12M18 6L6 18'),
+    re: ico('M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5'),
+    out: ico('M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3'),
+    play: ico('M7 4l13 8-13 8z'), stop: ico('M6 6h12v12H6z'),
+    zout: ico('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3M8 11h6'),
+    zin: ico('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3M8 11h6M11 8v6'),
+    info: ico('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8h.01'),
+    photo: ico('M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 16l-5-5-8 8')
+  };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // ---------- данные ----------
+  let PH = [];          // все снимки
+  let ALB = [];         // альбомы
+  let CUR = [];         // снимки открытого альбома
+  const prep = a => { a.y = +a.t.slice(0, 4); a.m = +a.t.slice(5, 7) - 1; a.d = +a.t.slice(8, 10); return a; };
+  const mb = b => b ? (b / 1048576).toFixed(1).replace('.', lang === 'en' ? '.' : ',') + ' ' + T('МБ') : '';
+  const fmtDay = p => day(p.y, p.m, p.d);
+  const rangeDay = (a, b) => a && b ? day(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10)) + ' — ' + day(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) : '';
+
+  // ---------- состояние ----------
+  const S = {
+    phase: 'boot', screen: 'login', sel: 0, albSel: 0, album: null, albumSel: 0, vi: 0, vlist: null, vFrom: 'photos',
+    z: 1, px: 0, py: 0, hide: false, sheet: false, gear: false, menu: false, opt: 0,
+    login: { state: 'search' }, loadErr: ''
+  };
+  let grid = null;      // сетка текущего экрана («Все фото» или внутри альбома)
+  const SCREENS = ['login', 'photos', 'albums', 'viewer'];
+
+  function loading(on) { const el = $('#cload'); if (el) el.classList.toggle('on', !!on); }
+  let toastT = 0;
+  function toast(text, err) {
+    const el = $('#toast'); el.textContent = text; el.classList.toggle('err', !!err); el.classList.add('on');
+    clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), err ? 6000 : 3000);
+  }
+  const ERR = {
+    no_server: 'Immich не найден на этом сервере.', network: 'Сервер не отвечает. Проверьте, что Immich запущен.',
+    port_busy: 'Порт 8420 занят другой программой.', auth: 'Сеанс истёк, войдите снова.', server: 'Не удалось загрузить фото.'
+  };
+  const errText = r => T(ERR[r && r.code] || 'Что-то пошло не так.');
+
+  // ================= сцена и экраны =================
+  function show(name) {
+    ssStop(true); closeMenu(); S.gear = false; gearFocus();
+    S.screen = name;
+    const map = name === 'album' ? 'albums' : name;
+    SCREENS.forEach(id => $('#' + id).classList.toggle('on', id === map));
+    if (name !== 'album') $('#alscroll').hidden = true;
+    if (name === 'photos') renderPhotos();
+    else if (name === 'albums') renderAlbums();
+    else if (name === 'album') renderAlbum();
+    else if (name === 'login') renderLogin();
+    else if (name === 'viewer') renderViewer(true);
+  }
+
+  // ================= вход с телефона =================
+  async function startLogin() {
+    S.phase = 'login'; S.login = { state: 'search' };
+    loading(false); show('login');
+    const r = await P.call('pairStart');
+    if (S.phase !== 'login') return;
+    if (r.ok) S.login = { state: 'wait', url: r.url, server: r.server };
+    else S.login = { state: 'error', err: errText(r) };
+    renderLogin();
+  }
+  function qrSvg(text) {
+    // Тёмные модули на белой плашке (телефон читает только такой), тихая зона — 2 модуля, как в лаунчере.
+    try {
+      const q = window.qrcode(0, 'M'); q.addData(text); q.make();
+      const n = q.getModuleCount(); let d = '';
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 2} ${y + 2}h1v1h-1z`;
+      return `<svg viewBox="0 0 ${n + 4} ${n + 4}" shape-rendering="crispEdges" role="img" style="background:#fff;border-radius:6px"><path d="${d}" fill="#000"/></svg>`;
+    } catch (e) { return ''; }
+  }
+  function renderLogin() {
+    const L = S.login;
+    $('#lcap').textContent = T('Immich · сервер {s}', { s: (L.server || '').replace(/^https?:\/\//, '') });
+    $('#lh').textContent = T('Войдите с телефона');
+    $('#lsteps').innerHTML = `<li>${T('Наведите камеру телефона на QR-код.')}</li><li>${T('Откройте страницу и введите <b>логин и пароль Immich</b>.')}</li>`;
+    $('#lnote').textContent = T('ТВ получит доступ сам. Пароль на ТВ не вводится и не хранится.');
+    const wait = L.state === 'wait', fail = ['error', 'expired'].includes(L.state);
+    $('#qrbox').innerHTML = wait ? qrSvg(L.url) : '';
+    $('#qrurl').textContent = wait ? L.url.replace(/\?t=.*/, '') : '';
+    $('#qrspin').style.display = wait || L.state === 'search' ? '' : 'none';
+    $('#qrst').textContent = wait ? T('Жду подтверждения на телефоне') : L.state === 'expired' ? T('Ссылка устарела. Нажмите «Новый QR».') : L.state === 'error' ? L.err : '';
+    const b = $('#lbtn'); b.textContent = fail ? T('Повторить') : T('Новый QR'); b.hidden = L.state === 'search';
+  }
+  P.on('pair', d => {
+    if (S.phase !== 'login') return;
+    if (d.state === 'ok') { toast(T('Вход выполнен')); S.phase = 'lib'; loadLibrary(); }
+    else if (d.state === 'expired') { S.login = { state: 'expired' }; renderLogin(); }
+  });
+  P.on('auth', () => { if (S.phase === 'lib') { toast(T('Сеанс истёк, войдите снова.'), true); startLogin(); } });
+  P.on('menu', () => { if (S.phase === 'lib' && ['photos', 'albums', 'album'].includes(S.screen)) { S.menu ? closeMenu() : openMenu(); } });
+  $('#lbtn').onclick = () => startLogin();
+
+  // ================= библиотека =================
+  async function loadLibrary(refresh) {
+    S.phase = 'lib'; S.loadErr = '';
+    loading(true);
+    const r = await P.call('library', { refresh: !!refresh });
+    if (!r.ok) {
+      if (r.code === 'auth') { loading(false); return startLogin(); }
+      PH = []; ALB = []; S.loadErr = errText(r); loading(false); show('photos'); toast(S.loadErr, true); return;
+    }
+    PH = (r.photos || []).map(prep); ALB = r.albums || [];
+    S.sel = 0; S.albSel = 0; S.album = null;
+    loading(false); show('photos');
+    if (refresh) toast(T('Библиотека обновлена'));
+  }
+
+  // ================= виртуальная сетка =================
+  // Строки: заголовок месяца или ряд плиток. Положение считается по высотам, в странице только видимые строки.
+  function makeGrid(scroller, mount, items, o) {
+    const G = { items, rows: [], rowOf: [], colOf: [], total: 0, tile: 0, cols: 0, live: new Map(), o };
+    const GAP = 10, PAD = 48, HEAD = 56;
+    G.relayout = function () {
+      const W = Math.max(300, scroller.clientWidth - PAD * 2);
+      G.cols = o.cols ? o.cols(scroller.clientWidth) : (W > 1300 ? 8 : W > 1000 ? 6 : 5);
+      G.tile = Math.floor((W - GAP * (G.cols - 1)) / G.cols);
+      G.rows = []; G.rowOf = new Array(items.length); G.colOf = new Array(items.length);
+      let top = 0, i = 0;
+      while (i < items.length) {
+        let end = i + 1;
+        if (o.groups) { const key = items[i].y * 12 + items[i].m; while (end < items.length && items[end].y * 12 + items[end].m === key) end++; G.rows.push({ k: 'h', top, h: HEAD, label: month(items[i].y, items[i].m) + ' ' + items[i].y, count: end - i }); top += HEAD; }
+        else end = items.length;
+        for (let a = i; a < end; a += G.cols) {
+          const b = Math.min(end, a + G.cols);
+          G.rows.push({ k: 'r', top, h: G.tile + GAP, from: a, to: b });
+          for (let j = a; j < b; j++) { G.rowOf[j] = G.rows.length - 1; G.colOf[j] = j - a; }
+          top += G.tile + GAP;
+        }
+        i = end;
+      }
+      G.total = top;
+      mount.style.height = G.total + 'px';
+      mount.innerHTML = ''; G.live.clear();
+      G.render();
+    };
+    G.render = function () {
+      const vt = scroller.scrollTop - 500, vb = scroller.scrollTop + scroller.clientHeight + 500;
+      // первая видимая строка — бинарным поиском
+      let lo = 0, hi = G.rows.length - 1;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (G.rows[m].top + G.rows[m].h < vt) lo = m + 1; else hi = m; }
+      const want = new Set();
+      for (let r = lo; r < G.rows.length && G.rows[r].top < vb; r++) want.add(r);
+      for (const [r, el] of G.live) if (!want.has(r)) { el.remove(); G.live.delete(r); }
+      for (const r of want) {
+        if (G.live.has(r)) continue;
+        const row = G.rows[r], el = document.createElement('div');
+        el.style.cssText = `position:absolute;left:0;right:0;top:${row.top}px;height:${row.h}px`;
+        if (row.k === 'h') el.innerHTML = `<div class="grp" style="margin:0;padding-top:14px"><h3>${esc(row.label)}</h3><span>${row.count} ${T('фото')}</span></div>`;
+        else {
+          let h = '';
+          for (let j = row.from; j < row.to; j++) {
+            h += `<button class="tile${j === o.sel() ? ' f' : ''}" data-i="${j}" style="position:absolute;top:0;left:${(j - row.from) * (G.tile + GAP)}px;width:${G.tile}px;height:${G.tile}px"><img alt="" draggable="false" src="${esc(P.imageUrl(items[j].id, 'thumb'))}"></button>`;
+          }
+          el.innerHTML = h;
+        }
+        mount.appendChild(el); G.live.set(r, el);
+      }
+      if (o.bar) {
+        const m = scroller.scrollHeight - scroller.clientHeight || 1, tr = $('.sbar').clientHeight - 60;
+        o.bar.style.top = (scroller.scrollTop / m * tr) + 'px';
+      }
+    };
+    G.mark = function () {
+      const s = o.sel();
+      mount.querySelectorAll('.tile.f').forEach(t => t.classList.remove('f'));
+      const t = mount.querySelector(`.tile[data-i="${s}"]`); if (t && !S.gear) t.classList.add('f');
+    };
+    G.ensure = function () {
+      const s = o.sel(); if (!items.length) return;
+      const row = G.rows[G.rowOf[s]], vh = scroller.clientHeight;
+      // над строкой плиток держим заголовок месяца, если он есть
+      const first = o.groups && G.rows[G.rowOf[s] - 1] && G.rows[G.rowOf[s] - 1].k === 'h' ? G.rows[G.rowOf[s] - 1] : row;
+      if (first.top < scroller.scrollTop) scroller.scrollTop = Math.max(0, first.top - 6);
+      else if (row.top + row.h > scroller.scrollTop + vh - 20) scroller.scrollTop = row.top + row.h - vh + 36;
+      G.render(); G.mark();
+    };
+    G.move = function (dx, dy) {
+      let s = o.sel();
+      if (dx) s = Math.max(0, Math.min(items.length - 1, s + dx));
+      else if (dy) {
+        let r = G.rowOf[s] + dy;
+        while (G.rows[r] && G.rows[r].k !== 'r') r += dy;
+        if (G.rows[r]) { const row = G.rows[r]; s = Math.min(row.to - 1, row.from + G.colOf[s]); }
+        else return false;
+      }
+      o.set(s); G.ensure(); return true;
+    };
+    scroller.onscroll = () => G.render();
+    mount.onclick = e => { const t = e.target.closest('.tile'); if (t) { o.set(+t.dataset.i); G.mark(); o.open(+t.dataset.i); } };
+    G.relayout();
+    return G;
+  }
+
+  // ================= все фото =================
+  function emptyBlock(el, title, text) { el.hidden = false; el.innerHTML = `<b>${esc(title)}</b><span>${esc(text)}</span>`; }
+  function renderPhotos() {
+    $('#tabP').innerHTML = I.photos + esc(T('Все фото')); $('#tabA').innerHTML = I.albums + esc(T('Альбомы'));
+    $('#tabP').classList.add('on'); $('#tabA').classList.remove('on');
+    $('#gearP').innerHTML = I.gear; $('#gearP').setAttribute('aria-label', T('Настройки'));
+    const f = $('#photos .foot');
+    f.innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>PgUp</b><b>PgDn</b>${T('по годам')}</span><span><b>OK</b>${T('открыть')}</span><span><b>Back</b>${T('вверх списка')}</span><span class="fc"><b>${PH.length}</b> ${T('фото')}</span>`;
+    const empty = !PH.length;
+    $('#pscroll').hidden = empty; $('.sbar').hidden = empty;
+    $('#pempty').hidden = true;
+    if (empty) { emptyBlock($('#pempty'), S.loadErr || T('Фотографий пока нет'), S.loadErr ? '' : T('Загрузите снимки в Immich с телефона, и они появятся здесь.')); grid = null; return; }
+    S.sel = Math.min(S.sel, PH.length - 1);
+    grid = makeGrid($('#pscroll'), $('#pmount'), PH, {
+      groups: true, bar: $('#psb'), sel: () => S.sel, set: i => { S.sel = i; },
+      open: i => openViewer(PH, i, 'photos')
+    });
+    requestAnimationFrame(() => grid && grid.ensure());
+  }
+
+  // ================= альбомы =================
+  function topbar(el, title, sub) {
+    el.innerHTML = '';
+    if (title == null) {
+      el.innerHTML = `<button class="pill" data-tab="photos">${I.photos}${esc(T('Все фото'))}</button><button class="pill on" data-tab="albums">${I.albums}${esc(T('Альбомы'))}</button><span class="sp"></span><button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
+    } else {
+      el.innerHTML = `<button class="pill" id="aback">${I.back}${esc(T('Альбомы'))}</button><div class="atitle"><h2>${esc(title)}</h2><span>${esc(sub)}</span></div><span class="sp"></span><button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
+      $('#aback').onclick = () => show('albums');
+    }
+    el.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => show(b.dataset.tab); });
+    el.querySelectorAll('[data-gear]').forEach(b => { b.onclick = openMenu; });
+  }
+  function albCols() { return $('#albums').clientWidth > 1500 ? 5 : 4; }
+  function renderAlbums() {
+    topbar($('#atop'), null);
+    $('#afoot').innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>OK</b>${T('открыть альбом')}</span><span><b>Back</b>${T('назад')}</span><span class="fc"><b>${ALB.length}</b> ${T('альбомов')}</span>`;
+    const g = $('#agrid'); g.hidden = false; g.className = 'albums'; g.innerHTML = '';
+    g.style.gridTemplateColumns = `repeat(${albCols()},1fr)`;
+    $('#alscroll').hidden = true; $('#aempty').hidden = true;
+    if (!ALB.length) { g.hidden = true; emptyBlock($('#aempty'), T('Альбомов пока нет'), T('Создайте альбом в Immich.')); return; }
+    ALB.forEach((a, k) => {
+      const b = document.createElement('button'); b.className = 'alb' + (k === S.albSel && !S.gear ? ' f' : '');
+      b.innerHTML = `<div class="cover"><img alt="" draggable="false" src="${esc(P.imageUrl(a.cover, 'thumb'))}"></div><div class="n">${esc(a.n)}</div><div class="m">${a.c} ${T('фото')} · ${esc(a.to ? day(+a.to.slice(0, 4), +a.to.slice(5, 7) - 1, +a.to.slice(8, 10)) : '')}</div>`;
+      b.onclick = () => openAlbum(k);
+      g.appendChild(b);
+    });
+    focusAlb();
+  }
+  function focusAlb() { $$('.alb').forEach((b, k) => b.classList.toggle('f', k === S.albSel && !S.gear)); const f = $('.alb.f'); if (f) f.scrollIntoView({ block: 'nearest' }); }
+  async function openAlbum(k) {
+    S.albSel = k; S.album = k; S.albumSel = 0; CUR = [];
+    loading(true);
+    const r = await P.call('album', { id: ALB[k].id });
+    loading(false);
+    if (!r.ok) { if (r.code === 'auth') return; toast(errText(r), true); return; }
+    CUR = (r.photos || []).map(prep);
+    show('album');
+  }
+  function renderAlbum() {
+    const a = ALB[S.album];
+    topbar($('#atop'), a.n, rangeDay(a.from, a.to));
+    $('#afoot').innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>OK</b>${T('открыть')}</span><span><b>Back</b>${T('назад')}</span><span class="fc"><b>${CUR.length}</b> ${T('фото')}</span>`;
+    $('#agrid').hidden = true; $('#aempty').hidden = true;
+    const sc = $('#alscroll'); sc.hidden = false;
+    if (!CUR.length) { sc.hidden = true; emptyBlock($('#aempty'), T('В альбоме пусто'), ''); grid = null; return; }
+    S.albumSel = Math.min(S.albumSel, CUR.length - 1);
+    grid = makeGrid(sc, $('#almount'), CUR, { groups: false, sel: () => S.albumSel, set: i => { S.albumSel = i; }, open: i => openViewer(CUR, i, 'album') });
+    requestAnimationFrame(() => grid && grid.ensure());
+  }
+
+  // ================= меню шестерёнки =================
+  const MENU = [
+    { id: 'close', ico: I.x, l: 'Отмена', sub: '' },
+    { id: 'refresh', ico: I.re, l: 'Обновить библиотеку', sub: 'загрузить списки заново' },
+    { id: 'logout', dng: true, ico: I.out, l: 'Выход из профиля', sub: 'из Immich на этом ТВ' }];
+  function renderMenu() {
+    $('#shname').textContent = T('Профиль Immich');
+    const acc = P.boot.account || {};
+    $('#shsub').textContent = (S.account && S.account.userName ? S.account.userName + ' · ' : '') + ((S.account && S.account.server) || acc.server || '').replace(/^https?:\/\//, '');
+    const o = $('#opts'); o.innerHTML = '';
+    MENU.forEach((m, i) => {
+      const b = document.createElement('button');
+      b.className = 'opt' + (m.dng ? ' dng' : '') + (S.menu && i === S.opt ? ' f' : '');
+      b.innerHTML = `<span class="ico">${m.ico}</span><span class="l"><b>${esc(T(m.l))}</b>${m.sub ? `<small>${esc(T(m.sub))}</small>` : ''}</span>`;
+      b.onclick = () => menuAct(m.id); o.appendChild(b);
+    });
+  }
+  function openMenu() { S.menu = true; S.opt = 0; S.gear = false; gearFocus(); renderMenu(); $('#scrim').classList.add('on'); $('#sheet').classList.add('on'); if (grid) grid.mark(); }
+  function closeMenu() { S.menu = false; $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); }
+  async function menuAct(id) {
+    closeMenu();
+    if (id === 'refresh') loadLibrary(true);
+    else if (id === 'logout') {
+      loading(true); const r = await P.call('logout'); loading(false);
+      PH = []; ALB = []; CUR = []; S.sel = 0; S.albSel = 0;
+      S.account = r && r.account; startLogin();
+    }
+  }
+  $('#scrim').onclick = closeMenu;
+  $('#scrim').setAttribute('aria-label', T('Закрыть меню')); $('#sheet').setAttribute('aria-label', T('Меню'));
+  $$('[data-gear]').forEach(b => { b.onclick = openMenu; });
+  function gearFocus() { $$('.tb').forEach(b => b.classList.toggle('f', S.gear && !!b.closest('.screen.on'))); }
+  function gearOn() { S.gear = true; gearFocus(); if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); }
+  function gearOff() { S.gear = false; gearFocus(); if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); }
+
+  // ================= просмотр =================
+  const ZL = [1, 1.5, 2, 3, 4];
+  function openViewer(list, i, from) { S.vlist = list; S.vi = i; S.vFrom = from; show('viewer'); }
+  function apply() {
+    const v = $('#vimg'), z = S.z;
+    const rw = v.offsetWidth, rh = v.offsetHeight;
+    const mx = Math.max(0, (rw * z - rw) / 2), my = Math.max(0, (rh * z - rh) / 2);
+    S.px = Math.max(-mx, Math.min(mx, S.px)); S.py = Math.max(-my, Math.min(my, S.py));
+    v.style.transform = `translate(${S.px}px,${S.py}px) scale(${z})`;
+    $('#zval').textContent = Math.round(z * 100) + '%';
+    $('#zbadge').textContent = T('Масштаб {n}%', { n: Math.round(z * 100) });
+    $('#zbadge').classList.toggle('on', z > 1); $('#pan').classList.toggle('on', z > 1);
+    if (z > 1 && rw && rh) {
+      const pw = 92, ph = 62, sc = Math.min(pw / rw, ph / rh), iw = rw * sc, ih = rh * sc, ox = (pw - iw) / 2, oy = (ph - ih) / 2, vp = $('#panvp');
+      vp.style.left = (ox + iw * (1 - 1 / z) / 2 - S.px / z * sc) + 'px'; vp.style.top = (oy + ih * (1 - 1 / z) / 2 - S.py / z * sc) + 'px';
+      vp.style.width = (iw / z) + 'px'; vp.style.height = (ih / z) + 'px';
+    }
+    $('#zin').style.opacity = z >= 4 ? .4 : 1; $('#zout').style.opacity = z <= 1 ? .4 : 1;
+  }
+  function renderViewer(reset) {
+    const L = S.vlist, p = L && L[S.vi]; if (!p) return;
+    const v = $('#vimg'); v.onload = apply; v.src = P.imageUrl(p.id, 'preview'); $('#panimg').src = P.imageUrl(p.id, 'thumb');
+    if (reset) { S.z = 1; S.px = S.py = 0; }
+    const a = S.vFrom === 'album' && S.album != null ? ALB[S.album] : null;
+    $('#vtitle').textContent = a ? a.n : T('Все фото');
+    $('#vsub').textContent = fmtDay(p);
+    $('#vcount').textContent = T('{n} / {m}', { n: S.vi + 1, m: L.length });
+    $('#valb').textContent = [p.n, p.w && p.h ? p.w + ' × ' + p.h : '', mb(p.s)].filter(Boolean).join(' · ');
+    $('#vprev').style.visibility = S.vi > 0 ? 'visible' : 'hidden';
+    $('#vnext').style.visibility = S.vi < L.length - 1 ? 'visible' : 'hidden';
+    sheetInfo();
+    requestAnimationFrame(apply);
+    // соседние снимки подгружаются заранее
+    [S.vi + 1, S.vi - 1].forEach(j => { if (L[j]) { const im = new Image(); im.src = P.imageUrl(L[j].id, 'preview'); } });
+  }
+  function sheetInfo() {
+    const s = $('#vsheet'), p = S.vlist[S.vi]; s.classList.toggle('on', S.sheet); if (!S.sheet) return;
+    s.innerHTML = [[T('Файл'), p.n], [T('Дата'), fmtDay(p)], [T('Размер'), mb(p.s) || '—'], [T('Разрешение'), p.w + ' × ' + p.h]]
+      .map(r => `<div class="row"><span>${esc(r[0])}</span><span>${esc(r[1])}</span></div>`).join('');
+  }
+  function zoom(dir) { let k = ZL.findIndex(x => x >= S.z - .01); if (k < 0) k = 0; k = Math.max(0, Math.min(ZL.length - 1, k + dir)); S.z = ZL[k]; if (S.z === 1) S.px = S.py = 0; apply(); }
+  function flip(d) {
+    if (SS.on && SS.end) { ssNext(); return; }
+    const n = S.vi + d; if (n < 0 || n >= S.vlist.length) return;
+    S.vi = n; S.sheet = false; renderViewer(true);
+    if (SS.on) ssSchedule();
+  }
+  function closeViewer() {
+    if (SS.on) { ssStop(); return; }
+    if (S.z > 1) { S.z = 1; S.px = S.py = 0; apply(); return; }
+    if (S.sheet) { S.sheet = false; sheetInfo(); return; }
+    const from = S.vFrom, list = S.vlist; S.vlist = null;
+    // выбор в сетке — на последнем просмотренном снимке
+    if (from === 'album') S.albumSel = Math.min(S.vi, CUR.length - 1); else S.sel = Math.min(S.vi, PH.length - 1);
+    show(from === 'album' ? 'album' : 'photos');
+  }
+
+  // ================= слайдшоу =================
+  /* Кадр 5 / 7 / 9 с (по умолчанию 7); после последнего фото — заставка 8 с, затем показ идёт с начала по кругу. */
+  const SS = { on: false, end: false, t: 0, delay: 7, END_MS: 8000 };
+  const DELAYS = [5, 7, 9];
+  { const d = +store.get('ssDelay'); if (DELAYS.includes(d)) SS.delay = d; }
+  function ssBar(ms) {
+    const b = $('#ssprog'); b.style.transition = 'none'; b.style.width = '0';
+    if (!ms) return; void b.offsetWidth; b.style.transition = 'width ' + ms + 'ms linear'; b.style.width = '100%';
+  }
+  function ssLabel() {
+    $('#sslbl').textContent = SS.on ? T('Остановить') : T('Слайдшоу');
+    $('#ssico').innerHTML = SS.on ? I.stop : I.play;
+    $('#ssbtn').classList.toggle('on', SS.on);
+    $('#ssdelay').textContent = T('{n} с', { n: SS.delay });
+  }
+  function ssSchedule() { clearTimeout(SS.t); if (!SS.on) return; ssBar(SS.delay * 1000); SS.t = setTimeout(ssNext, SS.delay * 1000); }
+  function ssEndCard() {
+    const album = S.vFrom === 'album' && S.album != null;
+    $('#vendcap').textContent = album ? T('Конец альбома') : T('Конец библиотеки');
+    $('#vendh').textContent = album ? '«' + ALB[S.album].n + '»' : T('Последнее фото');
+    $('#vendp').textContent = T('{n} фото · показ начнётся сначала', { n: S.vlist.length });
+    $('#vend').classList.add('on');
+    SS.end = true; clearTimeout(SS.t); ssBar(SS.END_MS); SS.t = setTimeout(ssNext, SS.END_MS);
+  }
+  function ssNext() {
+    if (!SS.on) return;
+    if (SS.end) { SS.end = false; $('#vend').classList.remove('on'); S.vi = 0; S.sheet = false; renderViewer(true); ssSchedule(); return; }
+    if (S.vi >= S.vlist.length - 1) { ssEndCard(); return; }
+    S.vi++; renderViewer(true); ssSchedule();
+  }
+  function ssStart() { SS.on = true; SS.end = false; S.sheet = false; S.hide = true; $('#viewer').classList.add('hide'); renderViewer(true); ssLabel(); ssSchedule(); }
+  function ssStop(quiet) {
+    const was = SS.on; SS.on = false; SS.end = false; clearTimeout(SS.t);
+    $('#vend').classList.remove('on'); ssBar(0); ssLabel();
+    if (was && !quiet) { S.hide = false; $('#viewer').classList.remove('hide'); }
+    if (quiet) { S.hide = false; $('#viewer').classList.remove('hide'); }
+  }
+  $('#ssbtn').onclick = () => SS.on ? ssStop() : ssStart();
+  $('#ssdelay').onclick = () => { SS.delay = DELAYS[(DELAYS.indexOf(SS.delay) + 1) % DELAYS.length]; store.set('ssDelay', SS.delay); ssLabel(); if (SS.on && !SS.end) ssSchedule(); };
+
+  // кнопки просмотра
+  $('#zout').innerHTML = I.zout + esc(T('Отдалить')); $('#zin').innerHTML = I.zin + esc(T('Приблизить'));
+  $('#vinfobtn').innerHTML = I.info + esc(T('Сведения'));
+  $('#vprev').innerHTML = I.left; $('#vnext').innerHTML = I.right;
+  $('#vprev').setAttribute('aria-label', T('Назад')); $('#vnext').setAttribute('aria-label', T('Вперёд'));
+  $('#zin').onclick = () => zoom(1); $('#zout').onclick = () => zoom(-1);
+  $('#zval').onclick = () => { S.z = 1; S.px = S.py = 0; apply(); };
+  $('#vprev').onclick = () => flip(-1); $('#vnext').onclick = () => flip(1);
+  $('#vinfobtn').onclick = () => { S.sheet = !S.sheet; sheetInfo(); };
+  $('#vimg').addEventListener('click', () => { S.hide = !S.hide; $('#viewer').classList.toggle('hide', S.hide); });
+  ssLabel();
+
+  // ================= клавиши =================
+  const NAV = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' ', 'PageUp', 'PageDown', '+', '=', '-', '_', 'p', 'P'];
+  document.addEventListener('keydown', e => {
+    const k = e.key, s = S.screen;
+    if (S.phase === 'boot') return;
+    if (NAV.includes(k) || isBack(e)) e.preventDefault(); else return;
+    const back = isBack(e);
+
+    if (s === 'login') {
+      if (k === 'Enter' || k === ' ') { if (!$('#lbtn').hidden) startLogin(); }
+      else if (back) P.call('home');
+      return;
+    }
+    if (S.menu) {
+      if (k === 'ArrowLeft') S.opt = Math.max(0, S.opt - 1);
+      else if (k === 'ArrowRight') S.opt = Math.min(MENU.length - 1, S.opt + 1);
+      else if (k === 'Enter' || k === ' ') { menuAct(MENU[S.opt].id); return; }
+      else if (back) closeMenu();
+      renderMenu(); return;
+    }
+    if (S.gear && s !== 'viewer') {
+      if (k === 'Enter' || k === ' ') openMenu();
+      else if (k === 'ArrowDown' || back) gearOff();
+      return;
+    }
+    if (s === 'photos') {
+      if (!grid) { if (back) P.call('home'); else if (k === 'Enter' || k === ' ') loadLibrary(true); else if (k === 'ArrowUp') gearOn(); return; }
+      if (k === 'ArrowLeft') grid.move(-1, 0); else if (k === 'ArrowRight') grid.move(1, 0);
+      else if (k === 'ArrowUp') { if (!grid.move(0, -1)) { $('#pscroll').scrollTop = 0; gearOn(); } }
+      else if (k === 'ArrowDown') grid.move(0, 1);
+      else if (k === 'Enter' || k === ' ') openViewer(PH, S.sel, 'photos');
+      else if (k === 'PageDown' || k === 'PageUp') yearJump(k === 'PageDown' ? 1 : -1);
+      else if (back) { if (S.sel === 0 && $('#pscroll').scrollTop < 8) P.call('home'); else { S.sel = 0; grid.ensure(); $('#pscroll').scrollTop = 0; grid.render(); grid.mark(); } }
+      return;
+    }
+    if (s === 'albums') {
+      const n = ALB.length, c = albCols();
+      if (!n) { if (back) show('photos'); else if (k === 'ArrowUp') gearOn(); return; }
+      if (k === 'ArrowLeft') S.albSel = Math.max(0, S.albSel - 1);
+      else if (k === 'ArrowRight') S.albSel = Math.min(n - 1, S.albSel + 1);
+      else if (k === 'ArrowUp') { if (S.albSel < c) { gearOn(); return; } S.albSel -= c; }
+      else if (k === 'ArrowDown') S.albSel = Math.min(n - 1, S.albSel + c);
+      else if (k === 'Enter' || k === ' ') { openAlbum(S.albSel); return; }
+      else if (back) { show('photos'); return; }
+      focusAlb(); return;
+    }
+    if (s === 'album') {
+      if (!grid) { if (back) show('albums'); else if (k === 'ArrowUp') gearOn(); return; }
+      if (k === 'ArrowLeft') grid.move(-1, 0); else if (k === 'ArrowRight') grid.move(1, 0);
+      else if (k === 'ArrowUp') { if (!grid.move(0, -1)) gearOn(); }
+      else if (k === 'ArrowDown') grid.move(0, 1);
+      else if (k === 'Enter' || k === ' ') openViewer(CUR, S.albumSel, 'album');
+      else if (back) show('albums');
+      return;
+    }
+    if (s === 'viewer') {
+      if (k === 'p' || k === 'P') { SS.on ? ssStop() : ssStart(); return; }
+      if (SS.on && (k === 'Enter' || k === ' ')) { ssStop(); return; }
+      if (k === '+' || k === '=') zoom(1); else if (k === '-' || k === '_') zoom(-1);
+      else if (k === 'ArrowLeft') { if (S.z > 1) { S.px += 90; apply(); } else flip(-1); }
+      else if (k === 'ArrowRight') { if (S.z > 1) { S.px -= 90; apply(); } else flip(1); }
+      else if (k === 'ArrowUp') { if (S.z > 1) { S.py += 90; apply(); } else zoom(1); }
+      else if (k === 'ArrowDown') { if (S.z > 1) { S.py -= 90; apply(); } else { S.hide = false; $('#viewer').classList.remove('hide'); } }
+      else if (k === 'Enter' || k === ' ') { S.hide = !S.hide; $('#viewer').classList.toggle('hide', S.hide); }
+      else if (back) closeViewer();
+    }
+  }, true);
+
+  // PgUp/PgDn: к первому снимку следующего (раньшего) года
+  function yearJump(dir) {
+    const cur = PH[S.sel].y; let i = S.sel;
+    if (dir > 0) { while (i < PH.length && PH[i].y === cur) i++; if (i >= PH.length) i = PH.length - 1; }
+    else { while (i > 0 && PH[i].y === cur) i--; while (i > 0 && PH[i - 1].y === PH[i].y) i--; }
+    S.sel = i; grid.ensure();
+  }
+
+  document.addEventListener('contextmenu', e => e.preventDefault(), true);
+  window.addEventListener('resize', fit);
+  fit();
+
+  // ================= старт =================
+  $('#viewer').addEventListener('wheel', e => { e.preventDefault(); if (S.screen === 'viewer') { if (e.deltaY < 0) zoom(1); else zoom(-1); } }, { passive: false });
+  S.account = P.boot.account || {};
+  if (S.account.loggedIn) { S.phase = 'lib'; loadLibrary(); } else startLogin();
+})();

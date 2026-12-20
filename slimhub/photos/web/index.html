@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Фотографии</title>
+<!-- Общие файлы лаунчера (шрифты, масштаб сцены, QR) — из slimhub/web; в окне «Фотографий» это slimhub-photos://app/web/… -->
+<link rel="stylesheet" href="../../web/fonts/fonts.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="stage">
+
+  <!-- вход с телефона -->
+  <div class="screen" id="login">
+    <div class="lbox">
+      <div class="left">
+        <div class="cap" id="lcap"></div>
+        <h1 id="lh"></h1>
+        <ol class="steps" id="lsteps"></ol>
+        <div class="lbtns"><button class="btn f" id="lbtn"></button></div>
+        <div class="lnote" id="lnote"></div>
+      </div>
+      <div class="qrcard">
+        <div class="qrbox" id="qrbox"></div>
+        <div class="qrurl" id="qrurl"></div>
+        <div class="qrst"><span class="spin" id="qrspin"></span><span id="qrst"></span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- все фото -->
+  <div class="screen" id="photos">
+    <div class="top">
+      <button class="pill on" data-tab="photos" id="tabP"></button>
+      <button class="pill" data-tab="albums" id="tabA"></button>
+      <span class="sp"></span>
+      <button class="tb" data-gear id="gearP"></button>
+    </div>
+    <div class="scroller" id="pscroll"><div id="pmount" style="position:relative"></div></div>
+    <div class="sbar"><i id="psb"></i></div>
+    <div class="foot"></div>
+    <div class="empty" id="pempty" hidden></div>
+  </div>
+
+  <!-- альбомы и внутри альбома -->
+  <div class="screen" id="albums">
+    <div class="top" id="atop"></div>
+    <div class="albums" id="agrid"></div>
+    <div class="scroller" id="alscroll" hidden style="top:100px"><div id="almount" style="position:relative"></div></div>
+    <div class="foot" id="afoot"></div>
+    <div class="empty" id="aempty" hidden></div>
+  </div>
+
+  <!-- просмотр -->
+  <div class="screen" id="viewer">
+    <div class="vstage"><img class="vimg" id="vimg" alt=""></div>
+    <div class="vtop">
+      <div class="atitle"><h2 id="vtitle"></h2><span id="vsub"></span></div>
+      <span class="sp"></span>
+      <div class="vctl">
+        <button class="cb" id="ssbtn"><span id="ssico"></span><span id="sslbl"></span></button>
+        <button class="cb" id="ssdelay"></button>
+        <button class="cb" id="zout"></button>
+        <button class="cb zlvl" id="zval">100%</button>
+        <button class="cb" id="zin"></button>
+        <button class="cb" id="vinfobtn"></button>
+      </div>
+    </div>
+    <div class="vend" id="vend"><div class="cap" id="vendcap"></div><h2 id="vendh"></h2><p id="vendp"></p></div>
+    <div class="ssprog" id="ssprog"></div>
+    <div class="zbadge" id="zbadge"></div>
+    <div class="pan" id="pan"><img id="panimg" alt=""><i id="panvp"></i></div>
+    <div class="vsheet" id="vsheet"></div>
+    <button class="vnav l" id="vprev"></button>
+    <button class="vnav r" id="vnext"></button>
+    <div class="vbot">
+      <div class="vinfo"><span id="valb"></span></div>
+      <span class="sp"></span><span class="count"><b id="vcount"></b></span>
+    </div>
+  </div>
+
+  <!-- меню шестерёнки -->
+  <button class="scrim" id="scrim" tabindex="-1"></button>
+  <div class="sheet" id="sheet" role="dialog">
+    <div class="grab"></div>
+    <div class="shead"><b id="shname"></b><span id="shsub"></span></div>
+    <div class="opts" id="opts"></div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<!-- Загрузка: знак и название Slimhub, как в заставке лаунчера. Видна с первого кадра, прячется из app.js. -->
+<div id="cload" class="on" role="status" aria-label="Slimhub">
+  <div class="cl-in">
+    <svg class="cl-mark" viewBox="0 0 120 120" aria-hidden="true">
+      <circle class="cl-trk" cx="60" cy="60" r="52"/>
+      <circle class="cl-arc" cx="60" cy="60" r="52"/>
+      <rect class="cl-gl" x="35" y="38" width="50" height="32" rx="6"/>
+      <path class="cl-gl" d="M60 70v8M47 80h26"/>
+      <circle class="cl-dot" cx="60" cy="54" r="3.4"/>
+    </svg>
+    <div class="cl-word"><span>slim</span><i>hub</i></div>
+  </div>
+</div>
+<script src="../../web/vendor/qrcode.js"></script>
+<script src="../../web/stage.js"></script>
+<script src="i18n.js"></script>
+<script src="bridge.js"></script>
+<script src="theme.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

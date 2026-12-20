@@ -141,7 +141,7 @@
   "osk.purpose.url": "Address",
   "osk.purpose.email": "Email",
   "osk.purpose.number": "Number",
-  "osk.hint.passive": "↑ ↓ — next field · ← → — move the cursor · Back — hide, OK — show again",
+  "osk.hint.passive": "↑ ↓ ← → — pick a key, OK — press · Back — hide",
   "osk.hint.active": "Back — hide the keyboard, OK — show it again",
 
   "wifi.err_no_nm": "NetworkManager is not installed (sudo ./install.sh installs it when there is a Wi-Fi adapter)",
@@ -178,5 +178,17 @@
   "bt.err_not_bonded": "pairing was not saved: put the device into pairing mode and try again",
   "bt.err_agent": "could not register the Bluetooth agent (bluetooth service: journalctl -u bluetooth)",
   "bt.err_cancelled": "connection cancelled",
-  "bt.err_failed": "failed: {reason}"
+  "bt.err_failed": "failed: {reason}",
+  "photos.pair.title": "Sign in to Photos",
+  "photos.pair.sub": "Immich on your home server",
+  "photos.pair.email": "Email",
+  "photos.pair.password": "Password",
+  "photos.pair.submit": "Sign in",
+  "photos.pair.note": "The password goes straight to the Immich server. The TV never sees or stores it.",
+  "photos.pair.bad_link": "This link does not work. Show a new QR code on the TV.",
+  "photos.pair.expired": "This link has expired. Show a new QR code on the TV.",
+  "photos.pair.bad_form": "Enter your email and password.",
+  "photos.pair.wrong": "Wrong email or password.",
+  "photos.pair.no_server": "The Immich server does not respond.",
+  "photos.pair.done": "Done. You can go back to the TV."
 }

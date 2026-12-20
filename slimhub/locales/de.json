@@ -141,7 +141,7 @@
   "osk.purpose.url": "Adresse",
   "osk.purpose.email": "E-Mail",
   "osk.purpose.number": "Zahl",
-  "osk.hint.passive": "↑ ↓ — nächstes Feld · ← → — Cursor bewegen · Zurück — ausblenden, OK — wieder einblenden",
+  "osk.hint.passive": "↑ ↓ ← → — Taste wählen, OK — drücken · Zurück — ausblenden",
   "osk.hint.active": "Zurück — Tastatur ausblenden, OK — wieder einblenden",
 
   "wifi.err_no_nm": "NetworkManager ist nicht installiert (sudo ./install.sh installiert ihn, wenn ein WLAN-Adapter vorhanden ist)",
@@ -178,5 +178,17 @@
   "bt.err_not_bonded": "Die Kopplung wurde nicht gespeichert: Gerät in den Kopplungsmodus versetzen und erneut versuchen",
   "bt.err_agent": "Der Bluetooth-Agent konnte nicht registriert werden (Dienst bluetooth: journalctl -u bluetooth)",
   "bt.err_cancelled": "Verbindung abgebrochen",
-  "bt.err_failed": "Fehlgeschlagen: {reason}"
+  "bt.err_failed": "Fehlgeschlagen: {reason}",
+  "photos.pair.title": "Bei Fotos anmelden",
+  "photos.pair.sub": "Immich auf Ihrem Heimserver",
+  "photos.pair.email": "E-Mail",
+  "photos.pair.password": "Passwort",
+  "photos.pair.submit": "Anmelden",
+  "photos.pair.note": "Das Passwort geht direkt an den Immich-Server. Der TV sieht und speichert es nicht.",
+  "photos.pair.bad_link": "Dieser Link funktioniert nicht. Zeigen Sie am TV einen neuen QR-Code.",
+  "photos.pair.expired": "Der Link ist abgelaufen. Zeigen Sie am TV einen neuen QR-Code.",
+  "photos.pair.bad_form": "E-Mail und Passwort eingeben.",
+  "photos.pair.wrong": "E-Mail oder Passwort falsch.",
+  "photos.pair.no_server": "Der Immich-Server antwortet nicht.",
+  "photos.pair.done": "Fertig. Sie können zum TV zurückkehren."
 }

@@ -342,7 +342,13 @@ cat > "$BIN/slimhub-cinema" <<EOF
 export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -P -m slimhub.cinema "\$@"
 EOF
-chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema" "$BIN/slimhub-remote"
+cat > "$BIN/slimhub-photos" <<EOF
+#!/bin/sh
+# Slimhub: «Фотографии», ТВ-оболочка для Immich (ярлык «Фотографии»)
+export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
+exec /usr/bin/python3 -P -m slimhub.photos "\$@"
+EOF
+chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema" "$BIN/slimhub-photos" "$BIN/slimhub-remote"
 # Радиопульты: общие привязки кнопок (hwdb). Свои привязки лежат в 71-slimhub-remotes-user.hwdb и при обновлении не трогаются.
 install -Dm644 "$REPO/system/remotes/70-slimhub-remotes.hwdb" /etc/udev/hwdb.d/70-slimhub-remotes.hwdb
 systemd-hwdb update 2>/dev/null || true
@@ -350,6 +356,9 @@ udevadm trigger --subsystem-match=input --action=change 2>/dev/null || true
 install -Dm755 "$REPO/system/slimhub-home-on-empty" "$BIN/slimhub-home-on-empty"
 install -Dm755 "$REPO/system/slimhub-autopause" "$BIN/slimhub-autopause"
 rm -f "$BIN/slimhub-pip"   # прежняя «картинка в картинке»
+
+# «Фотографии» — то же: после выхода в лаунчер остаются в фоне со старым кодом
+pkill -TERM -f '^/usr/bin/python3 -P -m slimhub\.photos' 2>/dev/null || true
 
 # «Кинотеатр» работает в одном экземпляре и после выхода в лаунчер остаётся в фоне со старым кодом: вход из
 # лаунчера лишь показывает его. Закрываем, чтобы следующий запуск взял обновлённые файлы. Пока играет mpv — не трогаем.

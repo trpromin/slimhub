@@ -85,7 +85,7 @@
   function visibleFocusables(root) {
     return Array.from(root.querySelectorAll(FOCUSABLE)).filter(el => {
       const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && el.closest('[aria-hidden="true"]') === null;
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && el.closest('[aria-hidden="true"]') === null && !el.hasAttribute('data-nonav');
     });
   }
   // Линейный переход по порядку в DOM. wrap — по кругу (для Tab).
@@ -269,6 +269,14 @@
         const ph = DEFAULTS.tiles.filter(t => t.ph && !base.tiles.some(x => x.id === t.id));
         base.tiles = [...clone(ph), ...base.tiles];
         base.phSeeded = true;
+      }
+      // Ярлык «Фотографии» (slimhub-photos) появился позже: установке со своими ярлыками добавляем его один раз.
+      if (Array.isArray(saved.tiles) && saved.pfSeeded === undefined) {
+        if (!base.tiles.some(t => t.id === 'pf' || t.target === 'slimhub-photos')) {
+          const pf = clone(DEFAULTS.tiles.find(t => t.id === 'pf')), at = base.tiles.findIndex(t => t.id === 'jf');
+          base.tiles.splice(at < 0 ? 0 : at + 1, 0, pf);
+        }
+        base.pfSeeded = true;
       }
       this.state = {
         ...base,
@@ -1181,8 +1189,9 @@
       if (act === 'menu') {
         e.preventDefault();
         if (e.repeat) return;
-        // Поверх списка контейнеров — закрыть его; под другими окнами настройки не открываем.
+        // Повторное нажатие закрывает меню; поверх списка контейнеров — закрыть его; под другими окнами настройки не открываем.
         const t = this.topModal();
+        if (t === 'settings') { this.closeSettings(); return; }
         if (!t || t === 'ctOpen') this.setState({ settings: true, tab: 'system', ctOpen: false, ctClosing: false });
         return;
       }
@@ -1950,7 +1959,7 @@ ${s.ctOpen ? html`
   <div data-modal="ctOpen" role="dialog" aria-label=${T('Контейнеры')} style=${'position: absolute; right: 56px; bottom: 94px; width: 500px; max-height: 560px; overflow-y: auto; box-sizing: border-box; background: rgba(6,7,10,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; animation: ' + (s.ctClosing ? 'upOut .3s cubic-bezier(.8,0,.8,.2) both' : 'up .3s cubic-bezier(.2,.8,.2,1) both')}>
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 20px">${T('Контейнеры Docker')}</span>
-      <button class="ib" aria-label=${T('Свернуть список')} onClick=${() => this.toggleCt()} style="width: 40px; height: 40px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6 6-6M6 12l6 6 6-6"/></svg></button>
+      <button class="ib" data-nonav tabindex="-1" aria-label=${T('Свернуть список')} onClick=${() => this.toggleCt()} style="width: 40px; height: 40px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6 6-6M6 12l6 6 6-6"/></svg></button>
     </div>
     ${ct.map(c => html`
       <div key=${c.name} style="display: grid; grid-template-columns: minmax(0, 1fr) 90px 150px; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.06); font-size: 14px">
@@ -2829,7 +2838,7 @@ ${s.toasts.length > 0 ? html`
   <div data-modal="settings" role="dialog" aria-label=${T('Настройки')} style=${'position: absolute; top: 0; right: 0; bottom: 0; width: 600px; background: rgba(6,7,10,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-left: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; animation: ' + (s.setClosing ? 'slideOut .3s cubic-bezier(.4,0,1,1) both' : 'slide .35s cubic-bezier(.2,.8,.2,1) both')}>
     <div style="display: flex; justify-content: space-between; align-items: center; padding: 26px 28px 14px">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 28px">${T('Настройки')}</span>
-      <button class="ib" aria-label=${T('Свернуть настройки')} onClick=${close}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
+      <button class="ib" data-nonav tabindex="-1" aria-label=${T('Свернуть настройки')} onClick=${close}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
     </div>
     <div role="tablist" data-nav-row style="display: flex; gap: 4px; padding: 0 14px; border-bottom: 1px solid rgba(255,255,255,.1)">
       ${tabs.map(t => html`<button role="tab" data-autofocus=${s.tab === t[0] ? 'true' : null} data-nav-active=${s.tab === t[0] ? 'true' : null} class=${s.tab === t[0] ? 'tab on' : 'tab'} onFocus=${() => { if (s.tab !== t[0]) this.setState({ tab: t[0] }); }} onClick=${() => this.setState({ tab: t[0] })}>${t[1]}</button>`)}
