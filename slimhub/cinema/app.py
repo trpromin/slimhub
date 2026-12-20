@@ -30,7 +30,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
-from slimhub import APP_ID, __version__, config, i18n, keymap, preload  # noqa: E402
+from slimhub import APP_ID, __version__, config, i18n, keymap, preload, webshow  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402,F401 — ImageCache берут отсюда и Фотографии
 
@@ -65,6 +65,7 @@ class CinemaApp(Gtk.Application):
         self.view = None
         self.window = None
         self.hidden = None      # скрытый старт (preload.HiddenStart), пока окно не показано
+        self.watch = None       # проверка отрисовки после показа окна (webshow.ShowWatch)
         self.ready = False
         self.pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="cinema-cmd")
         self.img_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="cinema-img")
@@ -84,8 +85,10 @@ class CinemaApp(Gtk.Application):
             self.window.present()
             if first:
                 self.view.grab_focus()
+            self.watch.shown()     # после фона страница должна снова отрисоваться, иначе — белый экран
             self.push("activated", {})   # вход из лаунчера: интерфейс проверит, не обновилась ли медиатека
             return
+        webshow.dark_background()   # пока страница не отрисовала кадр, фон окна тёмный, а не белый
         ctx = WebKit.WebContext.get_default()
         ctx.register_uri_scheme(SCHEME, self.on_scheme)
         sec = ctx.get_security_manager()
@@ -124,7 +127,8 @@ class CinemaApp(Gtk.Application):
         if not self.args.windowed:
             win.fullscreen()
         self.window = win
-        win.connect("notify::is-active", lambda w, _p: (self.poll_settings(), self.push("activated", {})) if w.is_active() else None)
+        self.watch = webshow.ShowWatch(view, win, "Кинотеатр")
+        win.connect("notify::is-active", lambda w, _p: (self.poll_settings(), self.push("activated", {}), self.watch.shown()) if w.is_active() else None)
         GLib.timeout_add_seconds(2, self.poll_settings)   # тема и «Рамка у ярлыков» из настроек лаунчера — на лету
         view.load_uri(SCHEME + "://app/index.html")
         if self.args.preload:
