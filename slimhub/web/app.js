@@ -1936,7 +1936,7 @@
     <div role="dialog" aria-label=${def.title} onClick=${e => e.stopPropagation()} style=${'width: ' + (def.width ? 'min(' + def.width + 'px, calc(100% - 64px))' : '400px') + '; max-height: 90%; overflow-y: auto; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both'}>
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${def.title}</span>
       <div role="radiogroup" aria-label=${def.title} style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
-        <button class="btn" onClick=${close}>${T('Отмена')}</button>
+        ${def.noCancel ? null : html`<button class="btn" onClick=${close}>${T('Отмена')}</button>`}
         ${def.items.map(o => { const on = /\bon\b/.test(o.cls); return html`
           <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} onClick=${() => { o.pick(); this.setState({ chOpen: null }); }}
             style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px;' + (o.desc ? ' padding-top: 10px; padding-bottom: 10px;' : '') + (on ? ' border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : '')}>
@@ -3126,7 +3126,7 @@ ${s.toasts.length > 0 ? html`
       // Строка «название — значение ›» и окно выбора из нескольких вариантов (chOpen), как «Язык интерфейса».
       this.chDefs = {};
       const choice = (key, title, items, opt = {}) => {
-        this.chDefs[key] = { title, items, note: opt.note, width: opt.width };
+        this.chDefs[key] = { title, items, note: opt.note, width: opt.width, noCancel: opt.noCancel };
         const cur = items.find(x => /\bon\b/.test(x.cls));
         return html`<button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ chOpen: key })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
           <span>${title}</span><span style="color: #8B98A7">${opt.val != null ? opt.val : (cur ? cur.label : '')} ›</span>
@@ -3357,6 +3357,7 @@ ${s.toasts.length > 0 ? html`
             // Описания уровней длинные: окно вдвое шире обычного, но не шире сцены (её ширина — по пропорциям экрана)
             return choice('preload', T('Улучшение быстродействия'), items, {
               width: 800,
+              noCancel: true,
               val: (lv.find(x => x[0] === s.preload) || lv[0])[3],
               note: T('Заранее готовятся киоски (веб-ярлыки в отдельном окне), Фильмотека и Фотографии: по нажатию окно появляется сразу. Другие программы запускаются как обычно. При свободной памяти меньше 1,5 ГБ новые окна не готовятся.')
             });
