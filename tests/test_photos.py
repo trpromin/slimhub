@@ -247,6 +247,25 @@ class TestLibraryPairing(Base):
         with self.assertRaises(im.ImmichError):
             self.lib.cmd_library({})
 
+    def test_hide_album_from_all_photos(self):
+        self.lib.account = {"server": self.url, "token": TOKEN}
+        self.lib.client = im.Client(self.url, TOKEN)
+        self.assertEqual(len(self.lib.cmd_library({})["photos"]), 23)
+        r = self.lib.cmd_setHidden({"id": "al1", "hidden": True})
+        ids = {p["id"] for p in r["photos"]}
+        # a0…a2 есть только в скрытом альбоме, a5 — свой, но тоже лежит только в нём: все четыре пропали
+        self.assertEqual((len(ids), ids & {"a0", "a1", "a2", "a5"}), (19, set()))
+        self.assertTrue(r["albums"][0]["hidden"])                       # в списке альбомов он остаётся, помеченный
+        self.assertEqual(self.lib.load()["hiddenAlbums"], ["al1"])      # выбор сохранён на диск
+        self.assertTrue(service.Library(self.path).hidden_ids() == {"al1"})
+        self.assertEqual(len(self.lib.cmd_album({"id": "al1"})["photos"]), 4)   # внутри альбома снимки на месте
+        r = self.lib.cmd_setHidden({"id": "al1", "hidden": False})
+        self.assertEqual((len(r["photos"]), r["albums"][0]["hidden"]), (23, False))
+        self.assertEqual(self.lib.cmd_setHidden({})["code"], "bad_args")
+        self.lib.cmd_setHidden({"id": "al1", "hidden": True})
+        self.lib.cmd_logout({})
+        self.assertNotIn("hiddenAlbums", self.lib.load())
+
     def test_no_server(self):
         service.FALLBACK_SERVERS = ["http://127.0.0.1:9"]
         lib = service.Library(Path(self.tmp.name) / "x.json")

@@ -264,6 +264,7 @@ class Library:
         self._cache.clear()
         self.account.pop("token", None)
         self.account.pop("userName", None)
+        self.account.pop("hiddenAlbums", None)      # у другого пользователя другие альбомы
         self.save()
         return {"ok": True, "account": self.account_public()}
 
@@ -280,9 +281,31 @@ class Library:
         return self.client
 
     # ---------- библиотека ----------
+    def hidden_ids(self) -> set:
+        return {i for i in self.account.get("hiddenAlbums") or [] if isinstance(i, str)}
+
+    def _merge(self) -> list[dict]:
+        """«Все фото»: свои снимки и снимки видимых альбомов (в том числе расшаренных), без повторов, новые первыми.
+        Снимок, который есть только в скрытых альбомах, не показывается, даже если он свой."""
+        hidden = self.hidden_ids()
+        per_album = self._cache["album"]
+        visible = {p["id"] for aid, items in per_album.items() if aid not in hidden for p in items}
+        hidden_only = {p["id"] for aid, items in per_album.items() if aid in hidden for p in items} - visible
+        merged = {p["id"]: p for p in self._cache["own"] if p["id"] not in hidden_only}
+        for aid, items in per_album.items():
+            if aid not in hidden:
+                for p in items:
+                    merged.setdefault(p["id"], p)
+        return sorted(merged.values(), key=lambda p: p["t"], reverse=True)
+
+    def _library(self) -> dict:
+        hidden = self.hidden_ids()
+        albums = [dict(al, hidden=al["id"] in hidden) for al in self._cache["albums"]]
+        return {"ok": True, "photos": self._cache["photos"], "albums": albums, "account": self.account_public()}
+
     def cmd_library(self, a) -> dict:
         """Все снимки и альбомы. «Все фото» — свои снимки и снимки всех альбомов, в том числе расшаренных,
-        без повторов, новые первыми. refresh=true — перечитать с сервера, иначе из памяти."""
+        без повторов, новые первыми; скрытые альбомы в них не входят. refresh=true — перечитать с сервера."""
         c = self._need()
         with self._lock:
             if a.get("refresh") or "photos" not in self._cache:
@@ -291,18 +314,29 @@ class Library:
                 with ThreadPoolExecutor(max_workers=4) as ex:
                     for al, items in zip(albums, ex.map(lambda al: c.album(al["id"]), albums)):
                         per_album[al["id"]] = items
-                merged = {p["id"]: p for p in c.photos()}
-                for items in per_album.values():
-                    for p in items:
-                        merged.setdefault(p["id"], p)
-                self._cache["photos"] = sorted(merged.values(), key=lambda p: p["t"], reverse=True)
+                self._cache["own"] = c.photos()
+                self._cache["album"] = per_album
                 # на карточке альбома — число фото (Immich считает и видео); альбомы только с видео не показываем
                 for al in albums:
                     al["c"] = len(per_album.get(al["id"]) or [])
                 self._cache["albums"] = [al for al in albums if al["c"]]
-                self._cache["album"] = per_album
-            return {"ok": True, "photos": self._cache["photos"], "albums": self._cache["albums"],
-                    "account": self.account_public()}
+                self._cache["photos"] = self._merge()
+            return self._library()
+
+    def cmd_setHidden(self, a) -> dict:
+        """Скрыть альбом из «Все фото» (hidden=true) или вернуть. В списке альбомов он остаётся, помеченный скрытым."""
+        aid, want = a.get("id"), bool(a.get("hidden"))
+        if not isinstance(aid, str) or not aid:
+            return {"ok": False, "code": "bad_args"}
+        with self._lock:
+            ids = self.hidden_ids()
+            ids.add(aid) if want else ids.discard(aid)
+            self.account["hiddenAlbums"] = sorted(ids)
+            self.save()
+            if "album" in self._cache:
+                self._cache["photos"] = self._merge()
+                return self._library()
+        return {"ok": True}
 
     def cmd_album(self, a) -> dict:
         c = self._need()

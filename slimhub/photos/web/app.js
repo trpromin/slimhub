@@ -278,20 +278,32 @@
   function albCols() { return $('#albums').clientWidth > 1500 ? 5 : 4; }
   function renderAlbums() {
     topbar($('#atop'), null);
-    $('#afoot').innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>OK</b>${T('открыть альбом')}</span><span><b>Back</b>${T('назад')}</span><span class="fc"><b>${ALB.length}</b> ${T('альбомов')}</span>`;
+    $('#afoot').innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>OK</b>${T('открыть альбом')}</span><span><b>OK</b>${T('удержать — скрыть из «Все фото»')}</span><span><b>Back</b>${T('назад')}</span><span class="fc"><b>${ALB.length}</b> ${T('альбомов')}</span>`;
     const g = $('#agrid'); g.hidden = false; g.className = 'albums'; g.innerHTML = '';
     g.style.gridTemplateColumns = `repeat(${albCols()},1fr)`;
     $('#alscroll').hidden = true; $('#aempty').hidden = true;
     if (!ALB.length) { g.hidden = true; emptyBlock($('#aempty'), T('Альбомов пока нет'), T('Создайте альбом в Immich.')); return; }
     ALB.forEach((a, k) => {
-      const b = document.createElement('button'); b.className = 'alb' + (k === S.albSel ? ' f' + (S.gear || S.menu ? ' off' : '') : '');
-      b.innerHTML = `<div class="cover"><img alt="" draggable="false" src="${esc(P.imageUrl(a.cover, 'thumb'))}"></div><div class="n">${esc(a.n)}</div><div class="m">${a.c} ${T('фото')} · ${esc(a.to ? day(+a.to.slice(0, 4), +a.to.slice(5, 7) - 1, +a.to.slice(8, 10)) : '')}</div>`;
+      const b = document.createElement('button'); b.className = 'alb' + (a.hidden ? ' hid' : '') + (k === S.albSel ? ' f' + (S.gear || S.menu ? ' off' : '') : '');
+      b.oncontextmenu = e => { e.preventDefault(); S.albSel = k; toggleHidden(k); };
+      b.innerHTML = `<div class="cover"><img alt="" draggable="false" src="${esc(P.imageUrl(a.cover, 'thumb'))}">${a.hidden ? `<span class="hidtag">${esc(T('Скрыт'))}</span>` : ''}</div><div class="n">${esc(a.n)}</div><div class="m">${a.c} ${T('фото')} · ${esc(a.to ? day(+a.to.slice(0, 4), +a.to.slice(5, 7) - 1, +a.to.slice(8, 10)) : '')}</div>`;
       b.onclick = () => openAlbum(k);
       g.appendChild(b);
     });
     focusAlb();
   }
   function focusAlb() { $$('.alb').forEach((b, k) => { b.classList.toggle('f', k === S.albSel); b.classList.toggle('off', k === S.albSel && (S.gear || S.menu)); }); const f = $('.alb.f'); if (f) f.scrollIntoView({ block: 'nearest' }); }
+  // Скрыть альбом из «Все фото» (долгое OK) или вернуть. В списке альбомов он остаётся с пометкой «Скрыт».
+  async function toggleHidden(k) {
+    const a = ALB[k]; if (!a) return;
+    const want = !a.hidden;
+    const r = await P.call('setHidden', { id: a.id, hidden: want });
+    if (!r.ok) { toast(errText(r), true); return; }
+    if (r.photos) { PH = r.photos.map(prep); ALB = r.albums || ALB; S.sel = Math.min(S.sel, Math.max(0, PH.length - 1)); }
+    else a.hidden = want;
+    if (S.screen === 'albums') renderAlbums();
+    toast(T(want ? 'Альбом «{n}» скрыт из «Все фото»' : 'Альбом «{n}» снова виден в «Все фото»', { n: a.n }));
+  }
   async function openAlbum(k) {
     S.albSel = k; S.album = k; S.albumSel = 0; CUR = [];
     loading(true);
@@ -551,7 +563,10 @@
       else if (k === 'ArrowRight') S.albSel = Math.min(n - 1, S.albSel + 1);
       else if (k === 'ArrowUp') { if (S.albSel < c) { gearOn(); return; } S.albSel -= c; }
       else if (k === 'ArrowDown') S.albSel = Math.min(n - 1, S.albSel + c);
-      else if (k === 'Enter' || k === ' ') { openAlbum(S.albSel); return; }
+      else if (k === 'Enter' || k === ' ') {
+        if (!e.repeat && !okPress) { const idx = S.albSel; okPress = { idx, t: setTimeout(() => { okPress.fired = true; toggleHidden(idx); }, LONG_OK) }; }
+        return;
+      }
       else if (back) { show('photos'); return; }
       focusAlb(); return;
     }
@@ -586,6 +601,15 @@
       else if (k === 'ArrowDown') { if (S.z > 1) { S.py -= 90; apply(); } }
       else if (k === 'Enter' || k === ' ') panels(true);
     }
+  }, true);
+
+  // Долгое OK на альбоме скрывает его; короткое — открывает (по отпусканию клавиши).
+  const LONG_OK = 650;
+  let okPress = null;
+  document.addEventListener('keyup', e => {
+    if (!okPress || (e.key !== 'Enter' && e.key !== ' ')) return;
+    const p = okPress; okPress = null; clearTimeout(p.t);
+    if (!p.fired && S.screen === 'albums' && !S.menu && !S.gear) openAlbum(p.idx);
   }, true);
 
   // PgUp/PgDn: к первому снимку следующего (раньшего) года

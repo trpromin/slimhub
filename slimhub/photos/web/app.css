@@ -175,3 +175,8 @@ input{font:inherit}
 /* выбранный снимок или альбом, пока фокус на верхней панели или в меню: рамка серая */
 .tile.f.off{border-color:#6B7785;box-shadow:none}
 .alb.f.off .cover{border-color:#6B7785;box-shadow:none}
+
+/* скрытый из «Все фото» альбом: обложка приглушена, сверху метка */
+.alb.hid .cover img{opacity:.45;filter:grayscale(.6)}
+.alb.hid .n{color:var(--muted)}
+.hidtag{position:absolute;left:10px;top:10px;padding:3px 10px;border-radius:8px;background:rgba(0,0,0,.72);color:var(--soft);font:600 13px var(--head);letter-spacing:.02em}

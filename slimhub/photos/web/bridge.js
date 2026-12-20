@@ -44,7 +44,13 @@
     },
     pairCancel() { clearTimeout(demo.timer); return { ok: true }; },
     logout() { return { ok: true, account: { loggedIn: false } }; },
-    library: () => ({ ok: true, photos: DEMO_PH, albums: DEMO_AL, account: { loggedIn: true, userName: 'Гость', server: 'http://192.168.1.110:3001' } }),
+    hidden: new Set(),
+    library() {
+      const hid = DEMO_AL.filter(a => demo.hidden.has(a.id));
+      const photos = DEMO_PH.filter((p, i) => !hid.some(a => i >= a.a && i < a.b));
+      return { ok: true, photos, albums: DEMO_AL.map(a => Object.assign({}, a, { hidden: demo.hidden.has(a.id) })), account: { loggedIn: true, userName: 'Гость', server: 'http://192.168.1.110:3001' } };
+    },
+    setHidden(a) { if (a.hidden) demo.hidden.add(a.id); else demo.hidden.delete(a.id); return demo.library(); },
     album: a => { const al = DEMO_AL.find(x => x.id === a.id); return { ok: true, photos: al ? DEMO_PH.slice(al.a, al.b) : [] }; },
     home: () => ({ ok: true })
   };
