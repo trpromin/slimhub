@@ -7,10 +7,15 @@ PartOf=graphical-session.target
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/slimhub
+# Перед стартом (в том числе при systemctl --user restart slimhub) закрываем «Фотографии», «Фильмотеку»
+# и плеер mpv: они живут в фоне в своих scope и иначе остались бы со старым кодом. Скрытые окна
+# заранее подготовит «Улучшение быстродействия» уже по новому коду. «-» — не ошибка, если их нет.
+ExecStartPre=-/usr/bin/pkill -f 'python.* -m slimhub[.](photos|cinema)'
+ExecStartPre=-/usr/bin/pkill -f 'slimhub-cinema-mpv'
 Restart=on-failure
 RestartSec=2
-# Программы, запущенные из лаунчера, живут в своих scope-юнитах (systemd-run --scope)
-# и не останавливаются при перезапуске лаунчера.
+# Остальные программы, запущенные из лаунчера, живут в своих scope-юнитах (systemd-run --scope)
+# и не останавливаются при перезапуске лаунчера; Фото и Кино закрываются через ExecStartPre выше.
 
 [Install]
 WantedBy=graphical-session.target
