@@ -73,7 +73,7 @@
     const kbLayouts = [['us', 'English (US)', [['intl', 'English (US, intl., with dead keys)']]], ['de', 'German', [['nodeadkeys', 'German (no dead keys)']]],
       ['ru', 'Russian', [['phonetic', 'Russian (phonetic)']]], ['ua', 'Ukrainian', []], ['fr', 'French', []]]
       .map(l => ({ id: l[0], name: l[1], en: l[1], latin: !['ru', 'ua'].includes(l[0]), variants: l[2].map(v => ({ id: v[0], name: v[1], en: v[1], latin: true })) }));
-    const kb = { layouts: [{ layout: 'us', variant: '' }, { layout: 'ru', variant: '' }], switch: 'grp:alt_shift_toggle' };
+    const kb = { layouts: [{ layout: 'us', variant: '' }], switch: ['grp:alt_shift_toggle', 'grp:win_space_toggle'] };   // до двух сочетаний
     const kbState = () => ({ ok: true, layouts: kb.layouts.slice(), switch: kb.switch, active: null, live: true, max: 4,
       noLatin: !kb.layouts.some(x => !['ru', 'ua'].includes(x.layout)) });
     // Wi-Fi в демо (как в артефакте): подключено к S-NETZ-5GHz, сохранены S-NETZ-5GHz и Gast-Cafe; Nachbar-WLAN отклоняет пароль.
@@ -310,7 +310,7 @@
       // Раскладки физической клавиатуры (xkb.py): короткий список вместо xkb-data
       kbCatalog: () => ({ ok: true, max: 4, layouts: kbLayouts, switch: [{ id: 'grp:alt_shift_toggle', name: 'Alt+Shift' }, { id: 'grp:win_space_toggle', name: 'Win+Space' }, { id: 'grp:caps_toggle', name: 'Caps Lock' }] }),
       kbState: () => kbState(),
-      kbApply: a => { kb.layouts = a.layouts.map(x => ({ layout: x.layout, variant: x.variant || '' })); kb.switch = a.switch || kb.switch; return kbState(); },
+      kbApply: a => { kb.layouts = a.layouts.map(x => ({ layout: x.layout, variant: x.variant || '' })); kb.switch = [].concat(a.switch || kb.switch).slice(0, 2); return kbState(); },
       setIdle: () => ({ ok: true })
     };
     return {

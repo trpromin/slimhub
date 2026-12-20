@@ -109,18 +109,29 @@ class XkbTest(unittest.TestCase):
 
     def test_clean(self):
         ok = xkb.clean([{"layout": "us"}, {"layout": "ru", "variant": "phonetic"}], None)
-        self.assertEqual(ok, ([{"layout": "us", "variant": ""}, {"layout": "ru", "variant": "phonetic"}], "grp:alt_shift_toggle"))
+        self.assertEqual(ok, ([{"layout": "us", "variant": ""}, {"layout": "ru", "variant": "phonetic"}],
+                              ["grp:alt_shift_toggle", "grp:win_space_toggle"]))   # по умолчанию включены оба сочетания
         bad = ([], [{"layout": "xx"}], [{"layout": "ru", "variant": "intl"}], [{"layout": "us"}, {"layout": "us"}],
                [{"layout": "us"}] * 5, [{"layout": 'us" ; exec rm'}], "us", None)
         for b in bad:
             self.assertIsNone(xkb.clean(b, None), b)
         self.assertIsNone(xkb.clean([{"layout": "us"}], "caps:escape"))   # только сочетания переключения
 
+    def test_clean_switch(self):
+        us = [{"layout": "us"}]
+        self.assertEqual(xkb.clean(us, "grp:caps_toggle")[1], ["grp:caps_toggle"])   # старый формат: одна строка
+        self.assertEqual(xkb.clean(us, ["grp:caps_toggle", "grp:win_space_toggle"])[1], ["grp:caps_toggle", "grp:win_space_toggle"])
+        for bad in (["grp:alt_shift_toggle", "grp:win_space_toggle", "grp:caps_toggle"],   # больше двух
+                    ["grp:caps_toggle", "grp:caps_toggle"], ["caps:escape"], [1], 5):
+            self.assertIsNone(xkb.clean(us, bad), bad)
+
     def test_values(self):
         lay = [{"layout": "us", "variant": ""}, {"layout": "ru", "variant": "phonetic"}]
-        self.assertEqual(xkb.xkb_values(lay, "grp:caps_toggle"), ("us,ru", ",phonetic", "grp:caps_toggle"))
-        self.assertEqual(xkb.xkb_values(lay[:1], "grp:caps_toggle"), ("us", "", ""))
-        text = xkb.sway_text(lay, "grp:caps_toggle")
+        self.assertEqual(xkb.xkb_values(lay, ["grp:caps_toggle"]), ("us,ru", ",phonetic", "grp:caps_toggle"))
+        self.assertEqual(xkb.xkb_values(lay, ["grp:alt_shift_toggle", "grp:win_space_toggle"])[2],
+                         "grp:alt_shift_toggle,grp:win_space_toggle")
+        self.assertEqual(xkb.xkb_values(lay[:1], ["grp:caps_toggle"]), ("us", "", ""))
+        text = xkb.sway_text(lay, ["grp:caps_toggle"])
         self.assertIn('xkb_layout "us,ru"', text)
         self.assertIn('xkb_variant ",phonetic"', text)
 
@@ -132,14 +143,14 @@ class XkbTest(unittest.TestCase):
         self.assertFalse(st["noLatin"])
 
     def test_apply_saves_and_applies(self):
-        res = xkb.apply([{"layout": "us", "variant": ""}, {"layout": "ru", "variant": ""}], "grp:win_space_toggle")
+        res = xkb.apply([{"layout": "us", "variant": ""}, {"layout": "ru", "variant": ""}], ["grp:win_space_toggle"])
         self.assertTrue(res["ok"])
         self.assertEqual(self.sway.layouts, ["English (US)", "Russian"])
         cmd = self.sway.cmds[-1]
         self.assertTrue(cmd.startswith('input type:keyboard xkb_variant ""'))   # вариант сбрасывается первым
         self.assertIn('xkb_options "grp:win_space_toggle"', cmd)
         saved = json.loads(xkb.keyboard_json().read_text(encoding="utf-8"))
-        self.assertEqual(saved["switch"], "grp:win_space_toggle")
+        self.assertEqual(saved["switch"], ["grp:win_space_toggle"])
         self.assertIn('xkb_layout "us,ru"', xkb.sway_conf().read_text(encoding="utf-8"))
         # следующий запуск: берётся сохранённое, а не то, что сейчас в sway
         self.sway.layouts = ["German"]

@@ -15,8 +15,19 @@ DEFAULT_KEYS: dict[str, list[str | None]] = {
     "volUp": ["AudioVolumeUp", "+"], "volDown": ["AudioVolumeDown", "-"], "mute": ["AudioVolumeMute", "m"],
     "play": ["MediaPlayPause", "p"], "rewind": ["MediaRewind", "j"], "forward": ["MediaFastForward", "l"],
     "mouseL": [None, None], "mouseR": [None, None], "del": ["Delete", None], "containers": [None, None],
-    "power": ["PowerOff", None],
+    "power": ["PowerOff", None], "quit": [None, "Super+q"],
 }
+
+# «Закрыть приложение»: кнопка клавиатуры всегда Win+Q (её держит sway), кнопка пульта — не буква и не клавиша,
+# нужная всем программам (как QUIT_BLOCKED в keys.js; sway перехватывает её для всех окон, см. quitkey.py)
+WIN_Q = DEFAULT_KEYS["quit"][1]
+QUIT_BLOCKED = ("Escape", "Backspace", "Tab", "Delete", "Home", "End", "PageUp", "PageDown", "Insert", " ",
+                "Power", "PowerOff", "XF86PowerOff", "AudioVolumeUp", "AudioVolumeDown", "AudioVolumeMute",
+                "BrowserBack", "GoBack", "Back", "Exit", WIN_Q)
+
+
+def quit_key_ok(k: str | None) -> bool:
+    return not k or (len(k) > 1 and k not in QUIT_BLOCKED)
 
 POWER_KEY_MODES = ("menu", "off", "none")
 
@@ -58,6 +69,12 @@ def normalize(raw) -> dict[str, list[str | None]]:
                 k = None
             slots.append(None if k in RESERVED else k)
         out[act] = slots
+    for act in out:
+        if act != "quit":
+            out[act] = [None if k == WIN_Q else k for k in out[act]]
+    if not quit_key_ok(out["quit"][0]):
+        out["quit"][0] = None
+    out["quit"][1] = WIN_Q
     return out
 
 

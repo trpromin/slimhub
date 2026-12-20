@@ -30,7 +30,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, bluetooth, config, docker, i18n, power, preload, raid, remotes, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, bluetooth, config, docker, i18n, power, preload, quitkey, raid, remotes, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
 
 log = logging.getLogger("slimhub")
 
@@ -349,7 +349,8 @@ class SlimhubApp(Gtk.Application):
     # ---------- команды из интерфейса ----------
     def cmd_saveSettings(self, a):
         config.save_settings(a)
-        return {"ok": True}
+        # Кнопка пульта «Закрыть приложение» — привязка sway (quitkey.py); ошибку покажет интерфейс
+        return {"ok": True, "quit": quitkey.sync(a.get("keys"))}
 
     def cmd_setLanguage(self, a):
         """Переключатель языка в настройках: сообщения ядра (ошибки, погода) сразу на новом языке."""
@@ -590,6 +591,10 @@ def main(argv=None) -> int:
     GLib.set_prgname(APP_ID)
     GLib.set_application_name("Slimhub")
     app = SlimhubApp(args)
+    try:   # привязка кнопки пульта «Закрыть приложение» могла разойтись с настройкой (файл удалён, sway перезапущен)
+        quitkey.sync((config.load_settings() or {}).get("keys"))
+    except Exception:  # noqa: BLE001
+        log.exception("кнопка «Закрыть приложение»")
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
     # Кнопка Home: sway сам переключает на стол 1 и не передаёт клавишу окну, поэтому о нажатии лаунчер узнаёт
@@ -602,6 +607,11 @@ def main(argv=None) -> int:
     power_act = Gio.SimpleAction.new("power", None)
     power_act.connect("activate", lambda *_: app.push("power", {}))
     app.add_action(power_act)
+    # Экранная клавиатура (slimhub-osk) сообщает свою высоту: доля высоты экрана, 0 — клавиатура скрыта. Окна с полями
+    # ввода поднимаются над ней и опускаются обратно (web/app.js, liftModals).
+    osk_act = Gio.SimpleAction.new("osk", GLib.VariantType.new("d"))
+    osk_act.connect("activate", lambda _a, v: app.push("osk", {"h": max(0.0, min(0.9, float(v.get_double())))}))
+    app.add_action(osk_act)
     return app.run([sys.argv[0]])
 
 

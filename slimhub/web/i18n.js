@@ -1556,7 +1556,20 @@
     "Раскладка добавлена: {x}": "Layout added: {x}",
     "Раскладка убрана: {x}": "Layout removed: {x}",
     "сначала выключите синхронизацию времени по сети": "turn off network time sync first",
-    "Основная раскладка: {x}": "Main layout: {x}"
+    "Основная раскладка: {x}": "Main layout: {x}",
+    "Поведение экранной клавиатуры": "On-screen keyboard behavior",
+    "Когда показывать клавиатуру в полях ввода.": "When to show the keyboard in text fields.",
+    "Нужна хотя бы одна раскладка.": "At least one layout is required.",
+    "Не больше {n} раскладок, первая — основная.": "Up to {n} layouts, the first is the main one.",
+    "Можно выбрать до двух сочетаний.": "You can choose up to two shortcuts.",
+    "Нужно хотя бы одно сочетание": "At least one shortcut is required",
+    "Не больше двух сочетаний: сначала снимите одно": "Up to two shortcuts: remove one first",
+    "Сочетание добавлено: {x}": "Shortcut added: {x}",
+    "Сочетание убрано: {x}": "Shortcut removed: {x}",
+    "Закрыть приложение": "Close app",
+    "Как Win+Q": "Like Win+Q",
+    "Win+Q менять нельзя": "Win+Q cannot be changed",
+    "Для закрытия приложения не подходят буквы и клавиши, нужные всем программам: Esc, Tab, Delete, Home, громкость, «Назад»": "Letters and keys that every program needs cannot close an app: Esc, Tab, Delete, Home, volume, Back"
   });
   Object.assign(D.de, {
     "Дата и время": "Datum & Uhrzeit",
@@ -1602,12 +1615,25 @@
     "Раскладка добавлена: {x}": "Layout hinzugefügt: {x}",
     "Раскладка убрана: {x}": "Layout entfernt: {x}",
     "сначала выключите синхронизацию времени по сети": "zuerst die Zeit über das Netzwerk ausschalten",
-    "Основная раскладка: {x}": "Hauptlayout: {x}"
+    "Основная раскладка: {x}": "Hauptlayout: {x}",
+    "Поведение экранной клавиатуры": "Verhalten der Bildschirmtastatur",
+    "Когда показывать клавиатуру в полях ввода.": "Wann die Tastatur in Eingabefeldern erscheint.",
+    "Нужна хотя бы одна раскладка.": "Mindestens ein Layout ist erforderlich.",
+    "Не больше {n} раскладок, первая — основная.": "Bis zu {n} Layouts, das erste ist das Hauptlayout.",
+    "Можно выбрать до двух сочетаний.": "Es können bis zu zwei Tastenkombinationen gewählt werden.",
+    "Нужно хотя бы одно сочетание": "Mindestens eine Tastenkombination ist erforderlich",
+    "Не больше двух сочетаний: сначала снимите одно": "Höchstens zwei Tastenkombinationen: zuerst eine entfernen",
+    "Сочетание добавлено: {x}": "Tastenkombination hinzugefügt: {x}",
+    "Сочетание убрано: {x}": "Tastenkombination entfernt: {x}",
+    "Закрыть приложение": "App schließen",
+    "Как Win+Q": "Wie Win+Q",
+    "Win+Q менять нельзя": "Win+Q lässt sich nicht ändern",
+    "Для закрытия приложения не подходят буквы и клавиши, нужные всем программам: Esc, Tab, Delete, Home, громкость, «Назад»": "Buchstaben und Tasten, die jedes Programm braucht, taugen nicht zum Schließen einer App: Esc, Tab, Entf, Home, Lautstärke, Zurück"
   });
 
   const boot = window.SLIMHUB_BOOT || {};
-  let current = (boot.settings && boot.settings.language) || boot.language || 'ru';
-  if (!D[current] && current !== 'ru') current = 'ru';
+  let current = (boot.settings && boot.settings.language) || boot.language || 'en';   // по умолчанию английский
+  if (!D[current] && current !== 'ru') current = 'en';
   const subs = [];
 
   function T(ru, p) {

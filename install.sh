@@ -753,6 +753,13 @@ if [ ! -e "$KB_CONF" ]; then
 ' > "$KB_CONF"
   chown "$USER_NAME:$USER_GROUP" "$KB_CONF"
 fi
+# Кнопка пульта «Закрыть приложение»: файл пишет лаунчер, sway подключает его так же (include). Пустой — чтобы include находил его.
+KEYS_CONF="$USER_HOME/.config/slimhub/sway-keys.conf"
+if [ ! -e "$KEYS_CONF" ]; then
+  printf '# Кнопка пульта «Закрыть приложение»: выбирается в лаунчере (Настройки → Управление).
+' > "$KEYS_CONF"
+  chown "$USER_NAME:$USER_GROUP" "$KEYS_CONF"
+fi
 
 say "Готово."
 echo

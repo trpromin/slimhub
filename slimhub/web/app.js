@@ -356,9 +356,37 @@
       const top = this.topModal(), root = this.modalRoot(top);
       if (root && root.contains(e.target) && e.target !== root)
         this.focusMem[top || 'main'] = { el: e.target, pt: center(e.target.getBoundingClientRect()) };
+      this.liftSoon();
+    }
+    // Окно с полем ввода поднимается над экранной клавиатурой (slimhub-osk сообщает высоту событием «osk» — долю высоты
+    // экрана) и плавно опускается, когда клавиатура скрыта. Сдвиг — свойство translate: оно не мешает анимации появления
+    // окна; время и кривая те же, что у окон. Размеры считаются в единицах сцены (offset*), поэтому масштаб не важен.
+    liftSoon() {
+      cancelAnimationFrame(this.liftR);
+      this.liftR = requestAnimationFrame(() => this.liftModals());
+    }
+    liftModals() {
+      const f = document.activeElement, frac = this.oskFrac || 0;
+      const field = f && f.matches && f.matches('input, textarea, [contenteditable="true"]') ? f : null;
+      const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      document.querySelectorAll('[data-modal] [role="dialog"]').forEach(d => {
+        let y = 0;
+        const ov = d.offsetParent;
+        if (field && frac > 0 && ov && d.contains(field)) {
+          const r = ov.getBoundingClientRect(), k = r.height / (ov.offsetHeight || 1) || 1;
+          const kbTop = (window.innerHeight * (1 - frac) - r.top) / k;   // верх клавиатуры в единицах сцены
+          const top = d.offsetTop, bottom = top + d.offsetHeight;
+          y = Math.max(Math.min(0, kbTop - 16 - bottom), 16 - top);   // над клавиатурой, но не выше края экрана
+        }
+        const v = y ? '0 ' + Math.round(y) + 'px' : '';
+        if ((d.style.translate || '') === v) return;
+        d.style.transition = calm ? 'none' : 'translate .3s cubic-bezier(.2,.8,.2,1)';
+        d.style.translate = v;
+      });
     }
     // На главном экране снятие фокуса (возврат к ярлыкам) — забыть кнопку, чтобы после окна не вернуться на неё.
     onFocusOut(e) {
+      this.liftSoon();
       // Кнопка закрывающегося окна при удалении тоже даёт focusout — её не считаем.
       const t = e.target;
       if (!e.relatedTarget && !this.topModal() && t.isConnected && !t.closest('[data-modal]')) delete this.focusMem.main;
@@ -456,6 +484,7 @@
       S.on('home', () => { setKbdMode(true); this.goHome(); });   // Home/«Домой» (sway → D-Bus → лаунчер)
       S.on('notify', d => this.notify(d && d.text ? d.text : String(d)));
       S.on('power', () => this.remotePower());   // кнопка питания (sway → D-Bus)
+      S.on('osk', d => { this.oskFrac = (d && d.h) || 0; this.liftSoon(); });   // высота экранной клавиатуры (slimhub-osk → D-Bus)
       // Клавишу Menu окно забирает до WebKit (app.py, on_key_capture) и присылает сюда: так же, как нажатую в странице.
       S.on('menukey', () => this.onKey({ key: 'ContextMenu', code: 'ContextMenu', keyCode: 93, repeat: false, target: document.activeElement || document.body, preventDefault() {}, stopPropagation() {} }));
       this.onKeyBound = e => this.onKey(e);
@@ -526,12 +555,16 @@
     }
     componentDidUpdate(prev, prevState) {
       const s = this.state;
+      if (this.oskFrac) this.liftSoon();   // окно могло открыться или смениться, пока клавиатура на экране
       if (PERSIST.some(k => prevState[k] !== s[k])) {
         clearTimeout(this.saveT);
         this.saveT = setTimeout(() => {
           const out = {};
           PERSIST.forEach(k => { out[k] = this.state[k]; });
-          S.call('saveSettings', out).then(r => { if (r && r.ok === false) this.notify(T('Настройки не сохранены: {err}', { err: r.error })); });
+          S.call('saveSettings', out).then(r => {
+            if (r && r.ok === false) this.notify(T('Настройки не сохранены: {err}', { err: r.error }));
+            else if (r && r.quit && r.quit.ok === false && r.quit.error) this.notify(T('Закрыть приложение') + ': ' + r.quit.error);   // привязка кнопки пульта в sway не прошла
+          });
         }, 400);
       }
       // Полные подписи нижней строки не помещаются в одну строку — переходим на короткие (меряем скрытую полную копию)
@@ -1218,6 +1251,8 @@
       }
       // Кнопка питания никогда не выключает сразу: окно «Питание», вопрос или ничего (настройка).
       if (act === 'power') { e.preventDefault(); if (!e.repeat) this.remotePower(); return; }
+      // «Закрыть приложение» закрывает sway (quitkey.py): лаунчер не закрывается, до сюда кнопка доходит редко
+      if (act === 'quit') { e.preventDefault(); return; }
       // Esc и кнопки пульта работают как «Назад» везде, и из поля ввода тоже.
       // Backspace стирает символ, а не закрывает окно, пока фокус в поле.
       if (act === 'back' && !(inInput && e.key === 'Backspace')) {
@@ -1332,7 +1367,11 @@
     assignKey(l, key) {
       if (key === 'Tab') { this.notify(T('Tab нужен для переходов по экрану. Выберите другую кнопку')); return; }
       const r = K.assign(this.state.keys, l.act, l.slot, key);
-      if (r.rejected) return;   // стрелки и OK сюда не доходят (они ходят по кнопкам окна)
+      if (r.rejected) {   // стрелки и OK сюда не доходят (они ходят по кнопкам окна)
+        if (r.reason === 'locked') this.notify(T('Win+Q менять нельзя'));
+        else if (r.reason === 'quitKey') this.notify(T('Для закрытия приложения не подходят буквы и клавиши, нужные всем программам: Esc, Tab, Delete, Home, громкость, «Назад»'));
+        return;
+      }
       const lab = a => T((K.ACTIONS.find(x => x[0] === a) || [a, a])[1]);
       clearTimeout(this.learnT);
       this.setState({ keys: r.map, learn: null, remoteLast: key || '' });
@@ -1800,6 +1839,22 @@
       [l[i], l[i + d]] = [l[i + d], l[i]];
       this.hwApply(l, h.switch, i + d === 0 || i === 0 ? T('Основная раскладка: {x}', { x: this.hwName(l[0]) }) : null);
     }
+    // Сочетания переключения: до двух; в старых ответах бывала одна строка
+    hwSwitchList(h) { return [].concat((h && h.switch) || []); }
+    hwSwitchNames(sw) {
+      const cat = this.state.hwCat, list = [].concat(sw || []);
+      return list.map(id => ((cat && cat.switch.find(o => o.id === id)) || {}).name || id).join(' · ');
+    }
+    hwToggleSwitch(id) {
+      const h = this.hwCur(), cat = this.state.hwCat;
+      if (!h || !cat) return;
+      const cur = this.hwSwitchList(h), on = cur.includes(id);
+      if (on && cur.length === 1) { this.notify(T('Нужно хотя бы одно сочетание')); return; }
+      if (!on && cur.length >= 2) { this.notify(T('Не больше двух сочетаний: сначала снимите одно')); return; }
+      const next = on ? cur.filter(x => x !== id) : cur.concat(id);
+      const name = (cat.switch.find(o => o.id === id) || {}).name || id;
+      this.hwApply(h.layouts, cat.switch.map(o => o.id).filter(x => next.includes(x)), T(on ? 'Сочетание убрано: {x}' : 'Сочетание добавлено: {x}', { x: name }));
+    }
     renderHw() {
       const s = this.state, h = this.hwCur(), cat = s.hwCat, step = s.hwStep;
       const close = () => this.setState({ hwOpen: false }), back = () => this.hwBack();
@@ -1845,18 +1900,19 @@
         const opts = (cat && cat.switch) || [];
         body = html`
       ${errEl}
-      <div role="radiogroup" aria-label=${title} style="display: flex; flex-direction: column; gap: 10px">
-        ${opts.map(o => { const on = h && h.switch === o.id; return html`
-        <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} data-autofocus=${on ? 'true' : null} disabled=${s.hwBusy || !h}
-          onClick=${() => (on ? this.hwGo('list') : this.hwApply(h.layouts, o.id, T('Переключение раскладок: {x}', { x: o.name })).then(r => { if (r) this.hwGo('list'); }))}
+      <span style="font-size: 14px; color: #B4C0CC">${T('Можно выбрать до двух сочетаний.')}</span>
+      <div role="group" aria-label=${title} style="display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; padding: 2px 0">
+        ${opts.map((o, i) => { const on = h && this.hwSwitchList(h).includes(o.id); return html`
+        <button class="btn" role="checkbox" aria-checked=${on ? 'true' : 'false'} data-autofocus=${i === 0 ? 'true' : null} disabled=${s.hwBusy || !h}
+          onClick=${() => this.hwToggleSwitch(o.id)}
           style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left;' + (on ? ' ' + onCls : '')}>
           <span>${o.name}</span>${on ? html`<span aria-hidden="true">✓</span>` : null}
         </button>`; })}
       </div>
-      <div data-nav-row style=${row}><button class="btn" onClick=${back}>${T('Назад')}</button></div>`;
+      <div data-nav-row style=${row}><button class="btn" onClick=${back}>${T('Готово')}</button></div>`;
       } else {
         const lays = h ? h.layouts : [], max = (h && h.max) || 4;
-        const swName = h && cat ? ((cat.switch.find(o => o.id === h.switch) || {}).name || h.switch) : '';
+        const swName = h && cat ? this.hwSwitchNames(h.switch) : '';
         body = html`
       ${errEl}
       ${!h && !err ? html`<span style="font-size: 14px; color: #8B98A7">${T('Загрузка…')}</span>` : null}
@@ -1864,11 +1920,9 @@
       <div style="display: flex; flex-direction: column; gap: 8px">
         ${lays.map((x, i) => html`
         <div key=${x.layout + ':' + x.variant} data-nav-row style="display: flex; align-items: center; gap: 8px">
-          <div class="wrow" style="cursor: default">
-            <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: left">
-              <span style="font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${this.hwName(x)}</span>
-              <span style=${'font-size: 12px; color: ' + (i === 0 ? 'var(--acc-text)' : '#8B98A7')}>${this.hwShort(x)}${i === 0 ? ' · ' + T('основная') : ''}</span>
-            </span>
+          <div class="wrow" style="cursor: default; height: 44px; min-height: 44px; padding: 0 14px">
+            <span style="font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left">${this.hwName(x)}</span>
+            <span style=${'flex: none; font-size: 12px; color: ' + (i === 0 ? 'var(--acc-text)' : '#8B98A7')}>${this.hwShort(x)}${i === 0 ? ' · ' + T('основная') : ''}</span>
           </div>
           <button class="ib" aria-label=${T('Выше')} disabled=${s.hwBusy || i === 0} onClick=${() => this.hwMove(i, -1)}>${svgI('M6 15l6-6 6 6')}</button>
           <button class="ib" aria-label=${T('Ниже')} disabled=${s.hwBusy || i === lays.length - 1} onClick=${() => this.hwMove(i, 1)}>${svgI('M6 9l6 6 6-6')}</button>
@@ -1882,7 +1936,7 @@
         <span>${T('Переключение раскладок')}</span><span style="color: #8B98A7; text-align: right">${swName} ›</span>
       </button>` : null}
       ${h.noLatin ? html`<span style="font-size: 13px; color: #F4A261; line-height: 1.5">${T('Нет латинской раскладки: адреса сайтов и пароли с физической клавиатуры не набрать. Экранная клавиатура работает как прежде.')}</span>` : null}
-      <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${h.live === false ? T('Sway не найден: раскладки сохранятся и начнут действовать после перезапуска экрана.') : T('Действует сразу и после перезагрузки. Не больше {n} раскладок, первая — основная. Экранная клавиатура настраивается отдельно.', { n: max })}</span>` : null}
+      <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${h.live === false ? T('Sway не найден: раскладки сохранятся и начнут действовать после перезапуска экрана.') : T('Не больше {n} раскладок, первая — основная.', { n: max })}</span>` : null}
       <div data-nav-row style=${row}><button class="btn" onClick=${close}>${T('Готово')}</button></div>`;
       }
       return html`
@@ -1911,9 +1965,9 @@
       const close = () => this.setState({ kbOpen: false });
       return html`
   <div data-modal="kbOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
-    <div role="dialog" aria-label=${T('Раскладки экранной клавиатуры')} onClick=${e => e.stopPropagation()} style="width: 340px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
-      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Раскладки экранной клавиатуры')}</span>
-      <div role="group" aria-label=${T('Раскладки экранной клавиатуры')} style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
+    <div role="dialog" aria-label=${T('Экранная клавиатура')} onClick=${e => e.stopPropagation()} style="width: 340px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Экранная клавиатура')}</span>
+      <div role="group" aria-label=${T('Экранная клавиатура')} style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
         <button class="btn" onClick=${close}>${T('Готово')}</button>
         ${KB_LANGS.map(l => html`
           <button class="btn" role="checkbox" aria-checked=${on.includes(l[0]) ? 'true' : 'false'} onClick=${() => this.toggleKb(l[0])}
@@ -1921,7 +1975,7 @@
             <span>${l[0].toUpperCase()} · ${l[1]}</span>${on.includes(l[0]) ? html`<span aria-hidden="true">✓</span>` : null}
           </button>`)}
       </div>
-      <span style="font-size: 13px; color: #8B98A7">${on.length > 1 ? T('Кнопка с языком на экранной клавиатуре переключает: {x}. Нужна хотя бы одна.', { x: on.map(c => c.toUpperCase()).join(' → ') }) : T('Одна раскладка: кнопка переключения на экранной клавиатуре скрыта.')}</span>
+      <span style="font-size: 13px; color: #8B98A7">${T('Нужна хотя бы одна раскладка.')}</span>
     </div>
   </div>`;
     }
@@ -1931,6 +1985,27 @@
       const def = (this.chDefs || {})[this.state.chOpen];
       if (!def) return null;
       const close = () => this.setState({ chOpen: null });
+      // Крупные карточки с описанием («Поведение экранной клавиатуры»): шире, свободнее, «Отмена» внизу
+      if (def.cards) return html`
+  <div data-modal="chOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${def.title} onClick=${e => e.stopPropagation()} style=${'width: min(' + (def.width || 560) + 'px, calc(100% - 64px)); max-height: 90%; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 32px; display: flex; flex-direction: column; gap: 22px; animation: zoom .25s both'}>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${def.title}</span>
+        ${def.sub ? html`<span style="font-size: 14px; line-height: 1.5; color: #8B98A7">${def.sub}</span>` : null}
+      </div>
+      <div role="radiogroup" aria-label=${def.title} style="display: flex; flex-direction: column; gap: 12px">
+        ${def.items.map(o => { const on = /\bon\b/.test(o.cls); return html`
+          <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} data-autofocus=${on ? 'true' : null} onClick=${() => { o.pick(); this.setState({ chOpen: null }); }}
+            style=${'display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; height: auto; min-height: 76px; padding: 16px 20px;' + (on ? ' border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : '')}>
+            <span style="display: flex; flex-direction: column; gap: 6px; text-align: left">
+              <span style="font-size: 17px; font-weight: 600">${o.label}</span>
+              ${o.desc ? html`<span style="font-size: 14px; font-weight: 400; line-height: 1.5; color: #8B98A7">${o.desc}</span>` : null}
+            </span>${on ? html`<span aria-hidden="true" style="font-size: 18px">✓</span>` : null}
+          </button>`; })}
+      </div>
+      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end"><button class="btn" onClick=${close}>${T('Отмена')}</button></div>
+    </div>
+  </div>`;
       return html`
   <div data-modal="chOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div role="dialog" aria-label=${def.title} onClick=${e => e.stopPropagation()} style=${'width: ' + (def.width ? 'min(' + def.width + 'px, calc(100% - 64px))' : '400px') + '; max-height: 90%; overflow-y: auto; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both'}>
@@ -3126,7 +3201,7 @@ ${s.toasts.length > 0 ? html`
       // Строка «название — значение ›» и окно выбора из нескольких вариантов (chOpen), как «Язык интерфейса».
       this.chDefs = {};
       const choice = (key, title, items, opt = {}) => {
-        this.chDefs[key] = { title, items, note: opt.note, width: opt.width, noCancel: opt.noCancel };
+        this.chDefs[key] = { title, items, note: opt.note, width: opt.width, noCancel: opt.noCancel, cards: opt.cards, sub: opt.sub };
         const cur = items.find(x => /\bon\b/.test(x.cls));
         return html`<button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ chOpen: key })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
           <span>${title}</span><span style="color: #8B98A7">${opt.val != null ? opt.val : (cur ? cur.label : '')} ›</span>
@@ -3246,9 +3321,9 @@ ${s.toasts.length > 0 ? html`
             <span>${T('Физическая клавиатура')}</span><span style="color: #8B98A7">${s.hw && s.hw.ok ? s.hw.layouts.map(x => x.layout.toUpperCase()).join(', ') : (s.hw ? T('недоступно') : '…')} ›</span>
           </button>
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ kbOpen: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Раскладки экранной клавиатуры')}</span><span style="color: #8B98A7">${this.kbList().map(x => x.toUpperCase()).join(', ')} ›</span>
+            <span>${T('Экранная клавиатура')}</span><span style="color: #8B98A7">${this.kbList().map(x => x.toUpperCase()).join(', ')} ›</span>
           </button>
-          ${choice('osk', T('Экранная клавиатура'), mk([['auto', T('Автоматически')], ['always', T('Всегда')], ['off', T('Выключена')]], s.osk, 'osk', x => T('Экранная клавиатура: {x}', { x: x[1].toLowerCase() })).map((o, i) => ({ ...o, desc: [T('Появляется в полях ввода во всех программах. Если печатать на физической клавиатуре, скрывается.'), T('Появляется в полях ввода всегда, даже при подключённой клавиатуре.'), T('Не появляется. Ввод только с физической клавиатуры.')][i] })))}
+          ${choice('osk', T('Поведение экранной клавиатуры'), mk([['auto', T('Автоматически')], ['always', T('Всегда')], ['off', T('Выключена')]], s.osk, 'osk', x => T('Экранная клавиатура: {x}', { x: x[1].toLowerCase() })).map((o, i) => ({ ...o, desc: [T('Появляется в полях ввода во всех программах. Если печатать на физической клавиатуре, скрывается.'), T('Появляется в полях ввода всегда, даже при подключённой клавиатуре.'), T('Не появляется. Ввод только с физической клавиатуры.')][i] })), { cards: true, width: 560, sub: T('Когда показывать клавиатуру в полях ввода.') })}
         </section>
         <section class="grp"><span class="gh">${T('Регион')}</span>
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openCity()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
@@ -3286,7 +3361,7 @@ ${s.toasts.length > 0 ? html`
           // Две кнопки у каждого действия: пульт и клавиатура. Нажатие открывает окно назначения (renderLearn).
           const cols = html`<span style="display: flex; gap: 8px; font: 500 12px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #8B98A7"><span style="width: 128px; text-align: center">${T('Пульт')}</span><span style="width: 128px; text-align: center">${T('Клавиатура')}</span></span>`;
           const hd = (title) => html`<span class="gh" style="display: flex; justify-content: space-between; align-items: center">${title}${cols}</span>`;
-          const keyBtn = (a, slot) => html`<button class="btn" data-nav aria-haspopup="dialog" aria-label=${T(a[1]) + ': ' + (slot ? T('клавиша клавиатуры') : T('кнопка пульта'))} onClick=${() => this.startLearn(a[0], slot)} style="width: 128px; height: 56px; padding: 0 14px; display: flex; justify-content: center; align-items: center; gap: 6px"><span style="font-weight: 600; font-size: 16px">${K.name(s.keys[a[0]][slot])}</span><span style="color: #8B98A7">›</span></button>`;
+          const keyBtn = (a, slot) => html`<button class="btn" data-nav aria-haspopup=${K.locked(a[0], slot) ? null : 'dialog'} disabled=${K.locked(a[0], slot)} aria-label=${T(a[1]) + ': ' + (slot ? T('клавиша клавиатуры') : T('кнопка пульта'))} onClick=${() => this.startLearn(a[0], slot)} style="width: 128px; height: 56px; padding: 0 14px; display: flex; justify-content: center; align-items: center; gap: 6px"><span style="font-weight: 600; font-size: 16px">${K.name(s.keys[a[0]][slot])}</span>${K.locked(a[0], slot) ? null : html`<span style="color: #8B98A7">›</span>`}</button>`;
           const keyRow = a => html`
             <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px">
               <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="font-weight: 600">${T(a[1])}</span><span style="font-size: 13px; color: #8B98A7">${T(a[2])}</span></div>

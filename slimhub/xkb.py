@@ -4,7 +4,8 @@
 и их варианты. Названия переводятся каталогом xkeyboard-config (языковые пакеты Ubuntu), без него — по-английски.
 
 Выбор применяется сразу (swaymsg input type:keyboard …) и сохраняется:
-  ~/.config/slimhub/keyboard.json          — выбор лаунчера (раскладки по порядку и сочетание переключения)
+  ~/.config/slimhub/keyboard.json          — выбор лаунчера (раскладки по порядку и сочетания переключения: до двух,
+                                             по умолчанию Alt+Shift и Win+Пробел; старый файл с одной строкой читается)
   ~/.config/slimhub/sway-keyboard.conf     — то же для sway; его подключает /etc/slimhub/sway.conf (include),
                                              поэтому раскладки действуют и после перезагрузки, ещё до лаунчера.
 Строки input … xkb_layout в ~/.config/sway/config идут после include и перекрывают выбор лаунчера.
@@ -37,7 +38,8 @@ CODE_RE = re.compile(r"^[A-Za-z0-9_\-()]{1,48}$")
 # Сочетания переключения раскладок, которые предлагает лаунчер (в таком порядке, если есть в xkb-data)
 SWITCH_OPTIONS = ("grp:alt_shift_toggle", "grp:win_space_toggle", "grp:ctrl_shift_toggle", "grp:alt_space_toggle",
                   "grp:caps_toggle", "grp:ctrl_space_toggle", "grp:menu_toggle", "grp:shifts_toggle")
-DEFAULT_SWITCH = "grp:alt_shift_toggle"
+MAX_SWITCH = 2             # одновременно можно включить до двух сочетаний
+DEFAULT_SWITCH = ("grp:alt_shift_toggle", "grp:win_space_toggle")   # по умолчанию включены оба
 # Раскладки без латиницы (по умолчанию). Варианты с «latin» в имени — латинские. Только для предупреждения.
 NON_LATIN = {"ru", "ua", "by", "bg", "mk", "rs", "gr", "il", "ara", "ir", "af", "iq", "sy", "th", "ge", "am", "kz",
              "kg", "mn", "tj", "in", "bd", "lk", "np", "bt", "mm", "la", "kh", "et", "pk", "mv", "jp(kana)", "eg",
@@ -151,8 +153,32 @@ def describe(layout: str, variant: str = "") -> str | None:
 
 
 # ---------- проверка выбора ----------
-def clean(layouts, switch) -> tuple[list[dict], str] | None:
-    """Выбор из интерфейса → ([{layout, variant}], сочетание). Неизвестная раскладка, повтор или больше четырёх — None."""
+def default_switch(r: dict | None = None) -> list[str]:
+    """Сочетания по умолчанию, какие есть в xkb-data (без xkb-data — оба)."""
+    r = r or rules()
+    return [o for o in DEFAULT_SWITCH if r is None or o in r["options"]]
+
+
+def clean_switch(switch, r: dict) -> list[str] | None:
+    """Сочетания переключения: список из одного-двух (строка — старый формат), только из SWITCH_OPTIONS, без повторов."""
+    if switch in (None, "", []):
+        items = default_switch(r)
+    elif isinstance(switch, str):
+        items = [switch]
+    elif isinstance(switch, list):
+        items = switch
+    else:
+        return None
+    if not 1 <= len(items) <= MAX_SWITCH or len(set(items)) != len(items):
+        return None
+    for o in items:
+        if not isinstance(o, str) or o not in SWITCH_OPTIONS or o not in r["options"]:
+            return None
+    return list(items)
+
+
+def clean(layouts, switch) -> tuple[list[dict], list[str]] | None:
+    """Выбор из интерфейса → ([{layout, variant}], [сочетания]). Неизвестная раскладка, повтор или больше четырёх — None."""
     r = rules()
     if r is None or not isinstance(layouts, list) or not 1 <= len(layouts) <= MAX_LAYOUTS:
         return None
@@ -170,29 +196,28 @@ def clean(layouts, switch) -> tuple[list[dict], str] | None:
             return None
         seen.add((lay, var))
         out.append({"layout": lay, "variant": var})
-    if switch in (None, ""):
-        switch = DEFAULT_SWITCH
-    if not isinstance(switch, str) or switch not in SWITCH_OPTIONS or switch not in r["options"]:
+    sw = clean_switch(switch, r)
+    if sw is None:
         return None
-    return out, switch
+    return out, sw
 
 
-def xkb_values(layouts: list[dict], switch: str) -> tuple[str, str, str]:
-    """(xkb_layout, xkb_variant, xkb_options) для sway. Одна раскладка — без сочетания переключения."""
+def xkb_values(layouts: list[dict], switch: list[str]) -> tuple[str, str, str]:
+    """(xkb_layout, xkb_variant, xkb_options) для sway. Одна раскладка — без сочетаний переключения."""
     lay = ",".join(x["layout"] for x in layouts)
     var = ",".join(x["variant"] for x in layouts) if any(x["variant"] for x in layouts) else ""
-    opt = switch if len(layouts) > 1 else ""
+    opt = ",".join(switch) if len(layouts) > 1 else ""
     return lay, var, opt
 
 
-def sway_text(layouts: list[dict], switch: str) -> str:
+def sway_text(layouts: list[dict], switch: list[str]) -> str:
     lay, var, opt = xkb_values(layouts, switch)
     lines = [FILE_HEADER, "input type:keyboard {", f'    xkb_layout "{lay}"', f'    xkb_variant "{var}"',
              f'    xkb_options "{opt}"', "}", ""]
     return "\n".join(lines)
 
 
-def sway_commands(layouts: list[dict], switch: str) -> str:
+def sway_commands(layouts: list[dict], switch: list[str]) -> str:
     """Команды для swaymsg. Сначала вариант сбрасывается: старые варианты с новыми раскладками не собрались бы."""
     lay, var, opt = xkb_values(layouts, switch)
     pre = "input type:keyboard "
@@ -274,7 +299,7 @@ def state() -> dict:
         layouts, switch = saved["layouts"], saved["switch"]
     else:
         layouts = from_names(names or []) or [{"layout": "us", "variant": ""}]
-        switch = DEFAULT_SWITCH
+        switch = default_switch()
     return {"ok": True, "layouts": layouts, "switch": switch, "active": names, "live": names is not None,
             "noLatin": not any(is_latin(x["layout"], x["variant"]) for x in layouts), "max": MAX_LAYOUTS}
 

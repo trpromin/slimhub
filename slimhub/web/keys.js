@@ -14,6 +14,7 @@
     ['Навигация', [
       ['back', 'Назад', 'Закрыть окно'],
       ['home', 'Домой', 'На главный экран'],
+      ['quit', 'Закрыть приложение', 'Как Win+Q'],
       ['menu', 'Меню', 'Настройки'],
       ['containers', 'Контейнеры', 'Список контейнеров']
     ]],
@@ -45,8 +46,18 @@
     volUp: ['AudioVolumeUp', '+'], volDown: ['AudioVolumeDown', '-'], mute: ['AudioVolumeMute', 'm'],
     play: ['MediaPlayPause', 'p'], rewind: ['MediaRewind', 'j'], forward: ['MediaFastForward', 'l'],
     mouseL: [null, null], mouseR: [null, null], del: ['Delete', null], containers: [null, null],
-    power: ['PowerOff', null]
+    power: ['PowerOff', null], quit: [null, 'Super+q']
   };
+
+  // «Закрыть приложение»: кнопка клавиатуры всегда Win+Q (её держит sway, system/sway.conf), её не меняют. Кнопку пульта
+  // sway тоже перехватывает (slimhub/quitkey.py), поэтому буква или клавиша, нужная всем программам (Esc, Tab, Delete,
+  // Home, громкость, «Назад»), не годится: она перестала бы работать везде.
+  const LOCKED = { quit: [1] };
+  const QUIT_BLOCKED = ['Escape', 'Backspace', 'Tab', 'Delete', 'Home', 'End', 'PageUp', 'PageDown', 'Insert', ' ',
+    'Power', 'PowerOff', 'XF86PowerOff', 'AudioVolumeUp', 'AudioVolumeDown', 'AudioVolumeMute',
+    'BrowserBack', 'GoBack', 'Back', 'Exit', 'Super+q'];
+  const locked = (act, slot) => !!(LOCKED[act] && LOCKED[act].includes(slot));
+  const quitKeyOk = k => !k || (k.length > 1 && !QUIT_BLOCKED.includes(k));
 
   // Стрелки и OK переназначать нельзя: на них держится всё управление. Их кнопки нельзя отдать и другому действию.
   const FIXED = ['up', 'down', 'left', 'right', 'ok'];
@@ -65,7 +76,7 @@
     ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: 'OK', Escape: 'Esc', Backspace: '⌫', ' ': 'Space',
     ContextMenu: 'Menu', Power: 'Power', PowerOff: 'Power', BrowserBack: 'Back', GoBack: 'Back',
     AudioVolumeUp: 'Vol +', AudioVolumeDown: 'Vol −', AudioVolumeMute: 'Mute',
-    MediaPlayPause: 'Play/Pause', MediaRewind: 'Rewind', MediaFastForward: 'Fast fwd', Delete: 'Del', '-': '−'
+    MediaPlayPause: 'Play/Pause', MediaRewind: 'Rewind', MediaFastForward: 'Fast fwd', Delete: 'Del', '-': '−', 'Super+q': 'Win + Q'
   };
 
   const norm = k => (typeof k === 'string' && k.length === 1 ? k.toLowerCase() : k);
@@ -85,6 +96,11 @@
         return RESERVED.includes(k) ? null : k;
       });
     });
+    // Win+Q — всегда; в кнопку пульта не годится буква и клавиши, нужные всем программам
+    const win = DEFAULT_KEYS.quit[1];
+    Object.keys(out).forEach(a => { if (a !== 'quit') out[a] = out[a].map(k => (k === win ? null : k)); });
+    if (!quitKeyOk(out.quit[0])) out.quit[0] = null;
+    out.quit[1] = win;
     return out;
   }
 
@@ -111,14 +127,17 @@
   // Стрелки и OK не переназначаются, а их кнопки не назначаются другим действиям: { map, rejected: true }.
   function assign(map, act, slot, key) {
     if (FIXED.includes(act) || (key && RESERVED.includes(key))) return { map, other: null, old: null, rejected: true };
+    // Win+Q не меняется; кнопка пульта для «Закрыть приложение» — не буква и не клавиша, нужная всем программам
+    if (locked(act, slot) || (key && key === DEFAULT_KEYS.quit[1])) return { map, other: null, old: null, rejected: true, reason: 'locked' };
+    if (act === 'quit' && key && !quitKeyOk(key)) return { map, other: null, old: null, rejected: true, reason: 'quitKey' };
     const m = JSON.parse(JSON.stringify(map)), old = m[act][slot];
     const other = key ? holder(m, key, act, slot) : null;
-    if (other) m[other[0]][other[1]] = old;
+    if (other) m[other[0]][other[1]] = other[0] === 'quit' && !quitKeyOk(old) ? null : old;   // «Закрыть приложение» буквы не берёт
     m[act][slot] = key;
     return { map: m, other, old };
   }
 
-  const api = { GROUPS, POWER, ACTIONS, DEFAULT_KEYS, POWER_KEYS, FIXED, RESERVED, norm, name, defaults, normalize, actionOf, holder, assign };
+  const api = { GROUPS, POWER, ACTIONS, DEFAULT_KEYS, POWER_KEYS, FIXED, RESERVED, QUIT_BLOCKED, locked, quitKeyOk, norm, name, defaults, normalize, actionOf, holder, assign };
   if (typeof window !== 'undefined') window.SlimKeys = api;
   if (typeof module !== 'undefined') module.exports = api;
 })();

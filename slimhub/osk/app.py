@@ -31,7 +31,7 @@ try:
 except ImportError:
     _HAS_CAIRO = False
 
-from .. import config, i18n  # noqa: E402
+from .. import APP_ID, config, i18n  # noqa: E402
 from . import icons, layouts  # noqa: E402
 from .im import FieldState, InputMethod, Listener  # noqa: E402
 from .mirror import Mirror  # noqa: E402
@@ -224,6 +224,24 @@ class OskApp(Listener):
         panel.pack_start(self.hint, False, False, 0)
         w.add(panel)
         self.win = w
+        w.connect("size-allocate", lambda _w, a: self._tell_launcher(a.height) if self.visible else None)
+
+    def _tell_launcher(self, px: int) -> None:
+        """Высота клавиатуры → лаунчер (действие D-Bus «osk», доля высоты экрана; 0 — скрыта): окна лаунчера с полем
+        ввода поднимаются над клавиатурой и опускаются обратно. Нет лаунчера или D-Bus — ничего не происходит."""
+        disp = Gdk.Display.get_default()
+        mon = disp.get_primary_monitor() or disp.get_monitor(0) if disp else None
+        mh = mon.get_geometry().height if mon else 0
+        frac = round(px / mh, 3) if px > 0 and mh > 0 else 0.0
+        if frac == getattr(self, "_told", None):
+            return
+        self._told = frac
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            group = Gio.DBusActionGroup.get(bus, APP_ID, "/" + APP_ID.replace(".", "/").replace("-", "_"))
+            group.activate_action("osk", GLib.Variant("d", frac))
+        except GLib.Error as e:
+            log.debug("лаунчер не оповещён о клавиатуре: %s", e.message)
 
     def _apply_css(self):
         u = self._unit()
@@ -357,6 +375,7 @@ class OskApp(Listener):
         elif not show and self.visible:
             self.win.hide()
             self.visible = False
+            self._tell_launcher(0)
 
     # ---------------------------------------------------------------- состояние
     def _apply(self, r: dict) -> bool:
