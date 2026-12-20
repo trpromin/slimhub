@@ -425,8 +425,10 @@
       this.fp = r.fp;
       if (!old) return;
       const ids = Object.keys(r.fp);
-      if (ids.length !== Object.keys(old).length || ids.some(id => !(id in old))) { this.cache = {}; return this.loadViews(); }   // медиатеку добавили или убрали
+      if (ids.length !== Object.keys(old).length || ids.some(id => !(id in old))) { this.cache = {}; this.setState({ details: {} }); return this.loadViews(); }   // медиатеку добавили или убрали
       const changed = ids.filter(id => r.fp[id] !== old[id]);
+      // детали несут свои poster/backdrop и перекрывают свежий список (см. full()), поэтому при любых изменениях их сбрасываем
+      if (changed.length) this.setState({ details: {} });
       for (const id of changed) delete this.cache[id];
       if (changed.includes(this.viewId)) this.refreshView(this.viewId);
     }
@@ -435,6 +437,7 @@
     async refreshLibrary() {
       this.closeSheet();
       this.cache = {};
+      this.setState({ details: {} });       // иначе устаревшие постеры из деталей перекроют свежий список
       this.fp = null;                       // новые исходные отпечатки для проверок после ручного обновления
       const r = await C.call('views');
       if (!r.ok) return r.code === 'auth' ? null : this.toast(errText(r), true);
@@ -772,14 +775,16 @@
       const opts = this.sheetOpts();
       const it = sh && sh.kind === 'item' ? this.full(sh.it) : null;
       const people = it ? it.people || [] : [];
-      const actors = people.filter(p => p.type === 'Actor').slice(0, 4);
+      const actors = people.filter(p => p.type === 'Actor').slice(0, 6);
       const CREW = [['Director', 'Режиссёр'], ['Writer', 'Сценарий'], ['Composer', 'Музыка'], ['Producer', 'Продюсер']];
       const crew = CREW.map(([t, label]) => ({ label: T(label), names: people.filter(p => p.type === t).slice(0, 2).map(p => p.name).join(', ') })).filter(x => x.names).slice(0, 3);
       const m = it && it.media;
       const kv = m ? [['Видео', m.video], ['Аудио', m.audio], ['Субтитры', m.subs || T('нет')], ['Контейнер', m.container], ['Каналы', m.channels || '—'], ['Битрейт', mbit(m.bitrate)]] : [];
       const meta = it ? [it.year, it.type === 'Series' ? (it.children ? plural(it.children, 'сезон') : '') : dur(it.minutes), it.age, it.rating ? '★ ' + String(it.rating).replace('.', T(',')) : ''].filter(Boolean).join(' · ') : '';
       const pu = it ? img(it.type === 'Episode' ? (it.poster || it.backdrop) : it.poster, 'maxHeight=200') : null;
-      const panelH = s.panel ? 202 : 0;
+      // высота панели растёт с числом рядов актёров (2 в ряд, по 72px), меню выдвигается выше
+      const castRows = Math.max(2, Math.ceil(actors.length / 2));
+      const panelH = s.panel === 'cast' ? Math.max(190, 44 + castRows * 72 + (castRows - 1) * 16 + 10) : s.panel ? 202 : 0;
       return html`
         <button class=${'scrim' + (on ? ' on' : '')} tabindex="-1" aria-label=${T('Закрыть меню')} onClick=${() => this.closeSheet()}></button>
         <div class=${'sheet' + (on ? ' on' : '')} role="dialog" aria-label=${T('Меню')}>
@@ -798,8 +803,8 @@
             <div class=${'pane' + (s.panel === 'cast' ? ' on' : '')}>
               <div class="pcast">
                 <div class="col"><div class="cap">${T('В ролях')}</div>
-                  ${actors.length ? actors.map((p, k) => html`<div class="prow">${this.face(p, k)}<span class="pt"><span class="n">${p.name}</span><span class="r">${p.role}</span></span></div>`)
-                    : html`<div style="color:var(--muted)">${it && !this.state.details[it.id] && it.type !== 'Series' ? T('Загрузка…') : T('Нет данных об актёрах.')}</div>`}</div>
+                  <div class="agrid">${actors.length ? actors.map((p, k) => html`<div class="prow">${this.face(p, k)}<span class="pt"><span class="n">${p.name}</span><span class="r">${p.role}</span></span></div>`)
+                    : html`<div style="color:var(--muted)">${it && !this.state.details[it.id] && it.type !== 'Series' ? T('Загрузка…') : T('Нет данных об актёрах.')}</div>`}</div></div>
                 <div class="crew"><div class="cap">${T('Съёмочная группа')}</div>
                   ${crew.map(c => html`<div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;color:var(--muted)">${c.label}</span><span style="font-size:16px;font-weight:500">${c.names}</span></div>`)}</div>
               </div>

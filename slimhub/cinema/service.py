@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -201,12 +202,17 @@ class Library:
         types = {"movies": "Movie", "tvshows": "Series,Season,Episode", "boxsets": "BoxSet"}   # у сериалов следим и за сериями
         fp = {}
         for v in views:
-            res = c._user_get("/Items", "/Users/{uid}/Items", {
-                "ParentId": v["id"], "IncludeItemTypes": types[v["kind"]], "Recursive": "true",
-                "SortBy": "DateLastSaved", "SortOrder": "Descending", "Limit": 1, "EnableTotalRecordCount": "true",
-                "Fields": "DateCreated,DateLastSaved", "EnableImages": "false", "EnableUserData": "false"}) or {}
-            top = (res.get("Items") or [{}])[0]
-            fp[v["id"]] = f"{res.get('TotalRecordCount')}:{top.get('Id')}:{top.get('DateCreated')}:{top.get('DateLastSaved')}"
+            # DateLastSaved — не поле сортировки Jellyfin (сервер его игнорировал, и «последним» оказывался первый по
+            # алфавиту), поэтому берём все элементы и хэшируем id + даты изменения + теги картинок: смена постера
+            # или заставки меняет тег, правка метаданных — DateLastSaved.
+            items = c.items({"ParentId": v["id"], "IncludeItemTypes": types[v["kind"]], "Recursive": "true",
+                             "Fields": "DateLastSaved", "EnableImageTypes": "Primary,Backdrop,Thumb", "ImageTypeLimit": 1,
+                             "EnableUserData": "false"}, page=1000)
+            h = hashlib.sha1()
+            for x in sorted(items, key=lambda x: x.get("Id") or ""):
+                tags = x.get("ImageTags") or {}
+                h.update(f"{x.get('Id')}|{x.get('DateLastSaved')}|{sorted(tags.items())}|{x.get('BackdropImageTags')}\n".encode())
+            fp[v["id"]] = f"{len(items)}:{h.hexdigest()}"
         return {"ok": True, "fp": fp, "views": [v["id"] for v in views]}
 
     def cmd_items(self, a) -> dict:

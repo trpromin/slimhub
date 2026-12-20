@@ -51,7 +51,7 @@
   // ---------- состояние ----------
   const S = {
     phase: 'boot', screen: 'login', sel: 0, albSel: 0, album: null, albumSel: 0, vi: 0, vlist: null, vFrom: 'photos',
-    z: 1, px: 0, py: 0, hide: false, sheet: false, gear: false, menu: false, opt: 0,
+    z: 1, px: 0, py: 0, hide: false, sheet: false, gear: false, topIdx: 0, menu: false, opt: 0,
     login: { state: 'search' }, loadErr: ''
   };
   let grid = null;      // сетка текущего экрана («Все фото» или внутри альбома)
@@ -324,10 +324,21 @@
     }
   }
   $('#scrim').onclick = closeMenu;
+  $('#tabP').onclick = () => show('photos'); $('#tabA').onclick = () => show('albums');
   $('#scrim').setAttribute('aria-label', T('Закрыть меню')); $('#sheet').setAttribute('aria-label', T('Меню'));
   $$('[data-gear]').forEach(b => { b.onclick = openMenu; });
-  function gearFocus() { $$('.tb').forEach(b => b.classList.toggle('f', S.gear && !!b.closest('.screen.on'))); }
-  function gearOn() { S.gear = true; gearFocus(); if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); }
+  // Верхняя строка: вкладки «Все фото» / «Альбомы» (или «← Альбомы»), шестерёнка. ↑ из верхнего ряда — сюда, ←/→ — выбор, OK — нажать, ↓ — обратно.
+  function topEls() { return S.screen === 'photos' ? [$('#tabP'), $('#tabA'), $('#gearP')] : $$('#atop button'); }
+  function gearFocus() {
+    $$('.top button').forEach(b => b.classList.remove('f'));
+    if (S.gear) { const el = topEls()[S.topIdx]; if (el) el.classList.add('f'); }
+  }
+  function gearOn() {
+    const els = topEls(); S.gear = true;
+    const on = els.findIndex(b => b.classList.contains('on'));
+    S.topIdx = on >= 0 ? on : 0;
+    gearFocus(); if (grid) grid.mark(); if (S.screen === 'albums') focusAlb();
+  }
   function gearOff() { S.gear = false; gearFocus(); if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); }
 
   // ================= просмотр =================
@@ -460,7 +471,10 @@
       renderMenu(); return;
     }
     if (S.gear && s !== 'viewer') {
-      if (k === 'Enter' || k === ' ') openMenu();
+      const els = topEls();
+      if (k === 'ArrowLeft') { S.topIdx = Math.max(0, S.topIdx - 1); gearFocus(); }
+      else if (k === 'ArrowRight') { S.topIdx = Math.min(els.length - 1, S.topIdx + 1); gearFocus(); }
+      else if (k === 'Enter' || k === ' ') { const el = els[S.topIdx]; if (el) el.click(); }
       else if (k === 'ArrowDown' || back) gearOff();
       return;
     }

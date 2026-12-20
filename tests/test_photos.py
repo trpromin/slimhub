@@ -20,7 +20,9 @@ from slimhub.photos import service  # noqa: E402
 TOKEN = "tok-123"
 ASSETS = [{"id": f"a{i}", "type": "IMAGE", "localDateTime": f"2026-12-{18 - i % 10:02d}T10:00:00.000Z", "width": 4000, "height": 3000,
            "originalFileName": f"IMG_{i}.jpg", "exifInfo": {"fileSizeInByte": 3_000_000 + i}} for i in range(25)]
-ALBUMS = [{"id": "al1", "albumName": "Дача", "assetCount": 3, "albumThumbnailAssetId": "a1", "startDate": "2026-12-01T00:00:00Z", "endDate": "2026-12-10T00:00:00Z"},
+OWN = ASSETS[5:]
+ALBUM_ASSETS = {"al1": ASSETS[:3] + [ASSETS[5], {"id": "v1", "type": "VIDEO", "localDateTime": "2026-12-01T00:00:00.000Z"}]}
+ALBUMS = [{"id": "al1", "albumName": "Дача", "assetCount": 4, "albumThumbnailAssetId": "a1", "startDate": "2026-12-01T00:00:00Z", "endDate": "2026-12-10T00:00:00Z"},
           {"id": "al2", "albumName": "Пустой", "assetCount": 0}]
 
 
@@ -50,8 +52,8 @@ class FakeImmich(BaseHTTPRequestHandler):
             return
         if u.path == "/api/albums":
             return self.send_json(ALBUMS)
-        if u.path == "/api/albums/al1":
-            return self.send_json({"id": "al1", "assets": ASSETS[:3] + [{"id": "v1", "type": "VIDEO"}]})
+        if u.path == "/api/albums/al1":     # Immich 3.x: без снимков
+            return self.send_json({"id": "al1", "albumName": "Дача", "assetCount": 4})
         if u.path.startswith("/api/assets/") and u.path.endswith("/thumbnail"):
             self.send_response(200)
             self.send_header("Content-Type", "image/webp")
@@ -72,9 +74,12 @@ class FakeImmich(BaseHTTPRequestHandler):
             return
         if u.path == "/api/search/metadata":
             page, size = int(body.get("page", 1)), int(body.get("size", 1000))
-            items = ASSETS[(page - 1) * size: page * size]
-            nxt = str(page + 1) if page * size < len(ASSETS) else None
-            return self.send_json({"assets": {"items": items, "nextPage": nxt, "count": len(items), "total": len(ASSETS)}})
+            pool = ALBUM_ASSETS.get((body.get("albumIds") or [None])[0], []) if body.get("albumIds") else OWN
+            if body.get("type"):
+                pool = [a for a in pool if a.get("type") == body["type"]]
+            items = pool[(page - 1) * size: page * size]
+            nxt = str(page + 1) if page * size < len(pool) else None
+            return self.send_json({"assets": {"items": items, "nextPage": nxt, "count": len(items), "total": len(pool)}})
         if u.path == "/api/auth/logout":
             return self.send_json({"successful": True})
         self.send_json({}, 404)
@@ -146,13 +151,13 @@ class TestClient(Base):
             photos = c.photos()
         finally:
             im.PAGE = 1000
-        self.assertEqual(len(photos), 25)
-        self.assertEqual(photos[0], {"id": "a0", "t": "2026-12-18T10:00:00.000Z", "w": 4000, "h": 3000, "n": "IMG_0.jpg", "s": 3000000})
+        self.assertEqual(len(photos), 20)
+        self.assertEqual(photos[0], {"id": "a5", "t": "2026-12-13T10:00:00.000Z", "w": 4000, "h": 3000, "n": "IMG_5.jpg", "s": 3000005})
 
     def test_albums_skip_empty_and_album_images_only(self):
         c = im.Client(self.url, TOKEN)
         self.assertEqual([a["n"] for a in c.albums()], ["Дача"])
-        self.assertEqual([a["id"] for a in c.album("al1")], ["a0", "a1", "a2"])
+        self.assertEqual([a["id"] for a in c.album("al1")], ["a0", "a1", "a2", "a5"])   # без видео
 
     def test_auth_error_and_thumbnail(self):
         with self.assertRaises(im.ImmichError) as cm:
@@ -230,8 +235,11 @@ class TestLibraryPairing(Base):
         self.lib.account = {"server": self.url, "token": TOKEN, "userName": "Алекс"}
         self.lib.client = im.Client(self.url, TOKEN)
         r = self.lib.cmd_library({})
-        self.assertEqual((len(r["photos"]), [a["n"] for a in r["albums"]]), (25, ["Дача"]))
-        self.assertEqual(len(self.lib.cmd_album({"id": "al1"})["photos"]), 3)
+        # «Все фото»: свои 20 и снимки расшаренного альбома (a0…a2; a5 уже есть) — 23 без повторов, новые первыми
+        ids = [p["id"] for p in r["photos"]]
+        self.assertEqual((len(ids), len(set(ids)), [a["n"] for a in r["albums"]]), (23, 23, ["Дача"]))
+        self.assertEqual([p["t"] for p in r["photos"]], sorted((p["t"] for p in r["photos"]), reverse=True))
+        self.assertEqual(len(self.lib.cmd_album({"id": "al1"})["photos"]), 4)
         self.assertEqual(self.lib.cmd_album({})["code"], "bad_args")
         out = self.lib.cmd_logout({})
         self.assertFalse(out["account"]["loggedIn"])

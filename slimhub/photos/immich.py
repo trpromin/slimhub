@@ -1,7 +1,9 @@
 """Клиент Immich для «Фотографий»: вход по почте и паролю, альбомы, список снимков, миниатюры и оригиналы.
 
-Проверено по описанию API Immich 3.4 (/api/spec.json): POST /auth/login, GET /albums, GET /albums/{id},
+Проверено по описанию API Immich 3.4 (/api/spec.json) и на сервере 3.4.3: POST /auth/login, GET /albums,
 POST /search/metadata, GET /assets/{id}/thumbnail и /original. Токен сеанса передаётся заголовком Bearer.
+В Immich 3.x GET /albums/{id} снимки больше не отдаёт: снимки альбома (и чужого, расшаренного) берутся
+поиском с albumIds — он возвращает полные записи с EXIF.
 Только стандартная библиотека (urllib), без зависимостей.
 """
 from __future__ import annotations
@@ -126,13 +128,15 @@ class Client:
                 "w": a.get("width") or exif.get("exifImageWidth") or 0, "h": a.get("height") or exif.get("exifImageHeight") or 0,
                 "n": a.get("originalFileName") or "", "s": exif.get("fileSizeInByte") or 0}
 
-    def photos(self, limit: int = MAX_ASSETS) -> list[dict]:
-        """Все снимки (не видео, не корзина, не архив), новые первыми."""
+    def photos(self, limit: int = MAX_ASSETS, album_id: str | None = None) -> list[dict]:
+        """Снимки пользователя или одного альбома (не видео, не корзина, не архив), новые первыми."""
         out: list[dict] = []
         page = 1
         while page and len(out) < limit:
-            r = self.call("POST", "/search/metadata", body={"type": "IMAGE", "order": "desc", "withExif": True,
-                                                            "size": PAGE, "page": page}, timeout=60)
+            body = {"type": "IMAGE", "order": "desc", "withExif": True, "size": PAGE, "page": page}
+            if album_id:
+                body["albumIds"] = [album_id]
+            r = self.call("POST", "/search/metadata", body=body, timeout=60)
             block = (r or {}).get("assets") or {}
             out += [self.compact(a) for a in block.get("items") or [] if a.get("id")]
             nxt = block.get("nextPage")
@@ -140,16 +144,24 @@ class Client:
         return out
 
     def albums(self) -> list[dict]:
-        res = self.call("GET", "/albums") or []
-        out = [{"id": a["id"], "n": a.get("albumName") or "", "c": a.get("assetCount") or 0,
-                "cover": a.get("albumThumbnailAssetId") or "", "from": a.get("startDate") or "", "to": a.get("endDate") or ""}
-               for a in res if a.get("id") and (a.get("assetCount") or 0) > 0]
-        return sorted(out, key=lambda a: a["to"], reverse=True)
+        """Свои альбомы и расшаренные с пользователем, без пустых; свежие первыми."""
+        seen: dict[str, dict] = {}
+        for params in (None, {"shared": "true"}):
+            try:
+                res = self.call("GET", "/albums", params) or []
+            except ImmichError as e:
+                if e.code == "auth" or params is None:
+                    raise
+                continue
+            for a in res:
+                if a.get("id") and (a.get("assetCount") or 0) > 0:
+                    seen[a["id"]] = {"id": a["id"], "n": a.get("albumName") or "", "c": a.get("assetCount") or 0,
+                                     "cover": a.get("albumThumbnailAssetId") or "", "from": a.get("startDate") or "",
+                                     "to": a.get("endDate") or "", "shared": bool(a.get("shared"))}
+        return sorted(seen.values(), key=lambda a: a["to"], reverse=True)
 
     def album(self, album_id: str) -> list[dict]:
-        r = self.call("GET", "/albums/" + album_id, timeout=60) or {}
-        items = [self.compact(a) for a in r.get("assets") or [] if a.get("id") and a.get("type", "IMAGE") == "IMAGE"]
-        return sorted(items, key=lambda a: a["t"], reverse=True)
+        return self.photos(album_id=album_id)
 
     # ---------- файлы ----------
     def thumbnail(self, asset_id: str, size: str = "thumbnail") -> tuple[bytes, str]:

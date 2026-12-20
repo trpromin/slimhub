@@ -281,13 +281,26 @@ class Library:
 
     # ---------- библиотека ----------
     def cmd_library(self, a) -> dict:
-        """Все снимки и альбомы. refresh=true — перечитать с сервера, иначе из памяти."""
+        """Все снимки и альбомы. «Все фото» — свои снимки и снимки всех альбомов, в том числе расшаренных,
+        без повторов, новые первыми. refresh=true — перечитать с сервера, иначе из памяти."""
         c = self._need()
         with self._lock:
             if a.get("refresh") or "photos" not in self._cache:
-                self._cache["photos"] = c.photos()
-                self._cache["albums"] = c.albums()
-                self._cache.pop("album", None)
+                albums = c.albums()
+                per_album = {}
+                with ThreadPoolExecutor(max_workers=4) as ex:
+                    for al, items in zip(albums, ex.map(lambda al: c.album(al["id"]), albums)):
+                        per_album[al["id"]] = items
+                merged = {p["id"]: p for p in c.photos()}
+                for items in per_album.values():
+                    for p in items:
+                        merged.setdefault(p["id"], p)
+                self._cache["photos"] = sorted(merged.values(), key=lambda p: p["t"], reverse=True)
+                # на карточке альбома — число фото (Immich считает и видео); альбомы только с видео не показываем
+                for al in albums:
+                    al["c"] = len(per_album.get(al["id"]) or [])
+                self._cache["albums"] = [al for al in albums if al["c"]]
+                self._cache["album"] = per_album
             return {"ok": True, "photos": self._cache["photos"], "albums": self._cache["albums"],
                     "account": self.account_public()}
 
