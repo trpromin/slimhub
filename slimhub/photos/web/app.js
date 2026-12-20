@@ -16,6 +16,12 @@
   const BACK_KEYS = ['Escape', 'BrowserBack', 'GoBack', 'Back', 'Exit'];
   const BACK_CODES = [166, 461, 10009];
   const isBack = e => BACK_KEYS.includes(e.key) || BACK_CODES.includes(e.keyCode);
+  // Пуск/пауза и перемотка: кнопки из «Настройки → Управление» лаунчера (play, rewind, forward) плюс коды пультов webOS и Tizen.
+  let KEYS = P.boot.keys || { play: ['MediaPlayPause', 'p'], rewind: ['MediaRewind', 'j'], forward: ['MediaFastForward', 'l'] };
+  P.on('keys', d => { KEYS = d; });
+  const MEDIA_CODES = { play: [179, 415, 19], rewind: [412, 177], forward: [417, 176] };
+  const normKey = k => (typeof k === 'string' && k.length === 1 ? k.toLowerCase() : k);
+  const mediaAct = e => ['play', 'rewind', 'forward'].find(a => (KEYS[a] || []).includes(normKey(e.key)) || MEDIA_CODES[a].includes(e.keyCode));
   const store = {
     get(k) { try { return localStorage.getItem('photos.' + k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem('photos.' + k, v); } catch (e) { /* без хранилища — не запоминаем */ } }
@@ -386,6 +392,26 @@
     // соседние снимки подгружаются заранее
     [S.vi + 1, S.vi - 1].forEach(j => { if (L[j]) { const im = new Image(); im.src = P.imageUrl(L[j].id, 'preview'); } });
   }
+  // Перемотка в просмотре альбома: предыдущий / следующий альбом (по кругу) с уведомлением.
+  let switching = false;
+  async function switchAlbum(dir) {
+    if (S.vFrom !== 'album' || S.album == null || switching) { if (S.vFrom !== 'album') toast(T('Перемотка листает альбомы: откройте снимок из альбома')); return; }
+    if (ALB.length < 2) { toast(T('Других альбомов нет')); return; }
+    const idx = (S.album + dir + ALB.length) % ALB.length, a = ALB[idx];
+    switching = true;
+    const r = await P.call('album', { id: a.id });
+    switching = false;
+    if (!r.ok) { toast(errText(r), true); return; }
+    if (S.screen !== 'viewer') return;
+    CUR = (r.photos || []).map(prep);
+    if (!CUR.length) { toast(T('В альбоме пусто'), true); return; }
+    S.album = idx; S.albSel = idx; S.albumSel = 0; S.vlist = CUR; S.vi = 0; S.sheet = false;
+    if (SS.on) { SS.end = false; $('#vend').classList.remove('on'); }
+    renderViewer(true);
+    if (SS.on) ssSchedule();
+    toast(T('Альбом: «{n}» · {i} из {m}', { n: a.n, i: idx + 1, m: ALB.length }));
+  }
+
   // Панель управления: скрыта по умолчанию. ↑ показывает и выбирает первую кнопку, ↓ или Back прячут.
   const CTLS = ['#ssbtn', '#ssdelay', '#zout', '#zval', '#zin', '#vinfobtn'];
   function panels(on) {
@@ -396,7 +422,7 @@
   function markCtl() { CTLS.forEach((sel, i) => $(sel).classList.toggle('f', !S.hide && i === S.ctl)); }
   function vHints() {
     const h = S.hide
-      ? [['←→', 'листать'], ['PgUp', 'приблизить'], ['PgDn', 'отдалить'], ['↑', 'панель'], ['Back', 'назад']]
+      ? [['←→', 'листать'], ['PgUp', 'приблизить'], ['PgDn', 'отдалить'], ['↑', 'панель'], ['Back', 'назад']].concat(S.vFrom === 'album' ? [['⏪⏩', 'другой альбом']] : [])
       : [['←→', 'выбор'], ['OK', 'нажать'], ['↓', 'скрыть панель'], ['Back', 'скрыть']];
     $('#vhints').innerHTML = h.map(x => `<span><b>${x[0]}</b>${esc(T(x[1]))}</span>`).join('');
   }
@@ -479,7 +505,8 @@
   document.addEventListener('keydown', e => {
     const k = e.key, s = S.screen;
     if (S.phase === 'boot') return;
-    if (NAV.includes(k) || isBack(e)) e.preventDefault(); else return;
+    const media = mediaAct(e);
+    if (NAV.includes(k) || isBack(e) || media) e.preventDefault(); else return;
     const back = isBack(e);
 
     if (s === 'login') {
@@ -504,6 +531,7 @@
     }
     if (s === 'photos') {
       if (!grid) { if (back) P.call('home'); else if (k === 'Enter' || k === ' ') loadLibrary(true); else if (k === 'ArrowUp') gearOn(); return; }
+      if (media === 'play') { openViewer(PH, S.sel, 'photos'); ssStart(); return; }
       if (k === 'ArrowLeft') grid.move(-1, 0); else if (k === 'ArrowRight') grid.move(1, 0);
       else if (k === 'ArrowUp') { if (!grid.move(0, -1)) { $('#pscroll').scrollTop = 0; gearOn(); } }
       else if (k === 'ArrowDown') grid.move(0, 1);
@@ -525,6 +553,7 @@
     }
     if (s === 'album') {
       if (!grid) { if (back) show('albums'); else if (k === 'ArrowUp') gearOn(); return; }
+      if (media === 'play') { openViewer(CUR, S.albumSel, 'album'); ssStart(); return; }
       if (k === 'ArrowLeft') grid.move(-1, 0); else if (k === 'ArrowRight') grid.move(1, 0);
       else if (k === 'ArrowUp') { if (!grid.move(0, -1)) gearOn(); }
       else if (k === 'ArrowDown') grid.move(0, 1);
@@ -533,7 +562,9 @@
       return;
     }
     if (s === 'viewer') {
-      if (k === 'p' || k === 'P') { SS.on ? ssStop() : ssStart(); return; }
+      if (media === 'play' || k === 'p' || k === 'P') { SS.on ? ssStop() : ssStart(); return; }
+      if (media === 'rewind') { switchAlbum(-1); return; }
+      if (media === 'forward') { switchAlbum(1); return; }
       if (k === 'PageUp' || k === '+' || k === '=') { zoom(1); return; }          // Pg+ — приблизить
       if (k === 'PageDown' || k === '-' || k === '_') { zoom(-1); return; }       // Pg− — отдалить
       if (back) { closeViewer(); return; }

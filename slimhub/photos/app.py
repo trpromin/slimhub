@@ -29,7 +29,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
-from slimhub import APP_ID, __version__, config, i18n  # noqa: E402
+from slimhub import APP_ID, __version__, config, i18n, keymap  # noqa: E402
 from slimhub.cinema import themes  # noqa: E402
 from slimhub.cinema.app import ImageCache  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
@@ -145,6 +145,7 @@ class PhotosApp(Gtk.Application):
             self.settings_mtime = 0
             return True
         self.settings = st
+        self.push("keys", {a: v for a, v in keymap.normalize(st.get("keys")).items() if a in ("play", "rewind", "forward")})
         theme = st.get("theme") if st.get("theme") in themes.THEMES else themes.DEFAULT
         if theme != self.theme:
             self.theme = theme
@@ -160,7 +161,8 @@ class PhotosApp(Gtk.Application):
     def boot_data(self) -> dict:
         return {"native": True, "version": __version__, "language": i18n.get_language(),
                 "scaleMode": self.settings.get("scaleMode") or "adaptive",
-                "theme": self.theme, "themeVars": themes.css_vars(self.theme), "account": self.lib.account_public()}
+                "theme": self.theme, "themeVars": themes.css_vars(self.theme), "account": self.lib.account_public(),
+                "keys": {a: v for a, v in keymap.normalize(self.settings.get("keys")).items() if a in ("play", "rewind", "forward")}}
 
     # ---------- схема ----------
     def on_scheme(self, req):

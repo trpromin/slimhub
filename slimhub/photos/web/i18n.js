@@ -31,7 +31,7 @@
       'Сведения': 'Details', 'Масштаб {n}%': 'Zoom {n}%', 'Закрыть меню': 'Close menu', 'Меню': 'Menu', 'Файл': 'File', 'Дата': 'Date',
       'Размер': 'Size', 'Разрешение': 'Resolution', 'МБ': 'MB', 'Конец альбома': 'End of album', 'Конец библиотеки': 'End of library',
       'Последнее фото': 'Last photo', '{n} фото · показ начнётся сначала': '{n} photos · the show restarts from the beginning',
-      'листать': 'browse', 'приблизить': 'zoom in', 'отдалить': 'zoom out', 'панель': 'controls', 'нажать': 'press', 'скрыть панель': 'hide controls', 'скрыть': 'hide', 'Назад': 'Back', 'Вперёд': 'Forward', '{n} / {m}': '{n} / {m}'
+      'листать': 'browse', 'приблизить': 'zoom in', 'отдалить': 'zoom out', 'панель': 'controls', 'нажать': 'press', 'скрыть панель': 'hide controls', 'скрыть': 'hide', 'Альбом: «{n}» · {i} из {m}': 'Album: “{n}” · {i} of {m}', 'Других альбомов нет': 'No other albums', 'Перемотка листает альбомы: откройте снимок из альбома': 'Rewind and forward switch albums: open a photo from an album', 'другой альбом': 'other album', 'Назад': 'Back', 'Вперёд': 'Forward', '{n} / {m}': '{n} / {m}'
     },
     de: {
       'Фотографии': 'Fotos', 'Все фото': 'Alle Fotos', 'Альбомы': 'Alben', 'Настройки': 'Einstellungen', 'фото': 'Fotos', 'альбомов': 'Alben',
@@ -55,7 +55,7 @@
       'Сведения': 'Details', 'Масштаб {n}%': 'Zoom {n} %', 'Закрыть меню': 'Menü schließen', 'Меню': 'Menü', 'Файл': 'Datei', 'Дата': 'Datum',
       'Размер': 'Größe', 'Разрешение': 'Auflösung', 'МБ': 'MB', 'Конец альбома': 'Ende des Albums', 'Конец библиотеки': 'Ende der Bibliothek',
       'Последнее фото': 'Letztes Foto', '{n} фото · показ начнётся сначала': '{n} Fotos · die Show beginnt von vorn',
-      'листать': 'blättern', 'приблизить': 'vergrößern', 'отдалить': 'verkleinern', 'панель': 'Leiste', 'нажать': 'drücken', 'скрыть панель': 'Leiste ausblenden', 'скрыть': 'ausblenden', 'Назад': 'Zurück', 'Вперёд': 'Weiter', '{n} / {m}': '{n} / {m}'
+      'листать': 'blättern', 'приблизить': 'vergrößern', 'отдалить': 'verkleinern', 'панель': 'Leiste', 'нажать': 'drücken', 'скрыть панель': 'Leiste ausblenden', 'скрыть': 'ausblenden', 'Альбом: «{n}» · {i} из {m}': 'Album: „{n}“ · {i} von {m}', 'Других альбомов нет': 'Keine weiteren Alben', 'Перемотка листает альбомы: откройте снимок из альбома': 'Vor- und Zurückspulen wechselt das Album: Foto aus einem Album öffnen', 'другой альбом': 'anderes Album', 'Назад': 'Zurück', 'Вперёд': 'Weiter', '{n} / {m}': '{n} / {m}'
     }
   };
 
