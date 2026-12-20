@@ -807,7 +807,7 @@
       });
     }
     pickVpnLoc(l) {
-      const loc = l ? { iso: l.iso, city: l.city, country: l.country, connect: l.connect || l.city || l.iso } : null;
+      const loc = l ? { iso: l.iso, city: l.city, country: l.country, connect: l.connect || l.city || l.iso, ping: l.ping } : null;
       const name = loc ? countryRu(loc.iso, loc.country) + (loc.city ? ', ' + loc.city : '') : T('как в прошлый раз');
       const v = (this.state.stats && this.state.stats.vpn) || {};
       this.setState({ vpnLoc: loc, vpnPick: false });
@@ -1427,7 +1427,7 @@
         return {
           meters: ['Процессор', 'Память', 'Системный диск', 'RAID-хранилище'].map(l => meter(l, '…', 0)),
           statuses: [{ label: T('Локальная сеть'), text: '…', color: GREY }, { label: T('Интернет'), text: '…', color: GREY }],
-          attn: [], raidStatus: '…', raidText: '…', raidColor: GREY, netText: '…', netColor: GREY, vpnText: '…', vpnColor: GREY, vpnSub: '…', vpnShort: '…', vpnBtn: '…', vpnOn: false, raidSub: '…', raidAttn: false
+          attn: [], raidStatus: '…', raidText: '…', raidColor: GREY, netText: '…', netColor: GREY, vpnText: '…', vpnColor: GREY, vpnSub: '…', vpnShort: '…', vpnBtn: '…', vpnPing: null, vpnShow: false, vpnOn: false, raidSub: '…', raidAttn: false
         };
       }
       const cpuVal = st.cpu + ' %' + (st.cpuTemp != null ? ' · ' + st.cpuTemp + ' °C' : '');
@@ -1469,7 +1469,7 @@
         : rh.degraded && rh.replace > 0 ? T('Найден новый диск для замены')
         : rh.degraded ? T('Массив деградирован: вставьте новый диск')
         : (!rh.arrays && rh.free >= 2) ? T('Найдены свободные диски: {n}', { n: rh.free })
-        : T('Менеджер хранилища');
+        : '';
       const raidAttn = !!(rh.degraded && rh.replace > 0) || (!rh.arrays && rh.free >= 2);
       // «Требует внимания»: только то, что решается действием пользователя
       const attn = [];
@@ -1501,6 +1501,9 @@
         vpnText: vs === 'connected' && vpnWhere ? T('подключён') + ' · ' + vpnWhere : (VPN_TXT[vs] ? T(VPN_TXT[vs]) : '…'), vpnColor: VPN_COL[vs] || GREY,
         vpnShort: vs === 'connected' ? (vpnCountry || T('подключён')) : (VPN_TXT[vs] ? T(VPN_TXT[vs]) : '…'),
         vpnBtn: sel ? countryRu(sel.iso, sel.country) + (sel.city ? ' · ' + sel.city : '') : T('Выбрать'),
+        // пинг до выбранного места: свежий из списка мест, если он уже загружен, иначе запомненный при выборе
+        vpnPing: sel ? ((s.vpnLocs || []).find(l => l.iso === sel.iso && (l.city || '') === (sel.city || '')) || sel).ping : null,
+        vpnShow: !!st.vpn && vs !== 'not_installed',   // AdGuard VPN не установлен — его настроек и статуса нигде нет
         vpnSub: vs === 'connected' ? T('Домашняя сеть работает в обход VPN.')
           : vs === 'disconnected' ? T('Домашняя сеть работает в обход VPN.')
           : vs === 'not_logged_in' ? T('Нет входа. Как войти — в блоке «Требует внимания».')
@@ -1705,9 +1708,9 @@
       const WHY = { no_nm: 'NetworkManager не установлен: sudo ./install.sh', nm_down: 'NetworkManager не запущен', nm_error: 'NetworkManager не ответил',
         unmanaged: 'Адаптером Wi-Fi управляет не NetworkManager', no_device: 'NetworkManager не видит адаптер Wi-Fi' };
       if (!w.available) return { val: T('недоступен'), color: ORANGE, sub: T(WHY[w.reason] || 'NetworkManager не ответил'), btn: false };
-      if (!w.radio) return { val: T('выключен'), color: ORANGE, btn: true };
+      if (!w.radio) return { val: T('выключен'), color: GREY, btn: true };
       if (!w.connected) return { val: T('не подключён'), color: ORANGE, btn: true };
-      return { val: w.ssid, color: '#8B98A7', btn: true };
+      return { val: w.ssid, color: GREEN, btn: true };
     }
 
     // Кнопка «Bluetooth ›» там же: справа подключённые устройства или состояние. Нет адаптера — кнопки нет.
@@ -1717,10 +1720,10 @@
       const WHY = { no_bluez: 'BlueZ не установлен: sudo ./install.sh', bluez_down: 'Служба Bluetooth не запущена',
         bluez_error: 'Служба Bluetooth не ответила', no_controller: 'Служба Bluetooth не видит адаптер', denied: 'Нет прав на Bluetooth: sudo ./install.sh (группа bluetooth)' };
       if (!b.available) return { val: T('недоступен'), color: ORANGE, sub: T(WHY[b.reason] || 'Служба Bluetooth не ответила'), btn: false };
-      if (!b.powered) return { val: T('выключен'), color: ORANGE, btn: true };
+      if (!b.powered) return { val: T('выключен'), color: GREY, btn: true };
       const names = (b.connected || []).map(d => d.name);
-      if (!names.length) return { val: T('нет устройств'), color: ORANGE, btn: true };
-      return { val: names.join(', '), color: '#8B98A7', btn: true };
+      if (!names.length) return { val: T('нет устройств'), color: GREY, btn: true };
+      return { val: names.join(', '), color: GREEN, btn: true };
     }
 
     // ---------- отрисовка ----------
@@ -1864,7 +1867,7 @@
       const statusRow = (tight, probe) => html`
   <div style=${'display: flex; gap: 18px; align-items: center' + (probe ? '' : '; margin-left: auto')}>
     <span>${T('Сеть')} <span style=${'color: ' + sys.netColor}>● ${sys.netText}</span></span>
-    <span>VPN <span style=${'color: ' + sys.vpnColor}>● ${sys.vpnShort}</span></span>
+    ${sys.vpnShow ? html`<span>VPN <span style=${'color: ' + sys.vpnColor}>● ${sys.vpnShort}</span></span>` : null}
     <span style=${sys.raidAttn || sys.raidColor === RED ? 'cursor: pointer' : ''} onClick=${() => { if (!probe && (sys.raidAttn || sys.raidColor === RED)) this.openRaid(); }}>RAID <span style=${'color: ' + sys.raidColor}>● ${sys.raidText}</span></span>
     ${probe
       ? html`<span class="ctb">${ctIcon} ${T('Контейнеры')} · ${ctSummary}</span>`
@@ -3031,12 +3034,19 @@ ${s.toasts.length > 0 ? html`
             });
           })()}
         </section>
+        <section class="grp" style=${sys.raidColor === RED ? 'border-color: rgba(248,113,113,.4)' : ''}><span class="gh">${T('Хранилище')}</span>
+          ${mrow(sys.meters[3])}
+          <button class=${sys.raidAttn ? 'btn pri' : 'btn'} data-nav aria-haspopup="dialog" onClick=${() => this.openRaid()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Диски и RAID')}</span><span style=${'color: ' + sys.raidColor}>● ${sys.raidStatus} ›</span>
+          </button>
+          ${sys.raidSub ? html`<span style=${'font-size: 13px; margin-top: -6px; color: ' + (sys.raidAttn ? '#F4A261' : '#8B98A7')}>${sys.raidSub}</span>` : null}
+        </section>
         <section class="grp"><span class="gh">${T('Сеть и VPN')}</span>
           ${sys.statuses.map(r => html`
             <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="color: #8B98A7">${r.label}</span><span style=${'color: ' + r.color}>● ${r.text}</span></div>`)}
           ${wf && wf.btn ? html`
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openWifi()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>Wi-Fi</span><span style=${'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ' + wf.color}>${wf.val} ›</span>
+            <span>Wi-Fi</span><span style=${'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ' + wf.color}>● ${wf.val} ›</span>
           </button>` : null}
           ${wf && !wf.btn ? html`
           <div style="display: flex; flex-direction: column; gap: 3px">
@@ -3045,38 +3055,29 @@ ${s.toasts.length > 0 ? html`
           </div>` : null}
           ${bt && bt.btn ? html`
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openBt()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>Bluetooth</span><span style=${'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ' + bt.color}>${bt.val} ›</span>
+            <span>Bluetooth</span><span style=${'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ' + bt.color}>● ${bt.val} ›</span>
           </button>` : null}
           ${bt && !bt.btn ? html`
           <div style="display: flex; flex-direction: column; gap: 3px">
             <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px"><span style="font-weight: 600">Bluetooth</span><span style=${'color: ' + bt.color}>${bt.val}</span></div>
             <span style="font-size: 13px; color: #8B98A7">${bt.sub}</span>
           </div>` : null}
-          <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
+          ${sys.vpnShow ? html`<div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
             <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">AdGuard VPN · ${sys.vpnText}</span><span style=${'font-size: 13px; color: ' + (sys.vpnLogin ? '#F4A261' : '#8B98A7')}>${sys.vpnSub}</span></div>
             <button class=${sw(sys.vpnOn)} aria-label="AdGuard VPN" onClick=${() => this.toggleVpn()} style=${sys.vpnLogin ? 'opacity: .5' : ''}></button>
           </div>
-          ${sys.vpnLogin ? null : html`<div style="display: flex; justify-content: space-between; align-items: center; gap: 16px">
-            <span style="font-size: 14px; color: #B4C0CC">${T('Страна подключения')}</span>
-            <button class="btn" onClick=${() => this.openVpnPick()}>${sys.vpnBtn}</button>
-          </div>`}
-        </section>
-        <section class="grp" style=${sys.raidColor === RED ? 'border-color: rgba(248,113,113,.4)' : ''}><span class="gh">${T('Хранилище')}</span>
-          ${mrow(sys.meters[3])}
-          <button class=${sys.raidAttn ? 'btn pri' : 'btn'} data-nav aria-haspopup="dialog" onClick=${() => this.openRaid()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Диски и RAID')}</span><span style=${'color: ' + sys.raidColor}>● ${sys.raidStatus} ›</span>
-          </button>
-          <span style=${'font-size: 13px; margin-top: -6px; color: ' + (sys.raidAttn ? '#F4A261' : '#8B98A7')}>${sys.raidSub}</span>
+          ${sys.vpnLogin ? null : html`
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openVpnPick()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Страна подключения')}</span>
+            <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${sys.vpnBtn}${sys.vpnPing != null ? html` · <span style=${'color: ' + pingColor(sys.vpnPing)}>${sys.vpnPing} ${T('мс')}</span>` : null} ›</span>
+          </button>`}` : null}
         </section>
         <section class="grp"><span class="gh">${T('Сервер')}</span>
           <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px 18px; font-size: 14px">
             <span style="color: #8B98A7">${T('Хост')}</span><span>${(info.host || '—') + (info.os ? ' · ' + info.os : '')}</span>
             <span style="color: #8B98A7">${T('Адрес')}</span><span>${(s.stats ? s.stats.lan && s.stats.lan.ip : info.ip) || '—'}</span>
             <span style="color: #8B98A7">Slimhub</span><span>${S.boot.version || '—'}</span>
-          </div>
-          <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
-            <span style="font-size: 13px; color: #8B98A7">${T('Веб-панель сервера: сеть, диски, журналы')}</span>
-            <button class="btn" onClick=${() => { const ck = s.tiles.find(t => t.id === 'ck'); if (!ck) return this.notify(T('Ярлык Cockpit удалён. Адрес: https://localhost:9090')); this.closeSettings(); this.openTile('ck'); }} style="display: flex; align-items: center; gap: 10px; white-space: nowrap"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>${T('Открыть Cockpit')}</button>
+            <span style="color: #8B98A7">Cockpit</span><span>${'https://' + ((s.stats ? s.stats.lan && s.stats.lan.ip : info.ip) || 'localhost') + ':9090'}</span>
           </div>
         </section>
         ${energySection()}
