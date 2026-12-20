@@ -30,7 +30,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, bluetooth, config, docker, i18n, power, preload, raid, remotes, stats, storage, vpn, weather, wifi  # noqa: E402
+from slimhub import actions, apps, bluetooth, config, docker, i18n, power, preload, raid, remotes, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
 
 log = logging.getLogger("slimhub")
 
@@ -112,6 +112,8 @@ class Collector(threading.Thread):
                         "bt": self.cache["bt"],
                         "raid": self.cache["raid"],
                         "energy": energy if self.energy_on else None,
+                        # Часовой пояс сервера: часы лаунчера считают время в нём (смена пояса — без перезапуска)
+                        "tz": sysclock.current_tz(),
                     })
                 if self.due("containers", iv["containers"], now):
                     self.app.push("containers", docker.containers(self.cfg["docker"]["socket"], self.cfg.get("runtipi")))
@@ -249,6 +251,7 @@ class SlimhubApp(Gtk.Application):
             "sysinfo": {"host": socket.gethostname(), "os": stats.os_name(), "ip": stats.local_ip(),
                         "storage": st.get("describe") if st.get("kind") != "none" else None},
             "config": {"browserWorkspace": int(self.cfg["browser"]["workspace"])},
+            "tz": sysclock.current_tz(),
             # Диалог «?» у AdGuard VPN: реальные команды входа и пользователь службы.
             "vpnHelp": {"serviceUser": self.cfg["vpn"].get("service_user") or "slimhub-vpn",
                         "login": self.cfg["vpn"].get("login_command") or "sudo slimhub-vpn-cli login",
@@ -498,6 +501,37 @@ class SlimhubApp(Gtk.Application):
         res = bluetooth.set_power(bool(a.get("on")))
         self.collector.kick("bt", "stats")
         return res
+
+    # ---- дата, время и часовой пояс (Настройки → Регион): systemd-timedated через timedatectl ----
+    def cmd_clockState(self, a):
+        return sysclock.state()
+
+    def cmd_clockZones(self, a):
+        return sysclock.zones()
+
+    def cmd_clockSet(self, a):
+        """{tz} — часовой пояс | {ntp: bool} — синхронизация по сети | {time: 'ГГГГ-ММ-ДД ЧЧ:ММ:СС'} — вручную."""
+        if "tz" in a:
+            res = sysclock.set_timezone(a.get("tz"))
+        elif "ntp" in a:
+            res = sysclock.set_ntp(bool(a.get("ntp")))
+        elif "time" in a:
+            res = sysclock.set_time(a.get("time"))
+        else:
+            return {"ok": False, "error": i18n.t("error.bad_args")}
+        self.collector.kick("stats")
+        return res
+
+    # ---- раскладки физической клавиатуры (Настройки → Регион): XKB в sway ----
+    def cmd_kbCatalog(self, a):
+        return xkb.catalog(i18n.normalize(a.get("lang")) or i18n.get_language())
+
+    def cmd_kbState(self, a):
+        return xkb.state()
+
+    def cmd_kbApply(self, a):
+        """{layouts: [{layout, variant}], switch: 'grp:…'} — применить сразу и сохранить."""
+        return xkb.apply(a.get("layouts"), a.get("switch"))
 
     # ---- мастер RAID: состояние читается без прав root, изменения делает только помощник slimhub-raid ----
     def cmd_raidInfo(self, a):

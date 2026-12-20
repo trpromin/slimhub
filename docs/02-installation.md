@@ -26,7 +26,7 @@ sudo reboot
 ### Что делает `install.sh`
 
 1. Ставит пакеты: `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-webkit-6.0`, `sway`, `swayidle`, `foot`,
-   `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`, `docker-compose-v2`, `cockpit`, `cockpit-storaged` (и `cockpit-networkmanager`, если работает NetworkManager), `intel-gpu-tools`, `mpv`, `fonts-inter`, `gstreamer1.0-plugins-bad`, `gstreamer1.0-libav` (звук и видео сайтов в киосках)
+   `pipewire`, `wireplumber`, `pipewire-pulse`, `xdg-desktop-portal-wlr`, `dbus-user-session`, `polkitd`, `apparmor`, `docker.io`, `docker-compose-v2`, `cockpit`, `cockpit-storaged` (и `cockpit-networkmanager`, если работает NetworkManager), `intel-gpu-tools`, `mpv`, `fonts-inter`, `gstreamer1.0-plugins-bad`, `gstreamer1.0-libav` (звук и видео сайтов в киосках), `xkb-data` и `tzdata` (раскладки клавиатуры и часовые пояса), `systemd-timesyncd`, если нет ни его, ни chrony (синхронизация времени)
    Firefox (snap), если его ещё нет. [Киоски](05-integrations.md#киоск) открываются во встроенном окне WebKit, отдельный браузер для них не нужен. Затем: включает Cockpit, ставит AdGuard VPN через `install-vpn.sh`,
    запускает установщик Runtipi (`/opt/runtipi`). Jellyfin, Immich и другие серверные приложения ставятся в Runtipi,
    лаунчер сам добавляет их ярлыки; `install.sh` заранее готовит им доступ к видеокарте (`user-config`) и проверяет,
@@ -43,7 +43,7 @@ sudo reboot
    и запуск sway из `~/.profile` (блок между `# >>> slimhub >>>` и `# <<< slimhub <<<`). Если у пользователя
    есть `~/.bash_profile` или `~/.bash_login`, блок добавляется и туда: bash читает только первый из этих файлов,
    и без блока sway при входе не запустился бы.
-6. Правило polkit `/etc/polkit-1/rules.d/50-slimhub.rules`: перезагрузка и выключение без пароля.
+6. Правило polkit `/etc/polkit-1/rules.d/50-slimhub.rules`: перезагрузка, выключение, Wi-Fi, часовой пояс, время и синхронизация времени без пароля.
 7. Добавляет пользователя в группу `docker` (для списка контейнеров). После установки нужен перелогин или перезагрузка.
 8. HDMI-CEC: пакеты `v4l-utils`, `inputattach`, `ir-keytable`, служба `slimhub-cec@.service` и правило udev
    `/etc/udev/rules.d/70-slimhub-cec.rules`. Адаптер Pulse-Eight можно подключить в любой момент — служба запустится сама
@@ -63,7 +63,7 @@ sudo reboot
 | `--no-sway-config` | Не трогать `~/.config/sway/config` (подключите `/etc/slimhub/sway.conf` сами) |
 | `--no-docker-group` | Не добавлять в группу `docker`. Внимание: эта группа даёт права, равные root |
 | `--no-firefox` | Не ставить Firefox |
-| `--no-polkit` | Перезагрузка и выключение будут спрашивать пароль (из лаунчера не сработают) |
+| `--no-polkit` | Перезагрузка, выключение, Wi-Fi и смена времени будут спрашивать пароль (из лаунчера не сработают) |
 | `--no-apt` | Не ставить пакеты, только файлы Slimhub |
 | `--no-cockpit` | Не ставить Cockpit (веб-панель, `https://localhost:9090`) |
 | `--no-vpn` | Не запускать `install-vpn.sh` (AdGuard VPN CLI и служба `slimhub-vpn`). Его можно запустить отдельно |

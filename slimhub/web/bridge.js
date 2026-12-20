@@ -68,6 +68,14 @@
         if (i === ids.length - 1) setTimeout(() => { raid.job.steps.forEach(s => { s.status = 'ok'; }); raid.job.state = 'done'; raid.job.result = result(); }, 1200);
       }, 600 + i * 1200));
     };
+    // Дата, время и раскладки в демо
+    const clock = { tz: (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'), offset: '', ntp: true, canNtp: true, synced: true };
+    const kbLayouts = [['us', 'English (US)', [['intl', 'English (US, intl., with dead keys)']]], ['de', 'German', [['nodeadkeys', 'German (no dead keys)']]],
+      ['ru', 'Russian', [['phonetic', 'Russian (phonetic)']]], ['ua', 'Ukrainian', []], ['fr', 'French', []]]
+      .map(l => ({ id: l[0], name: l[1], en: l[1], latin: !['ru', 'ua'].includes(l[0]), variants: l[2].map(v => ({ id: v[0], name: v[1], en: v[1], latin: true })) }));
+    const kb = { layouts: [{ layout: 'us', variant: '' }, { layout: 'ru', variant: '' }], switch: 'grp:alt_shift_toggle' };
+    const kbState = () => ({ ok: true, layouts: kb.layouts.slice(), switch: kb.switch, active: null, live: true, max: 4,
+      noLatin: !kb.layouts.some(x => !['ru', 'ua'].includes(x.layout)) });
     // Wi-Fi в демо (как в артефакте): подключено к S-NETZ-5GHz, сохранены S-NETZ-5GHz и Gast-Cafe; Nachbar-WLAN отклоняет пароль.
     const wifi = { cur: 'S-NETZ-5GHz', saved: ['S-NETZ-5GHz', 'Gast-Cafe'], radio: true, timer: null, done: null };
     const wifiNets = [['S-NETZ-5GHz', 82, 'WPA2', 'psk', '5'], ['FRITZ!Box 7590 NK', 64, 'WPA3', 'psk', '5'], ['TP-Link_2.4_A1B2', 48, 'WPA2', 'psk', '2.4'],
@@ -289,6 +297,20 @@
       },
       raidJob: () => ({ ok: true, job: raid.job }),
       weather: a => { setTimeout(() => emit('weather', weather(a)), 200); return { ok: true }; },
+      // Дата и время (sysclock.py): пояс браузера, синхронизация включена; ручное время в демо не меняет часы
+      clockState: () => Object.assign({ ok: true }, clock),
+      clockZones: () => new Promise(res => setTimeout(() => res({ ok: true, zones: [['UTC', '+00:00'], ['Europe/Berlin', '+01:00'], ['Europe/Moscow', '+03:00'],
+        ['Asia/Kolkata', '+05:30'], ['America/New_York', '-05:00'], ['America/Argentina/Buenos_Aires', '-03:00'], [clock.tz, '']].filter((z, i, a) => a.findIndex(y => y[0] === z[0]) === i).map(z => ({ id: z[0], offset: z[1] })) }), 300)),
+      clockSet: a => {
+        if (a.tz) { clock.tz = a.tz; clock.offset = ''; }
+        else if ('ntp' in a) { clock.ntp = !!a.ntp; clock.synced = clock.ntp; }
+        else if (a.time && clock.ntp) return { ok: false, code: 'ntp_on', error: T('сначала выключите синхронизацию времени по сети') };
+        return Object.assign({ ok: true }, clock);
+      },
+      // Раскладки физической клавиатуры (xkb.py): короткий список вместо xkb-data
+      kbCatalog: () => ({ ok: true, max: 4, layouts: kbLayouts, switch: [{ id: 'grp:alt_shift_toggle', name: 'Alt+Shift' }, { id: 'grp:win_space_toggle', name: 'Win+Space' }, { id: 'grp:caps_toggle', name: 'Caps Lock' }] }),
+      kbState: () => kbState(),
+      kbApply: a => { kb.layouts = a.layouts.map(x => ({ layout: x.layout, variant: x.variant || '' })); kb.switch = a.switch || kb.switch; return kbState(); },
       setIdle: () => ({ ok: true })
     };
     return {

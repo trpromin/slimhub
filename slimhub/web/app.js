@@ -58,6 +58,25 @@
   const parsePrice = t => { const v = parseFloat(String(t == null ? '' : t).replace(',', '.').replace(/[^0-9.]/g, '')); return Number.isFinite(v) && v >= 0 && v <= 1000 ? v : null; };
   // Раскладки экранной клавиатуры (slimhub-osk читает kbLayouts из settings.json сама).
   const KB_LANGS = [['ru', 'Русский'], ['en', 'English'], ['de', 'Deutsch']];
+  // Часы в часовом поясе сервера (stats.tz): WebKit запоминает пояс при запуске и смену пояса без перезапуска
+  // не видит, поэтому часы, минуты и дата считаются через Intl с явным timeZone. Нет пояса или он неизвестен — местное время.
+  const wallFmt = {};
+  function wall(d, tz) {
+    if (tz) {
+      if (!(tz in wallFmt)) {
+        try { wallFmt[tz] = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }); } catch (e) { wallFmt[tz] = null; }
+      }
+      const f = wallFmt[tz];
+      if (f) {
+        const p = {};
+        for (const x of f.formatToParts(d)) p[x.type] = x.value;
+        return { y: +p.year, mo: +p.month, d: +p.day, h: (+p.hour) % 24, mi: +p.minute, s: +p.second, tz };
+      }
+    }
+    return { y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate(), h: d.getHours(), mi: d.getMinutes(), s: d.getSeconds(), tz: null };
+  }
+  // «America/Argentina/Buenos_Aires» → «America / Argentina / Buenos Aires»
+  const tzLabel = id => String(id || '').replace(/_/g, ' ').split('/').join(' / ');
   function gb(bytes) {
     const g = bytes / GiB;
     if (g >= 10000) return num(g / 1024, 1) + ' ' + T('ТБ');
@@ -205,7 +224,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['btReq', 'learn','confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['btReq', 'learn','confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -283,6 +302,10 @@
         now: new Date(), openId: null, settings: false, tab: 'system', dimmed: false, preview: false, ci: 0,
         learn: null, osd: null, powerRemote: false, remoteLast: '', rcHelp: null,
         powerOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false,
+        // дата и время сервера (sysclock.py): состояние, окно «Часовой пояс» (список и поиск), окно «Дата и время» (поля)
+        clock: null, tzOpen: false, tzZones: null, tzErr: '', tzQ: '', timeOpen: false, tmD: '', tmM: '', tmY: '', tmH: '', tmMin: '', tmErr: '', tmBusy: false,
+        // окно «Физическая клавиатура» (xkb.py): шаг list | add | variant | switch, выбор, список раскладок, поиск
+        hwOpen: false, hwStep: 'list', hw: null, hwCat: null, hwCatLang: '', hwQ: '', hwPick: null, hwErr: '', hwBusy: false,
         // размер сцены в точках (stage.js): ширина и высота полотна для раскладки
         stageW: STAGE.w, stageH: STAGE.h, barTight: false,
         // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
@@ -359,6 +382,7 @@
         learn: null, powerRemote: false,
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
         vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, raidOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
+        tzOpen: false, timeOpen: false, hwOpen: false,
         ctOpen: false, ctClosing: false, settings: false, setClosing: false
       }, () => this.focusTiles());
     }
@@ -385,6 +409,9 @@
       if (s.vpnPick) { this.setState({ vpnPick: false }); return true; }
       if (s.enOpen) { this.cancelEnPrice(); return true; }
       if (s.cityOpen) { this.cancelCity(); return true; }
+      if (s.tzOpen) { this.setState({ tzOpen: false }); return true; }
+      if (s.timeOpen) { this.setState({ timeOpen: false }); return true; }
+      if (s.hwOpen) { this.hwBack(); return true; }
       if (s.chOpen) { this.setState({ chOpen: null }); return true; }
       if (s.kbOpen) { this.setState({ kbOpen: false }); return true; }
       if (s.wifiOpen) { this.wifiBack(); return true; }   // с пароля и ошибки — к списку, со списка — закрыть
@@ -540,6 +567,8 @@
         const root = this.modalRoot(top), ae = document.activeElement;
         if (root && !(ae && ae !== root && root.contains(ae))) this.restoreFocus(top);
       }
+      // Настройки → Регион: состояние часов сервера и выбранные раскладки физической клавиатуры
+      if (s.settings && s.tab === 'weather' && !(prevState.settings && prevState.tab === 'weather')) { this.clockLoad(); this.hwLoad(); }
       // окно «Новый ярлык» → «Программа»: список установленных программ (один раз за запуск лаунчера)
       if (s.addOpen && s.aKind === 'app' && !(prevState.addOpen && prevState.aKind === 'app') && !s.apps) this.loadApps();
     }
@@ -1594,6 +1623,277 @@
   </div>`;
     }
 
+    // ---------- дата, время и часовой пояс сервера (sysclock.py, timedatectl) ----------
+    clockLoad() {
+      return S.call('clockState', {}).then(r => { if (r) this.setState({ clock: r }); return r; });
+    }
+    // {tz} | {ntp} | {time}: ответ — новое состояние часов или ошибка ({ok: false, error})
+    clockSet(args) {
+      return S.call('clockSet', args).then(r => {
+        if (r && r.ok) { this.setState({ clock: r }); return r; }
+        return r || { ok: false, error: T('нет ответа') };
+      });
+    }
+    // Пояс сервера: из события stats (меняется и без лаунчера), иначе из ответа timedatectl, иначе при запуске
+    clockTz() { const s = this.state; return (s.stats && s.stats.tz) || (s.clock && s.clock.tz) || S.boot.tz || null; }
+    setNtp(on) {
+      const c = this.state.clock;
+      if (!c) return;
+      if (on && !c.canNtp) { this.notify(T('Служба синхронизации времени не установлена: sudo ./install.sh')); return; }
+      this.setState({ clock: { ...c, ntp: on } });
+      this.clockSet({ ntp: on }).then(r => {
+        if (r.ok) this.notify(on ? T('Синхронизация времени по сети включена') : T('Синхронизация времени по сети выключена'));
+        else { this.setState({ clock: { ...this.state.clock, ntp: c.ntp } }); this.notify(r.error); }
+      });
+    }
+    openTz() {
+      this.setState({ tzOpen: true, tzQ: '', tzErr: '' });
+      if (!this.state.tzZones) S.call('clockZones', {}).then(r => {
+        if (r && r.ok) this.setState({ tzZones: r.zones });
+        else this.setState({ tzZones: [], tzErr: (r && r.error) || T('нет ответа') });
+      });
+    }
+    pickTz(id) {
+      this.setState({ tzOpen: false });
+      if (id === this.clockTz()) return;
+      this.clockSet({ tz: id }).then(r => this.notify(r.ok ? T('Часовой пояс: {x}', { x: tzLabel(id) }) : r.error));
+    }
+    openTime() {
+      const w = wall(new Date(), this.clockTz()), p2 = x => String(x).padStart(2, '0');
+      this.setState({ timeOpen: true, tmD: p2(w.d), tmM: p2(w.mo), tmY: String(w.y), tmH: p2(w.h), tmMin: p2(w.mi), tmErr: '', tmBusy: false });
+    }
+    submitTime() {
+      const s = this.state, n = x => (/^\d{1,4}$/.test(String(x).trim()) ? parseInt(x, 10) : NaN);
+      const d = n(s.tmD), mo = n(s.tmM), y = n(s.tmY), h = n(s.tmH), mi = n(s.tmMin);
+      if (!(y >= 2024 && y <= 2099)) return this.setState({ tmErr: T('Год — от 2024 до 2099.') });
+      if (!(mo >= 1 && mo <= 12) || !(d >= 1 && d <= new Date(y, mo, 0).getDate())) return this.setState({ tmErr: T('Такой даты нет.') });
+      if (!(h >= 0 && h <= 23) || !(mi >= 0 && mi <= 59)) return this.setState({ tmErr: T('Время — от 00:00 до 23:59.') });
+      const p2 = x => String(x).padStart(2, '0');
+      this.setState({ tmBusy: true, tmErr: '' });
+      this.clockSet({ time: y + '-' + p2(mo) + '-' + p2(d) + ' ' + p2(h) + ':' + p2(mi) + ':00' }).then(r => {
+        if (!this.state.timeOpen) return;
+        if (r.ok) { this.setState({ timeOpen: false, tmBusy: false, now: new Date() }); this.notify(T('Дата и время установлены')); }
+        else this.setState({ tmBusy: false, tmErr: r.error });
+      });
+    }
+    renderTz() {
+      const s = this.state, cur = this.clockTz(), close = () => this.setState({ tzOpen: false });
+      // «buenos aires», «america / buenos» и «utc+03» тоже находятся
+      const q = s.tzQ.trim().toLowerCase().replace(/\s*\/\s*/g, '/').replace(/ /g, '_').replace(/^gmt/, 'utc');
+      const all = s.tzZones || [];
+      const list = q ? all.filter(z => z.id.toLowerCase().includes(q) || ('utc' + z.offset).startsWith(q)) : all;
+      return html`
+  <div data-modal="tzOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${T('Часовой пояс')} onClick=${e => e.stopPropagation()} style="width: 600px; max-height: 680px; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Часовой пояс')}</span>
+      <input class="in" data-autofocus aria-label=${T('Поиск: город или регион латиницей')} placeholder=${T('Поиск: город или регион латиницей')} maxlength="40" value=${s.tzQ} onInput=${e => this.setState({ tzQ: e.target.value })}/>
+      ${!s.tzZones ? html`<span style="font-size: 14px; color: #8B98A7">${T('Загрузка…')}</span>` : null}
+      ${s.tzErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.tzErr}</span>` : null}
+      ${s.tzZones && !list.length && !s.tzErr ? html`<span style="font-size: 14px; color: #8B98A7">${T('Ничего не найдено.')}</span>` : null}
+      ${list.length ? html`
+      <div role="radiogroup" aria-label=${T('Часовой пояс')} style="display: flex; flex-direction: column; gap: 8px; max-height: 400px; overflow-y: auto; margin: 0 -6px; padding: 2px 6px">
+        ${list.map(z => html`
+        <div key=${z.id} data-nav-row style="display: flex"><button class="wrow" role="radio" aria-checked=${z.id === cur ? 'true' : 'false'} onClick=${() => this.pickTz(z.id)} style=${z.id === cur ? 'border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : ''}>
+          <span style="font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${tzLabel(z.id)}</span>
+          <span style=${'flex: none; font-size: 13px; color: ' + (z.id === cur ? 'inherit' : '#8B98A7')}>${z.offset ? 'UTC' + z.offset : ''}${z.id === cur ? ' ✓' : ''}</span>
+        </button></div>`)}
+      </div>` : null}
+      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end"><button class="btn" onClick=${close}>${T('Закрыть')}</button></div>
+    </div>
+  </div>`;
+    }
+    renderTime() {
+      const s = this.state, c = s.clock || {}, close = () => this.setState({ timeOpen: false });
+      const enter = e => { if (e.key === 'Enter') { e.preventDefault(); this.submitTime(); } };
+      const field = (key, label, len, w, auto) => html`
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #8B98A7">${label}
+          <input class="in" inputmode="numeric" data-autofocus=${auto ? 'true' : null} maxlength=${len} value=${s[key]} onInput=${e => this.setState({ [key]: e.target.value.replace(/\D/g, ''), tmErr: '' })} onKeyDown=${enter} style=${'width: ' + w + 'px; text-align: center; font-size: 20px'}/>
+        </label>`;
+      const body = c.ntp ? html`
+      <span style="font-size: 15px; color: #B4C0CC; line-height: 1.5">${T('Сейчас время сверяется по сети. Чтобы задать его вручную, выключите синхронизацию.')}</span>
+      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
+        <button class="btn" onClick=${close}>${T('Отмена')}</button>
+        <button class="btn pri" data-autofocus onClick=${() => this.setNtp(false)}>${T('Выключить синхронизацию')}</button>
+      </div>` : html`
+      <div data-nav-row style="display: flex; align-items: flex-end; gap: 10px">
+        ${field('tmD', T('День'), 2, 64, true)}${field('tmM', T('Месяц'), 2, 64)}${field('tmY', T('Год'), 4, 96)}
+        <span style="width: 18px"></span>
+        ${field('tmH', T('Час'), 2, 64)}<span style="font: 700 22px Manrope, sans-serif; padding-bottom: 8px">:</span>${field('tmMin', T('Минуты'), 2, 64)}
+      </div>
+      <span style="font-size: 13px; color: #8B98A7">${T('Время в поясе {x}.', { x: tzLabel(this.clockTz() || 'UTC') })}</span>
+      ${s.tmErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.tmErr}</span>` : null}
+      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
+        <button class="btn" onClick=${close}>${T('Отмена')}</button>
+        <button class="btn pri" disabled=${s.tmBusy} onClick=${() => this.submitTime()}>${T('Установить')}</button>
+      </div>`;
+      return html`
+  <div data-modal="timeOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${T('Дата и время')} onClick=${e => e.stopPropagation()} style="width: 560px; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Дата и время')}</span>
+      ${body}
+    </div>
+  </div>`;
+    }
+
+    // ---------- раскладки физической клавиатуры (xkb.py: sway и ~/.config/slimhub/sway-keyboard.conf) ----------
+    hwLoad() {
+      return S.call('kbState', {}).then(r => { if (r) this.setState({ hw: r }); return r; });
+    }
+    openHw() {
+      const lang = window.SlimhubI18n.lang;
+      this.setState({ hwOpen: true, hwStep: 'list', hwQ: '', hwPick: null, hwErr: '' });
+      this.hwLoad();
+      if (!this.state.hwCat || this.state.hwCatLang !== lang)
+        S.call('kbCatalog', { lang }).then(r => this.setState(r && r.ok ? { hwCat: r, hwCatLang: lang } : { hwErr: (r && r.error) || T('нет ответа') }));
+    }
+    hwBack() {
+      const st = this.state.hwStep;
+      if (st === 'list') return this.setState({ hwOpen: false });
+      this.hwGo(st === 'variant' ? 'add' : 'list');
+    }
+    // Шаг окна: фокус — на главный элемент нового шага (поле поиска, первый вариант, кнопка «Добавить»)
+    hwGo(step, extra) {
+      this.setState({ hwStep: step, hwErr: '', ...(extra || {}) }, () => {
+        const root = this.modalRoot('hwOpen'), el = root && root.querySelector('[data-autofocus]');
+        if (el) focusEl(el);
+      });
+    }
+    // Название раскладки из списка xkb-data: «Русский», «Русский (фонетическая)»; списка ещё нет — код
+    hwName(x) {
+      const cat = this.state.hwCat, l = cat && cat.layouts.find(y => y.id === x.layout);
+      if (!l) return x.layout + (x.variant ? ' (' + x.variant + ')' : '');
+      const v = x.variant && l.variants.find(y => y.id === x.variant);
+      return v ? v.name : l.name;
+    }
+    hwShort(x) { return x.layout.toUpperCase() + (x.variant ? ' · ' + x.variant : ''); }
+    hwCur() { const h = this.state.hw; return h && h.ok ? h : null; }
+    // Применить сразу (swaymsg) и сохранить; ошибка остаётся в окне
+    hwApply(layouts, sw, msg) {
+      if (this.state.hwBusy) return Promise.resolve(null);
+      this.setState({ hwBusy: true, hwErr: '' });
+      return S.call('kbApply', { layouts, switch: sw }).then(r => {
+        this.setState({ hwBusy: false });
+        if (r && r.ok) { this.setState({ hw: r }); if (msg) this.notify(msg); return r; }
+        this.setState({ hwErr: (r && r.error) || T('нет ответа') });
+        return null;
+      });
+    }
+    hwAdd(layout, variant) {
+      const h = this.hwCur();
+      if (!h) return;
+      if (h.layouts.some(x => x.layout === layout && (x.variant || '') === variant)) { this.notify(T('Эта раскладка уже выбрана')); return; }
+      if (h.layouts.length >= (h.max || 4)) { this.notify(T('Не больше {n} раскладок', { n: h.max || 4 })); return; }
+      const item = { layout, variant };
+      this.hwApply(h.layouts.concat(item), h.switch, T('Раскладка добавлена: {x}', { x: this.hwName(item) })).then(r => { if (r) this.hwGo('list'); });
+    }
+    hwRemove(i) {
+      const h = this.hwCur();
+      if (!h) return;
+      if (h.layouts.length <= 1) { this.notify(T('Нужна хотя бы одна раскладка')); return; }
+      const x = h.layouts[i];
+      this.hwApply(h.layouts.filter((_, j) => j !== i), h.switch, T('Раскладка убрана: {x}', { x: this.hwName(x) }));
+    }
+    hwMove(i, d) {
+      const h = this.hwCur();
+      if (!h || i + d < 0 || i + d >= h.layouts.length) return;
+      const l = h.layouts.slice();
+      [l[i], l[i + d]] = [l[i + d], l[i]];
+      this.hwApply(l, h.switch, i + d === 0 || i === 0 ? T('Основная раскладка: {x}', { x: this.hwName(l[0]) }) : null);
+    }
+    renderHw() {
+      const s = this.state, h = this.hwCur(), cat = s.hwCat, step = s.hwStep;
+      const close = () => this.setState({ hwOpen: false }), back = () => this.hwBack();
+      const row = 'display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px';
+      const onCls = 'border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)';
+      const svgI = d => html`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}/></svg>`;
+      const err = s.hwErr || (s.hw && !s.hw.ok ? s.hw.error : '');
+      const errEl = err ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${err}</span>` : null;
+      const listBox = items => html`<div style="display: flex; flex-direction: column; gap: 8px; max-height: 400px; overflow-y: auto; margin: 0 -6px; padding: 2px 6px">${items}</div>`;
+      let title = T('Физическая клавиатура'), body;
+      if (step === 'add') {
+        title = T('Добавить раскладку');
+        const q = s.hwQ.trim().toLowerCase();
+        const all = cat ? cat.layouts : [];
+        const list = q ? all.filter(l => l.name.toLowerCase().includes(q) || l.en.toLowerCase().includes(q) || l.id.toLowerCase() === q
+          || l.variants.some(v => v.name.toLowerCase().includes(q) || v.en.toLowerCase().includes(q))) : all;
+        body = html`
+      <input class="in" data-autofocus aria-label=${T('Поиск: язык или страна')} placeholder=${T('Поиск: язык или страна')} maxlength="40" value=${s.hwQ} onInput=${e => this.setState({ hwQ: e.target.value })}/>
+      ${!cat && !err ? html`<span style="font-size: 14px; color: #8B98A7">${T('Загрузка…')}</span>` : null}
+      ${errEl}
+      ${cat && !list.length ? html`<span style="font-size: 14px; color: #8B98A7">${T('Ничего не найдено.')}</span>` : null}
+      ${list.length ? listBox(list.map(l => html`
+        <div key=${l.id} data-nav-row style="display: flex"><button class="wrow" disabled=${s.hwBusy} onClick=${() => (l.variants.length ? this.hwGo('variant', { hwPick: l }) : this.hwAdd(l.id, ''))}>
+          <span style="font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${l.name}</span>
+          <span style="flex: none; font-size: 13px; color: #8B98A7">${l.id.toUpperCase()}${l.variants.length ? ' · ' + T('вариантов: {n}', { n: l.variants.length + 1 }) + ' ›' : ''}</span>
+        </button></div>`)) : null}
+      <div data-nav-row style=${row}><button class="btn" onClick=${back}>${T('Назад')}</button></div>`;
+      } else if (step === 'variant' && s.hwPick) {
+        const l = s.hwPick;
+        title = l.name;
+        const opts = [{ id: '', name: T('Стандартная'), en: '' }].concat(l.variants);
+        body = html`
+      <span style="font-size: 14px; color: #B4C0CC">${T('Вариант раскладки')}</span>
+      ${errEl}
+      ${listBox(opts.map((v, i) => html`
+        <div key=${v.id || '-'} data-nav-row style="display: flex"><button class="wrow" data-autofocus=${i === 0 ? 'true' : null} disabled=${s.hwBusy} onClick=${() => this.hwAdd(l.id, v.id)}>
+          <span style="font-weight: 600; text-align: left">${v.name}</span>
+          <span style="flex: none; font-size: 13px; color: #8B98A7">${v.id || l.id}</span>
+        </button></div>`))}
+      <div data-nav-row style=${row}><button class="btn" onClick=${back}>${T('Назад')}</button></div>`;
+      } else if (step === 'switch') {
+        title = T('Переключение раскладок');
+        const opts = (cat && cat.switch) || [];
+        body = html`
+      ${errEl}
+      <div role="radiogroup" aria-label=${title} style="display: flex; flex-direction: column; gap: 10px">
+        ${opts.map(o => { const on = h && h.switch === o.id; return html`
+        <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} data-autofocus=${on ? 'true' : null} disabled=${s.hwBusy || !h}
+          onClick=${() => (on ? this.hwGo('list') : this.hwApply(h.layouts, o.id, T('Переключение раскладок: {x}', { x: o.name })).then(r => { if (r) this.hwGo('list'); }))}
+          style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left;' + (on ? ' ' + onCls : '')}>
+          <span>${o.name}</span>${on ? html`<span aria-hidden="true">✓</span>` : null}
+        </button>`; })}
+      </div>
+      <div data-nav-row style=${row}><button class="btn" onClick=${back}>${T('Назад')}</button></div>`;
+      } else {
+        const lays = h ? h.layouts : [], max = (h && h.max) || 4;
+        const swName = h && cat ? ((cat.switch.find(o => o.id === h.switch) || {}).name || h.switch) : '';
+        body = html`
+      ${errEl}
+      ${!h && !err ? html`<span style="font-size: 14px; color: #8B98A7">${T('Загрузка…')}</span>` : null}
+      ${h ? html`
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        ${lays.map((x, i) => html`
+        <div key=${x.layout + ':' + x.variant} data-nav-row style="display: flex; align-items: center; gap: 8px">
+          <div class="wrow" style="cursor: default">
+            <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: left">
+              <span style="font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${this.hwName(x)}</span>
+              <span style=${'font-size: 12px; color: ' + (i === 0 ? 'var(--acc-text)' : '#8B98A7')}>${this.hwShort(x)}${i === 0 ? ' · ' + T('основная') : ''}</span>
+            </span>
+          </div>
+          <button class="ib" aria-label=${T('Выше')} disabled=${s.hwBusy || i === 0} onClick=${() => this.hwMove(i, -1)}>${svgI('M6 15l6-6 6 6')}</button>
+          <button class="ib" aria-label=${T('Ниже')} disabled=${s.hwBusy || i === lays.length - 1} onClick=${() => this.hwMove(i, 1)}>${svgI('M6 9l6 6 6-6')}</button>
+          <button class="ib" aria-label=${T('Убрать раскладку «{x}»', { x: this.hwName(x) })} disabled=${s.hwBusy || lays.length <= 1} onClick=${() => this.hwRemove(i)}>${svgI('M6 6l12 12M18 6L6 18')}</button>
+        </div>`)}
+      </div>
+      <div data-nav-row style="display: flex; gap: 10px; flex-wrap: wrap">
+        <button class="btn" data-autofocus disabled=${s.hwBusy || lays.length >= max || !cat} onClick=${() => this.hwGo('add', { hwQ: '' })}>${T('+ Добавить раскладку')}</button>
+      </div>
+      ${lays.length > 1 ? html`<button class="btn" data-nav aria-haspopup="dialog" disabled=${!cat} onClick=${() => this.hwGo('switch')} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+        <span>${T('Переключение раскладок')}</span><span style="color: #8B98A7; text-align: right">${swName} ›</span>
+      </button>` : null}
+      ${h.noLatin ? html`<span style="font-size: 13px; color: #F4A261; line-height: 1.5">${T('Нет латинской раскладки: адреса сайтов и пароли с физической клавиатуры не набрать. Экранная клавиатура работает как прежде.')}</span>` : null}
+      <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${h.live === false ? T('Sway не найден: раскладки сохранятся и начнут действовать после перезапуска экрана.') : T('Действует сразу и после перезагрузки. Не больше {n} раскладок, первая — основная. Экранная клавиатура настраивается отдельно.', { n: max })}</span>` : null}
+      <div data-nav-row style=${row}><button class="btn" onClick=${close}>${T('Готово')}</button></div>`;
+      }
+      return html`
+  <div data-modal="hwOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${title} onClick=${e => e.stopPropagation()} style="width: 600px; max-height: 680px; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${title}</span>
+      ${body}
+    </div>
+  </div>`;
+    }
+
     // Включённые раскладки экранной клавиатуры (в порядке KB_LANGS); хотя бы одна включена всегда.
     kbList() {
       const v = this.state.kbLayouts;
@@ -1611,9 +1911,9 @@
       const close = () => this.setState({ kbOpen: false });
       return html`
   <div data-modal="kbOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
-    <div role="dialog" aria-label=${T('Раскладки клавиатуры')} onClick=${e => e.stopPropagation()} style="width: 340px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
-      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Раскладки клавиатуры')}</span>
-      <div role="group" aria-label=${T('Раскладки клавиатуры')} style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
+    <div role="dialog" aria-label=${T('Раскладки экранной клавиатуры')} onClick=${e => e.stopPropagation()} style="width: 340px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Раскладки экранной клавиатуры')}</span>
+      <div role="group" aria-label=${T('Раскладки экранной клавиатуры')} style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
         <button class="btn" onClick=${close}>${T('Готово')}</button>
         ${KB_LANGS.map(l => html`
           <button class="btn" role="checkbox" aria-checked=${on.includes(l[0]) ? 'true' : 'false'} onClick=${() => this.toggleKb(l[0])}
@@ -1730,10 +2030,13 @@
     render() {
       const s = this.state, n = s.now, pad = x => String(x).padStart(2, '0');
       const sys = this.sysVals();
-      let h = n.getHours(), ampm = '';
+      const wc = wall(n, this.clockTz());   // часы в поясе сервера
+      let h = wc.h, ampm = '';
       if (!s.h24) { ampm = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12; }
-      const hh = pad(h), mm = pad(n.getMinutes()), ss = pad(n.getSeconds());
-      const date = n.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
+      const hh = pad(h), mm = pad(wc.mi), ss = pad(wc.s);
+      let date;
+      try { date = n.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long', ...(wc.tz ? { timeZone: wc.tz } : {}) }); }
+      catch (e) { date = n.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }); }
       const th = THEMES[s.theme] || THEMES.teal;
       const temp = tempText(s.weather, s.units);
       const w = s.weather;
@@ -2041,6 +2344,9 @@ ${s.vpnPick ? this.renderVpnPick() : null}
 ${s.enOpen ? this.renderEnPrice() : null}
 ${s.cityOpen ? this.renderCity() : null}
 ${s.kbOpen ? this.renderKb() : null}
+${s.hwOpen ? this.renderHw() : null}
+${s.tzOpen ? this.renderTz() : null}
+${s.timeOpen ? this.renderTime() : null}
 ${s.chOpen ? this.renderChoice() : null}
 ${s.learn ? this.renderLearn() : null}
 ${s.wifiOpen ? this.renderWifi() : null}
@@ -2936,8 +3242,11 @@ ${s.toasts.length > 0 ? html`
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ langOpen: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Язык интерфейса')}</span><span style="color: #8B98A7">${curLangName} ›</span>
           </button>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openHw()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Физическая клавиатура')}</span><span style="color: #8B98A7">${s.hw && s.hw.ok ? s.hw.layouts.map(x => x.layout.toUpperCase()).join(', ') : (s.hw ? T('недоступно') : '…')} ›</span>
+          </button>
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ kbOpen: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Раскладки клавиатуры')}</span><span style="color: #8B98A7">${this.kbList().map(x => x.toUpperCase()).join(', ')} ›</span>
+            <span>${T('Раскладки экранной клавиатуры')}</span><span style="color: #8B98A7">${this.kbList().map(x => x.toUpperCase()).join(', ')} ›</span>
           </button>
           ${choice('osk', T('Экранная клавиатура'), mk([['auto', T('Автоматически')], ['always', T('Всегда')], ['off', T('Выключена')]], s.osk, 'osk', x => T('Экранная клавиатура: {x}', { x: x[1].toLowerCase() })).map((o, i) => ({ ...o, desc: [T('Появляется в полях ввода во всех программах. Если печатать на физической клавиатуре, скрывается.'), T('Появляется в полях ввода всегда, даже при подключённой клавиатуре.'), T('Не появляется. Ввод только с физической клавиатуры.')][i] })))}
         </section>
@@ -2950,8 +3259,27 @@ ${s.toasts.length > 0 ? html`
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openEnPrice()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Цена за 1 кВт·ч')}</span><span style="color: #8B98A7">${en.priceLabel} ›</span>
           </button>
-        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('24-часовой формат')}</span><button class=${sw(s.h24)} aria-label=${T('24-часовой формат')} onClick=${flip('h24', T('Формат времени: 12 часов'), T('Формат времени: 24 часа'))}></button></div>
-        </section>` : null}
+        </section>
+        ${(() => {
+          // Дата и время сервера: пояс, синхронизация по сети (timedatectl), ручная установка, формат часов
+          const c = s.clock, tz = this.clockTz(), w = wall(s.now, tz), p2 = x => String(x).padStart(2, '0');
+          const nowTxt = p2(w.d) + '.' + p2(w.mo) + '.' + w.y + ' ' + (s.h24 ? p2(w.h) : (w.h % 12 || 12)) + ':' + p2(w.mi) + (s.h24 ? '' : (w.h < 12 ? ' AM' : ' PM'));
+          const ntpSub = !c ? '…' : !c.canNtp ? T('Служба синхронизации времени не установлена: sudo ./install.sh')
+            : !c.ntp ? T('Выключена: время задаётся вручную.') : c.synced ? T('Время сверено с серверами точного времени.') : T('Ждёт первой сверки с сервером времени…');
+          const off = c && c.tz === tz && c.offset ? ' · UTC' + c.offset : '';
+          return html`
+        <section class="grp"><span class="gh">${T('Дата и время')}</span>
+          ${c && c.ok === false ? html`<span style="font-size: 13px; color: #FCA5A5; line-height: 1.5">${c.error}</span>` : null}
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openTz()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Часовой пояс')}</span><span style="color: #8B98A7; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${tz ? tzLabel(tz) + off : '—'} ›</span>
+          </button>
+          ${toggleRow(T('Синхронизация по сети'), ntpSub, !!(c && c.ntp), () => this.setNtp(!(c && c.ntp)))}
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openTime()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Дата и время')}</span><span style="color: #8B98A7">${nowTxt} ›</span>
+          </button>
+          <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('24-часовой формат')}</span><button class=${sw(s.h24)} aria-label=${T('24-часовой формат')} onClick=${flip('h24', T('Формат времени: 12 часов'), T('Формат времени: 24 часа'))}></button></div>
+        </section>`;
+        })()}` : null}
 
       ${s.tab === 'keys' ? html`
         ${(() => {

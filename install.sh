@@ -207,6 +207,13 @@ if [ "$APT" -eq 1 ]; then
   PKGS+=(gstreamer1.0-plugins-bad gstreamer1.0-libav)
   # HDMI-CEC: cec-ctl и cec-follower (v4l-utils), inputattach для Pulse-Eight, ir-keytable для раскладки пульта
   [ "$CEC" -eq 1 ] && PKGS+=(v4l-utils inputattach ir-keytable)
+  # Раскладки физической клавиатуры (Настройки → Регион): список всех раскладок Ubuntu — xkb-data; часовые пояса — tzdata
+  PKGS+=(xkb-data tzdata)
+  # Синхронизация времени по сети (переключатель в «Дата и время»): нужна служба, которую видит timedatectl.
+  # Ubuntu ставит systemd-timesyncd или chrony; если нет ни одной — ставим systemd-timesyncd.
+  if ! ls /usr/lib/systemd/ntp-units.d/*.list /etc/systemd/ntp-units.d/*.list >/dev/null 2>&1; then
+    PKGS+=(systemd-timesyncd)
+  fi
   # Экранная клавиатура: окно на GTK3 с gtk-layer-shell (gtk4-layer-shell в Ubuntu 24.04 нет)
   [ "$OSK" -eq 1 ] && PKGS+=(gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 python3-gi-cairo)
   apt-get install -y --no-install-recommends "${PKGS[@]}"
@@ -705,7 +712,7 @@ fi
 
 # ---------- права ----------
 if [ "$POLKIT" -eq 1 ]; then
-  say "Разрешаю $USER_NAME перезагрузку, выключение и Wi-Fi (polkit)"
+  say "Разрешаю $USER_NAME перезагрузку, выключение, Wi-Fi и смену времени (polkit)"
   install -d /etc/polkit-1/rules.d
   sed "s/@USER@/$USER_NAME/g" "$REPO/system/polkit.rules.in" > /etc/polkit-1/rules.d/50-slimhub.rules
   chmod 644 /etc/polkit-1/rules.d/50-slimhub.rules
@@ -738,6 +745,14 @@ fi
 
 # Каталоги пользователя
 install -d -o "$USER_NAME" -g "$USER_GROUP" "$USER_HOME/.config/slimhub" "$USER_HOME/.config/slimhub/wallpapers"
+# Раскладки физической клавиатуры: файл пишет лаунчер, sway подключает его из $ETC/sway.conf (include).
+# Пустой файл — чтобы include всегда находил его; выбранные раскладки не трогаем.
+KB_CONF="$USER_HOME/.config/slimhub/sway-keyboard.conf"
+if [ ! -e "$KB_CONF" ]; then
+  printf '# Раскладки физической клавиатуры: выбираются в лаунчере (Настройки → Регион).
+' > "$KB_CONF"
+  chown "$USER_NAME:$USER_GROUP" "$KB_CONF"
+fi
 
 say "Готово."
 echo
