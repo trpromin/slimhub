@@ -250,7 +250,7 @@
     $('#tabP').classList.add('on'); $('#tabA').classList.remove('on');
     $('#gearP').innerHTML = I.gear; $('#gearP').setAttribute('aria-label', T('Настройки'));
     const f = $('#photos .foot');
-    f.innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>PgUp</b><b>PgDn</b>${T('по годам')}</span><span><b>OK</b>${T('открыть')}</span><span><b>Back</b>${T('вверх списка')}</span><span class="fc"><b>${PH.length}</b> ${T('фото')}</span>`;
+    f.innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>PgUp</b><b>PgDn</b>${T('по годам')}</span><span><b>OK</b>${T('открыть')}</span><span><b>Back</b>${T('вверх списка')}</span><span><b>Home</b>${T('главная')}</span><span class="fc"><b>${PH.length}</b> ${T('фото')}</span>`;
     const empty = !PH.length;
     $('#pscroll').hidden = empty; $('.sbar').hidden = empty;
     $('#pempty').hidden = true;
@@ -278,7 +278,7 @@
   function albCols() { return $('#albums').clientWidth > 1500 ? 5 : 4; }
   function renderAlbums() {
     topbar($('#atop'), null);
-    $('#afoot').innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>OK</b>${T('открыть альбом')}</span><span><b>OK</b>${T('удержать — скрыть из «Все фото»')}</span><span><b>Back</b>${T('назад')}</span><span class="fc"><b>${ALB.length}</b> ${T('альбомов')}</span>`;
+    $('#afoot').innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>OK</b>${T('открыть альбом')}</span><span><b>OK</b>${T('удержать — скрыть из «Все фото»')}</span><span><b>Back</b>${T('назад')}</span><span><b>Home</b>${T('главная')}</span><span class="fc"><b>${ALB.length}</b> ${T('альбомов')}</span>`;
     const g = $('#agrid'); g.hidden = false; g.className = 'albums'; g.innerHTML = '';
     g.style.gridTemplateColumns = `repeat(${albCols()},1fr)`;
     $('#alscroll').hidden = true; $('#aempty').hidden = true;
@@ -316,7 +316,7 @@
   function renderAlbum() {
     const a = ALB[S.album];
     topbar($('#atop'), a.n, rangeDay(a.from, a.to));
-    $('#afoot').innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>OK</b>${T('открыть')}</span><span><b>Back</b>${T('назад')}</span><span class="fc"><b>${CUR.length}</b> ${T('фото')}</span>`;
+    $('#afoot').innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>OK</b>${T('открыть')}</span><span><b>Back</b>${T('назад')}</span><span><b>Home</b>${T('главная')}</span><span class="fc"><b>${CUR.length}</b> ${T('фото')}</span>`;
     $('#agrid').hidden = true; $('#aempty').hidden = true;
     const sc = $('#alscroll'); sc.hidden = false;
     if (!CUR.length) { sc.hidden = true; emptyBlock($('#aempty'), T('В альбоме пусто'), ''); grid = null; return; }
@@ -393,6 +393,7 @@
     $('#zin').style.opacity = z >= 4 ? .4 : 1; $('#zout').style.opacity = z <= 1 ? .4 : 1;
   }
   function renderViewer(reset) {
+    S.vEnd = false; if (!SS.end) $('#vend').classList.remove('on');
     const L = S.vlist, p = L && L[S.vi]; if (!p) return;
     const v = $('#vimg'); v.onload = apply; v.src = P.imageUrl(p.id, 'preview'); $('#panimg').src = P.imageUrl(p.id, 'thumb');
     if (reset) { S.z = 1; S.px = S.py = 0; }
@@ -451,7 +452,10 @@
   function zoom(dir) { let k = ZL.findIndex(x => x >= S.z - .01); if (k < 0) k = 0; k = Math.max(0, Math.min(ZL.length - 1, k + dir)); S.z = ZL[k]; if (S.z === 1) S.px = S.py = 0; apply(); }
   function flip(d) {
     if (SS.on && SS.end) { ssNext(); return; }
-    const n = S.vi + d; if (n < 0 || n >= S.vlist.length) return;
+    if (S.vEnd) { if (d > 0) { S.vi = 0; renderViewer(true); } else { S.vEnd = false; $('#vend').classList.remove('on'); } return; }
+    let n = S.vi + d;
+    if (n >= S.vlist.length) { if (SS.on || S.vlist.length < 2) return; manualEndCard(); return; }
+    if (n < 0) { if (S.vlist.length < 2) return; n = S.vlist.length - 1; }
     S.vi = n; renderViewer(true);
     if (SS.on) ssSchedule();
   }
@@ -489,6 +493,14 @@
     $('#vend').classList.add('on');
     SS.end = true; clearTimeout(SS.t); ssBar(SS.END_MS); SS.t = setTimeout(ssNext, SS.END_MS);
   }
+  // Ручной просмотр: на последнем фото → показывает ту же карточку конца; следующее → снова с первого (по кругу), ← — остаться.
+  function manualEndCard() {
+    const album = S.vFrom === 'album' && S.album != null;
+    $('#vendcap').textContent = album ? T('Конец альбома') : T('Конец библиотеки');
+    $('#vendh').textContent = album ? '«' + ALB[S.album].n + '»' : T('Последнее фото');
+    $('#vendp').textContent = T('{n} фото · дальше — сначала', { n: S.vlist.length });
+    $('#vend').classList.add('on'); S.vEnd = true;
+  }
   function ssNext() {
     if (!SS.on) return;
     if (SS.end) { SS.end = false; $('#vend').classList.remove('on'); S.vi = 0; renderViewer(true); ssSchedule(); return; }
@@ -518,6 +530,11 @@
 
   // ================= клавиши =================
   const NAV = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' ', 'PageUp', 'PageDown', '+', '=', '-', '_', 'p', 'P'];
+  // Рамка под наведением (:hover) отключается, пока пользуются клавишами/пультом: после выхода из просмотра
+  // курсор мыши стоит над старой плиткой, и она оставалась обведённой рядом с выбранной. Вернётся, когда мышь реально сдвинули.
+  { let mx = -1, my = -1;
+    document.addEventListener('keydown', () => document.body.classList.add('kbd'), true);
+    document.addEventListener('mousemove', e => { if (e.clientX === mx && e.clientY === my) return; mx = e.clientX; my = e.clientY; document.body.classList.remove('kbd'); }, true); }
   document.addEventListener('keydown', e => {
     const k = e.key, s = S.screen;
     if (S.phase === 'boot') return;

@@ -689,8 +689,8 @@
 
         <div class="foot">
           ${s.zone === 'top'
-            ? html`<span><b>← →</b> ${T('выбрать')}</span><span><b>Enter</b> ${T('открыть')}</span><span><b>↓</b> ${T('к списку')}</span>`
-            : html`<span><b>↑ ↓</b> ${T('выбрать')}</span><span><b>Enter</b> ${scr && scr.kind === 'series' ? T('меню серии') : T('меню')}</span><span><b>←</b> ${T('поиск и медиатеки')}</span><span><b>Esc</b> ${s.query ? T('сбросить поиск') : s.stack.length > 1 ? T('назад') : T('в лаунчер')}</span>`}
+            ? html`<span><b>← →</b> ${T('выбрать')}</span><span><b>OK</b> ${T('открыть')}</span><span><b>↓</b> ${T('к списку')}</span><span><b>Home</b> ${T('главная')}</span>`
+            : html`<span><b>↑ ↓</b> ${T('выбрать')}</span><span><b>OK</b> ${scr && scr.kind === 'series' ? T('меню серии') : T('меню')}</span><span><b>←</b> ${T('поиск и медиатеки')}</span><span><b>Back</b> ${s.query ? T('сбросить поиск') : s.stack.length > 1 ? T('назад') : T('в лаунчер')}</span><span><b>Home</b> ${T('главная')}</span>`}
           ${n ? html`<span class="cnt" style="margin-left:auto"><b>${sel + 1}</b> ${T('из')} ${n}</span>` : null}
         </div>
         ${this.renderSheet()}`;

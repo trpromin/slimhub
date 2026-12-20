@@ -145,9 +145,8 @@ class CinemaApp(Gtk.Application):
         ucm = view.get_user_content_manager()
         ucm.register_script_message_handler("cinema", None)
         ucm.connect("script-message-received::cinema", self.on_message)
-        ucm.add_script(WebKit.UserScript.new(
-            "window.CINEMA_BOOT = " + _json(self.boot_data()) + ";",
-            WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.START, None, None))
+        self.ucm = ucm
+        self.add_boot_script()
         view.connect("load-changed", self.on_load_changed)
         view.connect("decide-policy", self.on_decide_policy)
         view.connect("web-process-terminated", self.on_crash)
@@ -186,6 +185,28 @@ class CinemaApp(Gtk.Application):
         except OSError:
             return 0
 
+    def add_boot_script(self):
+        self.ucm.remove_all_scripts()
+        self.ucm.add_script(WebKit.UserScript.new(
+            "window.CINEMA_BOOT = " + _json(self.boot_data()) + ";",
+            WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.START, None, None))
+
+    def apply_language(self, st: dict):
+        """Язык из переключателя лаунчера (settings.json): приложение живёт в фоне, поэтому подхватываем на лету."""
+        if os.environ.get("SLIMHUB_LANG"):
+            return
+        lang = i18n.normalize(st.get("language"))
+        if lang is None or lang == i18n.get_language():
+            return
+        if self.player.busy():
+            self.settings_mtime = 0     # идёт воспроизведение: повторим проверку после него
+            return
+        i18n.set_language(lang)
+        self.player.lang = lang
+        self.add_boot_script()
+        if self.view:
+            self.view.reload()
+
     def poll_settings(self) -> bool:
         """Лаунчер пишет settings.json при каждом изменении; сменилась тема или рамка — обновляем окно и плеер без перезапуска."""
         mt = self._settings_mtime()
@@ -197,6 +218,7 @@ class CinemaApp(Gtk.Application):
             self.settings_mtime = 0
             return True
         self.settings = st
+        self.apply_language(st)
         self.player.keys = keymap.mpv_keys(st)      # кнопки плеера из «Управления»: со следующего запуска mpv
         theme = st.get("theme") if st.get("theme") in themes.THEMES else themes.DEFAULT
         border = bool(st.get("tileBorder"))

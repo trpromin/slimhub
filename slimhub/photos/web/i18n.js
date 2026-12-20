@@ -26,11 +26,11 @@
       'Что-то пошло не так.': 'Something went wrong.', 'Библиотека обновлена': 'Library refreshed',
       'Фотографий пока нет': 'No photos yet', 'Загрузите снимки в Immich с телефона, и они появятся здесь.': 'Upload pictures to Immich from your phone and they will appear here.',
       'Альбомов пока нет': 'No albums yet', 'В альбоме пусто': 'This album is empty', 'Создайте альбом в Immich.': 'Create an album in Immich.',
-      'выбор': 'select', 'по годам': 'by year', 'открыть': 'open', 'открыть альбом': 'open album', 'вверх списка': 'to the top', 'назад': 'back', 'шестерёнка': 'gear',
+      'главная': 'home', 'выбор': 'select', 'по годам': 'by year', 'открыть': 'open', 'открыть альбом': 'open album', 'вверх списка': 'to the top', 'назад': 'back', 'шестерёнка': 'gear',
       'Слайдшоу': 'Slideshow', 'Остановить': 'Stop', 'Время кадра': 'Frame time', '{n} с': '{n} s', 'Отдалить': 'Zoom out', 'Приблизить': 'Zoom in',
       'Сведения': 'Details', 'Масштаб {n}%': 'Zoom {n}%', 'Закрыть меню': 'Close menu', 'Меню': 'Menu', 'Файл': 'File', 'Дата': 'Date',
       'Размер': 'Size', 'Разрешение': 'Resolution', 'МБ': 'MB', 'Конец альбома': 'End of album', 'Конец библиотеки': 'End of library',
-      'Последнее фото': 'Last photo', '{n} фото · показ начнётся сначала': '{n} photos · the show restarts from the beginning',
+      'Последнее фото': 'Last photo', '{n} фото · показ начнётся сначала': '{n} photos · the show restarts from the beginning', '{n} фото · дальше — сначала': '{n} photos · next goes back to the start',
       'листать': 'browse', 'приблизить': 'zoom in', 'отдалить': 'zoom out', 'панель': 'controls', 'нажать': 'press', 'скрыть панель': 'hide controls', 'скрыть': 'hide', 'Альбом: «{n}» · {i} из {m}': 'Album: “{n}” · {i} of {m}', 'Других альбомов нет': 'No other albums', 'Перемотка листает альбомы: откройте снимок из альбома': 'Rewind and forward switch albums: open a photo from an album', 'другой альбом': 'other album', 'Скрыт': 'Hidden', 'удержать — скрыть из «Все фото»': 'hold — hide from “All photos”', 'Альбом «{n}» скрыт из «Все фото»': 'Album “{n}” is hidden from “All photos”', 'Альбом «{n}» снова виден в «Все фото»': 'Album “{n}” is shown in “All photos” again', 'Назад': 'Back', 'Вперёд': 'Forward', '{n} / {m}': '{n} / {m}'
     },
     de: {
@@ -50,11 +50,11 @@
       'Что-то пошло не так.': 'Etwas ist schiefgelaufen.', 'Библиотека обновлена': 'Bibliothek aktualisiert',
       'Фотографий пока нет': 'Noch keine Fotos', 'Загрузите снимки в Immich с телефона, и они появятся здесь.': 'Laden Sie Bilder per Handy in Immich hoch, sie erscheinen hier.',
       'Альбомов пока нет': 'Noch keine Alben', 'В альбоме пусто': 'Dieses Album ist leer', 'Создайте альбом в Immich.': 'Erstellen Sie ein Album in Immich.',
-      'выбор': 'wählen', 'по годам': 'nach Jahr', 'открыть': 'öffnen', 'открыть альбом': 'Album öffnen', 'вверх списка': 'nach oben', 'назад': 'zurück', 'шестерёнка': 'Zahnrad',
+      'главная': 'Start', 'выбор': 'wählen', 'по годам': 'nach Jahr', 'открыть': 'öffnen', 'открыть альбом': 'Album öffnen', 'вверх списка': 'nach oben', 'назад': 'zurück', 'шестерёнка': 'Zahnrad',
       'Слайдшоу': 'Diashow', 'Остановить': 'Stopp', 'Время кадра': 'Bilddauer', '{n} с': '{n} s', 'Отдалить': 'Verkleinern', 'Приблизить': 'Vergrößern',
       'Сведения': 'Details', 'Масштаб {n}%': 'Zoom {n} %', 'Закрыть меню': 'Menü schließen', 'Меню': 'Menü', 'Файл': 'Datei', 'Дата': 'Datum',
       'Размер': 'Größe', 'Разрешение': 'Auflösung', 'МБ': 'MB', 'Конец альбома': 'Ende des Albums', 'Конец библиотеки': 'Ende der Bibliothek',
-      'Последнее фото': 'Letztes Foto', '{n} фото · показ начнётся сначала': '{n} Fotos · die Show beginnt von vorn',
+      'Последнее фото': 'Letztes Foto', '{n} фото · показ начнётся сначала': '{n} Fotos · die Show beginnt von vorn', '{n} фото · дальше — сначала': '{n} Fotos · weiter geht es von vorn',
       'листать': 'blättern', 'приблизить': 'vergrößern', 'отдалить': 'verkleinern', 'панель': 'Leiste', 'нажать': 'drücken', 'скрыть панель': 'Leiste ausblenden', 'скрыть': 'ausblenden', 'Альбом: «{n}» · {i} из {m}': 'Album: „{n}“ · {i} von {m}', 'Других альбомов нет': 'Keine weiteren Alben', 'Перемотка листает альбомы: откройте снимок из альбома': 'Vor- und Zurückspulen wechselt das Album: Foto aus einem Album öffnen', 'другой альбом': 'anderes Album', 'Скрыт': 'Ausgeblendet', 'удержать — скрыть из «Все фото»': 'halten — aus „Alle Fotos“ ausblenden', 'Альбом «{n}» скрыт из «Все фото»': 'Album „{n}“ ist in „Alle Fotos“ ausgeblendet', 'Альбом «{n}» снова виден в «Все фото»': 'Album „{n}“ ist wieder in „Alle Fotos“ sichtbar', 'Назад': 'Zurück', 'Вперёд': 'Weiter', '{n} / {m}': '{n} / {m}'
     }
   };

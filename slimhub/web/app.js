@@ -1206,7 +1206,7 @@
       if (act === 'volUp' || act === 'volDown' || act === 'mute') { e.preventDefault(); this.volume(act === 'volUp' ? 'up' : act === 'volDown' ? 'down' : 'mute'); return; }
       // Пуск/пауза и перемотка: их ловит плеер Фильмотеки (mpv), здесь они не нужны, но клавишу не гасим.
       if (act === 'play' || act === 'rewind' || act === 'forward') return;
-      if (act === 'del') { e.preventDefault(); if (!e.repeat) this.askDeleteTile(); return; }
+      if (act === 'del') { e.preventDefault(); if (!e.repeat) this.hideCurrentTile(); return; }
       if (act === 'mouseR') { e.preventDefault(); if (!e.repeat) this.editCurrentTile(); return; }
       // Левая кнопка мыши и OK на нестандартной кнопке нажимают то, что в фокусе (Enter и пробел работают сами).
       if ((act === 'mouseL' || act === 'ok') && e.key !== 'Enter' && e.key !== ' ') { e.preventDefault(); if (!e.repeat) this.pressOk(); return; }
@@ -1320,6 +1320,18 @@
       const s = this.state, id = s.tileEdit || (!this.topModal() ? this.curTileId : null);
       if (!id) return this.notify(T('Нечего удалять: выберите ярлык'));
       this.setState({ confirm: 'delete', confirmArg: id, confirmBack: null });
+    }
+    // Del на главном экране ярлык не удаляет, а отключает (скрывает): вернуть можно в «Настройки → Ярлыки».
+    // Удаляют ярлык только кнопкой «Удалить» в окне «Ярлык» (через меню).
+    hideCurrentTile() {
+      if (this.state.tileEdit) return this.askDeleteTile();   // в окне «Ярлык» клавиша удаления работает как кнопка «Удалить»
+      if (this.topModal()) return;
+      const id = this.curTileId, i = this.state.tiles.findIndex(x => x.id === id);
+      if (i < 0) return this.notify(T('Нечего отключать: выберите ярлык'));
+      const t = this.state.tiles[i];
+      this.patch(i, { visible: false });
+      this.setState({ ci: 0 });
+      this.notify(T('Ярлык «{name}» скрыт', { name: T(t.name) }));
     }
     deleteTile(id) {
       const s = this.state, t = s.tiles.find(x => x.id === id);
@@ -1831,9 +1843,9 @@
       const hintsRow = tight => html`
   <div style="display: flex; gap: 18px; align-items: center">
     ${kb('← → ↑ ↓', T('выбор'))}
-    ${kb('Enter', T('открыть'))}
-    ${kb('Esc', T('назад'))}
-    ${kb('Home', tight ? T('главная') : T('вернуться сюда'))}
+    ${kb('OK', T('открыть'))}
+    ${kb('Back', T('назад'))}
+    ${kb('Menu', T('меню'))}
   </div>`;
       const en = this.energyVals();
       const ctIcon = html`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>`;
@@ -1944,7 +1956,7 @@ ${s.layout === 'list' ? html`
       </button>`)}
   </div>` : null}
 
-<div ref=${el => { this.barRef = el; }} style="position: absolute; bottom: 40px; left: 40px; right: 56px; display: flex; flex-wrap: wrap-reverse; justify-content: space-between; align-items: center; column-gap: 24px; row-gap: 12px; white-space: nowrap; font-size: 14px; color: #8B98A7; animation: fade 1.2s both">
+<div ref=${el => { this.barRef = el; }} style="position: absolute; bottom: 0; height: 52px; left: 40px; right: 56px; display: flex; flex-wrap: wrap-reverse; justify-content: space-between; align-items: center; column-gap: 24px; row-gap: 12px; white-space: nowrap; font-size: 14px; color: #8B98A7; animation: fade 1.2s both">
   ${s.showHints ? hintsRow(s.barTight) : null}
   ${s.showStatus ? statusRow(s.barTight, false) : null}
   ${s.showHints && s.showStatus ? html`<div ref=${el => { this.barProbe = el; }} aria-hidden="true" style="position: absolute; left: 0; bottom: 0; width: max-content; visibility: hidden; pointer-events: none; display: flex; column-gap: 24px">${hintsRow(false)}${statusRow(false, true)}</div>` : null}
@@ -2201,11 +2213,11 @@ ${s.toasts.length > 0 ? html`
   <div data-modal="addOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div role="dialog" aria-label=${T('Новый ярлык')} onClick=${e => e.stopPropagation()} style="width: 680px; max-height: 680px; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 26px 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Новый ярлык')}</span>
-      <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${kinds.map(m => html`<button class=${'pill' + (k === m[0] ? ' on' : '')} onClick=${() => { if (k !== m[0]) this.setState(this.addKindState(m[0])); }}>${m[1]}</button>`)}</div>
+      <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${kinds.map(m => html`<button class=${'pill' + (k === m[0] ? ' on' : '')} data-autofocus=${k === m[0] ? '' : null} onClick=${() => { if (k !== m[0]) this.setState(this.addKindState(m[0])); }}>${m[1]}</button>`)}</div>
 
       ${k === 'app' ? html`
         <div style=${lbl}>${T('Программа')}
-          <button class="in dd" data-drop data-autofocus aria-haspopup="listbox" aria-expanded=${s.aDrop ? 'true' : 'false'} onClick=${() => (s.aDrop ? this.closeDrop() : this.openDrop())}>
+          <button class="in dd" data-drop aria-haspopup="listbox" aria-expanded=${s.aDrop ? 'true' : 'false'} onClick=${() => (s.aDrop ? this.closeDrop() : this.openDrop())}>
             ${selApp ? html`
               <span style="display: flex; flex: none; color: var(--acc-text)">${ico(selApp.icon || 'apps')}</span>
               <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #E6EDF3">${selApp.name}</span>
@@ -2227,7 +2239,7 @@ ${s.toasts.length > 0 ? html`
         <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${T('Открывается на отдельном рабочем столе.')}</span>` : null}
 
       ${k === 'url' ? html`
-        <label style=${lbl}>${T('Адрес')}<input class="in" data-autofocus value=${s.aUrl} onInput=${e => this.setState({ aUrl: e.target.value, aErr: '' })} onKeyDown=${enter} placeholder="http://localhost:8123"/></label>
+        <label style=${lbl}>${T('Адрес')}<input class="in" value=${s.aUrl} onInput=${e => this.setState({ aUrl: e.target.value, aErr: '' })} onKeyDown=${enter} placeholder="http://localhost:8123"/></label>
         ${fields}
         <div style=${lbl}>${T('Открывать')}
           <div data-nav-row style="display: flex; gap: 8px">${[['app', T('Киоск')], ['tab', T('Вкладка Firefox')]].map(m => html`<button class=${'pill' + (s.aMode === m[0] ? ' on' : '')} onClick=${() => this.setState({ aMode: m[0] })}>${m[1]}</button>`)}</div>

@@ -94,9 +94,8 @@ class PhotosApp(Gtk.Application):
         ucm = view.get_user_content_manager()
         ucm.register_script_message_handler("photos", None)
         ucm.connect("script-message-received::photos", self.on_message)
-        ucm.add_script(WebKit.UserScript.new(
-            "window.PHOTOS_BOOT = " + _json(self.boot_data()) + ";",
-            WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.START, None, None))
+        self.ucm = ucm
+        self.add_boot_script()
         view.connect("load-changed", self.on_load_changed)
         view.connect("decide-policy", self.on_decide_policy)
         view.connect("web-process-terminated", self.on_crash)
@@ -134,6 +133,24 @@ class PhotosApp(Gtk.Application):
         except OSError:
             return 0
 
+    def add_boot_script(self):
+        self.ucm.remove_all_scripts()
+        self.ucm.add_script(WebKit.UserScript.new(
+            "window.PHOTOS_BOOT = " + _json(self.boot_data()) + ";",
+            WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.START, None, None))
+
+    def apply_language(self, st: dict):
+        """Язык из переключателя лаунчера (settings.json): приложение живёт в фоне, поэтому подхватываем на лету."""
+        if os.environ.get("SLIMHUB_LANG"):
+            return
+        lang = i18n.normalize(st.get("language"))
+        if lang is None or lang == i18n.get_language():
+            return
+        i18n.set_language(lang)
+        self.add_boot_script()
+        if self.view:
+            self.view.reload()
+
     def poll_settings(self) -> bool:
         """Тема из настроек лаунчера применяется на лету."""
         mt = self._settings_mtime()
@@ -145,6 +162,7 @@ class PhotosApp(Gtk.Application):
             self.settings_mtime = 0
             return True
         self.settings = st
+        self.apply_language(st)
         self.push("keys", {a: v for a, v in keymap.normalize(st.get("keys")).items() if a in ("play", "rewind", "forward")})
         theme = st.get("theme") if st.get("theme") in themes.THEMES else themes.DEFAULT
         if theme != self.theme:
