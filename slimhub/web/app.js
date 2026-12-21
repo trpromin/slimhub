@@ -99,8 +99,6 @@
   // ---------- клавиатурная навигация ----------
   const FOCUSABLE = 'button:not([disabled]),input,[tabindex="0"]';
   const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
-  // <html class="kbd">: управление с клавиатуры/пульта, :hover в app.css не подсвечивает.
-  function setKbdMode(on) { document.documentElement.classList.toggle('kbd', on); }
   function visibleFocusables(root) {
     return Array.from(root.querySelectorAll(FOCUSABLE)).filter(el => {
       const r = el.getBoundingClientRect();
@@ -501,7 +499,7 @@
         this.setState({ outData: d });
         if (d && d.reverted) { this.outConfirmStop(); this.notify(T('Настройки выходов возвращены')); }
       });
-      S.on('home', () => { setKbdMode(true); this.goHome(); });   // Home/«Домой» (sway → D-Bus → лаунчер)
+      S.on('home', () => { this.goHome(); });   // Home/«Домой» (sway → D-Bus → лаунчер)
       S.on('notify', d => this.notify(d && d.text ? d.text : String(d)));
       S.on('power', () => this.remotePower());   // кнопка питания (sway → D-Bus)
       S.on('osk', d => { this.oskFrac = (d && d.h) || 0; this.liftSoon(); });   // высота экранной клавиатуры (slimhub-osk → D-Bus)
@@ -522,18 +520,6 @@
       };
       window.addEventListener('mousedown', this.onMouseBackBound);
       window.addEventListener('mouseup', this.onMouseBackBound);
-      // Режим ввода (см. app.css): клавиша или пульт — выделение показывает только фокус, подсветка под курсором гаснет;
-      // настоящее движение мыши возвращает её. Сдвиг вёрстки под неподвижным курсором (WebKit шлёт тогда mousemove
-      // с теми же координатами) режим не меняет.
-      this.onKeyModeBound = e => { if (!MODIFIER_KEYS.has(e.key)) setKbdMode(true); };
-      this.onPointerModeBound = e => {
-        const p = this.pointerAt;
-        this.pointerAt = { x: e.screenX, y: e.screenY };
-        if (p && p.x === e.screenX && p.y === e.screenY) return;
-        setKbdMode(false);
-      };
-      document.addEventListener('keydown', this.onKeyModeBound, true);
-      window.addEventListener('pointermove', this.onPointerModeBound, { passive: true });
       // Нажатая мышью кнопка получает фокус — от неё и продолжают стрелки (WebKit на части платформ кнопки
       // по клику не фокусирует, и стрелка пошла бы от прежнего, давно покинутого элемента).
       this.onPointerFocusBound = e => {
@@ -568,8 +554,6 @@
       document.removeEventListener('focusout', this.onFocusOutBound);
       window.removeEventListener('mousedown', this.onMouseBackBound);
       window.removeEventListener('mouseup', this.onMouseBackBound);
-      document.removeEventListener('keydown', this.onKeyModeBound, true);
-      window.removeEventListener('pointermove', this.onPointerModeBound);
       window.removeEventListener('pointerdown', this.onPointerFocusBound);
       window.removeEventListener('pointerdown', this.onPointerEmptyBound);
     }

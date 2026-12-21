@@ -14,12 +14,12 @@ input{font:inherit}
 .top{position:absolute;top:28px;left:48px;right:48px;display:flex;align-items:center;gap:14px}
 .pill{height:46px;padding:0 20px;border-radius:12px;border:1px solid transparent;background:rgba(255,255,255,.06);color:var(--soft);font:500 16px var(--body);display:flex;align-items:center;gap:10px;white-space:nowrap;transition:background .2s,border-color .2s}
 .pill.on{background:#000;color:#fff}
-body:not(.kbd) .pill:hover,.pill.f{border-color:var(--acc);background:rgba(0,0,0,.9)}
+.pill.f{border-color:var(--acc);background:rgba(0,0,0,.9)}
 .sp{flex:1}
 .count{font-size:15px;color:var(--muted)}
 .count b{color:var(--ink);font-weight:600}
 .tb{flex:none;width:52px;height:52px;border-radius:14px;border:1px solid transparent;background:rgba(255,255,255,.06);color:var(--soft);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(10px);transition:background .25s,border-color .25s}
-body:not(.kbd) .tb:hover,.tb.f{background:rgba(0,0,0,.9);border-color:var(--acc)}
+.tb.f{background:rgba(0,0,0,.9);border-color:var(--acc)}
 /* меню шестерёнки: шторка снизу, как в Фильмотеке */
 .scrim{position:absolute;inset:0;z-index:30;background:rgba(4,6,10,.62);opacity:0;visibility:hidden;transition:opacity .4s,visibility 0s linear .45s}
 .scrim.on{opacity:1;visibility:visible;transition:opacity .4s}
@@ -31,10 +31,10 @@ body:not(.kbd) .tb:hover,.tb.f{background:rgba(0,0,0,.9);border-color:var(--acc)
 .shead span{font-size:14px;color:#9FB0C2}
 .opts{display:flex;gap:16px}
 .opt{flex:1 1 0;min-width:0;height:116px;padding:0 22px;display:flex;align-items:center;gap:14px;border-radius:18px;border:1px solid transparent;background:#000;color:var(--ink);transition:background .2s,border-color .2s,transform .2s}
-body:not(.kbd) .opt:hover,.opt.f{border-color:var(--acc);background:rgba(255,255,255,.1)}
+.opt.f{border-color:var(--acc);background:rgba(255,255,255,.1)}
 .opt.f{transform:translateY(-3px)}
 .opt.dng{background:#E11D2A;color:#fff}
-body:not(.kbd) .opt.dng:hover,.opt.dng.f{background:#F0303C;border-color:#fff}
+.opt.dng.f{background:#F0303C;border-color:#fff}
 .opt .ico{flex:none;width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,.09);display:flex;align-items:center;justify-content:center}
 .opt.dng .ico{background:rgba(255,255,255,.18)}
 .opt .l{display:flex;flex-direction:column;gap:4px;min-width:0}
@@ -84,7 +84,7 @@ body:not(.kbd) .opt.dng:hover,.opt.dng.f{background:#F0303C;border-color:#fff}
 .qrst{display:flex;align-items:center;gap:12px;font-size:15px;color:var(--soft)}
 .spin{width:20px;height:20px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:var(--acc);animation:clSpin 1s linear infinite}
 .btn{min-height:46px;padding:0 20px;border-radius:14px;border:1px solid transparent;background:#000;color:var(--ink);font-size:16px;font-weight:500;display:inline-flex;align-items:center;gap:10px;transition:background .2s,border-color .2s}
-body:not(.kbd) .btn:hover,.btn.f{border-color:var(--acc);background:rgba(255,255,255,.1)}
+.btn.f{border-color:var(--acc);background:rgba(255,255,255,.1)}
 .btn.pri{background:var(--acc-on);border-color:var(--acc-on-bd)}
 .lnote{font-size:14px;color:var(--muted);line-height:1.5}
 
@@ -101,7 +101,7 @@ body:not(.kbd) .btn:hover,.btn.f{border-color:var(--acc);background:rgba(255,255
 .grid{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
 .tile{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#141A22;border:2px solid transparent;padding:0;transition:transform .18s,border-color .18s,box-shadow .18s}
 .tile img{width:100%;height:100%;object-fit:cover;display:block}
-body:not(.kbd) .tile:hover,.tile.f{border-color:var(--acc);transform:scale(1.04);z-index:3;box-shadow:0 12px 30px rgba(0,0,0,.6)}
+.tile.f{border-color:var(--acc);transform:scale(1.04);z-index:3;box-shadow:0 12px 30px rgba(0,0,0,.6)}
 .tile .bd{position:absolute;left:8px;bottom:8px;padding:2px 8px;border-radius:6px;background:rgba(0,0,0,.6);font-size:12px;font-weight:600}
 
 /* альбомы */
@@ -110,7 +110,7 @@ body:not(.kbd) .tile:hover,.tile.f{border-color:var(--acc);transform:scale(1.04)
 .alb{display:flex;flex-direction:column;gap:12px;border:0;padding:0}
 .cover{position:relative;aspect-ratio:4/3;border-radius:16px;overflow:hidden;border:2px solid transparent;background:#141A22;transition:transform .2s,border-color .2s,box-shadow .2s}
 .cover img{width:100%;height:100%;object-fit:cover;display:block}
-body:not(.kbd) .alb:hover .cover,.alb.f .cover{border-color:var(--acc);transform:scale(1.03);box-shadow:0 18px 40px rgba(0,0,0,.6)}
+.alb.f .cover{border-color:var(--acc);transform:scale(1.03);box-shadow:0 18px 40px rgba(0,0,0,.6)}
 .alb .n{font:700 19px var(--head);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:2px}
 .alb .m{font-size:14px;color:var(--muted);padding-left:2px;margin-top:-6px}
 .alb.f .n{color:#fff}
@@ -132,14 +132,14 @@ body:not(.kbd) .alb:hover .cover,.alb.f .cover{border-color:var(--acc);transform
 .vinfo span{font-size:15px;color:var(--soft)}
 .vctl{display:flex;gap:10px}
 .cb{height:52px;min-width:52px;padding:0 16px;border-radius:14px;border:1px solid transparent;background:rgba(255,255,255,.1);color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;font:600 16px var(--body);backdrop-filter:blur(10px);transition:background .2s,border-color .2s}
-body:not(.kbd) .cb:hover,.cb.f{border-color:var(--acc);background:rgba(0,0,0,.9)}
+.cb.f{border-color:var(--acc);background:rgba(0,0,0,.9)}
 .zlvl,#ssdelay{flex:none;font-variant-numeric:tabular-nums;justify-content:center;text-align:center}
 .zlvl{width:92px}
 #ssdelay{width:76px}
 #ssbtn{flex:none;width:190px;justify-content:center}
 .vnav{position:absolute;top:50%;width:56px;height:56px;margin-top:-28px;border-radius:50%;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;color:#fff;transition:opacity .3s;border:1px solid transparent}
 .vnav.l{left:28px}.vnav.r{right:28px}
-body:not(.kbd) .vnav:hover{border-color:var(--acc)}
+
 .hide .vnav{opacity:0}
 .zbadge{position:absolute;left:48px;top:112px;padding:6px 12px;border-radius:10px;background:rgba(0,0,0,.6);font:600 14px var(--body);display:none}
 .zbadge.on{display:block}

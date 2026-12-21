@@ -239,13 +239,13 @@ class OskApp(Listener):
                color: #E6EDF3; font: 500 {px(20)} Inter, sans-serif; box-shadow: none; text-shadow: none;
                transition: background 150ms, border-color 150ms; }}
         .kk label {{ color: inherit; }}
-        .kk:hover, .kk.sel {{ background: #1C1C1C; border-color: {th['acc']}; }}
+        .kk.sel {{ background: #1C1C1C; border-color: {th['acc']}; }}
         .kk.sel {{ box-shadow: inset 0 0 0 {px(2)} {th['acc']}; }}
         .kk.fn {{ background: #050505; color: #B4C0CC; font-size: {px(16)}; }}
-        .kk.fn:hover, .kk.fn.sel {{ background: #1C1C1C; }}
+        .kk.fn.sel {{ background: #1C1C1C; }}
         .kk.on {{ background: {th['onBg']}; border-color: {th['onBd']}; color: {th['onInk']}; }}
         .kk.go {{ background: {th['onBg']}; border-color: {th['onBd']}; color: {th['onInk']}; font-weight: 600; }}
-        .kk.go:hover, .kk.go.sel {{ border-color: {th['acc']}; background: {th['onBd']}; }}
+        .kk.go.sel {{ border-color: {th['acc']}; background: {th['onBd']}; }}
         .hints {{ margin-top: {px(3)}; min-height: {px(30)}; }}
         .hints label {{ color: #8B98A7; font: 400 {px(14)} Inter, sans-serif; }}
         .hints label.cap {{ color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: {px(6)};

@@ -534,11 +534,6 @@
 
   // ================= клавиши =================
   const NAV = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' ', 'PageUp', 'PageDown', '+', '=', '-', '_', 'p', 'P'];
-  // Рамка под наведением (:hover) отключается, пока пользуются клавишами/пультом: после выхода из просмотра
-  // курсор мыши стоит над старой плиткой, и она оставалась обведённой рядом с выбранной. Вернётся, когда мышь реально сдвинули.
-  { let mx = -1, my = -1;
-    document.addEventListener('keydown', () => document.body.classList.add('kbd'), true);
-    document.addEventListener('mousemove', e => { if (e.clientX === mx && e.clientY === my) return; mx = e.clientX; my = e.clientY; document.body.classList.remove('kbd'); }, true); }
   document.addEventListener('keydown', e => {
     const k = e.key, s = S.screen;
     if (S.phase === 'boot') return;
