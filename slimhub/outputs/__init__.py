@@ -136,7 +136,9 @@ def parse_pw_dump(data) -> dict:
             continue
         t = obj.get("type", "")
         p = _props(obj)
-        if t.endswith(":Metadata") and p.get("metadata.name") == "default":
+        # У объектов Metadata pw-dump кладёт свойства в верхний "props", а не в info.props (как у узлов и устройств)
+        mname = (obj.get("props") or {}).get("metadata.name") or p.get("metadata.name")
+        if t.endswith(":Metadata") and mname == "default":
             for m in obj.get("metadata") or []:
                 if m.get("key") == "default.audio.sink":
                     v = m.get("value")

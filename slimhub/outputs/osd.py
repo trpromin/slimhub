@@ -82,7 +82,7 @@ class OsdWindow:
         GtkLayerShell.set_namespace(w, "slimhub-osd")
         GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
         GtkLayerShell.set_anchor(w, GtkLayerShell.Edge.TOP, True)
-        GtkLayerShell.set_margin(w, GtkLayerShell.Edge.TOP, self.px(28))
+        GtkLayerShell.set_margin(w, GtkLayerShell.Edge.TOP, self.px(42))   # на уровне погоды главного экрана
         if hasattr(GtkLayerShell, "set_keyboard_mode"):
             GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.NONE)
         else:
@@ -99,7 +99,7 @@ class OsdWindow:
         card.pack_start(self.icon_box, False, False, 0)
         self.bar = Gtk.ProgressBar()
         self.bar.set_valign(Gtk.Align.CENTER)
-        self.bar.set_size_request(self.px(380), -1)
+        self.bar.set_size_request(self.px(260), -1)
         card.pack_start(self.bar, False, False, 0)
         self.label = Gtk.Label(xalign=1)
         self.label.set_width_chars(5)

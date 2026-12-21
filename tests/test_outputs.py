@@ -41,7 +41,7 @@ PW = [
         "media.class": "Audio/Sink", "node.name": "bluez_output.AA_BB_CC_DD_EE_FF.1", "node.description": "WH-1000XM4",
         "api.bluez5.address": "AA:BB:CC:DD:EE:FF", "device.id": 60}}},
     {"id": 71, "type": "PipeWire:Interface:Node", "info": {"props": {"media.class": "Audio/Source", "node.name": "mic"}}},
-    {"id": 30, "type": "PipeWire:Interface:Metadata", "info": {"props": {"metadata.name": "default"}}, "metadata": [
+    {"id": 30, "type": "PipeWire:Interface:Metadata", "props": {"metadata.name": "default"}, "metadata": [
         {"subject": 0, "key": "default.audio.sink", "type": "Spa:String:JSON",
          "value": {"name": "alsa_output.pci-0000_00_1f.3.hdmi-stereo-extra1"}}]},
 ]
