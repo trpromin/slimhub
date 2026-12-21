@@ -451,7 +451,20 @@
       if (s.langOpen) { this.setState({ langOpen: false }); return true; }
       if (s.powerOpen) { this.setState({ powerOpen: false }); return true; }
       if (s.ctOpen) { this.toggleCt(); return true; }
-      if (s.settings) { this.closeSettings(); return true; }
+      if (s.settings) {
+        // Из настроек вкладки «Назад» сначала возвращает к её названию в ряду вкладок, оттуда — закрывает меню
+        const dlg = document.querySelector('[data-modal="settings"]'), ae = document.activeElement;
+        const tab = dlg && dlg.querySelector('[role="tab"].on');
+        if (tab && ae && ae !== tab && dlg.contains(ae) && ae.getAttribute('role') !== 'tab') {
+          tab.focus();
+          tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          const body = tab.parentElement && tab.parentElement.nextElementSibling;
+          if (body) body.scrollTop = 0;
+          return true;
+        }
+        this.closeSettings();
+        return true;
+      }
       if (s.openId) { this.setState({ openId: null }); return true; }
       // главный экран: с кнопок вверху и внизу — обратно к ярлыкам
       const ae = document.activeElement;
@@ -622,7 +635,7 @@
       if (!s.city || !s.city.trim()) return;
       S.call('weather', { city: s.city.trim(), units: s.units });
     }
-    // Переключатель языка (Настройки → Экран → «Язык интерфейса», окно выбора): интерфейс перерисовывается сразу, язык сохраняется в settings.json,
+    // Переключатель языка (Настройки → Регион → «Язык интерфейса», окно выбора): интерфейс перерисовывается сразу, язык сохраняется в settings.json,
     // ядро Python переключает свои сообщения и название погоды.
     setLang(code) {
       this.setState({ langOpen: false });
@@ -1400,10 +1413,12 @@
       clearTimeout(this.osdT);
       this.osdT = setTimeout(() => this.setState({ osd: null }), 1600);
     }
+    // Плашку громкости показывает сам лаунчер (Python, outputs/osd.py) — сверху экрана поверх любой программы,
+    // одинаково для кнопок пульта и клавиатуры. Здесь — только ошибка (и плашка в демо в браузере, где Python нет).
     volume(action) {
       S.call('volume', { action }).then(r => {
         if (!r || !r.ok) return this.showOsd({ text: (r && r.error) || T('Громкость недоступна'), pct: null });
-        this.showOsd(r.muted ? { text: T('Звук выключен'), pct: 0 } : { text: T('Громкость {x} %', { x: r.level }), pct: Math.max(0, Math.min(100, r.level)) });
+        if (!S.native) this.showOsd(r.muted ? { text: T('Звук выключен'), pct: 0 } : { text: T('Громкость {x} %', { x: r.level }), pct: Math.max(0, Math.min(100, r.level)) });
       });
     }
     // Удаление ярлыка: открытого в окне «Ярлык» или выбранного на главном экране.
@@ -1765,7 +1780,7 @@
         </section>
         <section class="grp"><span class="gh">${T('Экран при простое')}</span>
           ${toggleRow(T('Не гасить выходы без картинки'), T('Звук не прервётся при гашении экрана'), s.outKeepAwake, () => { this.setState({ outKeepAwake: !s.outKeepAwake }); this.notify(s.outKeepAwake ? T('Гаснут все выходы') : T('Выходы без картинки не гаснут')); })}
-          ${choice('off2', T('Гасить экран через'), mk([[0, T('Никогда')], [900, T('15 мин')], [1800, T('30 мин')], [3600, T('1 ч')]], s.screenOff, 'screenOff', x => x[0] ? T('Экран выключится через {x}', { x: x[1] }) : T('Автовыключение экрана отключено')))}
+          ${choice('off', T('Гасить экран через'), mk([[0, T('Никогда')], [900, T('15 мин')], [1800, T('30 мин')], [3600, T('1 ч')]], s.screenOff, 'screenOff', x => x[0] ? T('Экран выключится через {x}', { x: x[1] }) : T('Автовыключение экрана отключено')), { note: T('Во время видео экран не гаснет. Включить — любой клавишей.') })}
         </section>
         <section class="grp"><span class="gh">${T('Быстрое переключение звука')}</span>
           ${toggleRow(T('Долгое нажатие «Меню»'), T('Работает в любом приложении'), s.outLongMenu, () => { this.setState({ outLongMenu: !s.outLongMenu }); this.notify(s.outLongMenu ? T('Долгое нажатие «Меню» выключено') : T('Долгое нажатие «Меню» включено')); })}
@@ -1788,8 +1803,8 @@
       <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
         ${rows.map((r, i) => { const on = draft.includes(r.id); return html`
           <button key=${r.id} class="btn" role="checkbox" aria-checked=${on ? 'true' : 'false'} data-autofocus=${i === 0 ? 'true' : null} onClick=${() => flipRow(r.id)}
-            style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 56px;' + (on ? ' border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : '')}>
-            <span style="font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${r.label}</span>${on ? html`<span aria-hidden="true">✓</span>` : null}
+            style="display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 56px">
+            <span style="font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${r.label}</span>
           </button>`; })}
       </div>
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px">
@@ -1886,9 +1901,9 @@
       ${list.length ? html`
       <div role="radiogroup" aria-label=${T('Часовой пояс')} style="display: flex; flex-direction: column; gap: 8px; max-height: 400px; overflow-y: auto; margin: 0 -6px; padding: 2px 6px">
         ${list.map(z => html`
-        <div key=${z.id} data-nav-row style="display: flex"><button class="wrow" role="radio" aria-checked=${z.id === cur ? 'true' : 'false'} onClick=${() => this.pickTz(z.id)} style=${z.id === cur ? 'border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : ''}>
+        <div key=${z.id} data-nav-row style="display: flex"><button class="wrow" role="radio" aria-checked=${z.id === cur ? 'true' : 'false'} onClick=${() => this.pickTz(z.id)}>
           <span style="font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${tzLabel(z.id)}</span>
-          <span style=${'flex: none; font-size: 13px; color: ' + (z.id === cur ? 'inherit' : '#8B98A7')}>${z.offset ? 'UTC' + z.offset : ''}${z.id === cur ? ' ✓' : ''}</span>
+          <span style=${'flex: none; font-size: 13px; color: ' + (z.id === cur ? 'inherit' : '#8B98A7')}>${z.offset ? 'UTC' + z.offset : ''}</span>
         </button></div>`)}
       </div>` : null}
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end"><button class="btn" onClick=${close}>${T('Закрыть')}</button></div>
@@ -2013,7 +2028,6 @@
       const s = this.state, h = this.hwCur(), cat = s.hwCat, step = s.hwStep;
       const close = () => this.setState({ hwOpen: false }), back = () => this.hwBack();
       const row = 'display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px';
-      const onCls = 'border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)';
       const svgI = d => html`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}/></svg>`;
       const err = s.hwErr || (s.hw && !s.hw.ok ? s.hw.error : '');
       const errEl = err ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${err}</span>` : null;
@@ -2059,8 +2073,8 @@
         ${opts.map((o, i) => { const on = h && this.hwSwitchList(h).includes(o.id); return html`
         <button class="btn" role="checkbox" aria-checked=${on ? 'true' : 'false'} data-autofocus=${i === 0 ? 'true' : null} disabled=${s.hwBusy || !h}
           onClick=${() => this.hwToggleSwitch(o.id)}
-          style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left;' + (on ? ' ' + onCls : '')}>
-          <span>${o.name}</span>${on ? html`<span aria-hidden="true">✓</span>` : null}
+          style="display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left">
+          <span>${o.name}</span>
         </button>`; })}
       </div>
       <div data-nav-row style=${row}><button class="btn" onClick=${back}>${T('Готово')}</button></div>`;
@@ -2125,8 +2139,8 @@
         <button class="btn" onClick=${close}>${T('Готово')}</button>
         ${KB_LANGS.map(l => html`
           <button class="btn" role="checkbox" aria-checked=${on.includes(l[0]) ? 'true' : 'false'} onClick=${() => this.toggleKb(l[0])}
-            style=${'display: flex; justify-content: space-between; align-items: center;' + (on.includes(l[0]) ? ' border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : '')}>
-            <span>${l[0].toUpperCase()} · ${l[1]}</span>${on.includes(l[0]) ? html`<span aria-hidden="true">✓</span>` : null}
+            style="display: flex; justify-content: space-between; align-items: center">
+            <span>${l[0].toUpperCase()} · ${l[1]}</span>
           </button>`)}
       </div>
       <span style="font-size: 13px; color: #8B98A7">${T('Нужна хотя бы одна раскладка.')}</span>
@@ -2150,11 +2164,11 @@
       <div role="radiogroup" aria-label=${def.title} style="display: flex; flex-direction: column; gap: 12px">
         ${def.items.map(o => { const on = /\bon\b/.test(o.cls); return html`
           <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} data-autofocus=${on ? 'true' : null} onClick=${() => { o.pick(); this.setState({ chOpen: null }); }}
-            style=${'display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; height: auto; min-height: 76px; padding: 16px 20px;' + (on ? ' border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : '')}>
+            style=${'display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; height: auto; min-height: 76px; padding: 16px 20px;'}>
             <span style="display: flex; flex-direction: column; gap: 6px; text-align: left">
               <span style="font-size: 17px; font-weight: 600">${o.label}</span>
               ${o.desc ? html`<span style="font-size: 14px; font-weight: 400; line-height: 1.5; color: #8B98A7">${o.desc}</span>` : null}
-            </span>${on ? html`<span aria-hidden="true" style="font-size: 18px">✓</span>` : null}
+            </span>
           </button>`; })}
       </div>
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end"><button class="btn" onClick=${close}>${T('Отмена')}</button></div>
@@ -2168,11 +2182,11 @@
         ${def.noCancel ? null : html`<button class="btn" onClick=${close}>${T('Отмена')}</button>`}
         ${def.items.map(o => { const on = /\bon\b/.test(o.cls); return html`
           <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} onClick=${() => { o.pick(); this.setState({ chOpen: null }); }}
-            style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px;' + (o.desc ? ' padding-top: 10px; padding-bottom: 10px;' : '') + (on ? ' border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : '')}>
+            style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px;' + (o.desc ? ' padding-top: 10px; padding-bottom: 10px;' : '')}>
             <span style="display: flex; flex-direction: column; gap: 3px; text-align: left">
               <span style="display: flex; align-items: center; gap: 10px">${o.swatch ? html`<span class="dot" style=${'background: ' + o.swatch}></span>` : null}${o.label}</span>
               ${o.desc ? html`<span style="font-size: 13px; font-weight: 400; color: #8B98A7">${o.desc}</span>` : null}
-            </span>${on ? html`<span aria-hidden="true">✓</span>` : null}
+            </span>
           </button>`; })}
       </div>
       ${def.note ? html`<span style="font-size: 13px; color: #8B98A7">${def.note}</span>` : null}
@@ -2560,8 +2574,8 @@ ${s.langOpen ? html`
         <button class="btn" onClick=${() => this.setState({ langOpen: false })}>${T('Отмена')}</button>
         ${window.SlimhubI18n.languages.map(l => html`
           <button class="btn" role="radio" aria-checked=${window.SlimhubI18n.lang === l[0] ? 'true' : 'false'} onClick=${() => this.setLang(l[0])}
-            style=${'display: flex; justify-content: space-between; align-items: center;' + (window.SlimhubI18n.lang === l[0] ? ' border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : '')}>
-            <span>${l[1]}</span>${window.SlimhubI18n.lang === l[0] ? html`<span aria-hidden="true">✓</span>` : null}
+            style="display: flex; justify-content: space-between; align-items: center">
+            <span>${l[1]}</span>
           </button>`)}
       </div>
     </div>
@@ -3345,7 +3359,8 @@ ${s.toasts.length > 0 ? html`
 
     renderSettings(o) {
       const { s, sys, sw, mk, pills, toggleRow, flip, list, icon, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff } = o;
-      const tabs = [['system', T('Система')], ['tiles', T('Ярлыки')], ['screen', T('Интерфейс')], ['weather', T('Регион')], ['keys', T('Управление')], ['outputs', T('Выходы')]];
+      // Названия вкладок короткие: ряд целиком умещается в ширину меню на всех языках (самый длинный — немецкий)
+      const tabs = [['system', T('Система')], ['tiles', T('Ярлыки')], ['screen', T('Экран')], ['weather', T('Регион')], ['keys', T('Кнопки')], ['outputs', T('Выходы')]];
       const close = () => this.closeSettings();
       const wf = this.wifiVals(), bt = this.btVals();
       const mrow = m => html`
@@ -3399,7 +3414,7 @@ ${s.toasts.length > 0 ? html`
       const curLangName = (window.SlimhubI18n.languages.find(l => l[0] === window.SlimhubI18n.lang) || ['', ''])[1];
       return html`
   <div onClick=${close} style=${'position: absolute; inset: 0; background: rgba(0,0,0,.5); animation: ' + (s.setClosing ? 'fadeOut .3s ease both' : 'fade .25s both')}></div>
-  <div data-modal="settings" role="dialog" aria-label=${T('Настройки')} style=${'position: absolute; top: 0; right: 0; bottom: 0; width: 600px; background: rgba(6,7,10,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-left: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; animation: ' + (s.setClosing ? 'slideOut .3s cubic-bezier(.4,0,1,1) both' : 'slide .35s cubic-bezier(.2,.8,.2,1) both')}>
+  <div data-modal="settings" role="dialog" aria-label=${T('Настройки')} style=${'position: absolute; top: 0; right: 0; bottom: 0; width: 680px; background: rgba(6,7,10,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-left: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; animation: ' + (s.setClosing ? 'slideOut .3s cubic-bezier(.4,0,1,1) both' : 'slide .35s cubic-bezier(.2,.8,.2,1) both')}>
     <div style="display: flex; justify-content: space-between; align-items: center; padding: 26px 28px 14px">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 28px">${T('Настройки')}</span>
       <button class="ib" data-nonav tabindex="-1" aria-label=${T('Свернуть настройки')} onClick=${close}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
@@ -3460,10 +3475,9 @@ ${s.toasts.length > 0 ? html`
         <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('Мигание двоеточия')}</span><button class=${sw(s.blink)} aria-label=${T('Мигание двоеточия')} onClick=${flip('blink', T('Мигание двоеточия выключено'), T('Мигание двоеточия включено'))}></button></div>
         <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('Показывать секунды')}</span><button class=${sw(s.showSec)} aria-label=${T('Показывать секунды')} onClick=${flip('showSec', T('Секунды скрыты'), T('Секунды показаны'))}></button></div>
         </section>
-        <section class="grp"><span class="gh">${T('Затемнение и сон')}</span>
+        <section class="grp"><span class="gh">${T('Затемнение')}</span>
         ${choice('dim', T('Затемнять после простоя'), mk([[60, T('1 мин')], [300, T('5 мин')], [600, T('10 мин')], [1800, T('30 мин')], [0, T('Никогда')]], s.dimAfter, 'dimAfter', x => x[0] ? T('Затемнение через {x}', { x: x[1] }) : T('Затемнение выключено')))}
         ${choice('level', T('Сила затемнения'), mk([[40, '40 %'], [60, '60 %'], [75, '75 %'], [90, '90 %'], [100, '100 %']], s.dimLevel, 'dimLevel', x => T('Уровень затемнения: {x}', { x: x[1] })))}
-        ${choice('off', T('Выключать экран (DPMS) после'), mk([[0, T('Никогда')], [900, T('15 мин')], [1800, T('30 мин')], [3600, T('1 ч')]], s.screenOff, 'screenOff', x => x[0] ? T('Экран выключится через {x}', { x: x[1] }) : T('Автовыключение экрана отключено')), { note: T('Во время видео экран не гаснет. Включить — любой клавишей.') })}
         ${toggleRow(T('Часы на затемнённом экране'), T('Время и погода поверх затемнения.'), s.clockOnDim, flip('clockOnDim', T('Часы на затемнённом экране скрыты'), T('Часы на затемнённом экране показаны')))}
         <button class="btn" onClick=${() => { clearTimeout(this.pv); this.setState({ dimmed: true, preview: true }); this.pv = setTimeout(() => this.setState({ dimmed: false, preview: false }), 4000); }} style="align-self: flex-start; display: flex; align-items: center; gap: 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>${T('Предпросмотр на 4 с')}</button>
         </section>` : null}

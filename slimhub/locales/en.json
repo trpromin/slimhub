@@ -134,14 +134,9 @@
 
   "osk.space": "space",
   "osk.done": "Done",
-  "osk.purpose.text": "Text input",
-  "osk.purpose.password": "Password",
-  "osk.purpose.pin": "PIN",
-  "osk.purpose.url": "Address",
-  "osk.purpose.email": "Email",
-  "osk.purpose.number": "Number",
-  "osk.hint.passive": "↑ ↓ ← → — pick a key, OK — press · Back — hide",
-  "osk.hint.active": "Back — hide the keyboard, OK — show it again",
+  "osk.hint.pick": "pick a key",
+  "osk.hint.press": "press",
+  "osk.hint.hide": "hide (OK shows it again)",
 
   "wifi.err_no_nm": "NetworkManager is not installed (sudo ./install.sh installs it when there is a Wi-Fi adapter)",
   "wifi.err_nm_down": "NetworkManager is not running (sudo systemctl start NetworkManager)",
@@ -214,5 +209,6 @@
   "outputs.hint_ok": "turn on",
   "outputs.hint_back": "close",
   "outputs.closes_in": "Closes in {n} s",
+  "outputs.muted": "muted",
   "outputs.failed": "Could not switch: {reason}"
 }

@@ -10,7 +10,7 @@
       'Выходы': 'Outputs', 'Настройки выходов возвращены': 'Output settings restored', 'Звук: {x}': 'Sound: {x}', 'Звук не переключён: {x}': 'Sound not switched: {x}', 'Картинка не переключена: {x}': 'Picture not switched: {x}', 'Bluetooth': 'Bluetooth', 'Цифровой выход': 'Digital output', 'Аналоговый выход': 'Analog output', 'Выход звука HDMI': 'HDMI audio output', 'Выход звука': 'Audio output', 'Гц': 'Hz', 'чёрный экран': 'black screen', 'Найденные выходы': 'Detected outputs', 'sway недоступен: выходы изображения не видны.': 'sway is not available: video outputs are not visible.', 'Выходы не найдены.': 'No outputs found.', 'Звук на выходе {x}': 'Sound on {x}', 'Картинка': 'Picture', 'Картинка на выходе {x}': 'Picture on {x}', 'Последний выход с картинкой. Сначала включите картинку на другом выходе.': 'Last output with picture. Turn on the picture on another output first.', 'Без картинки выход остаётся включённым: иначе пропадёт звук.': 'Without picture the output stays on: otherwise the sound stops.', 'Экран при простое': 'Screen when idle', 'Не гасить выходы без картинки': 'Keep outputs without picture on', 'Звук не прервётся при гашении экрана': 'Sound continues when the screen turns off', 'Гаснут все выходы': 'All outputs turn off', 'Выходы без картинки не гаснут': 'Outputs without picture stay on', 'Гасить экран через': 'Turn off screen after', 'Быстрое переключение звука': 'Quick sound switching', 'Долгое нажатие «Меню»': 'Long press “Menu”', 'Работает в любом приложении': 'Works in any app', 'Долгое нажатие «Меню» выключено': 'Long press “Menu” off', 'Долгое нажатие «Меню» включено': 'Long press “Menu” on', 'Выходы для переключения': 'Outputs to switch between', '{n} из {m}': '{n} of {m}', 'Выходы для переключения сохранены': 'Outputs to switch between saved', 'Подтвердить': 'Confirm', 'Применить настройки?': 'Apply settings?', 'Картинка перенесена на {name}. Без подтверждения настройки откатятся.': 'The picture moved to {name}. Without confirmation the settings are reverted.', 'Откат через {n} с': 'Reverting in {n} s', 'Наушники Bluetooth': 'Bluetooth headphones',
       'Красная': 'Red', 'Бирюзовая': 'Teal', 'Синяя': 'Blue', 'Тема: {x}': 'Theme: {x}',
       'Настройки': 'Settings', 'Свернуть настройки': 'Close settings',
-      'Ярлыки': 'Shortcuts', 'Экран': 'Display', 'Интерфейс': 'Interface', 'Язык и регион': 'Language & region', 'Система': 'System',
+      'Ярлыки': 'Shortcuts', 'Экран': 'Display', 'Интерфейс': 'Interface', 'Кнопки': 'Buttons', 'Затемнение': 'Dimming', 'Язык и регион': 'Language & region', 'Система': 'System',
       '+ Программа': '+ App', '+ Веб-адрес': '+ Web address',
       'Вернуть приложение Runtipi ({n})': 'Restore Runtipi app ({n})',
       'Изменить ярлык «{name}»': 'Edit shortcut “{name}”', 'Пример': 'Example', 'Выше': 'Move up', 'Ниже': 'Move down',
@@ -46,11 +46,10 @@
       'Свои картинки можно добавить в папку {path} и перезапустить лаунчер.': 'Add your own images to {path} and restart the launcher.',
       'Приглушить фон': 'Dim the background', 'Без приглушения': 'No dimming',
       'Приглушение фона: {x}': 'Background dimming: {x}', 'Фон без приглушения': 'Background without dimming',
-      'Затемнение и сон': 'Dimming & sleep', 'Затемнять после простоя': 'Dim after inactivity',
+      'Затемнять после простоя': 'Dim after inactivity',
       '1 мин': '1 min', '5 мин': '5 min', '10 мин': '10 min', '15 мин': '15 min', '30 мин': '30 min', '1 ч': '1 h', 'Никогда': 'Never',
       'Затемнение через {x}': 'Dims after {x}', 'Затемнение выключено': 'Dimming off',
       'Сила затемнения': 'Dimming strength', 'Уровень затемнения: {x}': 'Dimming level: {x}',
-      'Выключать экран (DPMS) после': 'Turn the screen off (DPMS) after',
       'Экран выключится через {x}': 'Screen turns off after {x}', 'Автовыключение экрана отключено': 'Screen auto-off disabled',
       'Во время видео экран не гаснет. Включить — любой клавишей.': 'The screen stays on during video. Wake it with any key.',
       'Часы на затемнённом экране': 'Clock on the dimmed screen', 'Время и погода поверх затемнения.': 'Time and weather over the dimming.',
@@ -77,7 +76,7 @@
       'Выходы': 'Ausgänge', 'Настройки выходов возвращены': 'Ausgangseinstellungen zurückgesetzt', 'Звук: {x}': 'Ton: {x}', 'Звук не переключён: {x}': 'Ton nicht umgeschaltet: {x}', 'Картинка не переключена: {x}': 'Bild nicht umgeschaltet: {x}', 'Bluetooth': 'Bluetooth', 'Цифровой выход': 'Digitalausgang', 'Аналоговый выход': 'Analogausgang', 'Выход звука HDMI': 'HDMI-Audioausgang', 'Выход звука': 'Audioausgang', 'Гц': 'Hz', 'чёрный экран': 'schwarzer Bildschirm', 'Найденные выходы': 'Erkannte Ausgänge', 'sway недоступен: выходы изображения не видны.': 'sway ist nicht verfügbar: Bildausgänge sind nicht sichtbar.', 'Выходы не найдены.': 'Keine Ausgänge gefunden.', 'Звук на выходе {x}': 'Ton auf {x}', 'Картинка': 'Bild', 'Картинка на выходе {x}': 'Bild auf {x}', 'Последний выход с картинкой. Сначала включите картинку на другом выходе.': 'Letzter Ausgang mit Bild. Schalten Sie zuerst das Bild an einem anderen Ausgang ein.', 'Без картинки выход остаётся включённым: иначе пропадёт звук.': 'Ohne Bild bleibt der Ausgang an: sonst fällt der Ton aus.', 'Экран при простое': 'Bildschirm bei Inaktivität', 'Не гасить выходы без картинки': 'Ausgänge ohne Bild nicht abschalten', 'Звук не прервётся при гашении экрана': 'Der Ton läuft weiter, wenn der Bildschirm ausgeht', 'Гаснут все выходы': 'Alle Ausgänge schalten ab', 'Выходы без картинки не гаснут': 'Ausgänge ohne Bild bleiben an', 'Гасить экран через': 'Bildschirm ausschalten nach', 'Быстрое переключение звука': 'Schnelles Umschalten des Tons', 'Долгое нажатие «Меню»': 'Langes Drücken von „Menü“', 'Работает в любом приложении': 'Funktioniert in jeder App', 'Долгое нажатие «Меню» выключено': 'Langes Drücken von „Menü“ aus', 'Долгое нажатие «Меню» включено': 'Langes Drücken von „Menü“ an', 'Выходы для переключения': 'Ausgänge zum Umschalten', '{n} из {m}': '{n} von {m}', 'Выходы для переключения сохранены': 'Ausgänge zum Umschalten gespeichert', 'Подтвердить': 'Bestätigen', 'Применить настройки?': 'Einstellungen übernehmen?', 'Картинка перенесена на {name}. Без подтверждения настройки откатятся.': 'Das Bild ist auf {name} umgezogen. Ohne Bestätigung werden die Einstellungen zurückgesetzt.', 'Откат через {n} с': 'Zurücksetzen in {n} s', 'Наушники Bluetooth': 'Bluetooth-Kopfhörer',
       'Красная': 'Rot', 'Бирюзовая': 'Türkis', 'Синяя': 'Blau', 'Тема: {x}': 'Design: {x}',
       'Настройки': 'Einstellungen', 'Свернуть настройки': 'Einstellungen schließen',
-      'Ярлыки': 'Verknüpfungen', 'Экран': 'Anzeige', 'Интерфейс': 'Interface', 'Язык и регион': 'Sprache & Region', 'Система': 'System',
+      'Ярлыки': 'Verknüpfungen', 'Экран': 'Anzeige', 'Интерфейс': 'Interface', 'Кнопки': 'Tasten', 'Затемнение': 'Abdunkeln', 'Язык и регион': 'Sprache & Region', 'Система': 'System',
       '+ Программа': '+ Programm', '+ Веб-адрес': '+ Webadresse',
       'Вернуть приложение Runtipi ({n})': 'Runtipi-App wiederherstellen ({n})',
       'Изменить ярлык «{name}»': 'Verknüpfung „{name}“ bearbeiten', 'Пример': 'Beispiel', 'Выше': 'Nach oben', 'Ниже': 'Nach unten',
@@ -113,11 +112,10 @@
       'Свои картинки можно добавить в папку {path} и перезапустить лаунчер.': 'Eigene Bilder in {path} ablegen und den Launcher neu starten.',
       'Приглушить фон': 'Hintergrund abdunkeln', 'Без приглушения': 'Nicht abdunkeln',
       'Приглушение фона: {x}': 'Hintergrund abgedunkelt: {x}', 'Фон без приглушения': 'Hintergrund nicht abgedunkelt',
-      'Затемнение и сон': 'Abdunkeln & Ruhemodus', 'Затемнять после простоя': 'Nach Inaktivität abdunkeln',
+      'Затемнять после простоя': 'Nach Inaktivität abdunkeln',
       '1 мин': '1 Min.', '5 мин': '5 Min.', '10 мин': '10 Min.', '15 мин': '15 Min.', '30 мин': '30 Min.', '1 ч': '1 Std.', 'Никогда': 'Nie',
       'Затемнение через {x}': 'Abdunkeln nach {x}', 'Затемнение выключено': 'Abdunkeln aus',
       'Сила затемнения': 'Stärke des Abdunkelns', 'Уровень затемнения: {x}': 'Abdunkelungsstufe: {x}',
-      'Выключать экран (DPMS) после': 'Bildschirm ausschalten (DPMS) nach',
       'Экран выключится через {x}': 'Bildschirm schaltet sich nach {x} aus', 'Автовыключение экрана отключено': 'Automatisches Ausschalten deaktiviert',
       'Во время видео экран не гаснет. Включить — любой клавишей.': 'Während Videos bleibt der Bildschirm an. Aufwecken mit beliebiger Taste.',
       'Часы на затемнённом экране': 'Uhr auf dem abgedunkelten Bildschirm', 'Время и погода поверх затемнения.': 'Zeit und Wetter über dem Abdunkeln.',
@@ -1268,7 +1266,7 @@
   });
 
 
-  // Настройки → Управление: кнопки пульта и клавиатуры, кнопка питания, удаление ярлыка, громкость
+  // Настройки → Кнопки: кнопки пульта и клавиатуры, кнопка питания, удаление ярлыка, громкость
   Object.assign(D.en, {
     "Управление": "Controls",
     "Кнопка выключения": "Power button",

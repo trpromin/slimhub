@@ -243,7 +243,7 @@ def parse_volume(text: str) -> dict | None:
 
 
 def volume(action: str) -> dict:
-    """Кнопки громкости лаунчера (Настройки → Управление): up | down | mute | get. Через PipeWire (wpctl), как в sway.conf."""
+    """Кнопки громкости лаунчера (Настройки → Кнопки): up | down | mute | get. Через PipeWire (wpctl), как в sway.conf."""
     cmds = {
         "up": ["set-volume", "-l", "1.0", SINK, VOLUME_STEP + "+"],
         "down": ["set-volume", SINK, VOLUME_STEP + "-"],

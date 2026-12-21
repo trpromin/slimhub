@@ -2,8 +2,8 @@
 
 Ряды и подписи повторяют экранную клавиатуру артефакта «ТВ-лаунчер медиасервера»: цифры и «⌫»,
 два ряда букв, «⇧» с третьим рядом, нижний ряд со сменой слоя и языка, пробелом и «Готово».
-Отличие: своей строки ввода нет, каждая клавиша сразу печатает в поле программы, поэтому
-в нижнем ряду есть «←» и «→» для курсора.
+Отличие: своей строки ввода и заголовка нет, каждая клавиша сразу печатает в поле программы, поэтому
+в нижнем ряду есть «←» и «→» для курсора, а крайняя левая клавиша нижнего ряда скрывает клавиатуру.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ NUMERIC = ("digits", "number", "phone", "pin")
 @dataclass(frozen=True)
 class Key:
     label: str
-    action: str            # text | back | enter | done | shift | layer | lang | left | right | space
+    action: str            # text | back | enter | done | shift | layer | lang | left | right | space | close
     value: str = ""        # для text — что вставить
     width: float = 1.0
     kind: str = ""         # "" | fn (служебная) | go (главная) | on (включённый «⇧»)
@@ -53,13 +53,14 @@ def build(lang: str, layer: str = "abc", shift: str = "off", purpose: str = "nor
         Key(lb["done"], "done", width=2, kind="go", aria="done")
     left = Key("←", "left", kind="fn", aria="left")
     right = Key("→", "right", kind="fn", aria="right")
+    close = Key("⌄", "close", kind="fn", aria="hide")      # скрыть клавиатуру (как «Назад»)
 
     if purpose in NUMERIC:
         extra = {"number": ("-", "."), "phone": ("+", "#")}.get(purpose, ("", ""))
         if extra[0]:
-            last = [_txt(extra[0]), _txt("0"), _txt(extra[1]), Key(go.label, go.action, width=1, kind="go", aria=go.aria)]
+            last = [close, _txt(extra[0]), _txt("0"), _txt(extra[1]), Key(go.label, go.action, width=1, kind="go", aria=go.aria)]
         else:
-            last = [_txt("0", 2), Key(go.label, go.action, width=2, kind="go", aria=go.aria)]
+            last = [close, _txt("0"), Key(go.label, go.action, width=2, kind="go", aria=go.aria)]
         return [
             [_txt("1"), _txt("2"), _txt("3"), Key("⌫", "back", kind="fn", aria="backspace")],
             [_txt("4"), _txt("5"), _txt("6"), left],
@@ -83,12 +84,14 @@ def build(lang: str, layer: str = "abc", shift: str = "off", purpose: str = "nor
     else:
         r3 = [Key("⇪" if shift == "lock" else "⇧", "shift", width=1.5, kind="fn on" if shift != "off" else "fn",
                   aria="shift-lock" if shift == "lock" else "shift")] + [ch(c) for c in src[2]]
-    mid = _txt("/") if purpose == "url" else _txt("@")
+    # Знак у пробела — только где он нужен часто: «/» в адресе, «@» в почте (остальные — в слое «123»)
+    mid = {"url": [_txt("/")], "email": [_txt("@")]}.get(purpose, [])
     r4 = [
+        close,
         Key(lb["abc"] if sym else lb["sym"], "layer", width=1.4, kind="fn"),
         *([Key(lang.upper(), "lang", width=1.2, kind="fn", aria="lang")] if multilang else []),
-        mid,
-        Key(lb["space"], "space", " ", 3.4, "fn", "space"),
+        *mid,
+        Key(lb["space"], "space", " ", 4.4 - len(mid), "fn", "space"),
         _txt("."),
         left, right,
         go,

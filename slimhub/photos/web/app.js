@@ -16,7 +16,7 @@
   const BACK_KEYS = ['Escape', 'BrowserBack', 'GoBack', 'Back', 'Exit'];
   const BACK_CODES = [166, 461, 10009];
   const isBack = e => BACK_KEYS.includes(e.key) || BACK_CODES.includes(e.keyCode);
-  // Пуск/пауза и перемотка: кнопки из «Настройки → Управление» лаунчера (play, rewind, forward) плюс коды пультов webOS и Tizen.
+  // Пуск/пауза и перемотка: кнопки из «Настройки → Кнопки» лаунчера (play, rewind, forward) плюс коды пультов webOS и Tizen.
   let KEYS = P.boot.keys || { play: ['MediaPlayPause', 'p'], rewind: ['MediaRewind', 'j'], forward: ['MediaFastForward', 'l'] };
   P.on('keys', d => { KEYS = d; });
   const MEDIA_CODES = { play: [179, 415, 19], rewind: [412, 177], forward: [417, 176] };

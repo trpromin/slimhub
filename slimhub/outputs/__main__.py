@@ -7,6 +7,7 @@
   slimhub-outputs apply      — применить сохранённое (делает лаунчер при старте и при подключении выхода)
   slimhub-outputs idle-off | idle-on — для swayidle: погасить и включить экран
   slimhub-outputs picker     — окно выбора звука (долгое «Меню»)
+  slimhub-outputs osd        — плашка громкости (её держит лаунчер, команды — строки JSON на stdin)
 """
 from __future__ import annotations
 
@@ -24,6 +25,9 @@ def main(argv=None) -> int:
     if cmd == "picker":
         from slimhub.outputs import picker
         return picker.main()
+    if cmd == "osd":
+        from slimhub.outputs import osd
+        return osd.main()
     if cmd == "idle-off":
         outputs.idle_off()
         return 0

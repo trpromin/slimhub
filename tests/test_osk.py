@@ -97,7 +97,12 @@ class TestLayouts(unittest.TestCase):
         self.assertIn("/", [k.value for k in url[4]])
         num = layouts.build("en", purpose="number")
         self.assertEqual(len(num), 4)
-        self.assertEqual([k.value for k in num[3]][:3], ["-", "0", "."])
+        self.assertEqual([k.value for k in num[3]][1:4], ["-", "0", "."])
+        self.assertEqual(num[3][0].action, "close")
+        # нижний ряд: слева «скрыть», «@» только в поле почты
+        self.assertEqual(layouts.build("en")[4][0].action, "close")
+        self.assertNotIn("@", [k.value for k in layouts.build("en")[4]])
+        self.assertIn("@", [k.value for k in layouts.build("en", purpose="email")[4]])
         multi = layouts.build("en", multiline=True)
         self.assertEqual(multi[4][-1].action, "enter")
         self.assertEqual(layouts.build("en")[4][-1].action, "done")

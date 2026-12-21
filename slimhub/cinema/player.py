@@ -78,7 +78,7 @@ def build_argv(mpv: str, url: str, sock: str, start_sec: float, title: str, meta
             "--script-opts-append=slimhub_osc-accent=" + th["acc"],
             "--script-opts-append=slimhub_osc-accent_light=" + th["text"],
             "--script-opts-append=slimhub_osc-ink=" + th["ink"]]
-    # Кнопки пуск/пауза и перемотка из Настройки → Управление (имена клавиш mpv через пробел)
+    # Кнопки пуск/пауза и перемотка из Настройки → Кнопки (имена клавиш mpv через пробел)
     for act, names in (keys or {}).items():
         if names:
             argv.append(f"--script-opts-append=slimhub_osc-key_{act}=" + " ".join(names))

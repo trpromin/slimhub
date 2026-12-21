@@ -52,6 +52,10 @@ def _json(data) -> str:
     return json.dumps(data, ensure_ascii=True, separators=(",", ":"))
 
 
+# Кнопки лаунчера, которые знает плеер: «Меню» — чтобы глушить её (у mpv своё контекстное меню)
+PLAYER_KEYS = ("play", "rewind", "forward", "back", "menu")
+
+
 class CinemaApp(Gtk.Application):
     def __init__(self, args):
         super().__init__(application_id=CINEMA_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
@@ -72,7 +76,7 @@ class CinemaApp(Gtk.Application):
         self.lib = Library(config.config_dir() / "cinema.json", __version__,
                            docker=(cfg.get("docker") or {}).get("socket"), runtipi=cfg.get("runtipi"))
         self.lib.on_event = self.push
-        self.player = Player(self.on_player, lang=i18n.get_language(), theme=self.theme, keys=keymap.mpv_keys(self.settings))
+        self.player = Player(self.on_player, lang=i18n.get_language(), theme=self.theme, keys=keymap.mpv_keys(self.settings, PLAYER_KEYS))
         self.images = ImageCache(config.cache_dir() / "cinema" / "img")
 
     # ---------- окно ----------

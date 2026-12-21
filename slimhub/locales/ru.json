@@ -134,14 +134,9 @@
 
   "osk.space": "пробел",
   "osk.done": "Готово",
-  "osk.purpose.text": "Ввод текста",
-  "osk.purpose.password": "Пароль",
-  "osk.purpose.pin": "PIN-код",
-  "osk.purpose.url": "Адрес",
-  "osk.purpose.email": "Эл. почта",
-  "osk.purpose.number": "Число",
-  "osk.hint.passive": "↑ ↓ ← → — выбор клавиши, OK — нажать · Назад — скрыть",
-  "osk.hint.active": "Назад — скрыть клавиатуру, OK — показать снова",
+  "osk.hint.pick": "выбор клавиши",
+  "osk.hint.press": "нажать",
+  "osk.hint.hide": "скрыть (OK — показать снова)",
 
   "wifi.err_no_nm": "NetworkManager не установлен (sudo ./install.sh ставит его, если есть адаптер Wi-Fi)",
   "wifi.err_nm_down": "NetworkManager не запущен (sudo systemctl start NetworkManager)",
@@ -214,5 +209,6 @@
   "outputs.hint_ok": "включить",
   "outputs.hint_back": "закрыть",
   "outputs.closes_in": "Закроется через {n} с",
+  "outputs.muted": "без звука",
   "outputs.failed": "Не удалось переключить: {reason}"
 }

@@ -21,11 +21,12 @@ local o = {
     accent = '#C91D28',        -- тема лаунчера (cinema/themes.py): акцент, светлый акцент, цвет значков на заливке
     accent_light = '#FF6B73',
     ink = '#FFFFFF',
-    -- кнопки из Настройки → Управление: имена клавиш mpv через пробел (slimhub/keymap.py)
+    -- кнопки из Настройки → Кнопки: имена клавиш mpv через пробел (slimhub/keymap.py)
     key_play = '',
     key_rewind = '',
     key_forward = '',
     key_back = '',
+    key_menu = '',
 }
 opt.read_options(o, 'slimhub_osc')
 
@@ -546,7 +547,7 @@ bind('MOUSE_MOVE', function() end)
 local function bind_extra(list, fn)
     for name in tostring(list or ''):gmatch('%S+') do bind(name, fn) end
 end
--- «Назад»: только кнопки из Настройки → Управление (закрыть панель дорожек / скрыть кнопки / выйти к кинотеатру).
+-- «Назад»: только кнопки из Настройки → Кнопки (закрыть панель дорожек / скрыть кнопки / выйти к кинотеатру).
 -- Backspace и прочие «лишние» кнопки плеер не закрывают. Настроек нет (запуск вне лаунчера) — Esc и Backspace.
 if o.key_back ~= '' then
     bind_extra(o.key_back, keys.BACK)
@@ -558,6 +559,19 @@ if o.key_back ~= '' then
     end
 else
     bind('ESC', keys.BACK); bind('BS', keys.BACK)
+end
+-- «Меню»: у mpv на ней (и на правой кнопке мыши) своё контекстное меню — в плеере кнопка ничего не делает.
+-- Долгое «Меню» (окно выбора звука) открывает лаунчер через sway, оно работает и поверх плеера.
+do
+    local used = {}
+    for _, list in ipairs({ o.key_back, o.key_play, o.key_rewind, o.key_forward }) do
+        for name in tostring(list or ''):gmatch('%S+') do used[name] = true end
+    end
+    local off = { 'MENU', 'MBTN_RIGHT', 'MBTN_RIGHT_DBL' }
+    for name in tostring(o.key_menu or ''):gmatch('%S+') do off[#off + 1] = name end
+    for _, name in ipairs(off) do
+        if not used[name] then mp.add_forced_key_binding(name, 'slimhub-off-' .. name, function() end) end
+    end
 end
 bind_extra(o.key_play, keys.SPACE)
 bind_extra(o.key_rewind, function() mp.commandv('seek', -60, 'relative') end)

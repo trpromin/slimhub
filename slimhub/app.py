@@ -32,7 +32,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub import actions, apps, bluetooth, config, docker, i18n, outputs, power, preload, quitkey, raid, remotes, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
-from slimhub.outputs import menukey  # noqa: E402
+from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
 
@@ -488,8 +488,10 @@ class SlimhubApp(Gtk.Application):
         return actions.power(action, self.cfg["power"])
 
     def cmd_volume(self, a):
-        """Кнопки громкости из настроек «Управление»: up | down | mute | get → уровень и «без звука»."""
-        return actions.volume(a.get("action"))
+        """Кнопки громкости из настроек «Кнопки»: up | down | mute | get → уровень и «без звука».
+        Изменение громкости показывает плашку сверху экрана (outputs/osd.py), как кнопки громкости в других программах."""
+        act = a.get("action")
+        return actions.volume(act) if act == "get" else volume.change(act)
 
     # --- экран завершения: этапы подготовки (JS вызывает их перед командой power) ---
     def cmd_closeApps(self, a):
@@ -720,6 +722,10 @@ def main(argv=None) -> int:
         act = Gio.SimpleAction.new(nm, GLib.VariantType.new("s"))
         act.connect("activate", lambda a, v: (app.menu_hold.down if a.get_name() == "menuDown" else app.menu_hold.up)(v.get_string()))
         app.add_action(act)
+    # Кнопки громкости (XF86Audio*): sway меняет громкость через лаунчер, чтобы показать плашку поверх любой программы
+    vol_act = Gio.SimpleAction.new("volume", GLib.VariantType.new("s"))
+    vol_act.connect("activate", lambda _a, v: volume.change_async(v.get_string()) if v.get_string() in ("up", "down", "mute") else None)
+    app.add_action(vol_act)
     osk_act = Gio.SimpleAction.new("osk", GLib.VariantType.new("d"))
     osk_act.connect("activate", lambda _a, v: app.push("osk", {"h": max(0.0, min(0.9, float(v.get_double())))}))
     app.add_action(osk_act)

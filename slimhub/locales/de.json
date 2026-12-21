@@ -134,14 +134,9 @@
 
   "osk.space": "Leerzeichen",
   "osk.done": "Fertig",
-  "osk.purpose.text": "Texteingabe",
-  "osk.purpose.password": "Passwort",
-  "osk.purpose.pin": "PIN",
-  "osk.purpose.url": "Adresse",
-  "osk.purpose.email": "E-Mail",
-  "osk.purpose.number": "Zahl",
-  "osk.hint.passive": "↑ ↓ ← → — Taste wählen, OK — drücken · Zurück — ausblenden",
-  "osk.hint.active": "Zurück — Tastatur ausblenden, OK — wieder einblenden",
+  "osk.hint.pick": "Taste wählen",
+  "osk.hint.press": "drücken",
+  "osk.hint.hide": "ausblenden (OK zeigt sie wieder)",
 
   "wifi.err_no_nm": "NetworkManager ist nicht installiert (sudo ./install.sh installiert ihn, wenn ein WLAN-Adapter vorhanden ist)",
   "wifi.err_nm_down": "NetworkManager läuft nicht (sudo systemctl start NetworkManager)",
@@ -214,5 +209,6 @@
   "outputs.hint_ok": "einschalten",
   "outputs.hint_back": "schließen",
   "outputs.closes_in": "Schließt in {n} s",
+  "outputs.muted": "stumm",
   "outputs.failed": "Umschalten fehlgeschlagen: {reason}"
 }

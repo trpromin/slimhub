@@ -193,26 +193,14 @@ class OskApp(Listener):
         if visual is not None:
             w.set_visual(visual)
 
+        # Сверху сразу клавиши (заголовка и крестика нет: скрывает клавиатуру крайняя левая клавиша нижнего ряда),
+        # снизу слева — подсказки клавиш, как нижняя строка в лаунчере.
         panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         panel.get_style_context().add_class("panel")
-        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        head.get_style_context().add_class("head")
-        self.title = Gtk.Label(xalign=0)
-        self.title.get_style_context().add_class("title")
-        close = Gtk.Button(label="✕")
-        close.get_style_context().add_class("kk")
-        close.get_style_context().add_class("fn")
-        close.get_style_context().add_class("close")
-        close.set_can_focus(False)
-        close.connect("clicked", lambda _b: self._apply(self.ctl.dismiss()))
-        self.title.set_hexpand(True)
-        head.pack_start(self.title, True, True, 0)
-        head.pack_end(close, False, False, 0)
         self.keys_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.keys_box.get_style_context().add_class("keys")
-        self.hint = Gtk.Label()
-        self.hint.get_style_context().add_class("hint")
-        panel.pack_start(head, False, False, 0)
+        self.hint = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.hint.get_style_context().add_class("hints")
         panel.pack_start(self.keys_box, True, True, 0)
         panel.pack_start(self.hint, False, False, 0)
         w.add(panel)
@@ -244,8 +232,6 @@ class OskApp(Listener):
         .osk-win {{ background: transparent; }}
         .panel {{ background: #000; border-top: 1px solid rgba(255,255,255,.14);
                   border-radius: 0; padding: {px(14)} {px(40)} {px(10)}; }}
-        .head {{ margin-bottom: {px(10)}; }}
-        .title {{ color: #B4C0CC; font: 500 {px(14)} Inter, sans-serif; min-width: {px(150)}; }}
         .keys {{ }}
         .row {{ margin-bottom: {px(7)}; }}
         .kk {{ min-height: {px(44)}; min-width: 0; padding: 0; border-radius: {px(12)};
@@ -260,9 +246,10 @@ class OskApp(Listener):
         .kk.on {{ background: {th['onBg']}; border-color: {th['onBd']}; color: {th['onInk']}; }}
         .kk.go {{ background: {th['onBg']}; border-color: {th['onBd']}; color: {th['onInk']}; font-weight: 600; }}
         .kk.go:hover, .kk.go.sel {{ border-color: {th['acc']}; background: {th['onBd']}; }}
-        .close {{ min-width: {px(44)}; min-height: {px(44)}; }}
-        .hint {{ color: #8B98A7; font: 400 {px(12)} Inter, sans-serif; margin-top: {px(4)}; }}
-        .caret {{ color: {th['accText']}; }}
+        .hints {{ margin-top: {px(3)}; min-height: {px(30)}; }}
+        .hints label {{ color: #8B98A7; font: 400 {px(14)} Inter, sans-serif; }}
+        .hints label.cap {{ color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: {px(6)};
+                            padding: {px(2)} {px(7)}; margin-right: {px(6)}; }}
         """
         self.css.load_from_data(css.encode())
         self._u = u
@@ -333,13 +320,22 @@ class OskApp(Listener):
                 sc.remove_class("sel")
 
     def _update_texts(self):
-        f = self.field
-        purpose = f.purpose if f.purpose in ("password", "pin", "url", "email") else (
-            "number" if f.purpose in layouts.NUMERIC else "text")
-        if f.secret:
-            purpose = "password"
-        self.title.set_text(self.t("purpose." + purpose))
-        self.hint.set_text(self.t("hint.active" if self.ctl.state == "active" else "hint.passive"))
+        """Подсказки внизу слева: клавиши как на пульте (рамка), рядом — что они делают. Меняются только с языком."""
+        if getattr(self, "_hint_lang", None) == self.lang_ui:
+            return
+        self._hint_lang = self.lang_ui
+        for child in self.hint.get_children():
+            self.hint.remove(child)
+            child.destroy()
+        gap = max(1, round(18 * self._u))
+        for cap, key in (("↑ ↓ ← →", "hint.pick"), ("OK", "hint.press"), ("Back", "hint.hide")):
+            item = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+            c = Gtk.Label(label=cap)
+            c.get_style_context().add_class("cap")
+            item.pack_start(c, False, False, 0)
+            item.pack_start(Gtk.Label(label=self.t(key)), False, False, 0)
+            self.hint.pack_start(item, False, False, gap // 2)
+        self.hint.show_all()
 
     def _show(self, show: bool):
         if show and not self.visible:
@@ -390,6 +386,8 @@ class OskApp(Listener):
             self.im.tap(KEY_BACKSPACE)
         elif a == "enter":
             self.im.tap(KEY_ENTER)
+        elif a == "close":
+            self._apply(self.ctl.dismiss())
         elif a == "done":
             self.im.tap(KEY_ENTER)
             self._apply(self.ctl.dismiss())

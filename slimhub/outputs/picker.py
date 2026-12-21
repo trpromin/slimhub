@@ -1,7 +1,8 @@
 """Окно «Звук» по долгому нажатию «Меню»: выбор выхода звука поверх любой программы.
 
-GTK3 + gtk-layer-shell (как экранная клавиатура): слой overlay у нижнего края, клавиатура — только этому окну, пока
-оно открыто. ↑ ↓ — выбор, OK — включить звук на выходе, Back — закрыть. Без нажатий окно закрывается через 5 с.
+GTK3 + gtk-layer-shell (как экранная клавиатура): слой overlay по центру экрана, клавиатура — только этому окну, пока
+оно открыто. ↑ ↓ — выбор, OK — включить звук на выходе, Back (кнопки «Назад» из Настроек → Кнопки, Esc) — закрыть.
+Без нажатий окно закрывается через 5 с.
 Запуск: python3 -m slimhub.outputs picker (его делает лаунчер, slimhub.outputs.menukey.Picker).
 """
 from __future__ import annotations
@@ -19,16 +20,16 @@ gi.require_version("GtkLayerShell", "0.1")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, GtkLayerShell  # noqa: E402
 
-from slimhub import config, i18n, outputs  # noqa: E402
+from slimhub import config, i18n, keymap, outputs, quitkey  # noqa: E402
 
 log = logging.getLogger(__name__)
 
 TIMEOUT_S = 5
 # Темы лаунчера (web/app.js → THEMES), как у экранной клавиатуры
 THEMES = {
-    "red": {"acc": "#C91D28", "accText": "#FF6B73", "onBg": "#3A1D1D", "onBd": "#8A3333", "onInk": "#FFFFFF"},
-    "teal": {"acc": "#5EEAD4", "accText": "#5EEAD4", "onBg": "#123A35", "onBd": "#2E8F80", "onInk": "#FFFFFF"},
-    "blue": {"acc": "#2F6FEB", "accText": "#7DB0FF", "onBg": "#16254A", "onBd": "#3462B8", "onInk": "#FFFFFF"},
+    "red": {"acc": "#C91D28", "accText": "#FF6B73", "onBg": "#3A1D1D", "onBd": "#8A3333", "onInk": "#FFFFFF", "accInk": "#FFFFFF"},
+    "teal": {"acc": "#5EEAD4", "accText": "#5EEAD4", "accInk": "#06201C", "onBg": "#123A35", "onBd": "#2E8F80", "onInk": "#FFFFFF"},
+    "blue": {"acc": "#2F6FEB", "accText": "#7DB0FF", "onBg": "#16254A", "onBd": "#3462B8", "onInk": "#FFFFFF", "accInk": "#FFFFFF"},
 }
 _SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="{c}" ' \
        'stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round">{p}</svg>'
@@ -41,6 +42,25 @@ ICONS = {
     "other": '<rect x="3" y="7" width="18" height="10" rx="2"/><circle cx="8" cy="12" r="1.6"/><path d="M13 10h5M13 14h5"/>',
     "check": '<path d="M5 12l5 5L20 7"/>',
 }
+# Браузерное имя кнопки (settings.json → keys) → имя клавиши GDK, где они различаются
+WEB_TO_GDK = {**quitkey.KEYSYMS, "Backspace": "BackSpace", "BrowserBack": "XF86Back", "GoBack": "XF86Back",
+              "Back": "XF86Back", "Exit": "XF86Close", "PageUp": "Page_Up", "PageDown": "Page_Down", "Enter": "Return",
+              "ArrowUp": "Up", "ArrowDown": "Down", "ArrowLeft": "Left", "ArrowRight": "Right"}
+# Закрывают окно всегда (как раньше): Esc, «Назад» пульта, Home
+CLOSE_ALWAYS = ("Escape", "XF86Back", "Home", "XF86HomePage")
+
+
+def back_keys(settings: dict | None) -> tuple[set[str], set[int]]:
+    """Кнопки «Назад» из настроек лаунчера → имена клавиш GDK и коды символов (для букв и знаков)."""
+    names, chars = set(CLOSE_ALWAYS), set()
+    for k in keymap.normalize((settings or {}).get("keys"))["back"] + list(keymap.BACK_FALLBACK):
+        if not isinstance(k, str) or not k or "+" in k[1:]:      # сочетания (Super+q) окну не нужны
+            continue
+        if len(k) == 1:
+            chars.add(ord(k.lower()))
+        else:
+            names.add(WEB_TO_GDK.get(k, k))
+    return names, chars
 
 
 def _icon(name: str, color: str, size: int, width: float = 1.8) -> Gtk.Widget:
@@ -71,6 +91,7 @@ class PickerWindow:
         st = config.load_settings() or {}
         self.lang = i18n.detect(st.get("language") or config.load_config().get("language"))
         self.th = THEMES.get(st.get("theme"), THEMES["red"])
+        self.back_names, self.back_chars = back_keys(st)
         snap = outputs.snapshot()
         self.rows = outputs.cycle_rows(snap["rows"], st.get("outCycle"))
         self.main = snap.get("main") or ""
@@ -108,8 +129,11 @@ class PickerWindow:
         .row label.name {{ font-weight: 600; font-size: {p(16)}px; color: #C9D4DF; }}
         .row.on {{ border-color: {t['onBd']}; background: {t['onBg']}; }}
         .row.on label.name {{ color: {t['onInk']}; }}
-        .row.focus {{ border-color: {t['acc']}; background: #1C1C1C; box-shadow: inset 0 0 0 1px {t['acc']}; }}
-        .row.focus label.name {{ color: #E6EDF3; }}
+        .row.focus {{ border-color: {t['acc']}; background: #1C1C1C; box-shadow: inset 0 0 0 2px {t['acc']}; }}
+        .row.focus label.name {{ color: #FFFFFF; }}
+        .row.on.focus {{ background: {t['onBg']}; }}
+        .mark {{ min-width: {p(24)}px; min-height: {p(24)}px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); }}
+        .row.on .mark {{ background: {t['acc']}; border-color: {t['acc']}; }}
         .cap {{ border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px; color: #C9D4DF; font-size: {p(14)}px; }}
         .hint {{ color: #8B98A7; font-size: {p(13)}px; }}
         .err {{ color: #FCA5A5; font-size: {p(13)}px; }}
@@ -126,8 +150,7 @@ class PickerWindow:
         GtkLayerShell.init_for_window(w)
         GtkLayerShell.set_namespace(w, "slimhub-outputs")
         GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
-        GtkLayerShell.set_anchor(w, GtkLayerShell.Edge.BOTTOM, True)
-        GtkLayerShell.set_margin(w, GtkLayerShell.Edge.BOTTOM, self.px(84))
+        # Без привязки к краям layer-shell ставит окно по центру экрана
         if hasattr(GtkLayerShell, "set_keyboard_mode"):
             GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.EXCLUSIVE)
         else:
@@ -169,9 +192,16 @@ class PickerWindow:
             name.get_style_context().add_class("name")
             name.set_ellipsize(3)
             b.pack_start(name, True, True, 0)
+            # Кружок справа: у выхода, где сейчас звук, — залитый с галочкой, у остальных — пустой
+            mark = Gtk.Box()
+            mark.get_style_context().add_class("mark")
+            mark.set_valign(Gtk.Align.CENTER)
             if r["audio"]:
-                b.pack_end(_icon("check", self.th["onInk"], self.px(18), 2.2), False, False, 0)
+                ic = _icon("check", self.th["accInk"], self.px(16), 2.6)
+                ic.set_hexpand(True)
+                mark.pack_start(ic, True, True, 0)
                 b.get_style_context().add_class("on")
+            b.pack_end(mark, False, False, 0)
             self.list.pack_start(b, False, False, 0)
             self.row_boxes.append(b)
 
@@ -220,6 +250,9 @@ class PickerWindow:
 
     def _on_key(self, _w, ev):
         k = Gdk.keyval_name(ev.keyval) or ""
+        if k in self.back_names or Gdk.keyval_to_unicode(Gdk.keyval_to_lower(ev.keyval)) in self.back_chars:
+            self.win.destroy()
+            return True
         if self.busy:
             return True
         self.left = TIMEOUT_S * 10
@@ -229,9 +262,6 @@ class PickerWindow:
             self.sel = (self.sel + 1) % len(self.rows)
         elif k in ("Return", "KP_Enter", "space") and self.rows:
             self._choose(self.rows[self.sel])
-        elif k in ("Escape", "BackSpace", "XF86Back", "Home", "XF86HomePage"):
-            self.win.destroy()
-            return True
         self._paint()
         return True
 
