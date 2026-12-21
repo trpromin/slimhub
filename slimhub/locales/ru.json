@@ -209,6 +209,10 @@
   "outputs.hint_ok": "включить",
   "outputs.hint_back": "закрыть",
   "outputs.closes_in": "Закроется через {n} с",
+  "outputs.kind.optical": "Оптический",
+  "outputs.kind.analog": "Аналоговый",
+  "outputs.kind.digital": "Цифровой · HDMI",
+  "outputs.kind.bt": "Bluetooth",
   "outputs.muted": "без звука",
   "outputs.failed": "Не удалось переключить: {reason}"
 }

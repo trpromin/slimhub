@@ -47,6 +47,8 @@ WEB_TO_GDK = {**quitkey.KEYSYMS, "Backspace": "BackSpace", "BrowserBack": "XF86B
               "Back": "XF86Back", "Exit": "XF86Close", "PageUp": "Page_Up", "PageDown": "Page_Down", "Enter": "Return",
               "ArrowUp": "Up", "ArrowDown": "Down", "ArrowLeft": "Left", "ArrowRight": "Right"}
 # Закрывают окно всегда (как раньше): Esc, «Назад» пульта, Home
+# Тип выхода звука → ключ подписи (outputs.kind.*); у прочих выходов подписи нет
+KIND_LABEL = {"spdif": "optical", "analog": "analog", "hdmi": "digital", "dp": "digital", "panel": "digital", "bt": "bt"}
 CLOSE_ALWAYS = ("Escape", "XF86Back", "Home", "XF86HomePage")
 
 
@@ -134,6 +136,8 @@ class PickerWindow:
         .row.on.focus {{ background: {t['onBg']}; }}
         .mark {{ min-width: {p(24)}px; min-height: {p(24)}px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); }}
         .row.on .mark {{ background: {t['acc']}; border-color: {t['acc']}; }}
+        .kind {{ color: #8B98A7; font-size: {p(14)}px; }}
+        .row.on .kind {{ color: #C9D4DF; }}
         .cap {{ border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px; color: #C9D4DF; font-size: {p(14)}px; }}
         .hint {{ color: #8B98A7; font-size: {p(13)}px; }}
         .err {{ color: #FCA5A5; font-size: {p(13)}px; }}
@@ -187,12 +191,8 @@ class PickerWindow:
         for r in self.rows:
             b = Gtk.Box(spacing=self.px(14))
             b.get_style_context().add_class("row")
-            b.pack_start(_icon(r["kind"], self.th["accText"], self.px(24)), False, False, 0)
-            name = Gtk.Label(label=r["label"], xalign=0)
-            name.get_style_context().add_class("name")
-            name.set_ellipsize(3)
-            b.pack_start(name, True, True, 0)
-            # Кружок справа: у выхода, где сейчас звук, — залитый с галочкой, у остальных — пустой
+            # Слева кружок: у выхода, где сейчас звук, — залитый с галочкой, у остальных — пустой. Кружки всех строк
+            # стоят друг над другом у левого края, поэтому активный выход виден сразу.
             mark = Gtk.Box()
             mark.get_style_context().add_class("mark")
             mark.set_valign(Gtk.Align.CENTER)
@@ -201,7 +201,18 @@ class PickerWindow:
                 ic.set_hexpand(True)
                 mark.pack_start(ic, True, True, 0)
                 b.get_style_context().add_class("on")
-            b.pack_end(mark, False, False, 0)
+            b.pack_start(mark, False, False, 0)
+            b.pack_start(_icon(r["kind"], self.th["accText"], self.px(24)), False, False, 0)
+            name = Gtk.Label(label=r["label"], xalign=0)
+            name.get_style_context().add_class("name")
+            name.set_ellipsize(3)
+            b.pack_start(name, True, True, 0)
+            # Справа — тип выхода: оптический, аналоговый, цифровой (HDMI), Bluetooth
+            kind = KIND_LABEL.get(r["kind"])
+            if kind:
+                tl = Gtk.Label(label=self.t("kind." + kind), xalign=1)
+                tl.get_style_context().add_class("kind")
+                b.pack_end(tl, False, False, 0)
             self.list.pack_start(b, False, False, 0)
             self.row_boxes.append(b)
 

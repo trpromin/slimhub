@@ -209,6 +209,10 @@
   "outputs.hint_ok": "turn on",
   "outputs.hint_back": "close",
   "outputs.closes_in": "Closes in {n} s",
+  "outputs.kind.optical": "Optical",
+  "outputs.kind.analog": "Analog",
+  "outputs.kind.digital": "Digital · HDMI",
+  "outputs.kind.bt": "Bluetooth",
   "outputs.muted": "muted",
   "outputs.failed": "Could not switch: {reason}"
 }
