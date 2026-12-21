@@ -191,8 +191,21 @@ class PickerWindow:
         for r in self.rows:
             b = Gtk.Box(spacing=self.px(14))
             b.get_style_context().add_class("row")
-            # Слева кружок: у выхода, где сейчас звук, — залитый с галочкой, у остальных — пустой. Кружки всех строк
-            # стоят друг над другом у левого края, поэтому активный выход виден сразу.
+            b.pack_start(_icon(r["kind"], self.th["accText"], self.px(24)), False, False, 0)
+            # Название и сразу за ним тип выхода (оптический, аналоговый, цифровой · HDMI, Bluetooth)
+            text = Gtk.Box(spacing=self.px(12))
+            name = Gtk.Label(label=r["label"], xalign=0)
+            name.get_style_context().add_class("name")
+            name.set_ellipsize(3)
+            text.pack_start(name, False, False, 0)
+            kind = KIND_LABEL.get(r["kind"])
+            if kind:
+                tl = Gtk.Label(label=self.t("kind." + kind), xalign=0)
+                tl.get_style_context().add_class("kind")
+                text.pack_start(tl, False, False, 0)
+            b.pack_start(text, True, True, 0)
+            # Справа, как в окнах лаунчера: у выхода со звуком — залитый кружок с галочкой, у остальных — пустой.
+            # Кружки всех строк стоят друг над другом, поэтому активный выход виден сразу.
             mark = Gtk.Box()
             mark.get_style_context().add_class("mark")
             mark.set_valign(Gtk.Align.CENTER)
@@ -201,18 +214,7 @@ class PickerWindow:
                 ic.set_hexpand(True)
                 mark.pack_start(ic, True, True, 0)
                 b.get_style_context().add_class("on")
-            b.pack_start(mark, False, False, 0)
-            b.pack_start(_icon(r["kind"], self.th["accText"], self.px(24)), False, False, 0)
-            name = Gtk.Label(label=r["label"], xalign=0)
-            name.get_style_context().add_class("name")
-            name.set_ellipsize(3)
-            b.pack_start(name, True, True, 0)
-            # Справа — тип выхода: оптический, аналоговый, цифровой (HDMI), Bluetooth
-            kind = KIND_LABEL.get(r["kind"])
-            if kind:
-                tl = Gtk.Label(label=self.t("kind." + kind), xalign=1)
-                tl.get_style_context().add_class("kind")
-                b.pack_end(tl, False, False, 0)
+            b.pack_end(mark, False, False, 0)
             self.list.pack_start(b, False, False, 0)
             self.row_boxes.append(b)
 
