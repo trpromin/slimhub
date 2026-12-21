@@ -360,6 +360,10 @@
   // Верхняя строка: вкладки «Все фото» / «Альбомы» (или «← Альбомы»), шестерёнка. ↑ из верхнего ряда — сюда, ←/→ — выбор, OK — нажать, ↓ — обратно.
   function topEls() { return S.screen === 'photos' ? [$('#tabP'), $('#tabA'), $('#gearP')] : $$('#atop button'); }
   function gearFocus() {
+    // Фокус рисует класс .f (логический, по стрелкам). Настоящий фокус браузера остаётся на нажатой кнопке и рисовал
+    // вторую рамку: «Все фото» оставалась выделенной, когда фокус уже ушёл в сетку. Снимаем его.
+    const ae = document.activeElement;
+    if (ae && ae.blur && ae.closest && ae.closest('.top')) ae.blur();
     $$('.top button').forEach(b => b.classList.remove('f'));
     if (S.gear) { const el = topEls()[S.topIdx]; if (el) el.classList.add('f'); }
   }
