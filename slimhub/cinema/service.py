@@ -1,6 +1,10 @@
-"""Учётная запись и запросы «Фильмотеки» без GTK (тестируется отдельно, tests/test_cinema.py).
+"""Источник «Jellyfin» для «Фильмотеки»: учётная запись, Quick Connect, медиатеки, воспроизведение. Без GTK.
 
-Команды cmd_* вызываются из окна (app.py) в пуле потоков и возвращают {ok: true, …} или {ok: false, code}.
+JellyfinSource — встроенный тип источника (см. providers/__init__.py). Запись conf источника хранит адрес
+сервера, токен, имя пользователя и идентификатор устройства; сохраняет её список источников (sources.py).
+Library — тот же источник с собственным файлом (прежний формат cinema.json; тесты tests/test_cinema.py).
+
+Команды cmd_* вызываются из окна (app.py) в пуле потоков и возвращают {ok: true, …} или бросают JellyfinError.
 События для интерфейса уходят через on_event(type, data): qc — ход входа Quick Connect, auth — сеанс истёк.
 """
 from __future__ import annotations
@@ -16,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import jellyfin as jf
+from .providers import Context, Provider
 
 log = logging.getLogger(__name__)
 
@@ -62,13 +67,26 @@ def _title_key(name: str) -> tuple:
     return tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in parts if p)
 
 
-class Library:
-    def __init__(self, path: Path, version: str, docker: str | None = None, runtipi: dict | None = None):
-        self.path = Path(path)
-        self.version = version
-        self.docker, self.runtipi = docker, runtipi
-        self.on_event = lambda kind, data: None
-        self.account = self.load()
+class JellyfinSource(Provider):
+    TYPE = "jellyfin"
+    TITLE = "Jellyfin"
+    DESCRIPTION = {"ru": "Медиатека на сервере Jellyfin: фильмы, сериалы и подборки.",
+                   "en": "A library on a Jellyfin server: movies, TV shows and collections.",
+                   "de": "Mediathek auf einem Jellyfin-Server: Filme, Serien und Sammlungen."}
+    REQUIRES = {"ru": "Требуется: адрес сервера и учётная запись Jellyfin. Вход выполняется через Quick Connect.",
+                "en": "Requires: server address and a Jellyfin account. Sign-in uses Quick Connect.",
+                "de": "Erforderlich: Serveradresse und ein Jellyfin-Konto. Die Anmeldung erfolgt über Quick Connect."}
+    LOGIN = "quick_connect"
+    ICON = "server"
+    FIELDS = [{"key": "server", "label": {"ru": "Адрес сервера", "en": "Server address", "de": "Serveradresse"},
+               "placeholder": "http://192.168.1.20:8096", "kind": "url", "required": False}]
+    CAPS = {"collections": True, "seasons": True, "fileInfo": True, "progress": True, "logout": True}
+
+    def __init__(self, conf: dict, ctx: Context | None = None):
+        super().__init__(conf, ctx)
+        self.account = self.conf          # прежнее имя: учётная запись — это и есть запись источника
+        self.version = self.ctx.version
+        self.docker, self.runtipi = self.ctx.docker, self.ctx.runtipi
         if not self.account.get("deviceId"):
             self.account["deviceId"] = jf.new_device_id()
             self.save()
@@ -78,22 +96,6 @@ class Library:
         self._login: dict | None = None
         self._me: dict | None = None
 
-    # ---------- хранение ----------
-    def load(self) -> dict:
-        try:
-            data = json.loads(self.path.read_text())
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
-
-    def save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            json.dump(self.account, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, self.path)
-
     def make_client(self, server: str, token: str | None = None, user_id: str | None = None) -> jf.Client:
         return jf.Client(server, self.account["deviceId"], token, user_id, version=self.version)
 
@@ -101,6 +103,42 @@ class Library:
         a = self.account
         return {"loggedIn": bool(self.client), "server": a.get("server") or "", "serverName": a.get("serverName") or "",
                 "userName": a.get("userName") or ""}
+
+    def address(self) -> str:
+        return self.account.get("server") or ""
+
+    def image_key(self) -> str:
+        return self.client.server if self.client else (self.account.get("server") or "")
+
+    def image(self, path: str, params: dict):
+        if self.client is None or not path.startswith("/Items/"):
+            return None
+        data, ctype = self.client.image(path, params)
+        return (data, ctype) if data and ctype.startswith("image/") else None
+
+    def test(self) -> dict:
+        """Сервер отвечает; если вход выполнен — токен ещё действует."""
+        server = self.account.get("server")
+        if not server:
+            raise jf.JellyfinError("bad_url", "no server")
+        info = self.make_client(server).public_info()
+        detail = " · ".join(x for x in (info.get("ServerName") or "", "Jellyfin " + (info.get("Version") or "")) if x.strip())
+        if self.client is None:
+            return {"state": "login", "detail": detail}
+        try:
+            self.client.views()
+        except jf.JellyfinError as e:
+            if e.code == "auth":
+                return {"state": "auth", "detail": detail}
+            raise
+        return {"state": "online", "detail": detail}
+
+    def play(self, player, item_id: str, from_start: bool) -> dict:
+        item = self.play_item(item_id, from_start)
+        return player.play(self._need(), item, item.pop("startTicks"), self.track_prefs())
+
+    def close(self):
+        self.cancel_login()
 
     # ---------- поиск сервера ----------
     def candidates(self) -> list[str]:
@@ -178,6 +216,8 @@ class Library:
                 return
             self.account.update({"server": c.server, "token": res["token"], "userId": res["userId"],
                                  "userName": res["userName"], "serverName": login["info"].get("ServerName") or ""})
+            if self.account.get("nameAuto") and self.account.get("serverName"):
+                self.account["name"] = self.account["serverName"]     # название по умолчанию — имя сервера
             self.save()
             self.client = c
             self._me = None
@@ -328,3 +368,31 @@ class Library:
             conf = {}
         al, sl = conf.get("AudioLanguagePreference") or "", conf.get("SubtitleLanguagePreference") or ""
         return {"alang": al, "slang": sl}
+
+
+class Library(JellyfinSource):
+    """Источник Jellyfin со своим файлом (прежний формат cinema.json: одна учётная запись)."""
+
+    def __init__(self, path: Path, version: str, docker: str | None = None, runtipi: dict | None = None):
+        self.path = Path(path)
+        super().__init__(self.load(), Context(version=version, save=self.write, docker=docker, runtipi=runtipi))
+
+    def load(self) -> dict:
+        try:
+            data = json.loads(self.path.read_text())
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def write(self):
+        write_private(self.path, self.account)
+
+
+def write_private(path: Path, data: dict):
+    """JSON с правами 600 (в файле токены), атомарно."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)

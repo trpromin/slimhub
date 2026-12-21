@@ -2,6 +2,7 @@
  *   JS → Python:  Cinema.call(cmd, args) → Promise с ответом
  *   Python → JS:  window.cinema.reply(id, result) · window.cinema.push(type, data)
  * Открытая в обычном браузере страница работает в демо-режиме с условными данными:
+ * три источника (Jellyfin «Домашний сервер», недоступный «Офисный сервер», модуль «Папка с видео»),
  * вход подтверждается сам через 3 с, воспроизведение недоступно.
  */
 (function () {
@@ -49,23 +50,95 @@
   const VIEWS = [{ id: 'v1', name: 'Фильмы', kind: 'movies' }, { id: 'v2', name: 'Сериалы', kind: 'tvshows' }, { id: 'v3', name: 'Коллекции', kind: 'boxsets' }];
   const all = () => MOVIES.concat(SERIES, EPISODES, BOXSETS);
   const media = { video: '2160p · HEVC · HDR10', audio: 'RUS 5.1 · ENG 5.1', subs: 'RUS, ENG', container: 'MKV', size: 14.3e9, bitrate: 17.2e6, file: 'film.mkv' };
+  const JF_CAPS = { collections: true, seasons: true, fileInfo: true, progress: true, logout: true };
+  const TYPES = [
+    { type: 'jellyfin', title: 'Jellyfin', builtin: true, login: 'quick_connect', icon: 'server', caps: JF_CAPS,
+      description: 'Медиатека на сервере Jellyfin: фильмы, сериалы и подборки.',
+      requires: 'Требуется: адрес сервера и учётная запись Jellyfin. Вход выполняется через Quick Connect.',
+      fields: [{ key: 'server', label: 'Адрес сервера', placeholder: 'http://192.168.1.20:8096', kind: 'url', required: false, default: '' }] },
+    { type: 'folder', title: 'Папка с видео', builtin: false, login: '', icon: 'folder', caps: { progress: true, fileInfo: true },
+      description: 'Видеофайлы из папки на этом устройстве или на подключённом диске.',
+      requires: 'Требуется: путь к папке. Учётная запись не нужна.',
+      fields: [{ key: 'path', label: 'Путь к папке', placeholder: '/opt/runtipi/media/movies', kind: 'path', required: true, default: '' }] }
+  ];
+  const SRC = [
+    { id: 'home', type: 'jellyfin', name: 'Домашний сервер', fields: { server: 'http://localhost:8096' } },
+    { id: 'office', type: 'jellyfin', name: 'Офисный сервер', fields: { server: 'http://office.local:8096' }, offline: true, logged: true },
+    { id: 'disk', type: 'folder', name: 'Фильмы на диске', fields: { path: '/opt/runtipi/media/movies' } }
+  ];
   const demo = {
-    logged: false, timer: null,
+    logged: false, timer: null, active: 'home', startup: 'last',
+    cur() { return SRC.find(x => x.id === demo.active) || SRC[0]; },
+    pub(x) {
+      const t = TYPES.find(y => y.type === x.type);
+      const logged = x.type !== 'jellyfin' || (x.id === 'home' ? demo.logged : !!x.logged);
+      return { id: x.id, type: x.type, name: x.name, typeTitle: t.title, icon: t.icon, login: t.login, caps: t.caps, missing: false,
+        active: x.id === demo.active, fields: x.fields, address: x.fields.server || x.fields.path || '',
+        account: { loggedIn: logged, server: x.fields.server || '', serverName: logged && x.type === 'jellyfin' ? x.name : '', userName: logged && x.type === 'jellyfin' ? 'Гость' : '' } };
+    },
+    summary() { return { ok: true, sources: SRC.map(demo.pub), active: demo.active, startup: demo.startup }; },
+    sources: () => demo.summary(),
+    sourceTypes: () => ({ ok: true, types: TYPES, errors: [] }),
+    sourceSwitch(a) { if (!SRC.some(x => x.id === a.id)) return { ok: false, code: 'no_source' }; demo.active = a.id; return Object.assign(demo.summary(), { source: demo.pub(demo.cur()) }); },
+    sourceAdd(a) {
+      const t = TYPES.find(x => x.type === a.type);
+      if (!t) return { ok: false, code: 'missing_module' };
+      const x = { id: 'n' + Date.now(), type: a.type, name: a.name || t.title, fields: Object.assign({}, a.fields), logged: false };
+      SRC.push(x);
+      if (a.activate) demo.active = x.id;
+      return Object.assign(demo.summary(), { source: demo.pub(x) });
+    },
+    sourceUpdate(a) {
+      const x = SRC.find(y => y.id === a.id);
+      if (!x) return { ok: false, code: 'no_source' };
+      if (a.name) x.name = a.name;
+      Object.assign(x.fields, a.fields || {});
+      return Object.assign(demo.summary(), { source: demo.pub(x) });
+    },
+    sourceRemove(a) {
+      if (SRC.length <= 1) return { ok: false, code: 'last_source' };
+      const i = SRC.findIndex(y => y.id === a.id);
+      if (i < 0) return { ok: false, code: 'no_source' };
+      SRC.splice(i, 1);
+      if (demo.active === a.id) demo.active = SRC[0].id;
+      if (demo.startup === a.id) demo.startup = 'last';
+      return demo.summary();
+    },
+    sourceStartup(a) { demo.startup = a.value; return demo.summary(); },
+    sourceTest(a) {
+      const x = a.id ? SRC.find(y => y.id === a.id) : { type: a.type, fields: a.fields || {}, offline: /office/.test((a.fields || {}).server || '') };
+      if (!x) return { ok: false, code: 'no_source' };
+      if (x.offline) return { ok: false, code: 'network' };
+      if (x.type === 'folder') return x.fields.path ? { ok: true, state: 'online', detail: '10 файлов' } : { ok: false, code: 'not_found' };
+      const logged = a.id ? demo.pub(x).account.loggedIn : false;
+      return { ok: true, state: logged ? 'online' : 'login', detail: 'Jellyfin 12.0.0' };
+    },
     discover: () => ({ ok: true, servers: [{ url: 'http://localhost:8096', name: 'Домашний', version: '12.0.0' }], default: 'http://localhost:8096' }),
     qcStart(a) {
       clearTimeout(demo.timer);
-      demo.timer = setTimeout(() => { demo.logged = true; emit('qc', { state: 'ok', loggedIn: true, server: a.server, serverName: 'Домашний', userName: 'Гость' }); }, 3000);
-      return { ok: true, code: '482 913'.replace(' ', ''), server: a.server, serverName: 'Домашний' };
+      const src = demo.cur();
+      if (src.offline) return { ok: false, code: 'network' };
+      demo.timer = setTimeout(() => {
+        if (src.id === 'home') demo.logged = true; else src.logged = true;
+        emit('qc', { state: 'ok', loggedIn: true, server: a.server, serverName: src.name, userName: 'Гость', source: src.id });
+      }, 3000);
+      return { ok: true, code: '482 913'.replace(' ', ''), server: a.server, serverName: src.name };
     },
     qcCancel() { clearTimeout(demo.timer); return { ok: true }; },
-    logout() { demo.logged = false; return { ok: true, account: { loggedIn: false, server: 'http://localhost:8096' } }; },
-    views: () => ({ ok: true, views: VIEWS, account: { loggedIn: true, serverName: 'Домашний', userName: 'Гость' } }),
+    logout() { const x = demo.cur(); if (x.id === 'home') demo.logged = false; else x.logged = false; return { ok: true, account: demo.pub(x).account }; },
+    views() {
+      const x = demo.cur();
+      if (x.offline) return { ok: false, code: 'network' };
+      if (x.type === 'folder') return { ok: true, views: [{ id: 'all', name: x.name, kind: 'movies' }], account: { loggedIn: true } };
+      return { ok: true, views: VIEWS, account: demo.pub(x).account };
+    },
     items(a) {
+      if (a.parent === 'all') return { ok: true, items: MOVIES.map(m => Object.assign({}, m, { people: [], overview: '', genres: [], age: '', rating: null, badge: '' })) };
       const v = VIEWS.find(x => x.id === a.parent);
       if (a.kind === 'collection') return { ok: true, items: [MOVIES[0], MOVIES[1], MOVIES[5]] };
       return { ok: true, items: a.kind === 'movies' ? MOVIES : a.kind === 'tvshows' ? SERIES : v ? BOXSETS : [] };
     },
-    detail(a) { const it = all().find(x => x.id === a.id); return it ? { ok: true, item: Object.assign({}, it, { media: it.type === 'Movie' || it.type === 'Episode' ? media : null }) } : { ok: false, code: 'not_found' }; },
+    detail(a) { const it = demo.cur().type === 'folder' ? demo.items({ parent: 'all' }).items.find(x => x.id === a.id) : all().find(x => x.id === a.id); return it ? { ok: true, item: Object.assign({}, it, { media: it.type === 'Movie' || it.type === 'Episode' ? media : null }) } : { ok: false, code: 'not_found' }; },
     seasons: () => ({ ok: true, seasons: SEASONS, nextUp: EPISODES[3] }),
     episodes: a => ({ ok: true, episodes: EPISODES.filter(e => !a.seasonId || e.seasonId === a.seasonId) }),
     play: () => ({ ok: false, code: 'demo' }),
@@ -74,10 +147,12 @@
 
   window.Cinema = {
     native,
-    boot: window.CINEMA_BOOT || { native: false, language: (navigator.language || 'ru').slice(0, 2), account: { loggedIn: false, server: '' }, mpv: true, scaleMode: 'adaptive' },
+    boot: window.CINEMA_BOOT || { native: false, language: (navigator.language || 'ru').slice(0, 2), account: demo.pub(demo.cur()).account,
+      sources: demo.summary(), mpv: true, scaleMode: 'adaptive' },
+    source: null,      // текущий источник: картинки запрашиваются у него
     imageUrl(path, size) {
-      if (!path || !native) return null;
-      return 'slimhub-cinema://img' + path + (path.includes('?') ? '&' : '?') + size;
+      if (!path || !native || !window.Cinema.source) return null;
+      return 'slimhub-cinema://img/' + encodeURIComponent(window.Cinema.source) + path + (path.includes('?') ? '&' : '?') + size;
     },
     call(cmd, args) {
       if (native) {

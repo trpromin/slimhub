@@ -1,14 +1,15 @@
-"""«Фильмотека»: ТВ-оболочка для Jellyfin. Окно GTK4 + WebKitGTK 6.0, как у лаунчера.
+"""«Фильмотека»: ТВ-оболочка для Jellyfin и других источников. Окно GTK4 + WebKitGTK 6.0, как у лаунчера.
 
     python3 -m slimhub.cinema [--windowed] [--dev] [--debug]
 
 Интерфейс (cinema/web) отдаётся по схеме slimhub-cinema://app/…; общие файлы лаунчера (Preact, шрифты,
-масштаб сцены) — slimhub-cinema://app/web/…, картинки Jellyfin — slimhub-cinema://img/<путь на сервере>
-(Python забирает их с токеном и кэширует на диске).
+масштаб сцены) — slimhub-cinema://app/web/…, картинки источника — slimhub-cinema://img/<источник>/<путь>
+(Python забирает их у источника, например у Jellyfin с токеном, и кэширует на диске).
 Мост, как у лаунчера:
   JS → Python  webkit.messageHandlers.cinema.postMessage({id, cmd, args})
   Python → JS  window.cinema.reply(id, result) · window.cinema.push(type, data)
-Учётная запись: ~/.config/slimhub/cinema.json (адрес сервера, токен Quick Connect), права 600.
+Команды списка источников — sources.py, команды каталога уходят текущему источнику (или args.source).
+Источники и учётные записи: ~/.config/slimhub/cinema.json (адреса, токены Quick Connect), права 600.
 """
 from __future__ import annotations
 
@@ -34,10 +35,10 @@ from slimhub import APP_ID, __version__, config, i18n, keymap, preload, webshow 
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402,F401 — ImageCache берут отсюда и Фотографии
 
-from . import jellyfin as jf  # noqa: E402
 from . import themes  # noqa: E402
 from .player import Player  # noqa: E402
-from .service import Library, cached_image  # noqa: E402
+from .providers import ProviderError  # noqa: E402
+from .sources import Sources  # noqa: E402
 
 log = logging.getLogger("slimhub.cinema")
 
@@ -73,9 +74,9 @@ class CinemaApp(Gtk.Application):
         self.ready = False
         self.pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="cinema-cmd")
         self.img_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="cinema-img")
-        self.lib = Library(config.config_dir() / "cinema.json", __version__,
-                           docker=(cfg.get("docker") or {}).get("socket"), runtipi=cfg.get("runtipi"))
-        self.lib.on_event = self.push
+        self.sources = Sources(config.config_dir() / "cinema.json", __version__, lang=i18n.get_language(),
+                               docker=(cfg.get("docker") or {}).get("socket"), runtipi=cfg.get("runtipi"))
+        self.sources.on_event = self.push
         self.player = Player(self.on_player, lang=i18n.get_language(), theme=self.theme, keys=keymap.mpv_keys(self.settings, PLAYER_KEYS))
         self.images = ImageCache(config.cache_dir() / "cinema" / "img")
 
@@ -176,6 +177,7 @@ class CinemaApp(Gtk.Application):
             return
         i18n.set_language(lang)
         self.player.lang = lang
+        self.sources.lang = lang
         self.add_boot_script()
         if self.view:
             self.view.reload()
@@ -203,16 +205,18 @@ class CinemaApp(Gtk.Application):
 
     def do_shutdown(self):
         self.player.stop()
-        self.lib.cancel_login()
+        self.sources.close()
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.img_pool.shutdown(wait=False, cancel_futures=True)
         Gtk.Application.do_shutdown(self)
 
     def boot_data(self) -> dict:
+        active = self.sources.active()
         return {"native": True, "version": __version__, "language": i18n.get_language(),
                 "scaleMode": self.settings.get("scaleMode") or "adaptive",
                 "theme": self.theme, "themeVars": themes.css_vars(self.theme), "tileBorder": self.tile_border,
-                "account": self.lib.account_public(), "mpv": bool(shutil.which("mpv"))}
+                "account": active.account_public() if active else {"loggedIn": False},
+                "sources": self.sources.summary(), "mpv": bool(shutil.which("mpv"))}
 
     # ---------- схема ----------
     def on_scheme(self, req):
@@ -247,14 +251,27 @@ class CinemaApp(Gtk.Application):
         req.finish_error(GLib.Error.new_literal(Gio.io_error_quark(), "not found", int(Gio.IOErrorEnum.NOT_FOUND)))
 
     def load_image(self, req, path: str):
-        """В пуле потоков: картинка с сервера (с токеном) или из кэша; ответ WebKit — в главном потоке."""
+        """В пуле потоков: картинка источника или из кэша; ответ WebKit — в главном потоке.
+        path: /<id источника>/<путь картинки у источника>?<параметры>."""
         res = None
-        client = self.lib.client
-        if client is not None and path.startswith("/Items/"):
-            try:
-                res = cached_image(client, self.images, path)
-            except jf.JellyfinError as e:
-                log.debug("картинка %s: %s", path, e)
+        sid, _, rest = path.lstrip("/").partition("/")
+        prov = self.sources.instances.get(sid)
+        if prov is not None and rest:
+            rest = "/" + rest
+            k = self.images.key(prov.image_key(), rest)
+            res = self.images.get(k)
+            if res is None:
+                try:
+                    p, _, q = rest.partition("?")
+                    params = dict(x.split("=", 1) for x in q.split("&") if "=" in x)
+                    got = prov.image(p, params)
+                    if got and got[0] and str(got[1]).startswith("image/"):
+                        res = (got[0], got[1])
+                        self.images.put(k, *res)
+                except ProviderError as e:
+                    log.debug("картинка %s: %s", path, e)
+                except Exception as e:  # noqa: BLE001 — ошибка модуля источника
+                    log.warning("картинка %s: %s", path, e)
         GLib.idle_add(lambda: (self.finish(req, *res) if res else self.fail(req), False)[1])
 
     def on_decide_policy(self, view, decision, dtype):
@@ -299,18 +316,24 @@ class CinemaApp(Gtk.Application):
             mid, cmd, args = msg.get("id"), msg.get("cmd"), msg.get("args") or {}
         except (ValueError, AttributeError):
             return
-        handler = getattr(self, "cmd_" + str(cmd), None) or getattr(self.lib, "cmd_" + str(cmd), None)
-        if handler is None:
-            GLib.idle_add(self.reply, mid, {"ok": False, "code": "unknown_command"})
-            return
+        args = args if isinstance(args, dict) else {}
+        name = "cmd_" + str(cmd)
+        own = getattr(self, name, None) or getattr(self.sources, name, None)
 
         def run():
             log.debug("команда %s %s", cmd, args)
+            prov = None
             try:
-                res = handler(args if isinstance(args, dict) else {})
-            except jf.JellyfinError as e:
-                if e.code == "auth":
-                    self.lib.session_expired()
+                if own is not None:
+                    res = own(args)
+                else:
+                    # команды каталога — источнику: указанному (args.source) или текущему
+                    prov = self.sources.get(args.get("source") if isinstance(args.get("source"), str) else None)
+                    handler = getattr(prov, name, None)
+                    res = handler(args) if handler is not None else {"ok": False, "code": "unknown_command"}
+            except ProviderError as e:
+                if e.code == "auth" and prov is not None:
+                    prov.session_expired()
                 res = {"ok": False, "code": e.code, "error": str(e)[:200]}
             except Exception as e:  # noqa: BLE001
                 log.exception("Команда %s", cmd)
@@ -322,10 +345,15 @@ class CinemaApp(Gtk.Application):
     # ---------- команды, которым нужно окно или плеер ----------
     def cmd_play(self, a):
         item_id = a.get("id")
-        if not isinstance(item_id, str) or self.lib.client is None:
+        if not isinstance(item_id, str):
             return {"ok": False, "code": "bad_args"}
-        item = self.lib.play_item(item_id, bool(a.get("fromStart")))
-        return self.player.play(self.lib.client, item, item.pop("startTicks"), self.lib.track_prefs())
+        prov = self.sources.get(a.get("source") if isinstance(a.get("source"), str) else None)
+        try:
+            return prov.play(self.player, item_id, bool(a.get("fromStart")))
+        except ProviderError as e:
+            if e.code == "auth":
+                prov.session_expired()
+            raise
 
     def on_player(self, kind, data):
         self.push(kind, data)
@@ -343,7 +371,7 @@ class CinemaApp(Gtk.Application):
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="slimhub-cinema", description="Фильмотека Slimhub — ТВ-оболочка для Jellyfin")
+    p = argparse.ArgumentParser(prog="slimhub-cinema", description="Фильмотека Slimhub — ТВ-оболочка для Jellyfin и других источников")
     p.add_argument("--windowed", action="store_true", help="обычное окно вместо полноэкранного")
     p.add_argument("--dev", action="store_true", help="инструменты разработчика WebKit")
     p.add_argument("--debug", action="store_true", help="подробный журнал")

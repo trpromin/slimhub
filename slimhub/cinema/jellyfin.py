@@ -18,6 +18,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
+from .providers import ProviderError
+
 log = logging.getLogger(__name__)
 
 CLIENT = "Slimhub"
@@ -29,12 +31,8 @@ LIST_FIELDS = "Overview,Genres,People,Taglines,OfficialRating,CommunityRating,Pr
 DETAIL_FIELDS = LIST_FIELDS + ",MediaSources,MediaStreams,Path,Studios"
 
 
-class JellyfinError(Exception):
+class JellyfinError(ProviderError):
     """code: network | auth | not_found | qc_disabled | server | bad_url"""
-
-    def __init__(self, code: str, message: str = "", status: int | None = None):
-        super().__init__(message or code)
-        self.code, self.status = code, status
 
 
 def normalize_server(url: str) -> str:

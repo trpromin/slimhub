@@ -5,6 +5,9 @@ mpv получает поток напрямую (/Videos/{id}/stream?static=tru
 Элементы управления рисует скрипт mpv/slimhub-osc.lua. Состояние mpv читается через JSON IPC
 (--input-ipc-server); в Jellyfin уходят начало, прогресс раз в 10 с и при паузе, остановка с позицией —
 так «Продолжить» работает и в других клиентах Jellyfin.
+
+Другие источники (модули) запускают mpv через Player.play_url: обычный адрес или файл, свои заголовки HTTP
+и, по желанию, report(what, seconds, paused) — так источник сам сохраняет позицию.
 """
 from __future__ import annotations
 
@@ -17,8 +20,6 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-
-from slimhub import keymap
 
 from . import themes
 from .jellyfin import TICKS, Client, JellyfinError
@@ -60,8 +61,8 @@ def external_subs(client: Client, item_id: str, src: dict) -> list[dict]:
 
 
 def build_argv(mpv: str, url: str, sock: str, start_sec: float, title: str, meta: str, badge: str, lang: str,
-               auth: str, alang: str = "", slang: str = "", theme: str | None = None,
-               keys: dict | None = None) -> list[str]:
+               auth: str = "", alang: str = "", slang: str = "", headers: dict | None = None,
+               theme: str | None = None, keys: dict | None = None) -> list[str]:
     th = themes.get(theme)
     argv = [mpv, url,
             "--fs", "--force-window=immediate", "--keep-open=no", "--idle=no", "--no-terminal",
@@ -70,7 +71,6 @@ def build_argv(mpv: str, url: str, sock: str, start_sec: float, title: str, meta
             "--hwdec=auto-safe", "--cache=yes", "--demuxer-max-bytes=256MiB", "--demuxer-readahead-secs=30",
             "--title=" + (title or "Slimhub"), "--force-media-title=" + (title or ""),
             "--input-ipc-server=" + sock,
-            "--http-header-fields-append=Authorization: " + auth,   # -append: значение с запятыми не делится
             "--script=" + str(LUA),
             "--script-opts-append=slimhub_osc-meta=" + meta,
             "--script-opts-append=slimhub_osc-badge=" + badge,
@@ -82,6 +82,11 @@ def build_argv(mpv: str, url: str, sock: str, start_sec: float, title: str, meta
     for act, names in (keys or {}).items():
         if names:
             argv.append(f"--script-opts-append=slimhub_osc-key_{act}=" + " ".join(names))
+    hdr = dict(headers or {})
+    if auth:
+        hdr["Authorization"] = auth
+    for k, v in hdr.items():      # -append: значение с запятыми не делится
+        argv.append(f"--http-header-fields-append={k}: {v}")
     if start_sec > 1:
         argv.append(f"--start={start_sec:.1f}")
     if alang:
@@ -106,35 +111,51 @@ def mpv_error(text: str) -> str:
 
 
 class Session:
-    """Одно воспроизведение: процесс mpv, поток чтения IPC и отчёты в Jellyfin."""
+    """Одно воспроизведение: процесс mpv, поток чтения IPC и отчёты источнику (report)."""
 
-    def __init__(self, client: Client, item: dict, info: dict, src: dict, argv: list[str], sock: str, on_end):
-        self.client, self.item, self.src, self.argv, self.sock = client, item, src, argv, sock
-        self.on_end = on_end
-        self.play_session = info.get("PlaySessionId")
+    def __init__(self, item: dict, argv: list[str], sock: str, on_end, report=None, duration: float | None = None,
+                 subs: list[dict] | None = None, aids: dict | None = None, sids: dict | None = None,
+                 default_audio=None, default_sub=None):
+        self.item, self.argv, self.sock, self.on_end = item, argv, sock, on_end
+        self.reporter = report          # report(what, seconds, paused, extra) или None
         self.pos = 0.0
-        self.duration = (src.get("RunTimeTicks") or 0) / TICKS or None
+        self.duration = duration
         self.paused = False
         self.reason = None
         self.started = False
         self.loaded = False
         self.proc: subprocess.Popen | None = None
-        self.subs = external_subs(client, item["id"], src)
-        self.aids, self.sids = track_ids(src.get("MediaStreams") or [])
-        self.default_audio = src.get("DefaultAudioStreamIndex")
-        self.default_sub = src.get("DefaultSubtitleStreamIndex")
+        self.subs = subs or []
+        self.aids, self.sids = aids or {}, sids or {}
+        self.default_audio, self.default_sub = default_audio, default_sub
 
     # ---- отчёты ----
-    def body(self, extra: dict | None = None) -> dict:
-        b = {"ItemId": self.item["id"], "MediaSourceId": self.src.get("Id"), "PlaySessionId": self.play_session,
-             "PositionTicks": int(self.pos * TICKS), "IsPaused": self.paused, "CanSeek": True,
+    def report(self, what: str, extra: dict | None = None):
+        if self.reporter is None:
+            return
+        try:
+            self.reporter(what, self.pos, self.paused, extra or {})
+        except Exception as e:  # noqa: BLE001 — отчёт не должен ронять плеер
+            log.warning("Отчёт %s не ушёл: %s", what, e)
+
+
+class JellyfinReport:
+    """Отчёты о просмотре в Jellyfin: начало, прогресс, остановка с позицией."""
+
+    def __init__(self, client: Client, item_id: str, src: dict, play_session: str | None):
+        self.client, self.item_id, self.src, self.play_session = client, item_id, src, play_session
+
+    def body(self, pos: float, paused: bool, extra: dict | None = None) -> dict:
+        b = {"ItemId": self.item_id, "MediaSourceId": self.src.get("Id"), "PlaySessionId": self.play_session,
+             "PositionTicks": int(pos * TICKS), "IsPaused": paused, "CanSeek": True,
              "PlayMethod": "DirectPlay", "RepeatMode": "RepeatNone"}
         b.update(extra or {})
         return b
 
-    def report(self, what: str, extra: dict | None = None):
+    def __call__(self, what: str, pos: float, paused: bool, extra: dict):
+        extra = {k: v for k, v in (extra or {}).items() if k[:1].isupper()}    # только поля Jellyfin
         try:
-            self.client.report(what, self.body(extra))
+            self.client.report(what, self.body(pos, paused, extra))
         except JellyfinError as e:
             log.warning("Отчёт %s в Jellyfin не ушёл: %s", what, e)
 
@@ -251,7 +272,7 @@ class Session:
         if ended and self.duration:
             self.pos = self.duration
         if self.started:
-            self.report("stopped")
+            self.report("stopped", {"ended": ended, "duration": self.duration})
         try:
             os.unlink(self.sock)
         except OSError:
@@ -278,7 +299,31 @@ class Player:
     def busy(self) -> bool:
         return bool(self.session and self.session.proc and self.session.proc.poll() is None)
 
+    def sock_path(self) -> str:
+        rt = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+        return os.path.join(rt, f"slimhub-cinema-mpv-{os.getpid()}.sock")
+
+    def play_url(self, item: dict, url: str, start_sec: float = 0, headers: dict | None = None, report=None,
+                 duration: float | None = None, subs: list[dict] | None = None) -> dict:
+        """Воспроизведение для любого источника: адрес (http/https) или путь к файлу.
+        item: {id, name, meta, badge}; report(what, seconds, paused, extra): what — start | progress | stopped."""
+        if not self.mpv:
+            return {"ok": False, "code": "no_mpv"}
+        if not url:
+            return {"ok": False, "code": "no_source"}
+        with self.lock:
+            if self.busy():
+                return {"ok": False, "code": "busy"}
+            sock = self.sock_path()
+            argv = build_argv(self.mpv, url, sock, start_sec, item.get("name") or "", item.get("meta") or "",
+                              item.get("badge") or "", self.lang, headers=headers,
+                              theme=self.theme, keys=self.keys)
+            self.session = Session(item, argv, sock, self._ended, report=report, duration=duration, subs=subs)
+            self.session.start()
+            return {"ok": True}
+
     def play(self, client: Client, item: dict, start_ticks: int = 0, prefs: dict | None = None) -> dict:
+        """Воспроизведение из Jellyfin: PlaybackInfo, поток Direct Play, дорожки и отчёты в Jellyfin."""
         if not self.mpv:
             return {"ok": False, "code": "no_mpv"}
         with self.lock:
@@ -296,13 +341,18 @@ class Player:
                 url = path
             else:
                 url = client.stream_url(item["id"], src, info.get("PlaySessionId"))
-            rt = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
-            sock = os.path.join(rt, f"slimhub-cinema-mpv-{os.getpid()}.sock")
+            sock = self.sock_path()
             prefs = prefs or {}
             argv = build_argv(self.mpv, url, sock, start_ticks / TICKS, item.get("name") or "", item.get("meta") or "",
                               item.get("badge") or "", self.lang, client.auth_header(),
-                              prefs.get("alang", ""), prefs.get("slang", ""), self.theme, self.keys)
-            self.session = Session(client, item, info, src, argv, sock, self._ended)
+                              prefs.get("alang", ""), prefs.get("slang", ""), theme=self.theme, keys=self.keys)
+            aids, sids = track_ids(src.get("MediaStreams") or [])
+            self.session = Session(item, argv, sock, self._ended,
+                                   report=JellyfinReport(client, item["id"], src, info.get("PlaySessionId")),
+                                   duration=(src.get("RunTimeTicks") or 0) / TICKS or None,
+                                   subs=external_subs(client, item["id"], src), aids=aids, sids=sids,
+                                   default_audio=src.get("DefaultAudioStreamIndex"),
+                                   default_sub=src.get("DefaultSubtitleStreamIndex"))
             self.session.start()
             return {"ok": True}
 

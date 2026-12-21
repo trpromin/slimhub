@@ -198,10 +198,25 @@ Python выполняет команду в пуле потоков и отве�
 лаунчера (Preact, шрифты, `stage.js`) — по адресу `slimhub-cinema://app/web/…`, картинки Jellyfin —
 `slimhub-cinema://img/Items/…`: Python забирает их с токеном и кэширует в `~/.cache/slimhub/cinema/img`.
 Перед загрузкой страницы в `window.CINEMA_BOOT` кладётся `{native, version, language, scaleMode, account:{loggedIn,
-server, serverName, userName}, mpv}`.
+server, serverName, userName}, sources:{sources, active, startup}, mpv}`; `account` — учётная запись текущего источника.
+Картинки — `slimhub-cinema://img/<id источника>/<путь>`.
 
 `Cinema.call(cmd, args)` → `webkit.messageHandlers.cinema.postMessage({id, cmd, args})`, ответ — `window.cinema.reply(id, result)`:
-`{ok: true, …}` или `{ok: false, code}` (`network`, `auth`, `qc_disabled`, `bad_url`, `not_found`, `server`, `no_mpv`, `busy`…).
+`{ok: true, …}` или `{ok: false, code}` (`network`, `auth`, `qc_disabled`, `bad_url`, `not_found`, `server`, `no_mpv`, `busy`,
+`missing_module`, `no_source`, `last_source`, `field_required`, `not_supported`…).
+
+| Команда | Аргументы | Ответ |
+|---|---|---|
+| `sources` | — | `{sources:[{id, type, typeTitle, name, icon, login, caps, missing, active, address, fields, account}], active, startup}` |
+| `sourceTypes` | — | `{types:[{type, title, description, requires, builtin, login, icon, caps, fields}], errors}` — встроенные типы и модули |
+| `sourceSwitch` | `{id}` | Сделать источник текущим: список и `{source}` |
+| `sourceAdd` | `{type, name, fields, activate}` | Новый источник: список и `{source}` |
+| `sourceUpdate` | `{id, name, fields}` | Изменить источник (другой адрес Jellyfin — прежний вход забывается) |
+| `sourceRemove` | `{id}` | Удалить; последний источник удалить нельзя (`last_source`) |
+| `sourceStartup` | `{value: "last" \| id}` | Источник при запуске |
+| `sourceTest` | `{id}` или `{type, fields}` | `{state: online\|login\|auth, detail}` или `{ok: false, code}` |
+
+Остальные команды — команды каталога: их выполняет текущий источник (или указанный в `args.source`).
 
 | Команда | Аргументы | Ответ |
 |---|---|---|
@@ -224,7 +239,7 @@ name, role, type, img}], played, progress, positionTicks, unplayed, children, po
 
 | Событие | Когда | Данные |
 |---|---|---|
-| `qc` | вход Quick Connect | `{state: ok, userName, …}`, `{state: expired}` или `{state: error, code}` |
+| `qc` | вход Quick Connect | `{state: ok, userName, …}`, `{state: expired}` или `{state: error, code}`; во всех событиях источников есть `source` |
 | `auth` | сервер отверг токен | `{expired: true, account}` — интерфейс возвращается ко входу |
 | `playback` | mpv закрылся | `{id, positionTicks, ended, failed, error}` — интерфейс обновляет прогресс |
 
@@ -314,6 +329,8 @@ slimhub/
 │   ├── photos/                   «Фотографии» — ТВ-оболочка для Immich (slimhub-photos, docs/12-photos.md)
 │   └── cinema/                   «Фильмотека» — ТВ-оболочка для Jellyfin (slimhub-cinema, docs/11-cinema.md)
 │       ├── app.py                окно GTK4 + WebKitGTK, схема slimhub-cinema://, мост, кэш картинок, журнал
+│       ├── providers/            общий интерфейс источника и поиск модулей (~/.config/slimhub/providers)
+│       ├── sources.py            список источников, cinema.json, переключение и проверка
 │       ├── service.py            учётная запись, поиск сервера, Quick Connect, запросы медиатек (без GTK)
 │       ├── jellyfin.py           клиент API Jellyfin 10.8 … 12.x (urllib), приведение ответов к виду интерфейса
 │       ├── player.py             mpv: запуск, JSON IPC, дорожки, внешние субтитры, отчёты о просмотре

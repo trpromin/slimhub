@@ -1,6 +1,8 @@
 /* Фильмотека Slimhub: интерфейс по макету «Фильмотека Slimhub».
  * Экраны: вход (Quick Connect) → медиатека (список слева, карточка справа) → меню снизу (смотреть, с начала,
  * актёры, инфо о файле) · сезоны и серии · коллекция. Поиск по названию, описанию и актёрам — в поле сверху.
+ * Источники: переключатель в шапке (если источников больше одного), настройки источников, добавление
+ * и проверка подключения. Что источник не умеет (caps), интерфейс не показывает.
  * Управление с пульта: стрелки, OK, Back, PageUp/PageDown. Мышь и колесо тоже работают.
  */
 (function () {
@@ -40,8 +42,18 @@
     x: s => svg('M6 6l12 12M18 6L6 18', s),
     check: s => svg('M5 12l5 5 9-10', s),
     logout: s => svg('M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3', s),
-    back: s => svg('M15 5l-7 7 7 7', s)
+    back: s => svg('M15 5l-7 7 7 7', s),
+    server: s => svg('M5 4h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM5 13h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM7 7.5h.01M7 16.5h.01', s),
+    globe: s => svg('M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', s),
+    folder: s => svg('M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', s),
+    plus: s => svg('M12 5v14M5 12h14', s),
+    chev: s => svg('M6 9l6 6 6-6', s),
+    gear: s => svg('M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1', s),
+    warn: s => svg('M12 3.5l10 17.5H2zM12 10v5M12 18h.01', s),
+    puzzle: s => svg('M4 7h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4H4z', s),
+    layers: s => svg('M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', s)
   };
+  const srcIcon = (src, size) => (I[src && src.icon] || I.server)(size);
 
   // ---------- форматирование ----------
   const dur = m => !m ? '' : m >= 60 ? T('{h} ч {m} мин', { h: Math.floor(m / 60), m: String(m % 60).padStart(2, '0') }) : T('{m} мин', { m });
@@ -60,7 +72,7 @@
     return html`${text.slice(0, i)}<mark>${text.slice(i, i + q.length)}</mark>${text.slice(i + q.length)}`;
   }
   const ERR = {
-    network: 'Сервер не отвечает. Проверьте адрес и что Jellyfin запущен.',
+    network: 'Сервер не отвечает. Проверьте адрес и убедитесь, что сервер запущен.',
     bad_url: 'Неверный адрес сервера.',
     server: 'Сервер ответил ошибкой.',
     not_found: 'Не найдено на сервере.',
@@ -69,16 +81,33 @@
     busy: 'Плеер уже запущен.',
     no_source: 'У этого элемента нет файла для воспроизведения.',
     playback: 'Сервер не разрешил воспроизведение.',
-    demo: 'В демо-режиме воспроизведение недоступно.'
+    demo: 'В демо-режиме воспроизведение недоступно.',
+    missing_module: 'Модуль этого источника не установлен.',
+    no_source: 'Источник не найден.',
+    last_source: 'Нельзя удалить единственный источник.',
+    field_required: 'Заполните обязательные поля.',
+    not_supported: 'Источник не поддерживает это действие.'
   };
+  const STATUS = {
+    checking: ['Проверка…', ''], online: ['Подключён', 'ok'], login: ['Требуется вход', 'warn'], auth: ['Требуется вход', 'warn'],
+    offline: ['Нет связи', 'warn'], missing: ['Модуль не установлен', 'warn']
+  };
+  const needsLogin = src => !!(src && src.login && !(src.account || {}).loggedIn);
   const errText = r => T(ERR[r && r.code] || 'Что-то пошло не так.') + (r && r.code === 'playback' && r.error ? ' (' + r.error + ')' : '');
 
   class App extends Component {
     constructor() {
       super();
       const acc = C.boot.account || {};
+      const sm = C.boot.sources || { sources: [], active: null, startup: 'last' };
+      const active = sm.sources.find(x => x.id === sm.active);
+      C.source = sm.active;
       this.state = {
-        phase: acc.loggedIn ? 'lib' : 'login', account: acc,
+        phase: (active ? active.login && !acc.loggedIn : !acc.loggedIn) ? 'login' : 'lib',
+        account: acc,
+        // источники
+        sources: sm.sources, active: sm.active, startup: sm.startup || 'last', status: {}, types: null, typeErrors: [],
+        picker: null, page: null, unavail: null,
         // вход
         server: acc.server || '', serverName: acc.serverName || '', editServer: false, serverText: '', qc: { state: 'idle' }, lf: 0,
         // медиатека
@@ -92,6 +121,8 @@
       this.stack = [];
       this.query = '';
       this.viewId = null;
+      this.formRefs = {};
+      this.dirtyActive = false;
     }
 
     // Экран загрузки Slimhub (#cload в index.html): пока идёт вход на сервер и первая загрузка медиатеки
@@ -105,9 +136,10 @@
     componentDidMount() {
       document.addEventListener('keydown', e => this.onKey(e), true);
       document.addEventListener('contextmenu', e => e.preventDefault(), true);   // без меню Cut/Copy/Paste в поле поиска (правая кнопка, клавиша Menu на пульте)
-      C.on('qc', d => this.onQc(d));
+      const mine = d => !d || !d.source || d.source === this.state.active;
+      C.on('qc', d => { if (mine(d)) this.onQc(d); });
       C.on('menu', () => this.onMenuKey());
-      C.on('auth', d => this.toLogin(T(ERR.auth), d && d.account));
+      C.on('auth', d => { if (mine(d) && this.state.phase !== 'settings') this.toLogin(T(ERR.auth), d && d.account); });
       C.on('playback', d => this.onPlayback(d));
       C.on('activated', () => this.pulse('activated'));
       this.pulseTimer = setInterval(() => this.pulse('timer'), 5 * 60 * 1000);
@@ -142,6 +174,7 @@
 
     onQc(d) {
       if (d.state === 'ok') {
+        this.refreshSources();
         this.stack = [];
         this.setState({ account: d, phase: 'lib', qc: { state: 'idle' }, stack: [], views: [] });
         this.cache = {};
@@ -163,6 +196,7 @@
       const s = this.state;
       if (s.editServer) return ['input', 'connect', 'cancel'];
       const b = ['code', 'server'];
+      if (s.sources.length > 1) b.push('sources');
       return b;
     }
 
@@ -173,6 +207,7 @@
       if (id === 'cancel') { C.call('qcCancel'); return this.setState({ editServer: false, lf: 0 }, () => this.requestCode(s.server)); }
       if (id === 'code') return this.requestCode(s.server);
       if (id === 'server') { C.call('qcCancel'); return this.setState({ editServer: true, serverText: s.server, lf: 0 }, () => this.focusInput()); }
+      if (id === 'sources') return this.openSettings();
     }
 
     focusInput() { setTimeout(() => this.inputRef && this.inputRef.focus(), 30); }
@@ -184,10 +219,13 @@
       if (!r.ok) {
         this.setState({ busy: false });
         if (r.code === 'auth') return;
+        if (this.state.active) this.setStatus(this.state.active, { state: r.code === 'missing_module' ? 'missing' : 'offline' });
+        if (['network', 'not_found', 'missing_module', 'no_source'].includes(r.code) && this.state.sources.length > 1) this.setState({ unavail: { code: r.code, f: 0 } });
         return this.setState({ loadErr: errText(r) });
       }
+      if (this.state.active) this.setStatus(this.state.active, { state: 'online' });
       const views = r.views;
-      const saved = store.get('view');
+      const saved = store.get('view.' + this.state.active) || store.get('view');
       const v = views.find(x => x.id === saved) || views[0];
       this.setState({ views, account: Object.assign({}, this.state.account, r.account), busy: false, loadErr: null });
       if (!this.fp) this.pulse('init');   // исходные «отпечатки» медиатек для последующих сравнений
@@ -210,7 +248,7 @@
     async openView(id, views) {
       const v = (views || this.state.views).find(x => x.id === id);
       if (!v) return;
-      store.set('view', id);
+      store.set('view.' + this.state.active, id);
       const cached = this.cache[id];
       this.viewId = id;
       this.setStack([{ kind: 'view', view: v, items: cached || [], sel: 0, loading: !cached }], { viewId: id, query: '' }, () => this.scheduleDetail());
@@ -357,7 +395,14 @@
     sheetOpts() {
       const sh = this.state.sheet;
       if (!sh) return [];
-      if (sh.kind === 'account') return [{ id: 'close', icon: I.x, label: T('Отмена'), sub: '' }, { id: 'refresh', icon: I.restart, label: T('Обновить медиатеку'), sub: T('загрузить списки заново') }, { id: 'logout', dng: true, icon: I.logout, label: T('Выход из профиля'), sub: T('из Jellyfin на этом ТВ') }];
+      const caps = (this.activeSrc() || {}).caps || {};
+      if (sh.kind === 'account') {
+        const o = [{ id: 'close', icon: I.x, label: T('Отмена'), sub: '' }];
+        o.push({ id: 'refresh', icon: I.restart, label: T('Обновить медиатеку'), sub: T('загрузить списки заново') });
+        o.push({ id: 'sources', icon: I.layers, label: T('Источники'), sub: T('подключение и настройка') });
+        if (caps.logout && (this.state.account || {}).loggedIn) o.push({ id: 'logout', dng: true, icon: I.logout, label: T('Выход из профиля'), sub: T('из Jellyfin на этом ТВ') });
+        return o;
+      }
       const it = this.full(sh.it);
       const o = [];
       if (it.type === 'Series') {
@@ -372,7 +417,7 @@
       if (hasProg) o.push({ id: 'restart', icon: I.restart, label: T('С начала'), sub: '0:00:00' });
       o.push({ id: 'cast', icon: I.people, label: T('Создатели'), sub: T('в ролях и создатели'), toggle: true });
       const m = it.media;
-      o.push({ id: 'file', icon: I.file, label: T('О файле'), sub: m ? [m.video.split(' · ').slice(0, 2).join(' '), gb(m.size)].filter(Boolean).join(' · ') : '…', toggle: true });
+      if (caps.fileInfo) o.push({ id: 'file', icon: I.file, label: T('О файле'), sub: m ? [m.video.split(' · ').slice(0, 2).join(' '), gb(m.size)].filter(Boolean).join(' · ') : '…', toggle: true });
       return o;
     }
 
@@ -380,6 +425,7 @@
       const sh = this.state.sheet;
       if (id === 'close') return this.closeSheet();
       if (id === 'refresh') return this.refreshLibrary();
+      if (id === 'sources') { this.closeSheet(); return this.openSettings(); }
       if (id === 'logout') {
         const r = await C.call('logout');
         this.cache = {};
@@ -411,7 +457,9 @@
       if (reason !== 'player' && reason !== 'init' && reason !== 'manual' && Date.now() - (this.lastPulse || 0) < 20000) return;   // активация приходит пачкой
       this.pulsing = true; this.lastPulse = Date.now();
       let r;
+      const src = this.state.active;
       try { r = await C.call('pulse'); } finally { this.pulsing = false; }
+      if (src !== this.state.active) return;     // источник сменили, пока шёл запрос
       if (!r.ok) {
         if (r.code === 'network' || r.code === 'server') {
           this.pulseFails = (this.pulseFails || 0) + 1;
@@ -495,14 +543,19 @@
     // ---------- шапка ----------
     topItems() {
       const scr = this.cur();
-      const items = [{ id: 'search' }];
+      const items = [];
+      if (this.state.sources.length > 1) items.push({ id: 'source' });
+      items.push({ id: 'search' });
       if (scr && scr.kind === 'view' && this.state.views.length > 1) this.state.views.forEach(v => items.push({ id: 'view', v }));
       if (scr && scr.kind === 'series') (scr.seasons || []).forEach(se => items.push({ id: 'season', se }));
       items.push({ id: 'user' });
       return items;
     }
 
+    searchIdx() { return Math.max(0, this.topItems().findIndex(t => t.id === 'search')); }
+
     topAct(item) {
+      if (item.id === 'source') return this.openPicker();
       if (item.id === 'search') return this.focusInput();
       if (item.id === 'view') { this.setState({ zone: 'list' }); return this.openView(item.v.id); }
       if (item.id === 'season') { this.setState({ zone: 'list' }); return this.loadSeason(item.se.id); }
@@ -518,13 +571,495 @@
       C.call('home');
     }
 
+    // ================= источники =================
+    activeSrc() { return this.state.sources.find(x => x.id === this.state.active) || null; }
+    srcById(id) { return this.state.sources.find(x => x.id === id) || null; }
+    setStatus(id, st) { this.setState({ status: Object.assign({}, this.state.status, { [id]: st }) }); }
+
+    applySummary(r) {
+      if (!r || !r.sources) return;
+      C.source = r.active;
+      this.setState({ sources: r.sources, active: r.active, startup: r.startup || 'last' });
+    }
+
+    async refreshSources() {
+      const r = await C.call('sources');
+      if (r.ok) this.applySummary(r);
+      return r;
+    }
+
+    async ensureTypes() {
+      if (this.state.types) return this.state.types;
+      const r = await C.call('sourceTypes');
+      const types = r.ok ? r.types : [];
+      this.setState({ types, typeErrors: r.errors || [] });
+      return types;
+    }
+
+    async checkSource(id) {
+      this.setStatus(id, { state: 'checking' });
+      const r = await C.call('sourceTest', { id });
+      this.setStatus(id, r.ok ? { state: r.state, detail: r.detail }
+        : { state: r.code === 'missing_module' ? 'missing' : 'offline', detail: errText(r) });
+    }
+
+    checkAll() { this.state.sources.forEach(x => this.checkSource(x.id)); }
+
+    // Вход в источник: всё, что относится к прежнему, сбрасывается.
+    enterSource(src) {
+      src = src || this.activeSrc();
+      this.cache = {};
+      this.stack = [];
+      this.query = '';
+      this.viewId = null;
+      this.dirtyActive = false;
+      const acc = (src && src.account) || {};
+      const base = { account: acc, stack: [], views: [], details: {}, sheet: null, panel: null, zone: 'list', query: '',
+        picker: null, page: null, unavail: null, loadErr: null, busy: false,
+        server: (src && src.fields && src.fields.server) || acc.server || '', serverName: acc.serverName || '',
+        editServer: false, qc: { state: 'idle' }, lf: 0 };
+      if (needsLogin(src) && !src.missing) this.setState(Object.assign(base, { phase: 'login' }), () => this.startLogin());
+      else this.setState(Object.assign(base, { phase: 'lib' }), () => this.loadViews());
+    }
+
+    async switchSource(id) {
+      if (this.state.phase === 'login') C.call('qcCancel');
+      const r = await C.call('sourceSwitch', { id });
+      if (!r.ok) return this.toast(errText(r), true);
+      this.fp = null; this.pulseFails = 0; this.lastPulse = 0;   // проверка обновлений начинается заново для нового источника
+      if (this.state.offline) this.setState({ offline: false });
+      this.applySummary(r);
+      this.enterSource(r.source);
+    }
+
+    // ---------- переключатель в шапке ----------
+    openPicker() {
+      const i = Math.max(0, this.state.sources.findIndex(x => x.id === this.state.active));
+      this.setState({ picker: { f: i }, zone: 'top' });
+      this.checkAll();
+    }
+
+    pickerItems() {
+      return this.state.sources.map(src => ({ id: 'src', src })).concat([{ id: 'add' }, { id: 'settings' }]);
+    }
+
+    pickerAct(item) {
+      if (item.id === 'src') {
+        this.setState({ picker: null });
+        if (item.src.id !== this.state.active) return this.switchSource(item.src.id);
+        return;
+      }
+      this.setState({ picker: null });
+      if (item.id === 'add') return this.openSettings({ kind: 'types', f: 1 });
+      return this.openSettings();
+    }
+
+    onPickerKey(e) {
+      const k = e.key, items = this.pickerItems();
+      const nav = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' '];
+      if (!nav.includes(k) && !isBack(e)) return;
+      e.preventDefault();
+      const f = Math.min(this.state.picker.f, items.length - 1);
+      if (k === 'ArrowUp') this.setState({ picker: { f: Math.max(0, f - 1) } });
+      else if (k === 'ArrowDown') this.setState({ picker: { f: Math.min(items.length - 1, f + 1) } });
+      else if (k === 'Enter' || k === ' ') this.pickerAct(items[f]);
+      else if (isBack(e) || k === 'ArrowLeft' || k === 'ArrowRight') this.setState({ picker: null });
+    }
+
+    // ---------- источник недоступен ----------
+    unavailItems() {
+      const other = this.state.sources.find(x => x.id !== this.state.active && !x.missing);
+      const items = [{ id: 'retry' }];
+      if (other) items.push({ id: 'other', src: other });
+      items.push({ id: 'settings' });
+      return items;
+    }
+
+    unavailAct(item) {
+      if (item.id === 'retry') { this.setState({ unavail: null, loadErr: null }); return this.loadViews(); }
+      this.setState({ unavail: null });
+      if (item.id === 'other') return this.switchSource(item.src.id);
+      return this.openSettings();
+    }
+
+    onUnavailKey(e) {
+      const k = e.key, items = this.unavailItems();
+      if (!['ArrowUp', 'ArrowDown', 'Enter', ' '].includes(k) && !isBack(e)) return;
+      e.preventDefault();
+      const f = Math.min(this.state.unavail.f, items.length - 1);
+      if (k === 'ArrowUp') this.setState({ unavail: Object.assign({}, this.state.unavail, { f: Math.max(0, f - 1) }) });
+      else if (k === 'ArrowDown') this.setState({ unavail: Object.assign({}, this.state.unavail, { f: Math.min(items.length - 1, f + 1) }) });
+      else if (k === 'Enter' || k === ' ') this.unavailAct(items[f]);
+      else if (isBack(e)) this.setState({ unavail: null });
+    }
+
+    // ================= настройки источников =================
+    async openSettings(page) {
+      const s = this.state;
+      if (s.phase === 'login') C.call('qcCancel');
+      this.returnPhase = s.phase === 'settings' ? this.returnPhase : s.phase;
+      if (s.phase === 'login') this.dirtyActive = true;          // после настроек вход начнётся заново
+      this.setState({ phase: 'settings', page: page || { kind: 'list', f: 1 }, picker: null, sheet: null, unavail: null, zone: 'list' });
+      await this.refreshSources();
+      this.checkAll();
+      if (page && page.kind === 'types') this.ensureTypes();
+    }
+
+    closeSettings() {
+      const src = this.activeSrc();
+      if (this.dirtyActive || this.returnPhase !== 'lib' || !this.state.views.length) return this.enterSource(src);
+      this.setState({ phase: 'lib', page: null, zone: 'list', account: (src && src.account) || this.state.account });
+    }
+
+    setPage(patch) { this.setState({ page: Object.assign({}, this.state.page, patch) }); }
+
+    async openForm(type, src) {
+      const types = await this.ensureTypes();
+      const t = types.find(x => x.type === type);
+      if (!t) return this.toast(T(ERR.missing_module), true);
+      const values = { name: src ? src.name : '' };
+      t.fields.forEach(f => { values[f.key] = src ? ((src.fields || {})[f.key] || '') : (f.default || ''); });
+      this.formRefs = {};
+      this.setState({ page: { kind: 'form', t, sourceId: src ? src.id : null, values, f: 1, test: null, back: src ? 'list' : 'types' } });
+    }
+
+    settingsCtrls() {
+      const s = this.state, p = s.page || {};
+      const c = [{ id: 'back', g: 0 }];
+      if (p.kind === 'list') {
+        s.sources.forEach((src, i) => {
+          if (p.confirm === src.id) { c.push({ id: 'rmYes', src, g: i + 1 }, { id: 'rmNo', src, g: i + 1 }); return; }
+          c.push({ id: 'use', src, g: i + 1 });
+          if (!src.missing) c.push({ id: 'edit', src, g: i + 1 }, { id: 'check', src, g: i + 1 });
+          if (s.sources.length > 1) c.push({ id: 'remove', src, g: i + 1 });
+        });
+        const g = s.sources.length + 1;
+        c.push({ id: 'add', g }, { id: 'startup', g: g + 1 });
+      } else if (p.kind === 'types') {
+        (s.types || []).forEach(t => c.push({ id: 'type', t, g: 1 }));
+      } else if (p.kind === 'form') {
+        c.push({ id: 'in', key: 'name', g: 1 });
+        p.t.fields.forEach((f, i) => c.push({ id: 'in', key: f.key, g: 2 + i }));
+        const g = 2 + p.t.fields.length;
+        c.push({ id: 'test', g }, { id: 'save', g });
+      }
+      return c;
+    }
+
+    async settingsAct(ctrl) {
+      const s = this.state, p = s.page;
+      if (ctrl.id === 'back') return this.settingsBack();
+      if (ctrl.id === 'use') {
+        if (ctrl.src.missing) return this.toast(T(ERR.missing_module), true);
+        if (ctrl.src.id !== s.active) {
+          const r = await C.call('sourceSwitch', { id: ctrl.src.id });
+          if (!r.ok) return this.toast(errText(r), true);
+          this.applySummary(r);
+          this.dirtyActive = true;
+        }
+        return this.closeSettings();
+      }
+      if (ctrl.id === 'edit') return this.openForm(ctrl.src.type, ctrl.src);
+      if (ctrl.id === 'check') return this.checkSource(ctrl.src.id);
+      const focusOn = (id, src) => this.setPage({ f: Math.max(0, this.settingsCtrls().findIndex(c => c.id === id && c.src === src)) });
+      if (ctrl.id === 'remove') return this.setState({ page: Object.assign({}, p, { confirm: ctrl.src.id }) }, () => focusOn('rmNo', ctrl.src));
+      if (ctrl.id === 'rmNo') return this.setState({ page: Object.assign({}, p, { confirm: null }) }, () => focusOn('remove', ctrl.src));
+      if (ctrl.id === 'rmYes') {
+        const wasActive = ctrl.src.id === s.active;
+        const r = await C.call('sourceRemove', { id: ctrl.src.id });
+        if (!r.ok) return this.toast(errText(r), true);
+        this.applySummary(r);
+        if (wasActive) this.dirtyActive = true;
+        return this.setPage({ confirm: null, f: 1 });
+      }
+      if (ctrl.id === 'add') { await this.ensureTypes(); return this.setState({ page: { kind: 'types', f: 1 } }); }
+      if (ctrl.id === 'startup') {
+        const opts = ['last'].concat(s.sources.map(x => x.id));
+        const next = opts[(Math.max(0, opts.indexOf(s.startup)) + 1) % opts.length];
+        const r = await C.call('sourceStartup', { value: next });
+        if (r.ok) this.applySummary(r);
+        return;
+      }
+      if (ctrl.id === 'type') return this.openForm(ctrl.t.type, null);
+      if (ctrl.id === 'in') return this.focusField(ctrl.key);
+      if (ctrl.id === 'test') return this.testForm();
+      if (ctrl.id === 'save') return this.saveForm();
+    }
+
+    settingsBack() {
+      const p = this.state.page;
+      if (p.kind === 'list') {
+        if (p.confirm) return this.setPage({ confirm: null });
+        return this.closeSettings();
+      }
+      if (p.kind === 'types') return this.setState({ page: { kind: 'list', f: 1 } });
+      if (p.kind === 'form') return p.back === 'types' ? this.setState({ page: { kind: 'types', f: 1 } }) : this.setState({ page: { kind: 'list', f: 1 } });
+    }
+
+    formFields() {
+      const p = this.state.page, out = {};
+      p.t.fields.forEach(f => { out[f.key] = (p.values[f.key] || '').trim(); });
+      return out;
+    }
+
+    async testForm() {
+      const p = this.state.page;
+      this.setPage({ test: { state: 'checking' } });
+      const r = await C.call('sourceTest', { type: p.t.type, fields: this.formFields() });
+      if (this.state.page !== p && (!this.state.page || this.state.page.kind !== 'form')) return;
+      this.setPage({ test: r.ok ? { state: r.state, detail: r.detail } : { state: 'error', text: errText(r) } });
+    }
+
+    async saveForm() {
+      const p = this.state.page, s = this.state;
+      const missing = p.t.fields.some(f => f.required && !(p.values[f.key] || '').trim());
+      if (missing) return this.setPage({ test: { state: 'error', text: T(ERR.field_required) } });
+      const args = { name: (p.values.name || '').trim(), fields: this.formFields() };
+      let r;
+      if (p.sourceId) r = await C.call('sourceUpdate', Object.assign({ id: p.sourceId }, args));
+      else r = await C.call('sourceAdd', Object.assign({ type: p.t.type, activate: true }, args));
+      if (!r.ok) return this.setPage({ test: { state: 'error', text: errText(r) } });
+      this.applySummary(r);
+      if (!p.sourceId) {                         // новый источник сразу становится текущим
+        this.returnPhase = 'lib';
+        return this.enterSource(r.source);
+      }
+      if (p.sourceId === s.active) this.dirtyActive = true;
+      this.checkSource(p.sourceId);
+      this.setState({ page: { kind: 'list', f: 1 } });
+    }
+
+    focusField(key) { setTimeout(() => { const el = this.formRefs[key]; if (el) el.focus(); }, 30); }
+
+    onSettingsKey(e, inInput) {
+      const s = this.state, k = e.key;
+      const ctrls = this.settingsCtrls();
+      const f = Math.min(s.page.f || 0, ctrls.length - 1);
+      const cur = ctrls[f];
+      const jump = d => {
+        if (d > 0) { const n = ctrls.findIndex(c => c.g > cur.g); if (n >= 0) this.setPage({ f: n }); }
+        else {
+          const prevG = ctrls.slice(0, f).reverse().find(c => c.g < cur.g);
+          if (prevG) this.setPage({ f: ctrls.findIndex(c => c.g === prevG.g) });
+        }
+      };
+      if (inInput) {
+        if (k === 'Enter' || k === 'ArrowDown') { e.preventDefault(); document.activeElement.blur(); jump(1); }
+        else if (k === 'ArrowUp') { e.preventDefault(); document.activeElement.blur(); jump(-1); }
+        else if (isBack(e)) { e.preventDefault(); document.activeElement.blur(); }
+        return;
+      }
+      const nav = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' '];
+      if (!nav.includes(k) && !isBack(e)) return;
+      e.preventDefault();
+      if (k === 'ArrowDown') jump(1);
+      else if (k === 'ArrowUp') jump(-1);
+      else if (k === 'ArrowLeft') { if (f > 0 && ctrls[f - 1].g === cur.g) this.setPage({ f: f - 1 }); }
+      else if (k === 'ArrowRight') { if (f < ctrls.length - 1 && ctrls[f + 1].g === cur.g) this.setPage({ f: f + 1 }); }
+      else if (k === 'Enter' || k === ' ') this.settingsAct(cur);
+      else if (isBack(e)) this.settingsBack();
+    }
+
+    // ---------- отрисовка: источники ----------
+    statusOf(src) {
+      if (src.missing) return 'missing';
+      const st = this.state.status[src.id];
+      return st ? st.state : (src.id === this.state.active && this.state.loadErr ? 'offline' : '');
+    }
+
+    renderChip(focused) {
+      const src = this.activeSrc();
+      if (!src) return null;
+      const st = this.statusOf(src);
+      const warn = STATUS[st] && STATUS[st][1] === 'warn';
+      const s = this.state;
+      const items = s.picker ? this.pickerItems() : [];
+      const pf = s.picker ? Math.min(s.picker.f, items.length - 1) : -1;
+      return html`<span class="chipw">
+        <button class=${'chip' + (focused || s.picker ? ' f' : '')} aria-haspopup="listbox" aria-expanded=${s.picker ? 'true' : 'false'}
+            aria-label=${T('Источник: {n}. Сменить источник', { n: src.name })} onClick=${() => (s.picker ? this.setState({ picker: null }) : this.openPicker())}>
+          <span class="ci">${srcIcon(src, 20)}<i class=${'sdot' + (warn ? ' warn' : '')}></i></span>
+          <span class="ct"><small class=${warn ? 'warn' : ''}>${warn ? T(STATUS[st][0]) : src.typeTitle}</small><b>${src.name}</b></span>
+          <span class="cv">${I.chev(18)}</span>
+        </button>
+        ${s.picker ? html`<div class="picker" role="listbox" aria-label=${T('Источники')}>
+          <div class="cap" style="padding:4px 6px 10px">${T('Источники')}</div>
+          ${items.map((it, i) => it.id === 'src' ? this.renderPickRow(it.src, i === pf)
+            : html`${it.id === 'add' ? html`<div class="sep"></div>` : null}
+              <button class=${'prow2' + (it.id === 'add' ? ' add' : '') + (i === pf ? ' f' : '')} onClick=${() => this.pickerAct(it)}>
+                <span class=${'pi' + (it.id === 'add' ? ' acc' : '')}>${it.id === 'add' ? I.plus(20) : I.gear(20)}</span>
+                <span class="pt">${it.id === 'add' ? T('Добавить источник') : T('Настройки источников')}</span></button>`)}
+        </div>` : null}
+      </span>`;
+    }
+
+    renderPickRow(src, f) {
+      const st = this.statusOf(src);
+      const warn = STATUS[st] && STATUS[st][1] === 'warn';
+      const cur = src.id === this.state.active;
+      const sub = [src.typeTitle, warn ? T(STATUS[st][0]) : ''].filter(Boolean).join(' · ');
+      return html`<button class=${'prow2 src' + (cur ? ' cur' : '') + (f ? ' f' : '')} role="option" aria-selected=${cur ? 'true' : 'false'}
+          onClick=${() => this.pickerAct({ id: 'src', src })}>
+        <span class="pi">${srcIcon(src, 22)}<i class=${'sdot' + (warn ? ' warn' : '')}></i></span>
+        <span class="pt"><b>${src.name}</b><small>${sub}</small></span>
+        ${cur ? html`<span class="pc">${I.check(22)}</span>` : null}
+      </button>`;
+    }
+
+    renderUnavail() {
+      const s = this.state;
+      if (!s.unavail || s.phase !== 'lib') return null;
+      const src = this.activeSrc() || {};
+      const items = this.unavailItems();
+      const f = Math.min(s.unavail.f, items.length - 1);
+      const label = it => it.id === 'retry' ? T('Повторить попытку') : it.id === 'other' ? T('Перейти к источнику «{n}»', { n: it.src.name }) : T('Настройки источника');
+      return html`<div class="dscrim"></div>
+        <div class="dlg" role="alertdialog" aria-label=${T('Источник «{n}» недоступен', { n: src.name || '' })}>
+          <span class="dico">${I.warn(30)}</span>
+          <h2>${T('Источник «{n}» недоступен', { n: src.name || '' })}</h2>
+          <p>${s.unavail.code === 'missing_module' ? T(ERR.missing_module) : T('Не удалось подключиться к источнику. Убедитесь, что сервер включён и доступен в вашей сети.')}</p>
+          <div class="dbtns">${items.map((it, i) => html`<button class=${'btn wide' + (i === 0 ? ' pri' : '') + (i === f ? ' f' : '')} onClick=${() => this.unavailAct(it)}>
+            ${it.id === 'retry' ? I.restart(20) : null}${label(it)}</button>`)}</div>
+        </div>`;
+    }
+
+    renderSettings() {
+      const s = this.state, p = s.page || { kind: 'list' };
+      const ctrls = this.settingsCtrls();
+      const f = Math.min(p.f || 0, ctrls.length - 1);
+      const isF = pred => { const c = ctrls[f]; return !!c && pred(c); };
+      const title = p.kind === 'list' ? T('Источники') : p.kind === 'types' ? T('Добавить источник')
+        : p.sourceId ? T('Настройка источника') : T('Новый источник: {t}', { t: p.t.title });
+      let body = null;
+      if (p.kind === 'list') body = this.renderSourceList(isF);
+      else if (p.kind === 'types') body = this.renderTypes(isF);
+      else if (p.kind === 'form') body = this.renderForm(isF);
+      const hints = p.kind === 'form'
+        ? html`<span><b>↑/↓</b> ${T('выбор')}</span><span><b>OK</b> ${T('ввод')}</span><span><b>Back</b> ${T('назад')}</span>`
+        : html`<span><b>↑/↓</b> ${T('выбор')}</span><span><b>←/→</b> ${T('действие')}</span><span><b>OK</b> ${T('открыть')}</span><span><b>Back</b> ${T('назад')}</span>`;
+      return html`<div class="set">
+        <div class="sethead">
+          <button class=${'xb' + (isF(c => c.id === 'back') ? ' f' : '')} aria-label=${T('Назад')} onClick=${() => this.settingsBack()}>${I.back(22)}</button>
+          ${p.kind === 'form' ? html`<span class="mark">${srcIcon(p.t, 24)}</span>` : null}
+          <span class="h1" style="font-size:28px">${title}</span>
+        </div>
+        <div class="setbody">${body}</div>
+        <div class="foot">${hints}</div>
+      </div>`;
+    }
+
+    renderSourceList(isF) {
+      const s = this.state, p = s.page;
+      const startupName = s.startup === 'last' ? T('Последний использованный') : ((this.srcById(s.startup) || {}).name || T('Последний использованный'));
+      return html`
+        <p class="lead">${T('Источники определяют, откуда Фильмотека получает каталог и видео. Если подключено несколько источников, в верхней панели появляется переключатель.')}</p>
+        <div class="srows">${s.sources.map(src => {
+          const st = this.statusOf(src);
+          const lab = STATUS[st];
+          if (p.confirm === src.id) {
+            return html`<div class="srow2 confirm">
+              <span class="sico warn">${I.warn(24)}</span>
+              <span class="stx"><b>${T('Удалить источник «{n}»?', { n: src.name })}</b><small>${T('Настройки и вход этого источника будут удалены. Файлы на сервере не затрагиваются.')}</small></span>
+              <button class=${'btn sm danger' + (isF(c => c.id === 'rmYes') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'rmYes', src })}>${T('Удалить')}</button>
+              <button class=${'btn sm' + (isF(c => c.id === 'rmNo') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'rmNo', src })}>${T('Отмена')}</button>
+            </div>`;
+          }
+          const fo = id => isF(c => c.id === id && c.src === src);
+          return html`<div class=${'srow2' + (fo('use') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'use', src })}>
+            <span class="sico">${srcIcon(src, 26)}</span>
+            <span class="stx"><span style="display:flex;align-items:center;gap:10px;min-width:0"><b>${src.name}</b>${src.id === s.active ? html`<span class="tag">${T('Активен')}</span>` : null}</span>
+              <small>${[src.typeTitle, src.address].filter(Boolean).join(' · ')}</small></span>
+            ${lab ? html`<span class=${'tag ' + (lab[1] || 'muted')}>${T(lab[0])}</span>` : null}
+            ${!src.missing ? html`<button class=${'btn sm' + (fo('edit') ? ' f' : '')} onClick=${e => { e.stopPropagation(); this.settingsAct({ id: 'edit', src }); }}>${T('Настроить')}</button>
+              <button class=${'btn sm' + (fo('check') ? ' f' : '')} onClick=${e => { e.stopPropagation(); this.settingsAct({ id: 'check', src }); }}>${T('Проверить подключение')}</button>` : null}
+            ${s.sources.length > 1 ? html`<button class=${'btn sm icon' + (fo('remove') ? ' f' : '')} aria-label=${T('Удалить')} title=${T('Удалить')} onClick=${e => { e.stopPropagation(); this.settingsAct({ id: 'remove', src }); }}>${I.x(18)}</button>` : null}
+          </div>`;
+        })}</div>
+        <div style="display:flex;margin-top:14px">
+          <button class=${'btn pri' + (isF(c => c.id === 'add') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'add' })}>${I.plus(20)}${T('Добавить источник')}</button>
+        </div>
+        <div class="srow3">
+          <span class="stx"><b>${T('Источник при запуске')}</b><small>${T('Открывать последний использованный источник или всегда один и тот же')}</small></span>
+          <button class=${'btn sel' + (isF(c => c.id === 'startup') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'startup' })}>${startupName}<span style="display:flex;margin-left:auto">${I.chev(18)}</span></button>
+        </div>`;
+    }
+
+    renderTypes(isF) {
+      const s = this.state;
+      if (!s.types) return html`<div class="busy" style="position:static"><span class="spin"></span>${T('Загрузка…')}</div>`;
+      return html`
+        <p class="lead">${T('Выберите тип источника. Доступные типы определяются установленными модулями.')}</p>
+        <div class="tcards">
+          ${s.types.map(t => html`<button class=${'tcard2' + (isF(c => c.id === 'type' && c.t === t) ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'type', t })}>
+            <span style="display:flex;align-items:center;gap:14px"><span class="tico">${srcIcon(t, 32)}</span>
+              <span class=${'tag ' + (t.builtin ? '' : 'mod')}>${t.builtin ? T('Встроенный') : T('Модуль')}</span></span>
+            <b>${t.title}</b>
+            <span class="td">${t.description}</span>
+            <small>${t.requires}</small>
+          </button>`)}
+          <div class="tcard2 ext">
+            <span class="tico muted">${I.puzzle(32)}</span>
+            <b>${T('Расширения')}</b>
+            <span class="td">${T('Дополнительные типы источников устанавливаются как модули. Поместите модуль в указанную папку и перезапустите Фильмотеку.')}</span>
+            <code>~/.config/slimhub/providers/</code>
+          </div>
+        </div>
+        ${s.typeErrors.length ? html`<div class="terr">${s.typeErrors.map(x => html`<div>${T('Модуль не загружен: {f} — {e}', { f: x.file.split('/').pop(), e: x.error })}</div>`)}</div>` : null}`;
+    }
+
+    renderForm(isF) {
+      const p = this.state.page, t = p.t;
+      const fields = [{ key: 'name', label: T('Название источника'), placeholder: T('Например: {n}', { n: t.type === 'jellyfin' ? T('Домашний сервер') : t.title }), required: false }].concat(t.fields);
+      const set = (key, v) => this.setPage({ values: Object.assign({}, this.state.page.values, { [key]: v }), test: null });
+      const tst = p.test;
+      let msg = null;
+      if (tst) {
+        const ok = tst.state === 'online';
+        const txt = tst.state === 'checking' ? T('Проверка подключения…')
+          : tst.state === 'online' ? T('Подключение установлено.')
+          : tst.state === 'login' ? T('Сервер доступен. После сохранения выполните вход через Quick Connect.')
+          : tst.state === 'auth' ? T('Сервер доступен, но требуется повторный вход.')
+          : tst.text || T('Что-то пошло не так.');
+        msg = html`<div class=${'tmsg' + (ok || tst.state === 'login' ? ' ok' : tst.state === 'checking' ? '' : ' err')}>
+          ${tst.state === 'checking' ? html`<span class="spin" style="width:18px;height:18px"></span>` : ok || tst.state === 'login' ? I.check(20) : I.warn(20)}
+          <span>${txt}${tst.detail ? html` <span style="color:var(--muted)">${tst.detail}</span>` : null}</span></div>`;
+      }
+      const saveLabel = !p.sourceId && t.login ? T('Сохранить и войти') : T('Сохранить');
+      return html`<div class="form">
+        <div class="fcol">
+          ${fields.map(fd => html`<div class="frow">
+            <span class="lab">${fd.label}${fd.required ? ' *' : ''}</span>
+            <label class=${'fld in' + (isF(c => c.id === 'in' && c.key === fd.key) ? ' f' : '')}>
+              <input ref=${el => { this.formRefs[fd.key] = el; }} value=${p.values[fd.key] || ''} placeholder=${fd.placeholder || ''}
+                spellcheck="false" autocomplete="off" inputmode=${fd.kind === 'url' ? 'url' : 'text'}
+                onInput=${e => set(fd.key, e.target.value)}
+                onFocus=${() => this.setPage({ f: this.settingsCtrls().findIndex(c => c.id === 'in' && c.key === fd.key) })}/>
+            </label></div>`)}
+          ${msg || html`<div class="tmsg"></div>`}
+          <div class="btns">
+            <button class=${'btn' + (isF(c => c.id === 'test') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'test' })}>${I.restart(20)}${T('Проверить подключение')}</button>
+            <button class=${'btn pri' + (isF(c => c.id === 'save') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'save' })}>${saveLabel}</button>
+          </div>
+        </div>
+        <div class="fside">
+          <div class="cap">${t.title}</div>
+          <p>${t.description}</p>
+          <p>${t.requires}</p>
+          ${t.login === 'quick_connect' ? html`<p>${T('Если адрес не указан, Фильмотека найдёт сервер Jellyfin на этом устройстве автоматически.')}</p>` : null}
+        </div>
+      </div>`;
+    }
+
     // ================= клавиши =================
     onKey(e) {
       const s = this.state;
       const k = e.key;
       const inInput = document.activeElement && document.activeElement.tagName === 'INPUT';
       if (s.phase === 'login') return this.onLoginKey(e, inInput);
+      if (s.phase === 'settings') return this.onSettingsKey(e, inInput);
       if (s.phase !== 'lib') return;
+      if (s.unavail) return this.onUnavailKey(e);
+      if (s.picker) return this.onPickerKey(e);
 
       if (inInput) {
         if (k === 'ArrowDown' || k === 'Enter') { e.preventDefault(); document.activeElement.blur(); this.setState({ zone: 'list' }); }
@@ -554,11 +1089,11 @@
       // список
       const scr = this.cur();
       if (k === 'ArrowDown') this.move(1);
-      else if (k === 'ArrowUp') { if (!scr || scr.sel === 0 || !this.visible().length) this.setState({ zone: 'top', topIdx: 0 }); else this.move(-1); }
+      else if (k === 'ArrowUp') { if (!scr || scr.sel === 0 || !this.visible().length) this.setState({ zone: 'top', topIdx: this.searchIdx() }); else this.move(-1); }
       else if (k === 'PageDown') this.move(10);
       else if (k === 'PageUp') this.move(-10);
       else if (k === 'Enter' || k === ' ') { if (scr && scr.error) { scr.kind === 'view' ? this.openView(scr.view.id) : this.goBack(); } else this.open(this.selected()); }
-      else if (k === 'ArrowLeft') this.setState({ zone: 'top', topIdx: 0 });   // «вправо» ничего не открывает: меню фильма — только Enter
+      else if (k === 'ArrowLeft') this.setState({ zone: 'top', topIdx: this.searchIdx() });   // «вправо» ничего не открывает: меню фильма — только Enter
       else if (isBack(e)) this.goBack();
     }
 
@@ -581,7 +1116,7 @@
       if (['ArrowLeft', 'ArrowUp'].includes(k)) { e.preventDefault(); this.setState({ lf: Math.max(0, s.lf - 1) }); }
       else if (['ArrowRight', 'ArrowDown'].includes(k)) { e.preventDefault(); this.setState({ lf: Math.min(btns.length - 1, s.lf + 1) }); }
       else if (k === 'Enter' || k === ' ') { e.preventDefault(); this.loginAct(btns[Math.min(s.lf, btns.length - 1)]); }
-      else if (isBack(e)) { e.preventDefault(); if (s.editServer) this.loginAct('cancel'); else C.call('home'); }
+      else if (isBack(e)) { e.preventDefault(); if (s.editServer) this.loginAct('cancel'); else if (s.sources.length > 1) this.openSettings(); else C.call('home'); }
     }
 
     onWheel(e) {
@@ -595,7 +1130,7 @@
     render() {
       const s = this.state;
       return html`
-        ${s.phase === 'login' ? this.renderLogin() : this.renderLib()}
+        ${s.phase === 'login' ? this.renderLogin() : s.phase === 'settings' ? this.renderSettings() : this.renderLib()}
         ${s.offline ? html`<div class="toast err" style="top:148px" role="alert">${T('Нет связи с сервером')}</div>` : null}
         ${s.toast ? html`<div class=${'toast' + (s.toast.err ? ' err' : '')} role="status">${s.toast.text}</div>` : null}`;
     }
@@ -621,7 +1156,9 @@
               <li>${html`${T('Профиль')} → <b>Quick Connect</b>`}</li>
               <li>${T('Введите код с экрана и подтвердите.')}</li>
             </ol>
-            <p>${T('Сервер')}: <b>${s.serverName || '—'}</b> <span style="color:var(--muted)">${s.server}</span></p>
+            ${s.sources.length > 1
+              ? html`<p>${T('Источник')}: <b>${(this.activeSrc() || {}).name || ''}</b> <span style="color:var(--muted)">${s.server}</span></p>`
+              : html`<p>${T('Сервер')}: <b>${s.serverName || '—'}</b> <span style="color:var(--muted)">${s.server}</span></p>`}
             ${s.editServer ? html`<div class="srv">
               <label class=${'fld' + (f('input') ? ' f' : '')} onClick=${() => this.setState({ lf: 0 }, () => this.focusInput())}>
                 ${I.search(20)}<input ref=${el => { this.inputRef = el; }} value=${s.serverText} placeholder="http://192.168.1.20:8096"
@@ -634,6 +1171,7 @@
               : html`<div class="btns">
                 <button class=${'btn pri' + (f('code') ? ' f' : '')} onClick=${() => this.loginAct('code')}>${I.restart(20)}${T('Новый код')}</button>
                 <button class=${'btn' + (f('server') ? ' f' : '')} onClick=${() => this.loginAct('server')}>${T('Другой сервер')}</button>
+                ${btns.includes('sources') ? html`<button class=${'btn' + (f('sources') ? ' f' : '')} onClick=${() => this.loginAct('sources')}>${I.layers(20)}${T('Другой источник')}</button>` : null}
               </div>`}
           </div>
           <div class="code">${box}</div>
@@ -658,16 +1196,18 @@
       return html`
         ${backs}
         <div class="shade"></div><div class="shade2"></div>
-        <div class="top">
+        ${s.picker ? html`<div class="pscrim" onClick=${() => this.setState({ picker: null })}></div>` : null}
+        <div class=${'top' + (s.picker ? ' up' : '')}>
           <div style="display:flex;align-items:center;gap:12px;flex:none;max-width:320px">
             <span class="mark">${scr && scr.kind !== 'view' ? I.back(22) : I.film(24)}</span>
             <span class="h1" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${title}</span>
           </div>
-          <label class=${'fld' + (tf === 0 ? ' f' : '')} onClick=${() => this.setState({ zone: 'top', topIdx: 0 }, () => this.focusInput())}>
+          ${top.some(t => t.id === 'source') ? this.renderChip(tf === 0) : null}
+          <label class=${'fld' + (top[tf] && top[tf].id === 'search' ? ' f' : '')} onClick=${() => this.setState({ zone: 'top', topIdx: this.searchIdx() }, () => this.focusInput())}>
             ${I.search(22)}
             <input ref=${el => { this.inputRef = el; }} value=${s.query} placeholder=${T('Название, описание или актёр')}
               onInput=${e => this.setQuery(e.target.value, null, () => this.setScreen({ sel: 0 }))}
-              onFocus=${() => this.setState({ zone: 'top', topIdx: 0 })}/>
+              onFocus=${() => this.setState({ zone: 'top', topIdx: this.searchIdx() })}/>
           </label>
           ${top.map((t, i) => t.id === 'view' ? html`<button class=${'pill' + (t.v.id === s.viewId ? ' on' : '') + (tf === i ? ' f' : '')} onClick=${() => this.topAct(t)}>${t.v.name}</button>`
             : t.id === 'season' ? html`<button class=${'pill' + (t.se.id === scr.season ? ' on' : '') + (tf === i ? ' f' : '')} onClick=${() => this.topAct(t)}>${t.se.season != null ? T('Сезон {n}', { n: t.se.season }) : t.se.name}</button>`
@@ -680,20 +1220,24 @@
             ${vis.map((v, i) => this.renderRow(v, i === sel, i, s.zone !== 'list', i < sel - 2))}
           </div>
         </div>
-        ${!scr || scr.loading || s.busy ? html`<div class="busy"><span class="spin"></span></div>`
+        ${!scr && s.loadErr ? html`<div class="empty">${s.loadErr}</div>`
+          : !scr || scr.loading || s.busy ? html`<div class="busy"><span class="spin"></span></div>`
           : scr.error || s.loadErr ? html`<div class="empty">${scr.error || s.loadErr}<br/><span style="color:var(--soft)">${T('OK — повторить')}</span></div>`
           : !n ? html`<div class="empty">${s.query ? T('Ничего не найдено по запросу «{q}».', { q: s.query }) : T('Здесь пока пусто.')}</div>` : null}
-        ${!s.views.length && !s.busy && !s.loadErr ? html`<div class="empty">${T('В Jellyfin нет медиатек с фильмами, сериалами или коллекциями.')}</div>` : null}
+        ${!s.views.length && !s.busy && !s.loadErr ? html`<div class="empty">${T('В источнике нет медиатек с фильмами, сериалами или коллекциями.')}</div>` : null}
 
         ${it ? this.renderDetail(it) : null}
 
         <div class="foot">
-          ${s.zone === 'top'
+          ${s.picker
+            ? html`<span><b>↑ ↓</b> ${T('выбор источника')}</span><span><b>OK</b> ${T('переключить')}</span><span><b>Back</b> ${T('закрыть')}</span>`
+            : s.zone === 'top'
             ? html`<span><b>← →</b> ${T('выбрать')}</span><span><b>OK</b> ${T('открыть')}</span><span><b>↓</b> ${T('к списку')}</span><span><b>Home</b> ${T('главная')}</span>`
             : html`<span><b>↑ ↓</b> ${T('выбрать')}</span><span><b>OK</b> ${scr && scr.kind === 'series' ? T('меню серии') : T('меню')}</span><span><b>←</b> ${T('поиск и медиатеки')}</span><span><b>Back</b> ${s.query ? T('сбросить поиск') : s.stack.length > 1 ? T('назад') : T('в лаунчер')}</span><span><b>Home</b> ${T('главная')}</span>`}
           ${n ? html`<span class="cnt" style="margin-left:auto"><b>${sel + 1}</b> ${T('из')} ${n}</span>` : null}
         </div>
-        ${this.renderSheet()}`;
+        ${this.renderSheet()}
+        ${this.renderUnavail()}`;
     }
 
     backdrops(scr, it) {
@@ -792,7 +1336,8 @@
           ${sh && sh.kind === 'account' ? html`<div class="shead">
               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
                 <span style="font:700 24px Manrope,sans-serif">${(s.account || {}).userName || ''}</span>
-                <span style="font-size:14px;color:#9FB0C2">${(s.account || {}).serverName || ''} · ${(s.account || {}).server || ''}</span></div></div>`
+                <span style="font-size:14px;color:#9FB0C2">${[(this.activeSrc() || {}).name, (s.account || {}).server || (this.activeSrc() || {}).address].filter(Boolean).join(' · ')}</span></div>
+              <button class="xb" onClick=${() => this.closeSheet()} aria-label=${T('Закрыть')}>${I.x(20)}</button></div>`
             : it ? html`<div class="shead">
               <span class="mini" style=${pu ? `background-image:url("${pu}"), ${fallbackBg(it)}` : `background:${fallbackBg(it)}`}></span>
               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
