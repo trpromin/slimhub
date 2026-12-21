@@ -134,7 +134,6 @@
 
   "osk.space": "пробел",
   "osk.done": "Готово",
-  "osk.direct": "Текст вводится прямо в поле",
   "osk.purpose.text": "Ввод текста",
   "osk.purpose.password": "Пароль",
   "osk.purpose.pin": "PIN-код",

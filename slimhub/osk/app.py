@@ -10,7 +10,6 @@ import argparse
 import ctypes
 import ctypes.util
 import hashlib
-import html
 import json
 import logging
 import os
@@ -34,7 +33,6 @@ except ImportError:
 from .. import APP_ID, config, i18n  # noqa: E402
 from . import icons, layouts  # noqa: E402
 from .im import FieldState, InputMethod, Listener  # noqa: E402
-from .mirror import Mirror  # noqa: E402
 from .policy import MODES, Controller, Policy  # noqa: E402
 from .wire import WaylandError  # noqa: E402
 
@@ -88,7 +86,6 @@ class OskApp(Listener):
         self.policy = Policy(physical_timeout=float(self.cfg.get("physical_timeout_min") or 0) * 60)
         self.ctl = Controller(self.policy)
         self.field = FieldState()
-        self.text = Mirror()
         self.layer = "abc"
         self.shift = "off"
         self.kb_lang = self._load_state().get("lang")
@@ -202,18 +199,14 @@ class OskApp(Listener):
         head.get_style_context().add_class("head")
         self.title = Gtk.Label(xalign=0)
         self.title.get_style_context().add_class("title")
-        self.mirror = Gtk.Label(xalign=0)
-        self.mirror.set_ellipsize(3)  # Pango.EllipsizeMode.END
-        self.mirror.set_hexpand(True)
-        self.mirror.get_style_context().add_class("mirror")
         close = Gtk.Button(label="✕")
         close.get_style_context().add_class("kk")
         close.get_style_context().add_class("fn")
         close.get_style_context().add_class("close")
         close.set_can_focus(False)
         close.connect("clicked", lambda _b: self._apply(self.ctl.dismiss()))
-        head.pack_start(self.title, False, False, 0)
-        head.pack_start(self.mirror, True, True, 0)
+        self.title.set_hexpand(True)
+        head.pack_start(self.title, True, True, 0)
         head.pack_end(close, False, False, 0)
         self.keys_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.keys_box.get_style_context().add_class("keys")
@@ -252,11 +245,7 @@ class OskApp(Listener):
         .panel {{ background: #000; border-top: 1px solid rgba(255,255,255,.14);
                   border-radius: 0; padding: {px(14)} {px(40)} {px(10)}; }}
         .head {{ margin-bottom: {px(10)}; }}
-        .title {{ color: #B4C0CC; font: 500 {px(14)} Inter, sans-serif; margin-right: {px(16)}; min-width: {px(150)}; }}
-        .mirror {{ color: #E6EDF3; font: 500 {px(22)} Inter, sans-serif; min-height: {px(44)};
-                   padding: 0 {px(16)}; border: 1px solid {th['acc']}; border-radius: {px(12)};
-                   background: rgba(255,255,255,.05); margin-right: {px(12)}; }}
-        .mirror.empty {{ color: #8B98A7; font-size: {px(16)}; border-color: rgba(255,255,255,.14); }}
+        .title {{ color: #B4C0CC; font: 500 {px(14)} Inter, sans-serif; min-width: {px(150)}; }}
         .keys {{ }}
         .row {{ margin-bottom: {px(7)}; }}
         .kk {{ min-height: {px(44)}; min-width: 0; padding: 0; border-radius: {px(12)};
@@ -350,21 +339,6 @@ class OskApp(Listener):
         if f.secret:
             purpose = "password"
         self.title.set_text(self.t("purpose." + purpose))
-        sc = self.mirror.get_style_context()
-        shown = self.text.show(f.text, f.cursor)
-        if shown is None:
-            self.mirror.set_text(self.t("direct"))
-            sc.add_class("empty")
-        else:
-            sc.remove_class("empty")
-            text, cur = shown
-            before, after = text[:cur], text[cur:]
-            if f.secret:
-                before, after = "•" * len(before), "•" * len(after)
-            before = before.split("\n")[-1][-60:]
-            after = after.split("\n")[0][:20]
-            self.mirror.set_markup(html.escape(before) + '<span foreground="{}">▏</span>'.format(
-                THEMES.get(self.settings.get("theme"), THEMES["red"])["accText"]) + html.escape(after))
         self.hint.set_text(self.t("hint.active" if self.ctl.state == "active" else "hint.passive"))
 
     def _show(self, show: bool):
@@ -407,11 +381,6 @@ class OskApp(Listener):
     def _press(self, k: layouts.Key):
         a = k.action
         f = self.field
-        edit = {"text": ("insert", k.value), "space": ("insert", k.value), "back": ("back", ""),
-                "left": ("left", ""), "right": ("right", "")}.get(a)
-        if edit and f.active:
-            self.text.edit(f.text, f.cursor, *edit)
-            self._update_texts()
         if a in ("text", "space"):
             self.im.commit_text(k.value)
             if self.shift == "once" and a == "text":
@@ -468,7 +437,6 @@ class OskApp(Listener):
         if refocus:
             self.ctl.field_active = True
         elif field.fresh or not prev.active:
-            self.text.reset()
             self._apply(self.ctl.focus_in())
         if self.visible:
             if field.purpose != prev.purpose or field.multiline != prev.multiline:

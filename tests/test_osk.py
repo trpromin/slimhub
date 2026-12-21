@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from slimhub.osk import icons, layouts, mirror, policy, wire  # noqa: E402
+from slimhub.osk import icons, layouts, policy, wire  # noqa: E402
 from slimhub.osk.im import FieldState, InputMethod, Listener  # noqa: E402
 
 
@@ -223,27 +223,6 @@ class TestPolicy(unittest.TestCase):
         self.c.focus_in()
         self.c.key(2)
         self.assertFalse(self.p.physical_recent)
-
-
-class TestMirror(unittest.TestCase):
-    def test_late_updates_show_prediction(self):
-        m = mirror.Mirror()
-        self.assertEqual(m.show("Берлин", len("Берлин".encode())), ("Берлин", 6))
-        m.edit("Берлин", 12, "insert", "q")
-        self.assertEqual(m.show("Берлин", 12), ("Берлинq", 7))      # программа прислала текст «до правки»
-        m.edit("Берлин", 12, "back")
-        m.edit("Берлин", 12, "left")
-        self.assertEqual(m.show("Берлинq", 13), ("Берлин", 5))       # опоздавший текст после «q»
-        self.assertEqual(m.show("Берлин", 12), ("Берлин", 6))       # совпало с ожиданием — дальше как есть
-        self.assertIsNone(m.pred)
-
-    def test_foreign_text_wins(self):
-        m = mirror.Mirror()
-        m.edit("ab", 2, "insert", "c")
-        self.assertEqual(m.show("xyz", 1), ("xyz", 1))
-        self.assertIsNone(m.show(None, 0))
-        m.edit(None, 0, "insert", "a")                                # текст поля неизвестен — ничего не ждём
-        self.assertIsNone(m.pred)
 
 
 class FakeConn:
