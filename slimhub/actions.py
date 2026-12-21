@@ -268,6 +268,9 @@ def volume(action: str) -> dict:
 
 # ---------------- выключение экрана ----------------
 
+LEGACY_IDLE = ("swaymsg 'output * power off'", "swaymsg \"output * power off\"")
+
+
 class IdleManager:
     """Держит один процесс swayidle с таймаутом выключения экрана из настроек.
     swayidle учитывает блокировки простоя от плееров и браузера — во время видео экран не гаснет."""
@@ -287,7 +290,11 @@ class IdleManager:
             return {"ok": True}
         if not shutil.which("swayidle") or not os.environ.get("WAYLAND_DISPLAY"):
             return {"ok": False, "error": i18n.t("actions.swayidle_unavailable")}
-        cmd = ["swayidle", "-w", "timeout", str(seconds), self.cfg["off"], "resume", self.cfg["on"]]
+        off, on = self.cfg["off"], self.cfg["on"]
+        # Прежние установки записали в config.json старые команды по умолчанию: они гасили и выход без картинки
+        if off in LEGACY_IDLE and shutil.which("slimhub-outputs"):
+            off, on = "slimhub-outputs idle-off", "slimhub-outputs idle-on"
+        cmd = ["swayidle", "-w", "timeout", str(seconds), off, "resume", on]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return {"ok": True}
 

@@ -205,5 +205,14 @@
   "photos.pair.bad_form": "E-Mail und Passwort eingeben.",
   "photos.pair.wrong": "E-Mail oder Passwort falsch.",
   "photos.pair.no_server": "Der Immich-Server antwortet nicht.",
-  "photos.pair.done": "Fertig. Sie können zum TV zurückkehren."
+  "photos.pair.done": "Fertig. Sie können zum TV zurückkehren.",
+
+  "outputs.sound": "Ton",
+  "outputs.picture_on": "Bild: {name}",
+  "outputs.none": "Keine Ausgänge zum Umschalten. Wählen Sie sie unter Einstellungen → Ausgänge.",
+  "outputs.hint_pick": "auswählen",
+  "outputs.hint_ok": "einschalten",
+  "outputs.hint_back": "schließen",
+  "outputs.closes_in": "Schließt in {n} s",
+  "outputs.failed": "Umschalten fehlgeschlagen: {reason}"
 }

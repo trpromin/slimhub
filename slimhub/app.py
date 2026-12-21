@@ -15,6 +15,7 @@ import mimetypes
 import os
 import signal
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -30,7 +31,8 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, bluetooth, config, docker, i18n, power, preload, quitkey, raid, remotes, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, bluetooth, config, docker, i18n, outputs, power, preload, quitkey, raid, remotes, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub.outputs import menukey  # noqa: E402
 
 log = logging.getLogger("slimhub")
 
@@ -135,6 +137,11 @@ class SlimhubApp(Gtk.Application):
         self.ready = False
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="slimhub-cmd")
         self.idle = actions.IdleManager(self.cfg["idle"])
+        # Долгое «Меню» в любой программе (sway → D-Bus menuDown/menuUp): окно выбора выхода звука
+        self.menu_hold = menukey.Hold(GLib, menukey.Picker.toggle)
+        # Смена картинки в настройках ждёт подтверждения, иначе откат (защита от потери картинки)
+        self.out_rollback = None        # id таймера GLib
+        self.out_rollback_prev = None   # прежний список выходов с картинкой
         self.collector = Collector(self)
         # «Улучшение быстродействия»: прогрев и скрытые окна. Уровень и ярлыки присылает интерфейс (команда preload).
         self.preloader = preload.Preloader(preload.Usage(config.state_dir() / "usage.json"))
@@ -200,6 +207,47 @@ class SlimhubApp(Gtk.Application):
         view.grab_focus()
         self.collector.start()
         self.start_bt_agent()
+        threading.Thread(target=self.watch_outputs, name="slimhub-outputs", daemon=True).start()
+
+    # Выходы изображения: при старте и при каждом подключении или отключении выхода картинка ставится на свои места;
+    # нет выхода с картинкой — картинка на первом подключённом (защита 4). Экран при этом не будится.
+    def watch_outputs(self):
+        if not outputs.sway_ok():
+            return
+        try:
+            outputs.apply(power=False)
+        except Exception:  # noqa: BLE001
+            log.exception("выходы: применить при старте")
+        timer = [None]
+
+        def changed():
+            timer[0] = None
+            def run():
+                try:
+                    outputs.apply(power=False)
+                    self.push("outputs", outputs.snapshot())
+                except Exception:  # noqa: BLE001
+                    log.exception("выходы")
+            self.pool.submit(run)
+            return False
+
+        def schedule():
+            if timer[0]:
+                GLib.source_remove(timer[0])
+            timer[0] = GLib.timeout_add(1500, changed)
+            return False
+
+        while True:
+            try:
+                p = subprocess.Popen(["swaymsg", "-m", "-r", "-t", "subscribe", '["output"]'], stdout=subprocess.PIPE,
+                                     stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+            except OSError:
+                return
+            for _line in p.stdout:
+                GLib.idle_add(schedule)
+            p.wait()
+            if self.collector.stop_ev.wait(5):
+                return
 
     # Постоянный агент BlueZ: сопряжение, которое начинает само устройство (телефон-пульт, клавиатура),
     # показывается окном «Разрешить / Отклонить». Без адаптера Bluetooth агент не нужен.
@@ -349,8 +397,62 @@ class SlimhubApp(Gtk.Application):
     # ---------- команды из интерфейса ----------
     def cmd_saveSettings(self, a):
         config.save_settings(a)
-        # Кнопка пульта «Закрыть приложение» — привязка sway (quitkey.py); ошибку покажет интерфейс
-        return {"ok": True, "quit": quitkey.sync(a.get("keys"))}
+        # Кнопка пульта «Закрыть приложение» — привязка sway (quitkey.py); ошибку покажет интерфейс.
+        # Долгое «Меню» — привязки sway на кнопки «Меню» (outputs/menukey.py).
+        return {"ok": True, "quit": quitkey.sync(a.get("keys")), "menu": menukey.sync(a)}
+
+    # ---------- выходы (Настройки → Выходы) ----------
+    def cmd_outputs(self, a):
+        return {**outputs.snapshot(), "pending": self.out_rollback is not None}
+
+    def cmd_outputsAudio(self, a):
+        return outputs.set_audio(str(a.get("id") or ""))
+
+    def cmd_outputsPicture(self, a):
+        """Новые выходы с картинкой. confirm — ждать подтверждения 15 с, иначе вернуть прежние (защита 2)."""
+        names = [x for x in (a.get("picture") or []) if isinstance(x, str)]
+        old = outputs.effective_picture(outputs.video_outputs(), outputs.load_picture())
+        res = outputs.set_picture(names)
+        if not res.get("ok"):
+            return res
+        if a.get("confirm"):
+            def arm():
+                self.cancel_out_rollback()
+                if self.out_rollback_prev is None:     # вторая смена до ответа: откат всё равно к самым первым
+                    self.out_rollback_prev = old
+                self.out_rollback = GLib.timeout_add_seconds(15, self.out_rollback_fire)
+                return False
+            GLib.idle_add(arm)
+        return {**res, **outputs.snapshot()}
+
+    def cancel_out_rollback(self):
+        if self.out_rollback:
+            GLib.source_remove(self.out_rollback)
+        self.out_rollback = None
+
+    def out_rollback_fire(self):
+        self.out_rollback = None
+        prev, self.out_rollback_prev = self.out_rollback_prev, None
+        if prev:
+            def run():
+                outputs.set_picture(prev)
+                self.push("outputs", {**outputs.snapshot(), "reverted": True})
+            self.pool.submit(run)
+        return False
+
+    def cmd_outputsConfirm(self, a):
+        """Ответ на «Применить настройки?»: keep — оставить, иначе сразу откатить."""
+        keep = bool(a.get("keep"))
+        def do():
+            if self.out_rollback:
+                self.cancel_out_rollback()
+                if keep:
+                    self.out_rollback_prev = None
+                else:
+                    self.out_rollback_fire()
+            return False
+        GLib.idle_add(do)
+        return {"ok": True}
 
     def cmd_setLanguage(self, a):
         """Переключатель языка в настройках: сообщения ядра (ошибки, погода) сразу на новом языке."""
@@ -595,6 +697,10 @@ def main(argv=None) -> int:
         quitkey.sync((config.load_settings() or {}).get("keys"))
     except Exception:  # noqa: BLE001
         log.exception("кнопка «Закрыть приложение»")
+    try:   # то же для долгого «Меню»
+        menukey.sync(config.load_settings())
+    except Exception:  # noqa: BLE001
+        log.exception("долгое «Меню»")
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
     # Кнопка Home: sway сам переключает на стол 1 и не передаёт клавишу окну, поэтому о нажатии лаунчер узнаёт
@@ -609,6 +715,11 @@ def main(argv=None) -> int:
     app.add_action(power_act)
     # Экранная клавиатура (slimhub-osk) сообщает свою высоту: доля высоты экрана, 0 — клавиатура скрыта. Окна с полями
     # ввода поднимаются над ней и опускаются обратно (web/app.js, liftModals).
+    # Долгое «Меню»: sway сообщает о нажатии и отпускании кнопок «Меню» (outputs/menukey.py, ~/.config/slimhub/sway-menu.conf)
+    for nm in ("menuDown", "menuUp"):
+        act = Gio.SimpleAction.new(nm, GLib.VariantType.new("s"))
+        act.connect("activate", lambda a, v: (app.menu_hold.down if a.get_name() == "menuDown" else app.menu_hold.up)(v.get_string()))
+        app.add_action(act)
     osk_act = Gio.SimpleAction.new("osk", GLib.VariantType.new("d"))
     osk_act.connect("activate", lambda _a, v: app.push("osk", {"h": max(0.0, min(0.9, float(v.get_double())))}))
     app.add_action(osk_act)

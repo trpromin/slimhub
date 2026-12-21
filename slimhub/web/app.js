@@ -224,7 +224,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['btReq', 'learn','confirm', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -318,6 +318,7 @@
         btAlias: null, btVisible: false,
         // запрос от устройства, которое само начало сопряжение (bt_agent.py): {id, mac, name, kind, type, passkey}
         btReq: null,
+        outData: null, outGuard: null, outConfirm: null, cycleOpen: null,   // Настройки → Выходы
         stats: null, containers: null, weather: null, apps: null, fault: 'none',
         enPriceText: null,   // поле «Цена за 1 кВт·ч», пока его правят (null — показывается energyPrice)
         tileEdit: null, eName: '', eSub: '', eIcon: 'apps', eMode: 'app', eTarget: '', eErr: ''   // окно «Ярлык»
@@ -429,7 +430,9 @@
       const s = this.state;
       if (s.btReq) { this.btAnswer(false); return true; }   // «Назад» на запросе устройства — отклонить
       if (s.learn) { this.setState({ learn: null }); return true; }
+      if (s.outConfirm) { this.outConfirmAnswer(false); return true; }   // «Назад» — как «Отмена»: откат
       if (s.confirm) { this.cancelConfirm(); return true; }
+      if (s.cycleOpen) { this.setState({ cycleOpen: null }); return true; }
       if (s.tileEdit) { this.setState({ tileEdit: null }); return true; }   // без сохранения
       if (s.addOpen && s.aDrop) { this.closeDrop(); return true; }       // сначала закрыть список программ
       if (s.addOpen) { this.setState({ addOpen: false }); return true; }    // без добавления
@@ -481,6 +484,10 @@
         if (r) this.wake();   // запрос пришёл, пока работала заставка или экран был выключен
       });
       S.on('wake', () => this.wake());
+      S.on('outputs', d => {   // выход подключён или отключён; откат картинки без подтверждения
+        this.setState({ outData: d });
+        if (d && d.reverted) { this.outConfirmStop(); this.notify(T('Настройки выходов возвращены')); }
+      });
       S.on('home', () => { setKbdMode(true); this.goHome(); });   // Home/«Домой» (sway → D-Bus → лаунчер)
       S.on('notify', d => this.notify(d && d.text ? d.text : String(d)));
       S.on('power', () => this.remotePower());   // кнопка питания (sway → D-Bus)
@@ -602,6 +609,10 @@
       }
       // Настройки → Регион: состояние часов сервера и выбранные раскладки физической клавиатуры
       if (s.settings && s.tab === 'weather' && !(prevState.settings && prevState.tab === 'weather')) { this.clockLoad(); this.hwLoad(); }
+      // Настройки → Выходы: список выходов, пока вкладка открыта — раз в 4 с (Bluetooth подключили, выход звука сменился)
+      const outOn = !!(s.settings && s.tab === 'outputs');
+      if (outOn && !this.outTimer) { this.outLoad(); this.outTimer = setInterval(() => this.outLoad(), 4000); }
+      if (!outOn && this.outTimer) { clearInterval(this.outTimer); this.outTimer = null; }
       // окно «Новый ярлык» → «Программа»: список установленных программ (один раз за запуск лаунчера)
       if (s.addOpen && s.aKind === 'app' && !(prevState.addOpen && prevState.aKind === 'app') && !s.apps) this.loadApps();
     }
@@ -1663,6 +1674,149 @@
     }
 
     // ---------- дата, время и часовой пояс сервера (sysclock.py, timedatectl) ----------
+    // ---------- Настройки → Выходы ----------
+    async outLoad() {
+      const r = await S.call('outputs', {});
+      if (r && r.ok) this.setState({ outData: r });
+    }
+    async outAudio(r) {
+      if (r.audio) return;
+      const res = await S.call('outputsAudio', { id: r.id });
+      if (res && res.ok) this.notify(T('Звук: {x}', { x: r.label }));
+      else this.notify(T('Звук не переключён: {x}', { x: (res && res.error) || '?' }));
+      this.outLoad();
+    }
+    // Картинка на выходе. Последний выход с картинкой не выключается (подсказка под списком); выключение картинки
+    // требует подтверждения, иначе через 12 с откат (Python откатит и сам через 15 с, если интерфейс не ответит).
+    async outPicture(r, rows) {
+      const pics = rows.filter(x => x.picture);
+      if (r.picture && pics.length <= 1) {
+        clearTimeout(this.outGuardT);
+        this.setState({ outGuard: r.id });
+        this.outGuardT = setTimeout(() => this.setState({ outGuard: null }), 6000);
+        return;
+      }
+      const off = !!r.picture;
+      const next = off ? pics.filter(x => x.id !== r.id) : pics.concat([r]);
+      const res = await S.call('outputsPicture', { picture: next.map(x => x.connector), confirm: off });
+      if (!res || !res.ok) { this.notify(T('Картинка не переключена: {x}', { x: (res && res.error) || '?' })); return; }
+      this.setState({ outData: res, outGuard: null });
+      if (off) {
+        this.outConfirmStop();
+        this.setState({ outConfirm: { left: 12, name: next[0].label } });
+        this.outConfirmT = setInterval(() => {
+          const c = this.state.outConfirm;
+          if (!c) return this.outConfirmStop();
+          if (c.left <= 1) this.outConfirmAnswer(false);
+          else this.setState({ outConfirm: { ...c, left: c.left - 1 } });
+        }, 1000);
+      }
+    }
+    outConfirmStop() {
+      clearInterval(this.outConfirmT);
+      this.outConfirmT = null;
+      if (this.state.outConfirm) this.setState({ outConfirm: null });
+    }
+    async outConfirmAnswer(keep) {
+      this.outConfirmStop();
+      await S.call('outputsConfirm', { keep });
+      if (!keep) { this.notify(T('Настройки выходов возвращены')); setTimeout(() => this.outLoad(), 1500); }
+    }
+
+    renderOutputsTab(o) {
+      const { sw, toggleRow, choice, mk } = o, s = this.state, d = s.outData;
+      const rows = (d && d.rows) || [];
+      const svg = (p, size = 22) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+      const ICO = {
+        hdmi: html`<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>`,
+        bt: html`<path d="M4 14v-2a8 8 0 0116 0v2"/><path d="M4 14h3v6H5a1 1 0 01-1-1v-5zM20 14h-3v6h2a1 1 0 001-1v-5z"/>`,
+        spdif: html`<path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 01-10 0V8zM12 17v4"/>`,
+        other: html`<rect x="3" y="7" width="18" height="10" rx="2"/><circle cx="8" cy="12" r="1.6"/><path d="M13 10h5M13 14h5"/>`
+      };
+      const ico = k => ICO[{ dp: 'hdmi', panel: 'hdmi' }[k] || k] || ICO.other;
+      const sub = r => r.picture === null
+        ? ({ bt: T('Bluetooth'), spdif: T('Цифровой выход'), analog: T('Аналоговый выход'), hdmi: T('Выход звука HDMI') }[r.kind] || T('Выход звука'))
+        : [r.w && r.h ? r.w + '×' + r.h : '', r.hz ? r.hz + ' ' + T('Гц') : '', r.picture ? '' : T('чёрный экран')].filter(Boolean).join(' · ');
+      const dash = html`<span style="height: 30px; display: flex; align-items: center; color: #8B98A7">—</span>`;
+      const col = (label, inner) => html`<div style="flex: none; width: 70px; display: flex; flex-direction: column; align-items: center; gap: 6px"><span style="font-size: 11px; color: #8B98A7">${label}</span>${inner}</div>`;
+      const pics = rows.filter(r => r.picture).length;
+      const guard = rows.find(r => r.id === s.outGuard);
+      const sel = rows.filter(r => r.audioOk), cyc = s.outCycle;
+      const inCycle = sel.filter(r => !Array.isArray(cyc) || !cyc.length || cyc.includes(r.id)).length;
+      return html`
+        <section class="grp"><span class="gh">${T('Найденные выходы')}</span>
+          ${!d ? html`<span style="color: #8B98A7">…</span>` : null}
+          ${d && d.sway === false ? html`<span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${T('sway недоступен: выходы изображения не видны.')}</span>` : null}
+          ${d && !rows.length ? html`<span style="font-size: 13px; color: #8B98A7">${T('Выходы не найдены.')}</span>` : null}
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            ${rows.map(r => { const locked = r.picture && pics <= 1; return html`
+            <div key=${r.id} data-nav-row style=${'display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: #000; border: 1px solid ' + (r.audio ? 'var(--on-bd)' : 'rgba(255,255,255,.1)')}>
+              <span style="flex: none; width: 40px; height: 40px; border-radius: 10px; background: rgba(255,255,255,.06); color: var(--acc-text); display: flex; align-items: center; justify-content: center">${svg(ico(r.kind))}</span>
+              <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+                <span style="font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${r.label}</span>
+                <span style="font-size: 12px; color: #8B98A7">${sub(r)}</span>
+              </div>
+              ${col(T('Звук'), r.audioOk ? html`<button class=${sw(r.audio)} role="switch" aria-checked=${r.audio ? 'true' : 'false'} aria-label=${T('Звук на выходе {x}', { x: r.label })} onClick=${() => this.outAudio(r)}></button>` : dash)}
+              ${col(T('Картинка'), r.picture === null ? dash : html`<button class=${sw(r.picture)} role="switch" aria-checked=${r.picture ? 'true' : 'false'} aria-disabled=${locked ? 'true' : null} aria-label=${T('Картинка на выходе {x}', { x: r.label })} style=${locked ? 'opacity: .5' : ''} onClick=${() => this.outPicture(r, rows)}></button>`)}
+            </div>`; })}
+          </div>
+          ${guard ? html`<span role="status" style="font-size: 13px; line-height: 1.5; color: var(--acc-text)">${T('Последний выход с картинкой. Сначала включите картинку на другом выходе.')}</span>` : null}
+          <span style="font-size: 12.5px; line-height: 1.5; color: #8B98A7">${T('Без картинки выход остаётся включённым: иначе пропадёт звук.')}</span>
+        </section>
+        <section class="grp"><span class="gh">${T('Экран при простое')}</span>
+          ${toggleRow(T('Не гасить выходы без картинки'), T('Звук не прервётся при гашении экрана'), s.outKeepAwake, () => { this.setState({ outKeepAwake: !s.outKeepAwake }); this.notify(s.outKeepAwake ? T('Гаснут все выходы') : T('Выходы без картинки не гаснут')); })}
+          ${choice('off2', T('Гасить экран через'), mk([[0, T('Никогда')], [900, T('15 мин')], [1800, T('30 мин')], [3600, T('1 ч')]], s.screenOff, 'screenOff', x => x[0] ? T('Экран выключится через {x}', { x: x[1] }) : T('Автовыключение экрана отключено')))}
+        </section>
+        <section class="grp"><span class="gh">${T('Быстрое переключение звука')}</span>
+          ${toggleRow(T('Долгое нажатие «Меню»'), T('Работает в любом приложении'), s.outLongMenu, () => { this.setState({ outLongMenu: !s.outLongMenu }); this.notify(s.outLongMenu ? T('Долгое нажатие «Меню» выключено') : T('Долгое нажатие «Меню» включено')); })}
+          <button class="btn" data-nav aria-haspopup="dialog" disabled=${!sel.length} onClick=${() => this.setState({ cycleOpen: sel.filter(r => !Array.isArray(cyc) || !cyc.length || cyc.includes(r.id)).map(r => r.id) })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Выходы для переключения')}</span><span style="color: #8B98A7">${T('{n} из {m}', { n: inCycle, m: sel.length })} ›</span>
+          </button>
+        </section>`;
+    }
+
+    // Окно «Выходы для переключения»: какие выходы звука предлагает долгое «Меню». OK отмечает, «Подтвердить» сохраняет.
+    renderOutCycle() {
+      const s = this.state, draft = s.cycleOpen || [], rows = ((s.outData && s.outData.rows) || []).filter(r => r.audioOk);
+      const close = () => this.setState({ cycleOpen: null });
+      const flipRow = id => this.setState({ cycleOpen: draft.includes(id) ? draft.filter(x => x !== id) : draft.concat([id]) });
+      const save = () => { this.setState({ outCycle: draft.length === rows.length ? null : draft, cycleOpen: null }); this.notify(T('Выходы для переключения сохранены')); };
+      return html`
+  <div data-modal="cycleOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${T('Выходы для переключения')} onClick=${e => e.stopPropagation()} style="width: min(520px, calc(100% - 64px)); max-height: 90%; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Выходы для переключения')}</span>
+      <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
+        ${rows.map((r, i) => { const on = draft.includes(r.id); return html`
+          <button key=${r.id} class="btn" role="checkbox" aria-checked=${on ? 'true' : 'false'} data-autofocus=${i === 0 ? 'true' : null} onClick=${() => flipRow(r.id)}
+            style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 56px;' + (on ? ' border-color: var(--on-bd); background: var(--on-bg); color: var(--on-ink)' : '')}>
+            <span style="font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${r.label}</span>${on ? html`<span aria-hidden="true">✓</span>` : null}
+          </button>`; })}
+      </div>
+      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px">
+        <button class="btn" onClick=${close}>${T('Отмена')}</button>
+        <button class="btn pri" disabled=${!draft.length} onClick=${save}>${T('Подтвердить')}</button>
+      </div>
+    </div>
+  </div>`;
+    }
+
+    // «Применить настройки?» после выключения картинки на выходе: по умолчанию в фокусе «Отмена», без ответа — откат.
+    renderOutConfirm() {
+      const c = this.state.outConfirm;
+      return html`
+  <div data-modal="outConfirm" style="position: absolute; inset: 0; z-index: 30; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="alertdialog" aria-label=${T('Применить настройки?')} style="width: 480px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Применить настройки?')}</span>
+      <span style="font-size: 15px; color: #B4C0CC; line-height: 1.5">${T('Картинка перенесена на {name}. Без подтверждения настройки откатятся.', { name: c.name })}</span>
+      <span role="timer" style="font-size: 13px; color: #8B98A7">${T('Откат через {n} с', { n: c.left })}</span>
+      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px">
+        <button class="btn" data-autofocus="true" onClick=${() => this.outConfirmAnswer(false)}>${T('Отмена')}</button>
+        <button class="btn pri" onClick=${() => this.outConfirmAnswer(true)}>${T('Подтвердить')}</button>
+      </div>
+    </div>
+  </div>`;
+    }
+
     clockLoad() {
       return S.call('clockState', {}).then(r => { if (r) this.setState({ clock: r }); return r; });
     }
@@ -2423,6 +2577,8 @@ ${s.hwOpen ? this.renderHw() : null}
 ${s.tzOpen ? this.renderTz() : null}
 ${s.timeOpen ? this.renderTime() : null}
 ${s.chOpen ? this.renderChoice() : null}
+${s.cycleOpen ? this.renderOutCycle() : null}
+${s.outConfirm ? this.renderOutConfirm() : null}
 ${s.learn ? this.renderLearn() : null}
 ${s.wifiOpen ? this.renderWifi() : null}
 ${s.btOpen ? this.renderBt() : null}
@@ -3189,7 +3345,7 @@ ${s.toasts.length > 0 ? html`
 
     renderSettings(o) {
       const { s, sys, sw, mk, pills, toggleRow, flip, list, icon, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff } = o;
-      const tabs = [['system', T('Система')], ['tiles', T('Ярлыки')], ['screen', T('Интерфейс')], ['weather', T('Регион')], ['keys', T('Управление')]];
+      const tabs = [['system', T('Система')], ['tiles', T('Ярлыки')], ['screen', T('Интерфейс')], ['weather', T('Регион')], ['keys', T('Управление')], ['outputs', T('Выходы')]];
       const close = () => this.closeSettings();
       const wf = this.wifiVals(), bt = this.btVals();
       const mrow = m => html`
@@ -3248,7 +3404,7 @@ ${s.toasts.length > 0 ? html`
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 28px">${T('Настройки')}</span>
       <button class="ib" data-nonav tabindex="-1" aria-label=${T('Свернуть настройки')} onClick=${close}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
     </div>
-    <div role="tablist" data-nav-row style="display: flex; gap: 4px; padding: 0 14px; border-bottom: 1px solid rgba(255,255,255,.1)">
+    <div role="tablist" data-nav-row style="display: flex; gap: 4px; padding: 0 14px; border-bottom: 1px solid rgba(255,255,255,.1); overflow-x: auto; overflow-y: hidden; scrollbar-width: none">
       ${tabs.map(t => html`<button role="tab" data-autofocus=${s.tab === t[0] ? 'true' : null} data-nav-active=${s.tab === t[0] ? 'true' : null} class=${s.tab === t[0] ? 'tab on' : 'tab'} onFocus=${() => { if (s.tab !== t[0]) this.setState({ tab: t[0] }); }} onClick=${() => this.setState({ tab: t[0] })}>${t[1]}</button>`)}
     </div>
     <div style="flex: 1; overflow-y: auto; padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 22px">
@@ -3403,6 +3559,8 @@ ${s.toasts.length > 0 ? html`
           })()}
         </section>`;
         })()}` : null}
+
+      ${s.tab === 'outputs' ? this.renderOutputsTab({ sw, toggleRow, choice, mk }) : null}
 
       ${s.tab === 'system' ? html`
         ${sys.attn.length ? html`

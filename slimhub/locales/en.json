@@ -205,5 +205,14 @@
   "photos.pair.bad_form": "Enter your email and password.",
   "photos.pair.wrong": "Wrong email or password.",
   "photos.pair.no_server": "The Immich server does not respond.",
-  "photos.pair.done": "Done. You can go back to the TV."
+  "photos.pair.done": "Done. You can go back to the TV.",
+
+  "outputs.sound": "Sound",
+  "outputs.picture_on": "Picture: {name}",
+  "outputs.none": "No outputs to switch. Choose them in Settings → Outputs.",
+  "outputs.hint_pick": "select",
+  "outputs.hint_ok": "turn on",
+  "outputs.hint_back": "close",
+  "outputs.closes_in": "Closes in {n} s",
+  "outputs.failed": "Could not switch: {reason}"
 }

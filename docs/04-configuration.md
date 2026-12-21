@@ -15,6 +15,8 @@
 | `~/.local/state/slimhub/cinema.log` | Фильмотека | Журнал (до 2 × 1 МБ) |
 | `~/.local/state/slimhub/usage.json` | Лаунчер | Частота и давность запусков ярлыков для «Улучшения быстродействия». Можно удалить — история начнётся заново |
 | `$XDG_RUNTIME_DIR/slimhub-preload/*.pid` | Скрытые окна | Пока окно, приготовленное заранее, не показано; исчезают сами |
+| `~/.config/slimhub/outputs.json` | Лаунчер, `slimhub-outputs` | Выходы с картинкой: `{"picture": ["HDMI-A-1"]}`. Удалить — картинка на первом выходе |
+| `~/.config/slimhub/sway-menu.conf` | Лаунчер | Привязки sway для долгого «Меню» (Настройки → Выходы); подключается из `/etc/slimhub/sway.conf` |
 
 После ручной правки `config.json` или добавления обоев перезапустите лаунчер:
 Настройки → Система → «Перезапустить лаунчер» или `systemctl --user restart slimhub`.
@@ -53,8 +55,8 @@
   "docker": { "socket": "/var/run/docker.sock" },
   "network": { "check_hosts": ["1.1.1.1:443", "9.9.9.9:443", "8.8.8.8:443"] },
   "idle": {
-    "off": "swaymsg 'output * power off'",
-    "on": "swaymsg 'output * power on'"
+    "off": "slimhub-outputs idle-off",
+    "on": "slimhub-outputs idle-on"
   },
   "power": {
     "reboot": "systemctl reboot",
@@ -95,7 +97,7 @@
 | `energy.psu_efficiency` | Средний КПД блока питания или адаптера, 0,5–1 (по умолчанию 0,85) |
 | `energy.scale`, `energy.offset_w` | Подгонка под розеточный ваттметр: итог × `scale` + `offset_w` |
 | `network.check_hosts` | Узлы `адрес:порт` для проверки интернета TCP-подключением |
-| `idle.off`, `idle.on` | Команды выключения и включения экрана для swayidle |
+| `idle.off`, `idle.on` | Команды выключения и включения экрана для swayidle. `slimhub-outputs idle-off` гасит только выходы с картинкой, если включено «Не гасить выходы без картинки». Прежнее значение `swaymsg 'output * power off'` из старых установок лаунчер заменяет на него сам |
 | `power.*` | Команды перезагрузки и выключения, имя службы для перезапуска лаунчера |
 | `intervals.*` | Интервалы опроса в секундах |
 
