@@ -216,7 +216,12 @@ if [ "$APT" -eq 1 ]; then
   fi
   # Экранная клавиатура: окно на GTK3 с gtk-layer-shell (gtk4-layer-shell в Ubuntu 24.04 нет)
   [ "$OSK" -eq 1 ] && PKGS+=(gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 python3-gi-cairo)
+  # Выходы (Настройки → Выходы): окно «Звук» по долгому «Меню» — GTK3 с gtk-layer-shell и значками SVG,
+  # короткое «Меню» возвращается программе через wtype, второй выход с картинкой — копия через wl-mirror
+  PKGS+=(gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 librsvg2-common wtype)
   apt-get install -y --no-install-recommends "${PKGS[@]}"
+  apt-get install -y --no-install-recommends wl-mirror >/dev/null 2>&1 \
+    || warn "wl-mirror не установлен — второй выход с картинкой покажет пустой экран, а не копию"
   if [ "$FIREFOX" -eq 1 ] && ! command -v firefox >/dev/null 2>&1; then
     say "Устанавливаю Firefox (snap)"
     if command -v snap >/dev/null 2>&1; then snap install firefox || warn "Firefox не установлен, поставьте вручную"
@@ -355,7 +360,13 @@ cat > "$BIN/slimhub-photos" <<EOF
 export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -P -m slimhub.photos "\$@"
 EOF
-chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema" "$BIN/slimhub-photos" "$BIN/slimhub-remote"
+cat > "$BIN/slimhub-outputs" <<EOF
+#!/bin/sh
+# Slimhub: выходы изображения и звука (slimhub-outputs status | reset | picture | audio | idle-off | idle-on)
+export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
+exec /usr/bin/python3 -P -m slimhub.outputs "\$@"
+EOF
+chmod 755 "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema" "$BIN/slimhub-photos" "$BIN/slimhub-remote" "$BIN/slimhub-outputs"
 # Радиопульты: общие привязки кнопок (hwdb). Свои привязки лежат в 71-slimhub-remotes-user.hwdb и при обновлении не трогаются.
 install -Dm644 "$REPO/system/remotes/70-slimhub-remotes.hwdb" /etc/udev/hwdb.d/70-slimhub-remotes.hwdb
 systemd-hwdb update 2>/dev/null || true
@@ -760,6 +771,13 @@ if [ ! -e "$KEYS_CONF" ]; then
 ' > "$KEYS_CONF"
   chown "$USER_NAME:$USER_GROUP" "$KEYS_CONF"
 fi
+# Долгое нажатие «Меню» (Настройки → Выходы): привязки пишет лаунчер, sway подключает файл так же (include).
+MENU_CONF="$USER_HOME/.config/slimhub/sway-menu.conf"
+if [ ! -e "$MENU_CONF" ]; then
+  printf '# Долгое нажатие «Меню»: привязки пишет лаунчер (Настройки → Выходы).
+' > "$MENU_CONF"
+  chown "$USER_NAME:$USER_GROUP" "$MENU_CONF"
+fi
 
 say "Готово."
 echo
@@ -771,4 +789,5 @@ fi
 echo "  Настройки:    $USER_HOME/.config/slimhub/config.json (создаётся при первом запуске)"
 echo "  Журнал:       journalctl --user -u slimhub -f   (от имени $USER_NAME)"
 [ "$OSK" -eq 1 ] && echo "  Клавиатура:   экранная клавиатура запускается вместе с sway (journalctl --user -u slimhub-osk)"
+echo "  Выходы:       slimhub-outputs status; потеряли картинку — slimhub-outputs reset (по SSH)"
 echo "  Удаление:     sudo ./uninstall.sh"

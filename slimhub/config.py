@@ -111,9 +111,10 @@ DEFAULT_CONFIG: dict = {
         "check_hosts": ["1.1.1.1:443", "9.9.9.9:443", "8.8.8.8:443"],
     },
     "idle": {
-        # Команды выключения/включения экрана для swayidle.
-        "off": "swaymsg 'output * power off'",
-        "on": "swaymsg 'output * power on'",
+        # Команды выключения/включения экрана для swayidle. slimhub-outputs idle-off гасит только выходы с картинкой,
+        # если включено «Не гасить выходы без картинки» (Настройки → Выходы): иначе ресивер потерял бы звук.
+        "off": "slimhub-outputs idle-off",
+        "on": "slimhub-outputs idle-on",
     },
     "power": {
         "reboot": "systemctl reboot",

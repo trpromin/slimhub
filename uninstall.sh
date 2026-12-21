@@ -17,7 +17,7 @@ done
 [ "$(id -u)" -eq 0 ] || { echo "запустите через sudo" >&2; exit 1; }
 
 rm -rf /opt/slimhub /etc/slimhub
-rm -f /usr/local/bin/slimhub /usr/local/bin/slimhub-webapp /usr/local/bin/slimhub-osk /usr/local/bin/slimhub-cinema /usr/local/bin/slimhub-photos /usr/local/bin/slimhub-home-on-empty /usr/local/bin/slimhub-pip /usr/local/bin/slimhub-autopause /usr/local/bin/slimhub-remote /etc/udev/hwdb.d/70-slimhub-remotes.hwdb
+rm -f /usr/local/bin/slimhub /usr/local/bin/slimhub-webapp /usr/local/bin/slimhub-osk /usr/local/bin/slimhub-cinema /usr/local/bin/slimhub-photos /usr/local/bin/slimhub-home-on-empty /usr/local/bin/slimhub-pip /usr/local/bin/slimhub-autopause /usr/local/bin/slimhub-remote /usr/local/bin/slimhub-outputs /etc/udev/hwdb.d/70-slimhub-remotes.hwdb
 pkill -f slimhub-autopause 2>/dev/null || true
 systemd-hwdb update 2>/dev/null || true
 rm -f /etc/systemd/user/slimhub.service /etc/systemd/user/slimhub-osk.service

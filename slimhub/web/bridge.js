@@ -178,6 +178,17 @@
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(storeKey) || 'null'); } catch (e) { saved = null; }
     const demoLogin = { state: 'idle', polls: 0, at: 0 };
+    // Демо выходов: картинка на HDMI 1, звук на HDMI 2 (ресивер)
+    const out = { picture: ['HDMI-A-1'], audio: 'out:HDMI-A-2', prev: null };
+    const outSnap = () => {
+      const rows = [
+        { id: 'out:HDMI-A-1', connector: 'HDMI-A-1', kind: 'hdmi', label: 'HDMI 1 · LG TV', w: 3840, h: 2160, hz: 60, audioOk: true },
+        { id: 'out:HDMI-A-2', connector: 'HDMI-A-2', kind: 'hdmi', label: 'HDMI 2 · Denon AVR', w: 1920, h: 1080, hz: 60, audioOk: true },
+        { id: 'sink:bluez_output.demo', kind: 'bt', label: T('Наушники Bluetooth'), picture: null, audioOk: true },
+        { id: 'sink:spdif', kind: 'spdif', label: 'S/PDIF', picture: null, audioOk: true }
+      ].map(r => Object.assign(r, { picture: r.connector ? out.picture.includes(r.connector) : null, audio: r.id === out.audio }));
+      return { ok: true, sway: true, rows, picture: out.picture.slice(), main: rows.find(r => r.connector === out.picture[0]).label, pending: !!out.prev };
+    };
     const handlers = {
       saveSettings: a => { try { localStorage.setItem(storeKey, JSON.stringify(a)); } catch (e) { /* без хранилища */ } return { ok: true }; },
       open: a => ({ ok: true }),
@@ -311,7 +322,18 @@
       kbCatalog: () => ({ ok: true, max: 4, layouts: kbLayouts, switch: [{ id: 'grp:alt_shift_toggle', name: 'Alt+Shift' }, { id: 'grp:win_space_toggle', name: 'Win+Space' }, { id: 'grp:caps_toggle', name: 'Caps Lock' }] }),
       kbState: () => kbState(),
       kbApply: a => { kb.layouts = a.layouts.map(x => ({ layout: x.layout, variant: x.variant || '' })); kb.switch = [].concat(a.switch || kb.switch).slice(0, 2); return kbState(); },
-      setIdle: () => ({ ok: true })
+      setIdle: () => ({ ok: true }),
+      // Выходы (slimhub/outputs): два HDMI (телевизор и ресивер), наушники Bluetooth, S/PDIF, как в артефакте
+      outputs: () => outSnap(),
+      outputsAudio: a => { out.audio = a.id; return { ok: true }; },
+      outputsPicture: a => {
+        const pic = (a.picture || []).filter(Boolean);
+        if (!pic.length) return { ok: false, error: 'last_picture' };
+        if (a.confirm && !out.prev) out.prev = out.picture.slice();
+        out.picture = pic;
+        return Object.assign({ ok: true }, outSnap());
+      },
+      outputsConfirm: a => { if (!a.keep && out.prev) out.picture = out.prev; out.prev = null; return { ok: true }; }
     };
     return {
       saved, handlers, weather,

@@ -33,6 +33,7 @@ flowchart LR
 | Лаунчер | `/opt/slimhub/slimhub/app.py` | Окно GTK4 на весь экран с WebKitGTK 6.0, мост JS ↔ Python, сбор данных |
 | Интерфейс | `/opt/slimhub/slimhub/web/` | HTML/CSS/JS на Preact + htm, без сборки и без интернета |
 | Киоск | `slimhub/webapp.py` (WebKitGTK) | Окно без панелей для веб-ярлыков в режиме «Киоск» |
+| `slimhub-outputs` | `/opt/slimhub/slimhub/outputs/` | Выходы изображения и звука, окно «Звук» по долгому «Меню» (GTK3 + gtk-layer-shell), сброс `slimhub-outputs reset` |
 | `slimhub-osk.service` | `/opt/slimhub/slimhub/osk/` | Экранная клавиатура: метод ввода Wayland для полей всех программ, окно GTK3 + gtk-layer-shell |
 | Фильмотека | `/opt/slimhub/slimhub/cinema/` | ТВ-оболочка для Jellyfin: окно GTK4 + WebKit, плеер mpv ([Фильмотека](11-cinema.md)) |
 | Фотографии | `/opt/slimhub/slimhub/photos/` | ТВ-оболочка для Immich: окно GTK4 + WebKit, вход по QR ([Фотографии](12-photos.md)) |
@@ -131,6 +132,10 @@ Python выполняет команду в пуле потоков и отве�
 | `vpnLocations` | — | Доступные места AdGuard VPN с пингом: `{ok, locations:[{iso,country,city,ping,connect}], premium_hidden}` |
 | `weather` | `{city, units}` | Задать город и единицы для `WeatherFeed`; результат придёт событием `weather`. Тот же город повторно не запрашивается |
 | `setIdle` | `{screenOff: секунды}` | Перезапустить swayidle с новым таймаутом (0 — выключить) |
+| `outputs` | — | Настройки → Выходы: `{ok, sway, rows:[{id, kind, label, connector?, w, h, hz, picture: bool\|null, audio, audioOk}], picture, main, pending}` |
+| `outputsAudio` | `{id}` | Звук по умолчанию на выход (`wpctl set-default`; у HDMI без узла сначала профиль карты) |
+| `outputsPicture` | `{picture: [разъём], confirm}` | Выходы с картинкой; пустой список — отказ `last_picture`. `confirm` — без `outputsConfirm` через 15 с откат |
+| `outputsConfirm` | `{keep}` | Ответ на «Применить настройки?»: оставить или откатить сразу |
 | `wifiList` | `{rescan?}` | Сети рядом: `{ok, iface, radio, current, networks:[{ssid, signal, security, kind: open\|psk\|wep\|enterprise, band, in_use, saved}]}`; `rescan` — искать заново |
 | `wifiConnect` | `{ssid, password?}` | Подключиться (`nmcli --wait 20`); без пароля — открытая или сохранённая сеть. Ошибка: `{ok:false, code: auth\|not_found\|dhcp\|timeout\|denied\|cancelled…, error}` |
 | `wifiCancel` | — | Прервать идущее подключение («Отмена»): созданный профиль удаляется |
@@ -159,10 +164,32 @@ Python выполняет команду в пуле потоков и отве�
 | `containers` | 5 с | `{ok, list:[{name, app, state: up\|restart\|down, uptime}]}` или `{ok:false, error}` |
 | `weather` | 30 мин и по запросу | `{ok, temp, code, text, icon, city}` или `{ok:false, error}` |
 | `home` | по нажатию Home | `{}`: sway перехватывает Home и сообщает лаунчеру через D-Bus; лаунчер закрывает окна и ставит фокус на выбранный ярлык |
+| `outputs` | подключение или отключение выхода; откат | Как ответ команды `outputs`; `reverted: true` — картинка возвращена без подтверждения |
 | `btReq` | по запросу устройства | `{req: {id, mac, name, kind, type: confirm\|auth\|service\|display, passkey} \| null}`: устройство само начало сопряжение (агент `bt_agent.py`); `null` — запрос закрыт |
 
 Внутри `stats`: интернет проверяется раз в 20 с, VPN, Wi-Fi и Bluetooth раз в 10 с, хранилище раз в 15 с — между проверками
 отправляется последнее значение. Размеры — в байтах.
+
+## Выходы и долгое «Меню»
+
+`slimhub/outputs/` (Настройки → Выходы, команда `slimhub-outputs`):
+
+- **Картинка.** Выходы изображения — sway (`get_outputs`). Выход без картинки остаётся включённым (звук HDMI идёт
+  в видеосигнале) и показывает пустой стол `slimhub-blank-<разъём>`; рабочие столы лаунчера и программ — на первом
+  выходе с картинкой, следующие выходы с картинкой — копия через `wl-mirror`. Выбор — `~/.config/slimhub/outputs.json`.
+  Лаунчер применяет его при старте и после каждого события sway `output` (через 1,5 с), не включая погашенный экран.
+- **Звук.** `pw-dump`: узлы `Audio/Sink`, выходы HDMI карт ALSA (`EnumRoute`) и звук по умолчанию (метаданные
+  `default`). Разъём sway и выход HDMI связываются по имени монитора (EDID ↔ ELD `device.product.name`), иначе по
+  порядку. Нет узла для выхода (у карты выбран другой профиль) — `wpctl set-profile`, затем `wpctl set-default`.
+- **Защита.** Пустой набор картинки — отказ; выключение картинки в настройках — подтверждение 12 с в интерфейсе и
+  откат в Python через 15 с; нет подключённого выхода с картинкой — первый подключённый; `slimhub-outputs reset`.
+- **Простой.** swayidle вызывает `slimhub-outputs idle-off` / `idle-on`: при «Не гасить выходы без картинки» гаснут
+  только выходы с картинкой.
+- **Долгое «Меню».** Лаунчер пишет `~/.config/slimhub/sway-menu.conf`: на каждую кнопку «Меню» (обе из «Управление»)
+  `bindsym --no-repeat` и `bindsym --release`, которые вызывают действия D-Bus `menuDown` и `menuUp` лаунчера.
+  Отпустили раньше 650 мс — лаунчер возвращает клавишу программе в фокусе (`swaymsg mode slimhub-pass`, `wtype -k`,
+  `swaymsg mode default`). Удержали — процесс `python3 -m slimhub.outputs picker`: окно GTK3 + gtk-layer-shell в слое
+  overlay с клавиатурой только для себя; повторное долгое нажатие его закрывает.
 
 ## Мост Фильмотеки
 
@@ -243,6 +270,7 @@ slimhub/
 │   ├── webapp.py                 окно-киоск WebKit: веб-ярлыки, «Назад» — история, затем лаунчер
 │   ├── imfix.py                  text-input заранее, чтобы экранная клавиатура видела поля WebKit
 │   ├── osk/                      экранная клавиатура slimhub-osk
+│   ├── outputs/                  выходы: картинка, звук, долгое «Меню», окно «Звук», slimhub-outputs
 │   │   ├── wire.py               протокол Wayland на чистом Python (сокет, SCM_RIGHTS)
 │   │   ├── im.py                 input-method-v2, захват клавиатуры, virtual-keyboard-v1
 │   │   ├── policy.py             когда показывать, реакция на клавиши пульта

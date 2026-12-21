@@ -206,5 +206,14 @@
   "photos.pair.bad_form": "Введите почту и пароль.",
   "photos.pair.wrong": "Неверная почта или пароль.",
   "photos.pair.no_server": "Сервер Immich не отвечает.",
-  "photos.pair.done": "Готово. Можно вернуться к ТВ."
+  "photos.pair.done": "Готово. Можно вернуться к ТВ.",
+
+  "outputs.sound": "Звук",
+  "outputs.picture_on": "Картинка: {name}",
+  "outputs.none": "Нет выходов для переключения. Выберите их в Настройки → Выходы.",
+  "outputs.hint_pick": "выбрать",
+  "outputs.hint_ok": "включить",
+  "outputs.hint_back": "закрыть",
+  "outputs.closes_in": "Закроется через {n} с",
+  "outputs.failed": "Не удалось переключить: {reason}"
 }
