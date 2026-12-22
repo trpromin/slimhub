@@ -1,0 +1,5 @@
+#!/bin/sh
+# slimhub-backup — запускает помощника резервного копирования (backupctl.py) от root.
+# Устанавливается в /usr/local/sbin (root:root 0755).
+# -I: изолированный режим Python — без PYTHONPATH, пользовательских каталогов и текущей папки в путях импорта.
+exec /usr/bin/python3 -I /usr/local/lib/slimhub-backup/backupctl.py "$@"

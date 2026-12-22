@@ -31,7 +31,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, bluetooth, config, docker, i18n, outputs, power, preload, quitkey, raid, remotes, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, config, docker, i18n, outputs, power, preload, quitkey, raid, remotes, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -115,6 +115,7 @@ class Collector(threading.Thread):
                         "bt": self.cache["bt"],
                         "raid": self.cache["raid"],
                         "smart": self.cache["smart"],
+                        "backup": backup.hint(),
                         "energy": energy if self.energy_on else None,
                         # Часовой пояс сервера: часы лаунчера считают время в нём (смена пояса — без перезапуска)
                         "tz": sysclock.current_tz(),
@@ -669,6 +670,16 @@ class SlimhubApp(Gtk.Application):
     def cmd_raidJob(self, a):
         self.collector.kick("raid", "storage")
         return {"ok": True, "job": raid.job()}
+
+    # ---- резервное копирование: всё делает помощник slimhub-backup (slimhub/backupctl.py) ----
+    def cmd_backup(self, a):
+        action, data = a.get("action"), a.get("data")
+        if not isinstance(action, str) or (data is not None and not isinstance(data, dict)):
+            return {"ok": False, "error": i18n.t("error.bad_args")}
+        res = backup.call(self.cfg.get("backup") or {}, action, data)
+        if action in ("run", "restore", "vpn-retry"):
+            self.collector.kick("stats", "containers", "vpn")
+        return res
 
     def cmd_weather(self, a):
         city = (a.get("city") or "").strip()

@@ -35,6 +35,7 @@ FREE_DNS_PORT=auto   # auto — освободить порт 53, если ст�
 RAID=1
 SMART=1
 NOTIFY_URL=""
+BACKUP=1
 OSK=1
 RAPL=1
 DMI=1
@@ -59,6 +60,7 @@ usage() {
   --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi из лаунчера)
   --no-bluetooth      не ставить BlueZ (подключение пультов, клавиатур и наушников по Bluetooth из лаунчера)
   --no-raid           не ставить мастер RAID (создание массива и замена диска в настройках лаунчера, помощник slimhub-raid)
+  --no-backup         не ставить резервное копирование (restic, помощник slimhub-backup, расписание)
   --no-osk            не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
   --no-dmi            не ставить помощника slimhub-dmi (число планок памяти для энергопотребления: без него считается 2)
   --no-rapl           не открывать пользователю датчик энергии процессора (RAPL): потребление процессора будет оценкой
@@ -104,6 +106,7 @@ while [ $# -gt 0 ]; do
     --no-raid) RAID=0 ;;
     --no-smart) SMART=0 ;;
     --notify-url) NOTIFY_URL="${2:-}"; shift ;;
+    --no-backup) BACKUP=0 ;;
     --no-osk) OSK=0 ;;
     --no-rapl) RAPL=0 ;;
     --no-dmi) DMI=0 ;;
@@ -204,6 +207,8 @@ if [ "$APT" -eq 1 ]; then
   # Мастер RAID: mdadm (массивы), smartmontools (проверка нового диска перед заменой), rsync (перенос медиатеки на массив)
   [ "$RAID" -eq 1 ] && PKGS+=(mdadm smartmontools rsync)
   [ "$SMART" -eq 1 ] && PKGS+=(smartmontools)
+  # Резервные копии: restic (копии с шифрованием и версиями), nftables (блокировка интернета на время копии без VPN)
+  [ "$BACKUP" -eq 1 ] && PKGS+=(restic nftables)
   # dmidecode: число планок памяти для расчёта энергопотребления
   [ "$DMI" -eq 1 ] && PKGS+=(dmidecode)
   # intel_gpu_top: проверка, что Jellyfin/Plex/Immich перекодируют видео на видеокарте
@@ -526,7 +531,8 @@ if [ "$RUNTIPI" -eq 1 ] && [ -d /opt/runtipi ]; then
   # на большой медиатеке полный обход долгий). Если медиатека в fstab, но не подключена — не трогаем точку подключения.
   MEDIA=/opt/runtipi/media
   if [ -d "$MEDIA" ] && { ! findmnt --fstab "$MEDIA" >/dev/null 2>&1 || findmnt "$MEDIA" >/dev/null 2>&1; }; then
-    find "$MEDIA" -xdev -maxdepth 3 -type d -user 0 -exec chown 1000:1000 {} + 2>/dev/null || true
+    # Папку с копией на RAID (slimhub-backup) не трогаем: она должна остаться доступной только root.
+    find "$MEDIA" -xdev -maxdepth 3 -path "$MEDIA/slimhub-backup" -prune -o -type d -user 0 -exec chown 1000:1000 {} + 2>/dev/null || true
     chmod 775 "$MEDIA" 2>/dev/null || true
   fi
 
@@ -698,6 +704,38 @@ if [ "$RAID" -eq 1 ]; then
 else
   rm -f /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid
   rm -rf /usr/local/lib/slimhub-raid
+fi
+
+# ---------- резервные копии ----------
+# Копии делает помощник slimhub-backup от root: лаунчер вызывает его через sudo (правило — только эти действия),
+# расписание — systemd (slimhub-backup.timer). Настройки и ключ: /etc/slimhub-backup (только root).
+if [ "$BACKUP" -eq 1 ]; then
+  say "Резервные копии: помощник slimhub-backup, расписание и правило sudo для $USER_NAME"
+  [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
+  install -D -m 0644 -o root -g root "$REPO/slimhub/backupctl.py" /usr/local/lib/slimhub-backup/backupctl.py
+  install -D -m 0644 -o root -g root "$REPO/slimhub/backup_words.txt" /usr/local/lib/slimhub-backup/backup_words.txt
+  install -D -m 0755 -o root -g root "$REPO/system/backup/slimhub-backup" /usr/local/sbin/slimhub-backup
+  BACKUP_SUDO="$(mktemp)"
+  sed "s/@USER@/$USER_NAME/" "$REPO/system/backup/sudoers" > "$BACKUP_SUDO"
+  if visudo -cf "$BACKUP_SUDO" >/dev/null 2>&1; then
+    install -m 0440 -o root -g root "$BACKUP_SUDO" /etc/sudoers.d/slimhub-backup
+  else
+    warn "visudo отклонил правило sudo для резервных копий — окно «Резервные копии» не заработает"
+  fi
+  rm -f "$BACKUP_SUDO"
+  install -Dm644 "$REPO/system/backup/slimhub-backup.service" /etc/systemd/system/slimhub-backup.service
+  install -Dm644 "$REPO/system/backup/slimhub-backup.timer" /etc/systemd/system/slimhub-backup.timer
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl enable --now slimhub-backup.timer >/dev/null 2>&1 || warn "не удалось включить slimhub-backup.timer"
+  fi
+  command -v restic >/dev/null 2>&1 || warn "restic не установлен — копии не будут делаться (sudo apt install restic)"
+  command -v nft >/dev/null 2>&1 || warn "nftables не установлен — копия при включённом VPN не начнётся (sudo apt install nftables)"
+else
+  systemctl disable --now slimhub-backup.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/slimhub-backup.timer /etc/systemd/system/slimhub-backup.service \
+        /usr/local/sbin/slimhub-backup /etc/sudoers.d/slimhub-backup
+  rm -rf /usr/local/lib/slimhub-backup
 fi
 
 # ---------- sway для пользователя ----------

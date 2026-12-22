@@ -222,7 +222,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'raidOpen', 'smartOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'bkAsk', 'bkOpen', 'raidOpen', 'smartOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -400,6 +400,7 @@
     goHome() {
       this.wake();
       clearInterval(this.raidTimer); this.raidTimer = null;
+      window.SlimhubBackup.stop(this);   // копирование идёт в помощнике и не прерывается
       this.stopVpnLogin();
       if (this.state.wifiOpen) this.closeWifi();
       if (this.state.btOpen) this.closeBt();
@@ -408,7 +409,7 @@
         openId: null,   // демо: заглушка приложения
         learn: null, powerRemote: false,
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
-        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
+        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
         tzOpen: false, timeOpen: false, hwOpen: false,
         ctOpen: false, ctClosing: false, settings: false, setClosing: false
       }, () => this.focusTiles());
@@ -445,6 +446,7 @@
       if (s.kbOpen) { this.setState({ kbOpen: false }); return true; }
       if (s.wifiOpen) { this.wifiBack(); return true; }   // с пароля и ошибки — к списку, со списка — закрыть
       if (s.btOpen) { this.btBack(); return true; }       // с кода, подключения и ошибки — к списку, со списка — закрыть
+      if (s.bkOpen) { window.SlimhubBackup.back(this); return true; }
       if (s.raidOpen) { this.raidBack(); return true; }
       if (s.smartOpen) { this.setState({ smartOpen: false }); return true; }
       if (s.langOpen) { this.setState({ langOpen: false }); return true; }
@@ -553,7 +555,7 @@
       this.weatherTimer = setInterval(() => this.refreshWeather(), 30 * 60 * 1000);
     }
     componentWillUnmount() {
-      clearInterval(this.timer); clearInterval(this.weatherTimer); clearInterval(this.raidTimer); clearInterval(this.vpnLoginTimer);
+      clearInterval(this.timer); clearInterval(this.weatherTimer); clearInterval(this.raidTimer); clearInterval(this.bkTimer); clearInterval(this.vpnLoginTimer);
       clearTimeout(this.pv); clearTimeout(this.saveT); clearTimeout(this.wT); clearTimeout(this.preT);
       document.removeEventListener('keydown', this.onKeyBound);
       document.removeEventListener('focusin', this.onFocusInBound);
@@ -1561,6 +1563,9 @@
       const smartText = !sm ? '' : sm.stale ? T('нет свежих данных') : sm.level === 'crit' ? T('опасно') : sm.level === 'warn' ? T('внимание') : sm.level === 'ok' ? T('в норме') : T('нет данных');
       // «Требует внимания»: только то, что решается действием пользователя
       const attn = [];
+      const bh = st.backup || {};
+      if (bh.blocked && !bh.busy) attn.push({ title: T('Интернет заблокирован'), sub: T('VPN не подключился после копии.'), btn: T('Резервные копии'), pri: true, act: 'backup' });
+      else if (bh.failed) attn.push({ title: T('Копия не удалась'), sub: T('Подробности в окне «Резервные копии».'), btn: T('Резервные копии'), act: 'backup' });
       // Порог включается на отметке, выключается на 5 пунктов ниже: у границы не мигает
       const was = this.attnOn || (this.attnOn = {});
       const over = (key, v, th) => (was[key] = v != null && (v >= th || (!!was[key] && v >= th - 5)));
@@ -1587,7 +1592,7 @@
         { label: T('Интернет'), text: inet ? T('доступен') + (vpn.connected ? ' · ' + T('через VPN') + (vpnCountry ? ' (' + vpnCountry + ')' : '') : '') : T('нет доступа'), color: inet ? GREEN : ORANGE }
       ];
       return {
-        meters, statuses, attn, smart: sm, smartColor, smartText, raidStatus, raidText, raidColor, raidSub, raidAttn,
+        meters, statuses, attn, smart: sm, smartColor, smartText, raidStatus, raidText, raidColor, raidSub, raidAttn, bkHint: bh,
         netText: !lan ? T('нет сети') : (!inet ? T('нет интернета') : T('в сети')), netColor: !lan ? RED : (!inet ? ORANGE : GREEN),
         vpnText: vs === 'connected' && vpnWhere ? T('подключён') + ' · ' + vpnWhere : (VPN_TXT[vs] ? T(VPN_TXT[vs]) : '…'), vpnColor: VPN_COL[vs] || GREY,
         vpnShort: vs === 'connected' ? (vpnCountry || T('подключён')) : (VPN_TXT[vs] ? T(VPN_TXT[vs]) : '…'),
@@ -2632,6 +2637,7 @@ ${s.wifiOpen ? this.renderWifi() : null}
 ${s.btOpen ? this.renderBt() : null}
 ${s.raidOpen ? this.renderRaid() : null}
 ${s.smartOpen ? this.renderSmart() : null}
+${s.bkOpen ? window.SlimhubBackup.render(this, { qr: qrSvg }) : null}
 
 ${s.addOpen ? this.renderAdd() : null}
 
@@ -3618,7 +3624,7 @@ ${s.toasts.length > 0 ? html`
           ${sys.attn.map((a, i) => html`
             <div data-nav-row style=${'display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0;' + (i ? ' border-top: 1px solid rgba(255,255,255,.08)' : '')}>
               <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600; font-size: 15px">${a.title}</span><span style="font-size: 13px; color: #8B98A7">${a.sub}</span></div>
-              ${a.btn ? html`<button class=${a.pri ? 'btn pri' : 'btn'} onClick=${() => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : (a.act === 'ct' ? this.toggleCt() : this.openVpnHelp())} style="white-space: nowrap">${a.btn}</button>` : null}
+              ${a.btn ? html`<button class=${a.pri ? 'btn pri' : 'btn'} onClick=${() => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'ct' ? this.toggleCt() : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
             </div>`)}
         </section>` : null}
         <section class="grp"><span class="gh">${T('Ресурсы')}</span>
@@ -3655,6 +3661,9 @@ ${s.toasts.length > 0 ? html`
             <span>${T('Здоровье дисков')}</span><span style=${'color: ' + sys.smartColor}>● ${sys.smartText} ›</span>
           </button>` : null}
           ${sys.raidSub ? html`<span style=${'font-size: 13px; margin-top: -6px; color: ' + (sys.raidAttn ? '#F4A261' : '#8B98A7')}>${sys.raidSub}</span>` : null}
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => window.SlimhubBackup.open(this)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Резервные копии')}</span><span style=${'color: ' + (sys.bkHint.blocked || sys.bkHint.failed ? RED : sys.bkHint.configured ? GREEN : GREY)}>● ${sys.bkHint.busy ? T('идёт операция') : sys.bkHint.blocked ? T('интернет заблокирован') : sys.bkHint.failed ? T('ошибка') : sys.bkHint.configured ? T('настроено') : T('не настроено')} ›</span>
+          </button>
         </section>
         <section class="grp"><span class="gh">${T('Сеть и VPN')}</span>
           ${sys.statuses.map(r => html`

@@ -148,6 +148,7 @@ Python выполняет команду в пуле потоков и отве�
 | `btPower` | `{on: bool}` | Включить или выключить адаптер Bluetooth |
 | `btVisible` | `{on: bool}` | Сервер виден другим устройствам и принимает сопряжение (пока открыто окно «Bluetooth», не дольше 10 мин): `{ok, visible, alias}` |
 | `btAnswer` | `{id, accept: bool}` | Ответ на запрос устройства из события `btReq`: разрешить (устройство станет доверенным) или отклонить |
+| `backup` | `{action, data?}` | Окно «Резервные копии»: `scan`, `job`, `setup`, `run`, `open`, `restore` и др.; помощник `slimhub-backup` через sudo ([Резервные копии](13-backup.md)) |
 | `raidInfo` | — | Диски, массивы и состояние мастера «Диски и RAID» (читается без прав root) |
 | `raidPlan` | `{disks: [имя, …]}` | Какие уровни RAID доступны для выбранных дисков |
 | `raidCreate` | `{level, disks}` | Создать массив: помощник `slimhub-raid create` через sudo |
@@ -275,6 +276,7 @@ slimhub/
 │   ├── slimhub-health*           журнал нагрузки раз в 30 с (служба и таймер), journald-slimhub.conf
 │   ├── smart/                    контроль здоровья дисков: slimhub-smart (служба и таймер), код — slimhub/smart.py
 │   ├── raid/                     помощник slimhub-raid и правило sudo
+│   ├── backup/                   помощник slimhub-backup, правило sudo, служба и таймер расписания
 │   ├── wifi/, networkmanager-wifi-only.conf   USB Wi-Fi: переключение режима, NetworkManager только для Wi-Fi
 │   ├── resolved-no-stub.conf, software-render.conf   порт 53 (с Runtipi; `--keep-dns-stub` — не трогать), программная отрисовка
 │   ├── runtipi/                  user-config Runtipi с /dev/dri, порядок запуска Docker после медиатеки
@@ -302,6 +304,9 @@ slimhub/
 │   ├── stats.py                  CPU, температура, память, диск, сеть, интернет
 │   ├── power.py                  энергопотребление и накопители: RAPL, тип и мощность дисков, накопление кВт·ч
 │   ├── storage.py                ZFS и mdadm
+│   ├── backup.py                 резервные копии: клиент помощника slimhub-backup
+│   ├── backupctl.py              slimhub-backup (от root): restic, расписание, блокировка интернета, восстановление
+│   ├── backup_words.txt          слова ключа восстановления (список BIP39)
 │   ├── raid.py                   мастер RAID: клиент помощника slimhub-raid, состояние дисков и операций
 │   ├── raidctl.py                slimhub-raid: сканирование дисков и (от root) создание массива, замена диска
 │   ├── remotes.py                slimhub-remote: радиопульты, привязка кодов кнопок к клавишам (udev hwdb)
@@ -324,6 +329,7 @@ slimhub/
 │       ├── stage.js              размер сцены и масштаб под экран (режимы adaptive, fit, fill)
 │       ├── splash.js             экраны приветствия и завершения
 │       ├── bridge.js             мост и демо-режим
+│       ├── backup.js             окно «Резервные копии»
 │       ├── defaults.js           заводские настройки и ярлыки
 │       ├── icons.js              SVG-иконки
 │       ├── fonts/                Inter, Manrope (OFL)

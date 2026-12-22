@@ -40,6 +40,19 @@ systemctl stop 'slimhub-cec@*.service' >/dev/null 2>&1 || true
 rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules /etc/udev/rules.d/39-slimhub-wifi-modeswitch.rules \
       /etc/udev/rules.d/60-slimhub-rapl.rules
 udevadm control --reload 2>/dev/null || true
+# Резервные копии: идущая операция останавливается (программы она запускает сама), блокировка интернета снимается.
+# Ключ и настройки (/etc/slimhub-backup) удаляются только с --purge; копии на дисках не трогаются никогда.
+systemctl disable --now slimhub-backup.timer >/dev/null 2>&1 || true
+systemctl stop 'slimhub-backup*.service' >/dev/null 2>&1 || true
+command -v nft >/dev/null 2>&1 && nft delete table inet slimhub_backup >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/slimhub-backup.timer /etc/systemd/system/slimhub-backup.service \
+      /usr/local/sbin/slimhub-backup /etc/sudoers.d/slimhub-backup
+rm -rf /usr/local/lib/slimhub-backup /run/slimhub-backup
+if [ "$PURGE" -eq 1 ]; then
+  rm -rf /etc/slimhub-backup /var/lib/slimhub-backup
+elif [ -d /etc/slimhub-backup ]; then
+  echo "Ключ и настройки резервных копий оставлены в /etc/slimhub-backup."
+fi
 # Мастер RAID: удаляются только помощник и правило sudo. Созданные массивы, fstab и mdadm.conf не трогаются.
 rm -f /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid /usr/local/sbin/slimhub-dmi /etc/sudoers.d/slimhub-dmi
 rm -rf /usr/local/lib/slimhub-raid

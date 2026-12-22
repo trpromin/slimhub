@@ -24,6 +24,9 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
   popular apps fill the home screen until the real app is installed.
 - **Live system panel** — CPU load and temperature, memory, system disk, ZFS or mdadm RAID health,
   LAN/Wi-Fi link, internet reachability, AdGuard VPN status and toggle, Docker container list.
+- **Backups** — Settings → System → Backups: encrypted, versioned restic backups of Slimhub settings, Runtipi apps and
+  their databases, photos and files to the RAID or a USB drive, on a schedule, with a recovery key and restore of
+  everything or selected apps.
 - **Faster app start** — Settings → System → Resources, five levels from Off to Maximum: caches Cinema posters and
   Photos thumbnails in advance and keeps the most used kiosks, Cinema and Photos loaded in hidden windows, so they
   appear instantly; guarded by free-memory limits.
@@ -75,6 +78,7 @@ Full documentation (Russian): [docs/README.md](docs/README.md)
 | [Troubleshooting](docs/08-troubleshooting.md) | Logs and common problems |
 | [Cinema](docs/11-cinema.md) | Jellyfin on the TV: Quick Connect, library, search, mpv player |
 | [Photos](docs/12-photos.md) | Immich on the TV: QR sign-in from the phone, photos by month, shared and hideable albums, full-screen viewer, slideshow |
+| [Backups](docs/13-backup.md) | Scheduled copies to RAID or a USB drive, recovery key, restore |
 | [Roadmap](docs/10-roadmap.md) | Planned work |
 
 ## License

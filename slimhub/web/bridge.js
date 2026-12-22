@@ -68,6 +68,66 @@
         if (i === ids.length - 1) setTimeout(() => { raid.job.steps.forEach(s => { s.status = 'ok'; }); raid.job.state = 'done'; raid.job.result = result(); }, 1200);
       }, 600 + i * 1200));
     };
+    // Резервные копии в демо: RAID и USB-диск, копия идёт «по шагам»; ничего не копируется
+    const bk = { config: null, status: { dests: {} }, job: null, copy: false };
+    const GBn = 1e9;
+    const bkDests = () => [
+      { id: 'fs-raid', kind: 'raid', name: 'md0', device: 'md0', fstype: 'ext4', size: 1000 * GBn, free: 614 * GBn, has_repo: bk.copy },
+      { id: 'fs-usb', kind: 'usb', name: 'Backup 2TB', device: 'sde1', fstype: 'ext4', size: 2000 * GBn, free: 1800 * GBn, has_repo: bk.copy }];
+    const bkSizes = { slim: 0.4 * GBn, 'app:migrated/immich': 9 * GBn, 'app:migrated/jellyfin': 8 * GBn, 'app:migrated/adguard': 0.2 * GBn, photo: 420 * GBn, film: 610 * GBn, rest: 19 * GBn };
+    const bkRun = (kind, ids, result) => {
+      bk.job = { kind, state: 'running', steps: ids.map(id => ({ id, status: 'wait' })), result: null, error: null };
+      ids.forEach((id, i) => setTimeout(() => {
+        bk.job.steps.forEach((x, j) => { x.status = j < i ? 'ok' : j === i ? 'run' : 'wait'; });
+        if (i === ids.length - 1) setTimeout(() => { bk.job.steps.forEach(x => { x.status = 'ok'; }); bk.job.state = 'done'; bk.job.result = result(); }, 900);
+      }, 400 + i * 900));
+    };
+    const bkWords = ['lake', 'orbit', 'maple', 'violin', 'copper', 'harbor'];
+    const backup = (action, d) => {
+      if (action === 'scan') return { ok: true, restic: true, dests: bkDests(), sizes: bkSizes, sizing: false, apps: Object.keys(bkSizes).filter(k => k.startsWith('app:')),
+        has_key: !!bk.config, vpn: true, playing: false, config: bk.config, status: bk.status, blocked: false, job: bk.job };
+      if (action === 'keygen') return { ok: true, key: bkWords.join('-') };
+      if (action === 'setup') {
+        const kinds = { 'fs-raid': 'raid', 'fs-usb': 'usb' }, full = f => Object.assign({ sys: 'off', photo: 'off', film: 'off', rest: 'off' }, f);
+        const old = bk.config ? bk.config.dests : [];
+        bk.config = { show_key: bk.config ? bk.config.show_key : !!d.show_key,
+          keep: bk.config ? bk.config.keep : { daily: 3, weekly: 4, monthly: 1, test: true },
+          notify: bk.config ? bk.config.notify : { url: null, events: { error: true, nospace: true, vpn: true, stale: true, success: false } },
+          dests: old.filter(o => !d.dests.some(n => n.id === o.id)).concat(d.dests.map(n => ({ id: n.id, kind: kinds[n.id], name: bkDests().find(x => x.id === n.id).name, freq: full(n.freq) }))) };
+        return { ok: true };
+      }
+      if (action === 'run') {
+        if (d.later) return { ok: true, later: true };
+        bkRun('backup', ['check', 'block', 'stop', 'copy', 'start', 'vpn', 'files', 'keep'], () => {
+          const now = Date.now() / 1000;
+          bk.copy = true; bk.status.last_run = now;
+          bk.config.dests.forEach(x => { bk.status.dests[x.id] = { last: { sys: now } }; });
+          return { errors: {} };
+        });
+        return { ok: true, started: true };
+      }
+      if (action === 'job') return { ok: true, job: bk.job };
+      if (action === 'open') {
+        const now = Math.floor(Date.now() / 1000), items = Object.keys(bkSizes).filter(k => k !== 'film');
+        return { ok: true, dates: [0, 7, 14, 21].map(n => ({ run: now - n * 86400, items })), sizes: bkSizes, need: bkSizes, free: 190 * GBn, free_media: 614 * GBn, same_fs: false };
+      }
+      if (action === 'restore') { bkRun('restore', ['check', 'download', 'block', 'stop', 'replace', 'start', 'vpn'], () => ({ items: d.mode === 'slim' || d.mode === 'full' || d.mode === 'apps' ? ['slim'] : d.items })); return { ok: true }; }
+      if (action === 'key') return { ok: true, key: bkWords.join('-') };
+      if (action === 'hide-key') { bk.config.show_key = false; return { ok: true }; }
+      if (action === 'edit') { bk.config.dests.forEach(x => { if (x.id === d.id) x.freq = d.freq; }); return { ok: true }; }
+      if (action === 'remove') { bk.config.dests = bk.config.dests.filter(x => x.id !== d.id); return { ok: true }; }
+      if (action === 'settings') {
+        if (d.keep) Object.assign(bk.config.keep, d.keep);
+        const n = d.notify;
+        if (n) {
+          if (n.enable === true) bk.config.notify.url = 'https://ntfy.sh/slimhub-demo0000';
+          if (n.enable === false) bk.config.notify.url = null;
+          Object.assign(bk.config.notify.events, n.events || {});
+        }
+        return { ok: true, notify: bk.config.notify, keep: bk.config.keep };
+      }
+      return { ok: true };
+    };
     // Дата, время и раскладки в демо
     const clock = { tz: (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'), offset: '', ntp: true, canNtp: true, synced: true };
     const kbLayouts = [['us', 'English (US)', [['intl', 'English (US, intl., with dead keys)']]], ['de', 'German', [['nodeadkeys', 'German (no dead keys)']]],
@@ -290,6 +350,7 @@
         return { ok: true };
       },
       btPower: a => { bt.powered = !!a.on; if (!bt.powered) { bt.cur = []; bt.seen = false; } setTimeout(() => emit('stats', stats()), 100); return { ok: true }; },
+      backup: a => backup(a.action, a.data || {}),
       raidInfo: () => raidInfo(),
       raidPlan: a => {
         const ds = raidDisks().filter(d => (a.disks || []).includes(d.name)), n = ds.length, m = Math.min(...ds.map(d => d.size));

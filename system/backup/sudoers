@@ -1,0 +1,18 @@
+# Slimhub: пользователь лаунчера может запускать от root только помощника резервного копирования и только эти
+# действия, без дополнительных параметров: всё остальное (выбор, ключ) помощник получает через stdin и проверяет сам.
+# Команды tick и _worker пользователю не разрешены (их запускают systemd и сам помощник).
+# Важно: restore заменяет настройки и программы содержимым копии, поэтому по силе это права администратора.
+# Устанавливается в /etc/sudoers.d/slimhub-backup (0440) после проверки visudo -c.
+Cmnd_Alias SLIMHUB_BACKUP = /usr/local/sbin/slimhub-backup scan, \
+                            /usr/local/sbin/slimhub-backup keygen, \
+                            /usr/local/sbin/slimhub-backup setup, \
+                            /usr/local/sbin/slimhub-backup edit, \
+                            /usr/local/sbin/slimhub-backup remove, \
+                            /usr/local/sbin/slimhub-backup settings, \
+                            /usr/local/sbin/slimhub-backup key, \
+                            /usr/local/sbin/slimhub-backup hide-key, \
+                            /usr/local/sbin/slimhub-backup open, \
+                            /usr/local/sbin/slimhub-backup run, \
+                            /usr/local/sbin/slimhub-backup restore, \
+                            /usr/local/sbin/slimhub-backup vpn-retry
+@USER@ ALL=(root) NOPASSWD: SLIMHUB_BACKUP

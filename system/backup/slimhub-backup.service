@@ -1,0 +1,15 @@
+[Unit]
+Description=Slimhub: копирование по расписанию
+Documentation=https://github.com/trpromin/slimhub/blob/main/docs/13-backup.md
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/slimhub-backup tick
+# Копия не должна мешать просмотру фильма.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# Первая копия фото может идти много часов.
+TimeoutStartSec=infinity
+# Без PrivateTmp и ProtectSystem: помощник подключает диски, и подключение должно быть видно всей системе.

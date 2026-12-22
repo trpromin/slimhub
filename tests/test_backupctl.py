@@ -1,0 +1,291 @@
+"""Помощник slimhub-backup: расписание, правила и копия → восстановление настоящим restic (диски, Docker, nft и VPN подменены)."""
+import datetime as dt
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from slimhub import backupctl as b  # noqa: E402
+
+
+class FakeRunner(b.Runner):
+    """restic настоящий; lsblk, docker, nft, ip, pgrep — записываются и отвечают из теста."""
+
+    def __init__(self, usb: Path, containers=("app1|immich_migrated-immich-db-1|true|/x",)):
+        self.calls = []
+        self.usb = usb
+        self.containers = list(containers)
+        self.nft = []
+
+    def run(self, cmd, check=True, timeout=600, input=None, env=None):
+        if cmd[0] == "restic":
+            return super().run(cmd, check=check, timeout=timeout, input=input, env=env)
+        self.calls.append(cmd)
+        out, rc = "", 0
+        if cmd[0] == "lsblk":
+            out = json.dumps({"blockdevices": [{"name": "sdz", "type": "disk", "tran": "usb", "model": "Stick", "children": [
+                {"name": "sdz1", "path": "/dev/sdz1", "type": "part", "size": 10 ** 9, "fstype": "ext4", "uuid": "aaaa-bbbb",
+                 "label": "BACKUP", "mountpoints": [str(self.usb)]}]}]})
+        elif cmd[:2] == ["docker", "ps"]:
+            out = "\n".join(self.containers) + "\n"
+        elif cmd[0] == "nft":
+            self.nft.append(input or " ".join(cmd))
+        elif cmd[0] == "pgrep":
+            rc = 1
+        elif cmd[0] == "ip":
+            out = "[]"
+        return subprocess.CompletedProcess(cmd, rc, out, "")
+
+
+def put(path: Path, text: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="slimhub-bk-"))
+        t = self.tmp
+        self.tipi, self.usb = t / "runtipi", t / "usb"
+        self.usb.mkdir()
+        patches = {"ETC": t / "etc", "STATE": t / "state", "RUN": t / "run", "TIPI": self.tipi,
+                   "SLIMHUB_CONFIG": t / "slimhub" / "config.json"}
+        for k, v in patches.items():
+            p = mock.patch.object(b, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(b.shutil, "which", lambda n: "/usr/bin/" + n)
+        p.start()
+        self.addCleanup(p.stop)
+        self.vpn = {"state": "disconnected"}
+        p = mock.patch.object(b, "vpn_request", lambda body=None: dict(self.vpn))
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(shutil.rmtree, t, True)
+
+    def fill(self):
+        put(self.tipi / ".env", "SECRET=1")
+        put(self.tipi / "app-data" / "migrated" / "immich" / "data" / "db" / "base", "db-v1")
+        put(self.tipi / "app-data" / "migrated" / "jellyfin" / "data" / "cfg", "jf-v1")
+        put(self.tipi / "media" / "data" / "images" / "a.jpg", "photo-a")
+        put(self.tipi / "media" / "data" / "movies" / "m.mkv", "movie")
+        put(self.tipi / "media" / "torrents" / "file", "rest")
+
+    def configure(self, freq=None, runner=None):
+        runner = runner or FakeRunner(self.usb)
+        key = b.cmd_keygen({}, runner)["key"]
+        b.cmd_setup({"dests": [{"id": "fs-aaaa-bbbb", "freq": freq or {"sys": "daily", "photo": "weekly", "film": "off", "rest": "monthly"}}],
+                     "show_key": True, "user_uid": None, "language": "de"}, runner)
+        return key, runner
+
+    def foreground(self, runner):
+        """Долгая операция — сразу, в этом же процессе, с подменёнными дисками."""
+        return mock.patch.object(b, "_spawn", lambda command, params: b.worker(command, params, runner))
+
+    def job(self):
+        return json.loads((b.RUN / "job.json").read_text())
+
+
+class TestRules(Case):
+    def test_key_is_six_words_and_typed_input_is_normalized(self):
+        k = b.new_key()
+        self.assertEqual(len(k.split("-")), 6)
+        self.assertEqual(b.normalize_key("  Lake  ORBIT,cat "), "lake-orbit-cat")
+
+    def test_schedule_starts_at_three(self):
+        last = dt.datetime(2026, 12, 21, 3, 5).timestamp()
+        self.assertFalse(b.is_due(last, "daily", dt.datetime(2026, 12, 22, 2, 59)))
+        self.assertTrue(b.is_due(last, "daily", dt.datetime(2026, 12, 22, 3, 0)))
+        self.assertFalse(b.is_due(last, "weekly", dt.datetime(2026, 12, 27, 4, 0)))
+        self.assertTrue(b.is_due(last, "weekly", dt.datetime(2026, 12, 28, 3, 0)))
+        self.assertFalse(b.is_due(last, "off", dt.datetime(2027, 1, 1)))
+        self.assertTrue(b.is_due(None, "monthly", dt.datetime(2026, 1, 1)))
+
+    def test_one_monthly_keeps_previous_month(self):
+        args = b.forget_args({"daily": 3, "weekly": 4, "monthly": 1})
+        self.assertEqual(args, ["--keep-last", "1", "--keep-daily", "3", "--keep-weekly", "4", "--keep-monthly", "2"])
+
+    def test_only_raid_and_usb_are_destinations(self):
+        nodes = [{"name": "sda2", "type": "part", "fstype": "ext4", "uuid": "sys", "mountpoints": ["/"], "tran": "usb"},
+                 {"name": "sdb1", "type": "part", "fstype": "ext4", "uuid": "sata", "mountpoints": [], "tran": "sata"},
+                 {"name": "md0", "type": "raid1", "fstype": "ext4", "uuid": "md", "mountpoints": [str(self.tipi / "media")]},
+                 {"name": "sdc1", "type": "part", "fstype": "ntfs", "uuid": "1A2B", "mountpoints": [None], "tran": "usb"}]
+        self.assertEqual([(c["uuid"], c["kind"]) for c in b.candidates(nodes)], [("md", "raid"), ("1A2B", "usb")])
+
+    def test_raid_of_the_media_keeps_settings_only(self):
+        c = [{"id": "fs-1", "kind": "raid", "name": "md0"}]
+        e = b._dest_entry({"id": "fs-1", "freq": {"sys": "daily", "photo": "daily"}}, c)
+        self.assertEqual(e["freq"]["photo"], "off")
+        with self.assertRaises(b.BackupError):
+            b._dest_entry({"id": "fs-1", "freq": {"photo": "daily"}}, c)
+
+    def test_block_allows_lan_and_vpn_only(self):
+        rules = b.block_rules(["system.slice/slimhub-vpn.service"], ["100.64.1.0/24"], [])
+        self.assertIn('socket cgroupv2 level 2 "system.slice/slimhub-vpn.service" accept', rules)
+        self.assertIn("192.168.0.0/16", rules)
+        self.assertIn("100.64.1.0/24", rules)
+        self.assertEqual(rules.count("counter reject"), 2)
+
+    def test_bad_items_are_rejected(self):
+        for item in ("app:../x", "app:a/..", "etc", "app:a/b/c"):
+            with self.assertRaises(b.BackupError):
+                b.item_paths(item, None)
+
+    def test_typed_wrong_values_are_rejected(self):
+        with self.assertRaises(b.BackupError):
+            b.cmd_restore({"dest": "x", "run": "1", "mode": "full"}, FakeRunner(self.usb))
+        with self.assertRaises(b.BackupError):
+            b.cmd_restore({"dest": "x", "run": 1, "mode": "pick", "items": ["../etc"]}, FakeRunner(self.usb))
+
+
+@unittest.skipUnless(shutil.which("restic"), "нет restic")
+class TestWithRestic(Case):
+    def test_backup_change_and_restore(self):
+        self.fill()
+        key, r = self.configure()
+        cfg = b.load_config()
+        res = b.run_backup(cfg, b.all_pairs(cfg), r)
+        self.assertEqual(res["errors"], {})
+        self.assertEqual(self.job()["state"], "done")
+        self.assertIn(["docker", "stop", "-t", "60", "app1"], r.calls)
+        self.assertIn(["docker", "start", "app1"], r.calls)
+        self.assertEqual(r.nft, [])                                      # VPN не было — интернет не трогаем
+        first = b.load_status()["dests"]["fs-aaaa-bbbb"]["last"]
+        self.assertEqual(sorted(first), ["photo", "rest", "sys"])
+
+        listing = b.cmd_open({"dest": "fs-aaaa-bbbb"}, r)
+        self.assertEqual(listing["dates"][0]["items"],
+                         ["slim", "app:migrated/immich", "app:migrated/jellyfin", "photo", "rest"])
+        run = listing["dates"][0]["run"]
+
+        db = self.tipi / "app-data" / "migrated" / "immich" / "data" / "db" / "base"
+        jf = self.tipi / "app-data" / "migrated" / "jellyfin" / "data" / "cfg"
+        db.write_text("broken")
+        jf.write_text("jf-v2")
+        (self.tipi / "media" / "data" / "images" / "a.jpg").write_text("damaged")
+
+        with self.foreground(r):
+            out = b.cmd_restore({"dest": "fs-aaaa-bbbb", "run": run, "mode": "pick",
+                                 "items": ["app:migrated/immich", "photo"]}, r)
+        self.assertTrue(out["ok"])
+        self.assertEqual(self.job()["state"], "done", self.job())
+        self.assertEqual(db.read_text(), "db-v1")
+        self.assertEqual(jf.read_text(), "jf-v2")                        # не выбрано — не тронуто
+        self.assertEqual((self.tipi / "media" / "data" / "images" / "a.jpg").read_text(), "photo-a")
+        kept = list((self.tipi / ".slimhub-previous").rglob("base"))
+        self.assertEqual([p.read_text() for p in kept], ["broken"])      # прежнее отложено
+        self.assertFalse((self.tipi / ".slimhub-restore").exists())
+
+    def test_new_install_needs_the_key(self):
+        self.fill()
+        key, r = self.configure()
+        cfg = b.load_config()
+        b.run_backup(cfg, b.all_pairs(cfg), r)
+        shutil.rmtree(b.ETC)
+        shutil.rmtree(self.tipi)
+        with self.assertRaises(b.BackupError) as e:
+            b.cmd_open({"dest": "fs-aaaa-bbbb", "key": "abandon " * 6}, r)
+        self.assertEqual(e.exception.code, "wrong_key")
+        run = b.cmd_open({"dest": "fs-aaaa-bbbb", "key": key.replace("-", " ").upper()}, r)["dates"][0]["run"]
+        with self.foreground(r):
+            b.cmd_restore({"dest": "fs-aaaa-bbbb", "run": run, "mode": "full", "key": key}, r)
+        self.assertEqual((self.tipi / ".env").read_text(), "SECRET=1")
+        self.assertEqual((self.tipi / "media" / "torrents" / "file").read_text(), "rest")
+        self.assertEqual(b.key_file().read_text().strip(), key)          # копии продолжаются с тем же ключом
+        self.assertTrue(b.load_config()["dests"])
+        self.assertEqual(list(b.RUN.glob("key.*")), [])
+
+    def test_outward_link_in_media_is_found(self):
+        media = b.media_dir()
+        (media / "data" / "images").mkdir(parents=True, exist_ok=True)
+        inside = media / "data" / "images" / "inside"
+        inside.symlink_to(media / "data")
+        self.assertIsNone(b.outward_link([media], media))
+        outside = media / "data" / "images" / "outside"
+        outside.symlink_to("/etc")
+        self.assertEqual(b.outward_link([media], media), str(outside))
+        self.assertEqual(b.outward_link([outside], media), str(outside))
+
+    def test_block_flag_does_not_survive_a_reboot(self):
+        b._set_stopped(blocked=True, boot=b.boot_id())
+        self.assertTrue(b._stopped()["blocked"])
+        b._set_stopped(boot="previous-boot")
+        self.assertFalse(b._stopped()["blocked"])
+
+    def test_vpn_stays_blocked_until_connected(self):
+        self.fill()
+        key, r = self.configure({"sys": "daily"})
+        answers = iter(["connected"])
+        with mock.patch.object(b, "vpn_request", lambda body=None: {"state": next(answers, "disconnected")}), \
+                mock.patch.dict(os.environ, {"SLIMHUB_BACKUP_VPN_WAIT": "0.1"}):
+            b.run_backup(b.load_config(), [("fs-aaaa-bbbb", "sys")], r)
+        self.assertEqual(self.job()["error"]["error"], "vpn_failed")
+        self.assertTrue(b._stopped()["blocked"])
+        self.assertTrue(json.loads((b.RUN / "public.json").read_text())["blocked"])
+        self.assertIn(["docker", "start", "app1"], r.calls)              # программы всё равно запущены
+        self.vpn["state"] = "connected"
+        self.assertTrue(b.cmd_vpn_retry({}, r)["connected"])
+        self.assertFalse(b._stopped()["blocked"])
+        self.assertEqual(self.job()["state"], "done")
+
+    def test_apps_start_again_when_copy_fails(self):
+        self.fill()
+        key, r = self.configure({"sys": "daily"})
+        with mock.patch.object(b.Restic, "backup", side_effect=b.BackupError("no_space")):
+            b.run_backup(b.load_config(), [("fs-aaaa-bbbb", "sys")], r)
+        self.assertIn(["docker", "start", "app1"], r.calls)
+        self.assertEqual(self.job()["error"]["error"], "no_space")
+        self.assertNotIn("last", {k: v for k, v in b.load_status()["dests"]["fs-aaaa-bbbb"].items() if v})
+
+    def test_tick_defers_while_a_film_is_playing(self):
+        self.fill()
+        key, r = self.configure()
+        night = dt.datetime.now().replace(hour=3, minute=30)
+        with mock.patch.object(b, "busy", lambda runner: "playback"):
+            self.assertEqual(b.cmd_tick({}, r, night)["skipped"], "playback")
+        self.assertEqual(b.load_status()["deferred"], "playback")
+        with mock.patch.object(b, "busy", lambda runner: None):
+            self.assertIn("ran", b.cmd_tick({}, r, night))
+            self.assertEqual(b.cmd_tick({}, r, night)["skipped"], "not_due")
+
+    def test_key_of_another_installation_is_not_overwritten(self):
+        self.fill()
+        self.configure()
+        shutil.rmtree(b.ETC)
+        with self.assertRaises(b.BackupError) as e:
+            self.configure()
+        self.assertEqual(e.exception.code, "repo_other_key")
+        self.assertIsNone(b.load_config())
+
+    def test_old_versions_prune_and_test_restore(self):
+        self.fill()
+        key, r = self.configure({"sys": "daily"})
+        for _ in range(3):
+            b.run_backup(b.load_config(), [("fs-aaaa-bbbb", "sys")], r)
+            time.sleep(1.1)
+        st = b.load_status()
+        st["dests"]["fs-aaaa-bbbb"].update(pruned=1, tested=1)
+        b.maintain(b.load_config(), st, "fs-aaaa-bbbb", b.Restic(self.usb / b.REPO_DIR, r))
+        self.assertGreater(st["dests"]["fs-aaaa-bbbb"]["tested"], 1)
+        slim = [s for s in b.Restic(self.usb / b.REPO_DIR, r).snapshots() if s["item"] == "slim"]
+        # Из трёх копий одного дня остаются свежая и самая первая (restic держит её, пока квоты не заполнены).
+        self.assertEqual(len(slim), 2)
+
+    def test_key_can_be_hidden(self):
+        key, r = self.configure()
+        self.assertEqual(b.cmd_key({}, r)["key"], key)
+        b.cmd_hide_key({}, r)
+        with self.assertRaises(b.BackupError):
+            b.cmd_key({}, r)
+
+
+if __name__ == "__main__":
+    unittest.main()
