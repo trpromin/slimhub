@@ -245,5 +245,28 @@ class ModulesTest(Tmp):
         self.assertEqual(e.exception.code, "not_supported")
 
 
+class PlayerStructureTest(unittest.TestCase):
+    """Без mpv: запуск воспроизведения доходит до Session.start (PlayerTest в test_cinema.py без mpv пропускается)."""
+
+    def test_session_has_mpv_methods(self):
+        from slimhub.cinema import player as pl
+        for name in ("start", "connect", "send", "on_loaded", "run"):
+            self.assertTrue(callable(getattr(pl.Session, name, None)), name)
+
+    def test_play_url_starts_session(self):
+        from slimhub.cinema import player as pl
+        started = []
+        orig = pl.Session.start
+        pl.Session.start = lambda self: started.append(self)
+        try:
+            p = pl.Player(lambda k, d: None, mpv="mpv")
+            res = p.play_url({"id": "a", "name": "A"}, "http://x/v.mkv", 10, headers={"X-Token": "t"})
+        finally:
+            pl.Session.start = orig
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(len(started), 1)
+        self.assertIn("--http-header-fields-append=X-Token: t", started[0].argv)
+
+
 if __name__ == "__main__":
     unittest.main()

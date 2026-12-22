@@ -138,27 +138,6 @@ class Session:
         except Exception as e:  # noqa: BLE001 — отчёт не должен ронять плеер
             log.warning("Отчёт %s не ушёл: %s", what, e)
 
-
-class JellyfinReport:
-    """Отчёты о просмотре в Jellyfin: начало, прогресс, остановка с позицией."""
-
-    def __init__(self, client: Client, item_id: str, src: dict, play_session: str | None):
-        self.client, self.item_id, self.src, self.play_session = client, item_id, src, play_session
-
-    def body(self, pos: float, paused: bool, extra: dict | None = None) -> dict:
-        b = {"ItemId": self.item_id, "MediaSourceId": self.src.get("Id"), "PlaySessionId": self.play_session,
-             "PositionTicks": int(pos * TICKS), "IsPaused": paused, "CanSeek": True,
-             "PlayMethod": "DirectPlay", "RepeatMode": "RepeatNone"}
-        b.update(extra or {})
-        return b
-
-    def __call__(self, what: str, pos: float, paused: bool, extra: dict):
-        extra = {k: v for k, v in (extra or {}).items() if k[:1].isupper()}    # только поля Jellyfin
-        try:
-            self.client.report(what, self.body(pos, paused, extra))
-        except JellyfinError as e:
-            log.warning("Отчёт %s в Jellyfin не ушёл: %s", what, e)
-
     # ---- mpv ----
     def start(self):
         try:
@@ -283,6 +262,27 @@ class JellyfinReport:
                       err.decode("utf-8", "replace").strip()[-500:])
         self.on_end({"id": self.item["id"], "positionTicks": int(self.pos * TICKS), "ended": ended, "failed": failed,
                      "error": mpv_error(err.decode("utf-8", "replace")) if failed else ""})
+
+
+class JellyfinReport:
+    """Отчёты о просмотре в Jellyfin: начало, прогресс, остановка с позицией."""
+
+    def __init__(self, client: Client, item_id: str, src: dict, play_session: str | None):
+        self.client, self.item_id, self.src, self.play_session = client, item_id, src, play_session
+
+    def body(self, pos: float, paused: bool, extra: dict | None = None) -> dict:
+        b = {"ItemId": self.item_id, "MediaSourceId": self.src.get("Id"), "PlaySessionId": self.play_session,
+             "PositionTicks": int(pos * TICKS), "IsPaused": paused, "CanSeek": True,
+             "PlayMethod": "DirectPlay", "RepeatMode": "RepeatNone"}
+        b.update(extra or {})
+        return b
+
+    def __call__(self, what: str, pos: float, paused: bool, extra: dict):
+        extra = {k: v for k, v in (extra or {}).items() if k[:1].isupper()}    # только поля Jellyfin
+        try:
+            self.client.report(what, self.body(pos, paused, extra))
+        except JellyfinError as e:
+            log.warning("Отчёт %s в Jellyfin не ушёл: %s", what, e)
 
 
 class Player:
