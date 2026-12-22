@@ -120,6 +120,26 @@ class TestRules(Case):
                  {"name": "sdc1", "type": "part", "fstype": "ntfs", "uuid": "1A2B", "mountpoints": [None], "tran": "usb"}]
         self.assertEqual([(c["uuid"], c["kind"]) for c in b.candidates(nodes)], [("md", "raid"), ("1A2B", "usb")])
 
+    def test_copy_goes_to_the_filesystem_root_not_to_a_bind_mounted_subfolder(self):
+        media, films = str(self.tipi / "media"), str(self.tipi / "media" / "data" / "movies")
+        node = {"name": "md0", "type": "raid1", "fstype": "ext4", "uuid": "md", "mountpoints": [films, media]}
+        with mock.patch.object(b, "mount_roots", return_value={media: "/", films: "/sftpgo/files/films"}):
+            c = b.candidates([node])[0]
+        self.assertEqual((c["kind"], c["mount"]), ("raid", media))
+        # смонтирована только подпапка: копию не кладём в неё, ФС подключится целиком во временную папку
+        with mock.patch.object(b, "mount_roots", return_value={films: "/sftpgo/files/films"}):
+            self.assertIsNone(b.candidates([{**node, "mountpoints": [films]}])[0]["mount"])
+
+    def test_mount_roots_reads_mountinfo(self):
+        p = self.tmp / "mountinfo"
+        p.write_text("36 35 9:0 / /opt/runtipi/media rw,relatime shared:1 - ext4 /dev/md0 rw\n"
+                     "37 35 9:0 /sftpgo/files/films /opt/runtipi/media/data/my\\040movies rw - ext4 /dev/md0 rw\n", encoding="utf-8")
+        with mock.patch.object(b, "MOUNTINFO", p):
+            self.assertEqual(b.mount_roots(), {"/opt/runtipi/media": "/",
+                                               "/opt/runtipi/media/data/my movies": "/sftpgo/files/films"})
+        with mock.patch.object(b, "MOUNTINFO", self.tmp / "nope"):
+            self.assertEqual(b.mount_roots(), {})
+
     def test_raid_of_the_media_keeps_settings_only(self):
         c = [{"id": "fs-1", "kind": "raid", "name": "md0"}]
         e = b._dest_entry({"id": "fs-1", "freq": {"sys": "daily", "photo": "daily"}}, c)

@@ -224,9 +224,30 @@ def media_dir() -> Path:
     return TIPI / "media"
 
 
+MOUNTINFO = Path("/proc/self/mountinfo")
+
+
+def mount_roots() -> dict[str, str]:
+    """{точка монтирования: корень внутри файловой системы}. «/» — смонтирована вся ФС, иначе это bind-монтирование
+    подпапки (например, папка фильмов того же RAID): lsblk их не различает, а копия в такой подпапке оказалась бы
+    среди фильмов и вне исключения из копирования."""
+    out: dict[str, str] = {}
+    try:
+        lines = MOUNTINFO.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        f = line.split(" ")
+        if len(f) > 5:
+            unesc = lambda s: re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
+            out[unesc(f[4])] = unesc(f[3])
+    return out
+
+
 def candidates(nodes: list[dict]) -> list[dict]:
     """Файловые системы, на которые можно копировать: RAID (md) и диски USB. Системный диск не подходит."""
     out = []
+    roots = mount_roots()
     for n in nodes:
         fs = n.get("fstype")
         if fs not in FILESYSTEMS or str(n.get("ro")) in ("1", "True", "true"):
@@ -234,6 +255,9 @@ def candidates(nodes: list[dict]) -> list[dict]:
         mounts = [m for m in n.get("mountpoints") or [] if m]
         if any(m == "/" or m.startswith("/boot") for m in mounts):
             continue
+        # Копию кладём в корень файловой системы: подпапки (bind-монтирования) не годятся, при их отсутствии
+        # дальше смонтируем всю ФС во временную папку
+        whole = [m for m in mounts if roots.get(m, "/") == "/"]
         md = str(n.get("type") or "").startswith("raid")
         if md:
             kind = "raid" if str(media_dir()) in mounts else "raid2"
@@ -246,7 +270,7 @@ def candidates(nodes: list[dict]) -> list[dict]:
             continue
         out.append({"id": "fs-" + uuid, "uuid": uuid, "kind": kind, "path": n.get("path"), "fstype": fs,
                     "size": int(n.get("size") or 0), "name": (n.get("label") or n.get("model") or n.get("name") or "").strip(),
-                    "device": n.get("name"), "mount": mounts[0] if mounts else None})
+                    "device": n.get("name"), "mount": whole[0] if whole else None})
     order = {"raid": 0, "raid2": 1, "usb": 2}
     out.sort(key=lambda d: (order[d["kind"]], d["device"] or ""))
     return out
