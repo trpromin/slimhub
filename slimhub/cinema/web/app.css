@@ -209,6 +209,13 @@ input{font:inherit}
 .prow2 .pt{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;font-size:17px;font-weight:600}
 .prow2 .pt b{font-size:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prow2 .pt small{font-size:14px;font-weight:400;color:#9FB0C2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* сортировка и фильтр: тот же список, что у источников, но под кнопкой справа */
+.picker.right{left:auto;right:0}
+.prow2 .pv{flex:none;max-width:270px;display:flex;align-items:center;gap:8px;font-size:16px;font-weight:500;color:var(--soft)}
+.prow2 .pv span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prow2 .pv.on{color:var(--acc2)}
+.prow2 .pv svg{flex:none;opacity:.7}
+.tb.act{color:var(--acc2)}
 .prow2 .pc{flex:none;color:var(--acc2);display:flex}
 
 /* источник недоступен */

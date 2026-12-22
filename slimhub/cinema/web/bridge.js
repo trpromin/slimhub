@@ -23,7 +23,7 @@
   const T = 10000000;
   const P = (name, role, type) => ({ id: null, name, role, type: type || 'Actor', img: null });
   const F = (id, name, year, genres, minutes, age, rating, c1, c2, progress, played, overview, cast) => ({
-    id, type: 'Movie', name, sort: name, year, genres, minutes, age, rating, overview, tagline: '', played, progress,
+    id, type: 'Movie', name, sort: name, year, genres, minutes, added: `2026-${String(id.slice(1) * 7 % 12 + 1).padStart(2, '0')}-01`, age, rating, overview, tagline: '', played, progress,
     positionTicks: progress ? Math.round(minutes * 60 * T * progress / 100) : 0, poster: null, backdrop: null, badge: '4K HDR',
     people: cast.map(c => P(c[0], c[1])).concat([P('Ирина Соколова', '', 'Director'), P('Давид Арман', '', 'Writer')]), demoColors: [c1, c2]
   });
@@ -141,6 +141,7 @@
     detail(a) { const it = demo.cur().type === 'folder' ? demo.items({ parent: 'all' }).items.find(x => x.id === a.id) : all().find(x => x.id === a.id); return it ? { ok: true, item: Object.assign({}, it, { media: it.type === 'Movie' || it.type === 'Episode' ? media : null }) } : { ok: false, code: 'not_found' }; },
     seasons: () => ({ ok: true, seasons: SEASONS, nextUp: EPISODES[3] }),
     episodes: a => ({ ok: true, episodes: EPISODES.filter(e => !a.seasonId || e.seasonId === a.seasonId) }),
+    nextEpisode: a => ({ ok: true, item: EPISODES[EPISODES.findIndex(e => e.id === a.id) + 1] || null }),
     play: () => ({ ok: false, code: 'demo' }),
     home: () => ({ ok: true })
   };

@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import jellyfin as jf
-from .providers import Context, Provider
+from .providers import Context, Provider, next_episode
 
 log = logging.getLogger(__name__)
 
@@ -344,6 +344,13 @@ class JellyfinSource(Provider):
             return {"ok": False, "code": "bad_args"}
         n = c.next_up(sid)
         return {"ok": True, "item": jf.item_summary(n) if n else None}
+
+    def cmd_nextEpisode(self, a) -> dict:
+        """Серия после указанной — по порядку серий, а не NextUp: при повторном просмотре NextUp указывает на другую."""
+        c = self._need()
+        if not isinstance(a.get("id"), str) or not isinstance(a.get("seriesId"), str):
+            return {"ok": False, "code": "bad_args"}
+        return {"ok": True, "item": next_episode([jf.item_summary(x) for x in c.all_episodes(a["seriesId"])], a["id"])}
 
     # ---------- для плеера ----------
     def play_item(self, item_id: str, from_start: bool) -> dict:

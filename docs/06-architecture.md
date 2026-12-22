@@ -229,11 +229,12 @@ server, serverName, userName}, sources:{sources, active, startup}, mpv}`; `accou
 | `detail` | `{id}` | `{item}` — с людьми (фото), данными файла `media` и значком качества |
 | `seasons` | `{seriesId}` | `{seasons, nextUp}` |
 | `episodes` | `{seriesId, seasonId}` | `{episodes}` |
-| `nextUp` | `{seriesId}` | `{item}` — следующая серия |
+| `nextUp` | `{seriesId}` | `{item}` — следующая непросмотренная серия |
+| `nextEpisode` | `{id, seriesId}` | `{item}` — серия по порядку после указанной или `null` (автозапуск) |
 | `play` | `{id, fromStart}` | Запустить mpv; конец — событием `playback` |
 | `home` | — | К лаунчеру (стол 1), Фильмотека остаётся в фоне |
 
-Элемент списка: `{id, type: Movie|Series|BoxSet|Season|Episode, name, year, genres, minutes, age, rating, overview, people:[{id,
+Элемент списка: `{id, type: Movie|Series|BoxSet|Season|Episode, name, year, genres, genresAll, added, minutes, age, rating, overview, people:[{id,
 name, role, type, img}], played, progress, positionTicks, unplayed, children, poster, backdrop, badge, seriesId, seasonId, season, episode}`
 (`slimhub/cinema/jellyfin.py → item_summary`).
 
@@ -241,7 +242,8 @@ name, role, type, img}], played, progress, positionTicks, unplayed, children, po
 |---|---|---|
 | `qc` | вход Quick Connect | `{state: ok, userName, …}`, `{state: expired}` или `{state: error, code}`; во всех событиях источников есть `source` |
 | `auth` | сервер отверг токен | `{expired: true, account}` — интерфейс возвращается ко входу |
-| `playback` | mpv закрылся | `{id, positionTicks, ended, failed, error}` — интерфейс обновляет прогресс |
+| `playback` | mpv закрылся | `{id, positionTicks, ended, failed, error}` — интерфейс обновляет прогресс, а после досмотренной серии (`ended`) предлагает следующую |
+| `activated`, `deactivated` | окно стало активным или перестало им быть | `{}` — проверка обновлений; отсчёт до следующей серии прекращается |
 
 ## Мультиязычность ядра
 

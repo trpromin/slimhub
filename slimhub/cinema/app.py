@@ -133,7 +133,8 @@ class CinemaApp(Gtk.Application):
             win.fullscreen()
         self.window = win
         self.watch = webshow.ShowWatch(view, win, "Кинотеатр")
-        win.connect("notify::is-active", lambda w, _p: (self.poll_settings(), self.push("activated", {}), self.watch.shown()) if w.is_active() else None)
+        win.connect("notify::is-active", lambda w, _p: (self.poll_settings(), self.push("activated", {}), self.watch.shown()) if w.is_active()
+                    else self.push("deactivated", {}))   # ушли к лаунчеру: следующая серия сама не запустится
         GLib.timeout_add_seconds(2, self.poll_settings)   # тема и «Рамка у ярлыков» из настроек лаунчера — на лету
         view.load_uri(SCHEME + "://app/index.html")
         if self.args.preload:

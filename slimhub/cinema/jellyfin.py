@@ -205,6 +205,13 @@ class Client:
                                                        "Fields": LIST_FIELDS})
         return (res or {}).get("Items") or []
 
+    def all_episodes(self, series_id: str) -> list[dict]:
+        """Все серии сериала по порядку, без отсутствующих на диске (Jellyfin может показывать и их)."""
+        res = self.get(f"/Shows/{series_id}/Episodes", {"userId": self.user_id, "isMissing": "false",
+                                                       "Fields": "Overview", "EnableImageTypes": "Primary,Backdrop,Thumb",
+                                                       "ImageTypeLimit": 1})
+        return [e for e in (res or {}).get("Items") or [] if e.get("LocationType") != "Virtual"]
+
     def next_up(self, series_id: str) -> dict | None:
         res = self.get("/Shows/NextUp", {"userId": self.user_id, "seriesId": series_id, "Fields": LIST_FIELDS,
                                          "Limit": 1, "EnableResumable": "true", "DisableFirstEpisode": "false"})
@@ -325,6 +332,7 @@ def item_summary(it: dict) -> dict:
         "sort": it.get("SortName") or it.get("Name") or "",
         "year": it.get("ProductionYear"),
         "genres": (it.get("Genres") or [])[:3],
+        "genresAll": it.get("Genres") or [],        # для фильтра: в карточке только первые три
         "minutes": _ticks_min(it.get("RunTimeTicks")),
         "age": it.get("OfficialRating") or "",
         "rating": round(it["CommunityRating"], 1) if isinstance(it.get("CommunityRating"), (int, float)) else None,

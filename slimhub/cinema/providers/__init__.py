@@ -62,6 +62,16 @@ def text(value, lang: str = "ru") -> str:
     return str(value or "")
 
 
+def next_episode(episodes: list[dict], current_id: str) -> dict | None:
+    """Серия после текущей: episodes — все серии сериала по порядку (формат элемента списка).
+    Спецвыпуски (сезон 0) в обычный просмотр не вклиниваются; после спецвыпуска — следующий спецвыпуск."""
+    i = next((k for k, e in enumerate(episodes) if e.get("id") == current_id), None)
+    if i is None:
+        return None
+    special = episodes[i].get("season") == 0
+    return next((e for e in episodes[i + 1:] if (e.get("season") == 0) == special), None)
+
+
 class Provider:
     """Базовый класс источника. Подкласс задаёт описание типа и команды каталога."""
 
@@ -154,6 +164,14 @@ class Provider:
 
     def cmd_nextUp(self, a) -> dict:
         raise ProviderError("not_supported")
+
+    def cmd_nextEpisode(self, a) -> dict:
+        """{id, seriesId} → {item} — серия после указанной (или None): для автозапуска.
+        Работает через cmd_episodes без seasonId (все серии по порядку); источник может ответить быстрее сам."""
+        if not isinstance(a.get("id"), str) or not isinstance(a.get("seriesId"), str):
+            raise ProviderError("bad_args")
+        eps = self.cmd_episodes({"seriesId": a["seriesId"]}).get("episodes") or []
+        return {"ok": True, "item": next_episode(eps, a["id"])}
 
     # ---------- воспроизведение ----------
     def play(self, player, item_id: str, from_start: bool) -> dict:

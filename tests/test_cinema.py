@@ -164,6 +164,20 @@ class LibraryTest(Base):
         self.assertEqual([e["episode"] for e in eps], [1, 2, 3])
         self.assertEqual(eps[0]["season"], 2)
 
+    def test_next_episode(self):
+        self.login()
+        nxt = lambda i: self.lib.cmd_nextEpisode({"id": i, "seriesId": "s1"})["item"]
+        self.assertEqual(nxt("e11")["id"], "e12")
+        self.assertEqual(nxt("e13")["id"], "e21")       # конец сезона — первая серия следующего
+        self.assertIsNone(nxt("e23"))
+        self.assertFalse(self.lib.cmd_nextEpisode({"id": "e11"})["ok"])
+        missing = dict(fake.EPISODES[0], Id="gone", LocationType="Virtual")     # серии нет на диске
+        fake.EPISODES.insert(1, missing)
+        try:
+            self.assertEqual(nxt("e11")["id"], "e12")
+        finally:
+            fake.EPISODES.remove(missing)
+
     def test_detail_and_play_item(self):
         self.login()
         d = self.lib.cmd_detail({"id": "m1"})["item"]
