@@ -7,6 +7,7 @@
 | Лаунчер | `journalctl --user -u slimhub -f` |
 | sway | `~/.local/state/slimhub/sway.log` |
 | sway прошлого запуска | `~/.local/state/slimhub/sway.log.prev` (при каждом входе `sway.log` сохраняется как `.prev`) |
+| Здоровье дисков | `sudo slimhub-smart check`, затем `slimhub-smart status`; журнал: `journalctl -u slimhub-smart` |
 | Нагрузка и перегрузки системы | `journalctl -t slimhub-health --since "-1h"`; только перегрузки: `journalctl -t slimhub-health -p warning` |
 | Ядро (зависания, soft lockup) | `sudo journalctl -k --since "-1h"`; после перезагрузки — `sudo journalctl -k -b -1` |
 | Фильмотека (Jellyfin) | `less ~/.local/state/slimhub/cinema.log`; подробно — `slimhub-cinema --windowed --debug` из терминала |

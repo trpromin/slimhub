@@ -33,6 +33,8 @@ WIFI=1
 BLUETOOTH=1
 FREE_DNS_PORT=auto   # auto — освободить порт 53, если ставится Runtipi (там AdGuard Home и Pi-hole)
 RAID=1
+SMART=1
+NOTIFY_URL=""
 OSK=1
 RAPL=1
 DMI=1
@@ -66,6 +68,8 @@ usage() {
   --software-render   программная отрисовка лаунчера, GTK и WebKit без GPU (для виртуальных машин)
   --software-cursor   программный курсор мыши, если курсор не виден (в виртуальных машинах включается сам)
   --no-software-cursor  не включать программный курсор даже в виртуальной машине
+  --no-smart          не ставить контроль здоровья дисков (служба slimhub-smart)
+  --notify-url URL    адрес для уведомлений о дисках на телефон (ntfy), пишется в /etc/slimhub/smart.json
   --no-health-log     не ставить журналирование состояния системы (slimhub-health.timer, постоянный журнал)
   -h, --help          эта справка
 EOF
@@ -98,6 +102,8 @@ while [ $# -gt 0 ]; do
     --free-dns-port) FREE_DNS_PORT=1 ;;
     --keep-dns-stub) FREE_DNS_PORT=0 ;;
     --no-raid) RAID=0 ;;
+    --no-smart) SMART=0 ;;
+    --notify-url) NOTIFY_URL="${2:-}"; shift ;;
     --no-osk) OSK=0 ;;
     --no-rapl) RAPL=0 ;;
     --no-dmi) DMI=0 ;;
@@ -197,6 +203,7 @@ if [ "$APT" -eq 1 ]; then
   fi
   # Мастер RAID: mdadm (массивы), smartmontools (проверка нового диска перед заменой), rsync (перенос медиатеки на массив)
   [ "$RAID" -eq 1 ] && PKGS+=(mdadm smartmontools rsync)
+  [ "$SMART" -eq 1 ] && PKGS+=(smartmontools)
   # dmidecode: число планок памяти для расчёта энергопотребления
   [ "$DMI" -eq 1 ] && PKGS+=(dmidecode)
   # intel_gpu_top: проверка, что Jellyfin/Plex/Immich перекодируют видео на видеокарте
@@ -632,6 +639,43 @@ if [ "$DMI" -eq 1 ]; then
   rm -f "$DMI_SUDO"
 else
   rm -f /usr/local/sbin/slimhub-dmi /etc/sudoers.d/slimhub-dmi
+fi
+
+# ---------- контроль здоровья дисков ----------
+# Таймер slimhub-smart от root читает SMART всех дисков и состояние RAID; лаунчер читает только результат.
+if [ "$SMART" -eq 1 ]; then
+  say "Контроль здоровья дисков: slimhub-smart.timer"
+  install -D -m 0644 -o root -g root "$REPO/slimhub/smart.py" /usr/local/lib/slimhub-smart/smart.py
+  install -D -m 0755 -o root -g root "$REPO/system/smart/slimhub-smart" /usr/local/sbin/slimhub-smart
+  install -D -m 0644 "$REPO/system/smart/slimhub-smart.service" /etc/systemd/system/slimhub-smart.service
+  install -D -m 0644 "$REPO/system/smart/slimhub-smart.timer" /etc/systemd/system/slimhub-smart.timer
+  if [ -n "$NOTIFY_URL" ]; then
+    # адрес темы ntfy — по сути пароль на чтение уведомлений: файл доступен только root
+    python3 -I - "$NOTIFY_URL" <<'PY'
+import json, os, sys
+path = "/etc/slimhub/smart.json"
+os.makedirs(os.path.dirname(path), exist_ok=True)
+try:
+    with open(path, encoding="utf-8") as f:
+        cfg = json.load(f)
+except (OSError, ValueError):
+    cfg = {"language": "en"}
+cfg["notify_url"] = sys.argv[1]
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(cfg, f, ensure_ascii=False, indent=2)
+os.chmod(path, 0o600)
+PY
+  fi
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl enable --now slimhub-smart.timer >/dev/null 2>&1 || warn "не удалось включить slimhub-smart.timer"
+    systemctl start --no-block slimhub-smart.service 2>/dev/null || true
+  fi
+  command -v smartctl >/dev/null 2>&1 || warn "smartctl не установлен — SMART не читается (sudo apt install smartmontools)"
+else
+  systemctl disable --now slimhub-smart.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/slimhub-smart.timer /etc/systemd/system/slimhub-smart.service /usr/local/sbin/slimhub-smart
+  rm -rf /usr/local/lib/slimhub-smart /var/lib/slimhub-smart
 fi
 
 # ---------- мастер RAID ----------

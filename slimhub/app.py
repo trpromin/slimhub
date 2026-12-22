@@ -31,7 +31,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, bluetooth, config, docker, i18n, outputs, power, preload, quitkey, raid, remotes, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, bluetooth, config, docker, i18n, outputs, power, preload, quitkey, raid, remotes, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -61,7 +61,7 @@ class Collector(threading.Thread):
         self.energy_on = bool(ecfg.get("enabled", True))
         self.energy = power.EnergyMeter(ecfg, config.state_dir() / "energy.json")   # и при выключенном подсчёте: список накопителей
         self.next = {}
-        self.cache = {"inet": False, "vpn": vpn.unknown_state(), "raid": {}, "storage": {"kind": "none"},
+        self.cache = {"inet": False, "vpn": vpn.unknown_state(), "raid": {}, "smart": None, "storage": {"kind": "none"},
                       "wifi": wifi.unknown_state(), "bt": bluetooth.unknown_state()}
 
     def due(self, key: str, every: float, now: float) -> bool:
@@ -95,6 +95,7 @@ class Collector(threading.Thread):
                     self.cache["bt"] = bluetooth.state()
                 if self.due("raid", iv["raid"], now):
                     self.cache["raid"] = raid.hint(self.cfg["raid"])
+                    self.cache["smart"] = smart.summary()
                 if self.due("storage", max(iv["stats"], 15), now):
                     self.cache["storage"] = storage.storage_info(self.cfg["storage"])
                 if self.due("stats", iv["stats"], now):
@@ -113,6 +114,7 @@ class Collector(threading.Thread):
                         "wifi": self.cache["wifi"],
                         "bt": self.cache["bt"],
                         "raid": self.cache["raid"],
+                        "smart": self.cache["smart"],
                         "energy": energy if self.energy_on else None,
                         # Часовой пояс сервера: часы лаунчера считают время в нём (смена пояса — без перезапуска)
                         "tz": sysclock.current_tz(),

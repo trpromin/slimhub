@@ -271,6 +271,7 @@ slimhub/
 │   ├── slimhub-home-on-empty     возврат на стол 1 при закрытии последнего окна
 │   ├── slimhub-autopause         пауза фильма (mpv), когда он ушёл с экрана
 │   ├── slimhub-health*           журнал нагрузки раз в 30 с (служба и таймер), journald-slimhub.conf
+│   ├── smart/                    контроль здоровья дисков: slimhub-smart (служба и таймер), код — slimhub/smart.py
 │   ├── raid/                     помощник slimhub-raid и правило sudo
 │   ├── wifi/, networkmanager-wifi-only.conf   USB Wi-Fi: переключение режима, NetworkManager только для Wi-Fi
 │   ├── resolved-no-stub.conf, software-render.conf   порт 53 (с Runtipi; `--keep-dns-stub` — не трогать), программная отрисовка

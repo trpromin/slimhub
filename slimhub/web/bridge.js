@@ -137,6 +137,14 @@
         dayKwh: +day.toFixed(4), avgDayKwh: 0.382, avgDays: 243, forecastBasis: 'days'
       };
     }
+    function smartState() {
+      const bad = st.fault === 'smart';
+      const disk = (name, model, size, kind, role, extra) => Object.assign({ name, model, size, kind, role, level: 'ok', problems: [], temp: 34, wear: 3, hours: 2140, asleep: false }, extra || {});
+      return { level: bad ? 'crit' : 'ok', degraded: [], age: 240, stale: false, disks: [
+        disk('nvme0n1', 'Patriot M.2 P300', 128e9, 'nvme', 'system'),
+        disk('sda', 'Verbatim Vi550 S3', 1000e9, 'ssd', 'raid'),
+        disk('sdb', 'Verbatim Vi550 S3', 1000e9, 'ssd', 'raid', bad ? { level: 'crit', problems: [{ code: 'pending', value: 8 }, { code: 'reallocated', value: 24 }] } : null)] };
+    }
     function stats() {
       st.cpu = Math.max(4, Math.min(92, Math.round(st.cpu + (Math.random() - 0.5) * 14)));
       st.ram = Math.max(2.4, Math.min(5.5, +(st.ram + (Math.random() - 0.5) * 0.12).toFixed(2)));
@@ -153,6 +161,7 @@
         wifi: wifiState(),
         bt: btState(),
         raid: raidHint(),
+        smart: smartState(),
         energy: en,
         vpn: f === 'vpnlogin' || !st.logged
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }

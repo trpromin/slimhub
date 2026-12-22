@@ -1,0 +1,17 @@
+[Unit]
+Description=Slimhub: проверка здоровья дисков (SMART, RAID)
+Documentation=https://github.com/trpromin/slimhub/blob/main/docs/08-troubleshooting.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/slimhub-smart check
+StateDirectory=slimhub-smart
+StateDirectoryMode=0755
+Nice=19
+IOSchedulingClass=idle
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

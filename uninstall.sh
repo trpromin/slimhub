@@ -28,6 +28,9 @@ if [ -f /etc/apparmor.d/slimhub-bwrap ]; then
 fi
 rm -f /etc/polkit-1/rules.d/50-slimhub.rules
 rm -f /etc/chromium-browser/policies/managed/slimhub.json /etc/chromium/policies/managed/slimhub.json /etc/opt/chrome/policies/managed/slimhub.json
+systemctl disable --now slimhub-smart.timer >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/slimhub-smart.timer /etc/systemd/system/slimhub-smart.service /usr/local/sbin/slimhub-smart
+rm -rf /usr/local/lib/slimhub-smart /var/lib/slimhub-smart
 systemctl disable --now slimhub-health.timer >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/slimhub-health.timer /etc/systemd/system/slimhub-health.service /usr/local/sbin/slimhub-health
 rm -f /etc/systemd/journald.conf.d/slimhub.conf

@@ -222,7 +222,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'raidOpen', 'smartOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -308,7 +308,7 @@
         stageW: STAGE.w, stageH: STAGE.h, barTight: false,
         // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
         addOpen: false, aKind: 'app', aSel: null, aName: '', aSub: '', aIcon: 'apps', aUrl: '', aMode: 'app', aErr: '', aDrop: false,
-        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, enOpen: false, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, ctOpen: false, setClosing: false, ctClosing: false,
+        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, enOpen: false, smartOpen: false, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, ctOpen: false, setClosing: false, ctClosing: false,
         // окно «Сети Wi-Fi»: шаг list | pass | connecting | err, список сетей (null — ещё не получен), выбранная сеть и пароль
         wifiOpen: false, wifiStep: 'list', wifiNets: null, wifiScan: false, wifiRadio: true, wifiCur: null, wifiListErr: '', wifiSel: null, wifiPass: '', wifiErr: '', wifiCode: '',
         // окно «Bluetooth»: шаг list | code | connecting | err, устройства (null — ещё не получены), выбранное, код сопряжения
@@ -408,7 +408,7 @@
         openId: null,   // демо: заглушка приложения
         learn: null, powerRemote: false,
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
-        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, raidOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
+        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
         tzOpen: false, timeOpen: false, hwOpen: false,
         ctOpen: false, ctClosing: false, settings: false, setClosing: false
       }, () => this.focusTiles());
@@ -446,6 +446,7 @@
       if (s.wifiOpen) { this.wifiBack(); return true; }   // с пароля и ошибки — к списку, со списка — закрыть
       if (s.btOpen) { this.btBack(); return true; }       // с кода, подключения и ошибки — к списку, со списка — закрыть
       if (s.raidOpen) { this.raidBack(); return true; }
+      if (s.smartOpen) { this.setState({ smartOpen: false }); return true; }
       if (s.langOpen) { this.setState({ langOpen: false }); return true; }
       if (s.powerOpen) { this.setState({ powerOpen: false }); return true; }
       if (s.ctOpen) { this.toggleCt(); return true; }
@@ -485,6 +486,11 @@
         const rp = d && d.raid && d.raid.replace > 0;
         if (rp && !this.raidNotified) this.notify(T('Найден новый диск: его можно добавить в RAID (Настройки → Система → Диски и RAID)'));
         this.raidNotified = !!rp;
+        // Новая проблема с диском — сказать один раз; постоянно она видна в нижней строке и в «Требует внимания»
+        const bad = ((d && d.smart && d.smart.disks) || []).flatMap(x => x.problems.map(p => x.name + ':' + p.code));
+        const known = this.smartKnown || new Set();
+        if (bad.some(k => !known.has(k))) this.notify(T('Проблема с диском: подробности в Настройки → Система → Здоровье дисков'));
+        this.smartKnown = new Set(bad);
         this.setState({ stats: d });
       });
       S.on('containers', d => { this.setState({ containers: d }); this.syncRuntipi(d); });
@@ -1549,6 +1555,10 @@
         : (!rh.arrays && rh.free >= 2) ? T('Найдены свободные диски: {n}', { n: rh.free })
         : '';
       const raidAttn = !!(rh.degraded && rh.replace > 0) || (!rh.arrays && rh.free >= 2);
+      // Здоровье дисков (служба slimhub-smart); null — контроль не установлен
+      const sm = st.smart || null;
+      const smartColor = !sm || sm.stale ? GREY : sm.level === 'crit' ? RED : sm.level === 'warn' ? ORANGE : sm.level === 'ok' ? GREEN : GREY;
+      const smartText = !sm ? '' : sm.stale ? T('нет свежих данных') : sm.level === 'crit' ? T('опасно') : sm.level === 'warn' ? T('внимание') : sm.level === 'ok' ? T('в норме') : T('нет данных');
       // «Требует внимания»: только то, что решается действием пользователя
       const attn = [];
       // Порог включается на отметке, выключается на 5 пунктов ниже: у границы не мигает
@@ -1560,6 +1570,9 @@
         const repl = rh.replace > 0;
         attn.push({ title: T('Данные без защиты'), sub: T('Массив работает не на всех дисках.') + ' ' + (repl ? T('Найден новый диск для замены.') : T('Вставьте новый диск.')), btn: repl ? T('Заменить диск') : T('Диски и RAID'), pri: repl, act: 'raid' });
       }
+      ((sm && sm.disks) || []).filter(d => d.problems.length).forEach(d => attn.push({
+        title: d.level === 'crit' ? T('Диск может выйти из строя') : T('Диск требует внимания'),
+        sub: d.model + ' · ' + this.smartRole(d) + ': ' + d.problems.map(p => this.smartProblem(p)).join(', ') + '.', btn: T('Подробнее'), pri: d.level === 'crit', act: 'smart' }));
       if (!rh.arrays && rh.free >= 2) attn.push({ title: T('Есть неиспользуемые диски'), sub: T('Найдены свободные диски: {n}', { n: rh.free }) + '. ' + T('RAID не создан: данные не защищены.'), btn: T('Диски и RAID'), pri: true, act: 'raid' });
       if (vs === 'not_logged_in') attn.push({ title: T('VPN не подключён'), sub: T('Вход в AdGuard VPN не выполнен.'), btn: T('Как войти'), pri: false, act: 'vpn' });
       const tcrit = over('tempC', st.cpuTemp, 85), twarn = over('tempW', st.cpuTemp, 75);
@@ -1574,7 +1587,7 @@
         { label: T('Интернет'), text: inet ? T('доступен') + (vpn.connected ? ' · ' + T('через VPN') + (vpnCountry ? ' (' + vpnCountry + ')' : '') : '') : T('нет доступа'), color: inet ? GREEN : ORANGE }
       ];
       return {
-        meters, statuses, attn, raidStatus, raidText, raidColor, raidSub, raidAttn,
+        meters, statuses, attn, smart: sm, smartColor, smartText, raidStatus, raidText, raidColor, raidSub, raidAttn,
         netText: !lan ? T('нет сети') : (!inet ? T('нет интернета') : T('в сети')), netColor: !lan ? RED : (!inet ? ORANGE : GREEN),
         vpnText: vs === 'connected' && vpnWhere ? T('подключён') + ' · ' + vpnWhere : (VPN_TXT[vs] ? T(VPN_TXT[vs]) : '…'), vpnColor: VPN_COL[vs] || GREY,
         vpnShort: vs === 'connected' ? (vpnCountry || T('подключён')) : (VPN_TXT[vs] ? T(VPN_TXT[vs]) : '…'),
@@ -2132,6 +2145,42 @@
   </div>`;
     }
 
+    // ---------- здоровье дисков (SMART) ----------
+    openSmart() { this.setState({ smartOpen: true }); }
+    smartRole(d) { return d.role === 'system' ? T('системный диск') : d.role === 'raid' ? T('диск RAID') : T('другой диск'); }
+    smartProblem(p) {
+      const text = {
+        health_failed: 'самопроверка SMART не пройдена', attr_failing: 'атрибут SMART ниже порога', pending: 'нечитаемые секторы: {n}',
+        uncorrectable: 'неисправимые секторы: {n}', reallocated: 'переназначенные секторы: {n}', reported: 'неисправленные ошибки чтения: {n}',
+        crc: 'растут ошибки передачи (проверьте кабель)', nvme_warning: 'критическое предупреждение NVMe', spare_low: 'заканчиваются резервные блоки',
+        media_errors: 'ошибки носителя: {n}', wear: 'износ: {n} %', temp: 'температура {n} °C', temp_high: 'перегрев: {n} °C'
+      }[p.code];
+      return text ? T(text, { n: p.value }) : p.code;
+    }
+    renderSmart() {
+      const sm = (this.state.stats || {}).smart || { disks: [], age: 0 };
+      const close = () => this.setState({ smartOpen: false });
+      const color = l => l === 'crit' ? '#F87171' : l === 'warn' ? '#F4A261' : l === 'ok' ? '#4ADE80' : '#8B98A7';
+      const word = l => l === 'crit' ? T('опасно') : l === 'warn' ? T('внимание') : l === 'ok' ? T('в норме') : T('нет данных');
+      const facts = d => [this.smartRole(d), Math.round(d.size / 1e9) + ' ' + T('ГБ'), d.temp != null ? d.temp + ' °C' : null,
+        d.wear != null ? T('износ: {n} %', { n: d.wear }) : null, d.hours != null ? T('наработка: {n} ч', { n: d.hours }) : null,
+        d.asleep ? T('спит') : null].filter(Boolean).join(' · ');
+      return html`
+  <div data-modal="smartOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${T('Здоровье дисков')} onClick=${e => e.stopPropagation()} style="width: min(640px, calc(100% - 64px)); max-height: 90%; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Здоровье дисков')}</span>
+      <span style=${'font-size: 14px; color: ' + (sm.stale ? '#F4A261' : '#8B98A7')}>${T('Проверено {n} мин назад', { n: Math.round(sm.age / 60) })}</span>
+      ${sm.disks.map((d, i) => html`
+        <button class="btn" data-nav data-autofocus=${i === 0 ? 'true' : null} style="display: flex; flex-direction: column; align-items: stretch; gap: 4px; height: auto; padding: 14px 18px; text-align: left">
+          <span style="display: flex; justify-content: space-between; gap: 12px"><span style="font-weight: 600">${d.model}</span><span style=${'color: ' + color(d.level)}>● ${word(d.level)}</span></span>
+          <span style="font-size: 13px; font-weight: 400; color: #8B98A7">${facts(d)}</span>
+          ${d.problems.length ? html`<span style=${'font-size: 13px; font-weight: 400; color: ' + color(d.level)}>${d.problems.map(p => this.smartProblem(p)).join(', ')}</span>` : null}
+        </button>`)}
+      <div data-nav-row style="display: flex; justify-content: flex-end"><button class="btn" onClick=${close}>${T('Закрыть')}</button></div>
+    </div>
+  </div>`;
+    }
+
     // Общее окно выбора из нескольких вариантов (параметры строки задаёт choice() в renderSettings).
     renderChoice() {
       const def = (this.chDefs || {})[this.state.chOpen];
@@ -2399,6 +2448,7 @@
     <span>${T('Сеть')} <span style=${'color: ' + sys.netColor}>● ${sys.netText}</span></span>
     ${sys.vpnShow ? html`<span>VPN <span style=${'color: ' + sys.vpnColor}>● ${sys.vpnShort}</span></span>` : null}
     <span style=${sys.raidAttn || sys.raidColor === RED ? 'cursor: pointer' : ''} onClick=${() => { if (!probe && (sys.raidAttn || sys.raidColor === RED)) this.openRaid(); }}>RAID <span style=${'color: ' + sys.raidColor}>● ${sys.raidText}</span></span>
+    ${sys.smart && (sys.smart.level === 'warn' || sys.smart.level === 'crit') ? html`<span style="cursor: pointer" onClick=${() => { if (!probe) this.openSmart(); }}>${T('Диски')} <span style=${'color: ' + sys.smartColor}>● ${sys.smartText}</span></span>` : null}
     ${probe
       ? html`<span class="ctb">${ctIcon} ${T('Контейнеры')} · ${ctSummary}</span>`
       : html`<button class="ctb" data-nav data-zone="bottom" onClick=${() => this.toggleCt()}>${ctIcon} ${tight ? '' : T('Контейнеры') + ' · '}${ctSummary}</button>`}
@@ -2581,6 +2631,7 @@ ${s.learn ? this.renderLearn() : null}
 ${s.wifiOpen ? this.renderWifi() : null}
 ${s.btOpen ? this.renderBt() : null}
 ${s.raidOpen ? this.renderRaid() : null}
+${s.smartOpen ? this.renderSmart() : null}
 
 ${s.addOpen ? this.renderAdd() : null}
 
@@ -3567,7 +3618,7 @@ ${s.toasts.length > 0 ? html`
           ${sys.attn.map((a, i) => html`
             <div data-nav-row style=${'display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0;' + (i ? ' border-top: 1px solid rgba(255,255,255,.08)' : '')}>
               <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600; font-size: 15px">${a.title}</span><span style="font-size: 13px; color: #8B98A7">${a.sub}</span></div>
-              ${a.btn ? html`<button class=${a.pri ? 'btn pri' : 'btn'} onClick=${() => a.act === 'raid' ? this.openRaid() : (a.act === 'ct' ? this.toggleCt() : this.openVpnHelp())} style="white-space: nowrap">${a.btn}</button>` : null}
+              ${a.btn ? html`<button class=${a.pri ? 'btn pri' : 'btn'} onClick=${() => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : (a.act === 'ct' ? this.toggleCt() : this.openVpnHelp())} style="white-space: nowrap">${a.btn}</button>` : null}
             </div>`)}
         </section>` : null}
         <section class="grp"><span class="gh">${T('Ресурсы')}</span>
@@ -3599,6 +3650,10 @@ ${s.toasts.length > 0 ? html`
           <button class=${sys.raidAttn ? 'btn pri' : 'btn'} data-nav aria-haspopup="dialog" onClick=${() => this.openRaid()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Диски и RAID')}</span><span style=${'color: ' + sys.raidColor}>● ${sys.raidStatus} ›</span>
           </button>
+          ${sys.smart ? html`
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openSmart()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Здоровье дисков')}</span><span style=${'color: ' + sys.smartColor}>● ${sys.smartText} ›</span>
+          </button>` : null}
           ${sys.raidSub ? html`<span style=${'font-size: 13px; margin-top: -6px; color: ' + (sys.raidAttn ? '#F4A261' : '#8B98A7')}>${sys.raidSub}</span>` : null}
         </section>
         <section class="grp"><span class="gh">${T('Сеть и VPN')}</span>
@@ -3650,7 +3705,7 @@ ${s.toasts.length > 0 ? html`
         </section>
         ${!S.native ? html`
         <section class="grp"><span class="gh">${T('Проверить оповещения (только в демо-режиме)')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['vpnlogin', T('VPN: нет входа')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
+          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['vpnlogin', T('VPN: нет входа')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['smart', T('Сбой диска')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
         </section>` : null}` : null}
     </div>
   </div>`;

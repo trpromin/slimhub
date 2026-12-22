@@ -81,6 +81,8 @@ sudo reboot
 | `--no-wifi` | Не ставить NetworkManager для Wi-Fi. По умолчанию ставится, только если есть адаптер Wi-Fi, и управляет только Wi-Fi ([Интеграции](05-integrations.md#wi-fi)) |
 | `--no-bluetooth` | Не ставить BlueZ и не добавлять пользователя в группу `bluetooth`. По умолчанию ставится, только если есть адаптер Bluetooth ([Интеграции](05-integrations.md#bluetooth)) |
 | `--software-cursor` / `--no-software-cursor` | Программный курсор мыши (`WLR_NO_HARDWARE_CURSORS=1` в `/etc/slimhub/sway.env`). В виртуальных машинах включается сам: аппаратный курсор там часто не виден. `--no-software-cursor` отключает |
+| `--no-smart` | Не ставить контроль здоровья дисков (`slimhub-smart.timer`, пакет `smartmontools` для него). См. [Интеграции](05-integrations.md#здоровье-дисков-smart) |
+| `--notify-url URL` | Адрес для уведомлений о дисках на телефон (ntfy или совместимый сервис); записывается в `/etc/slimhub/smart.json` |
 | `--no-health-log` | Не ставить журналирование: по умолчанию `slimhub-health.timer` каждые 30 с пишет в журнал нагрузку, PSI и steal (`journalctl -t slimhub-health`), а журнал systemd хранится на диске (до 300 МБ). См. [Решение проблем](08-troubleshooting.md) |
 | `--software-render` | Программная отрисовка лаунчера для виртуальных машин (VMware, VirtualBox): GTK через cairo (`GSK_RENDERER=cairo`), WebKit через Mesa llvmpipe (`LIBGL_ALWAYS_SOFTWARE=1`), без виртуального 3D-GPU. Около 5% ядра в простое |
 

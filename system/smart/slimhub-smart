@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -I
+# Slimhub: контроль здоровья дисков. Код — slimhub/smart.py, скопированный в каталог root.
+import sys
+
+sys.path.insert(0, "/usr/local/lib/slimhub-smart")
+import smart  # noqa: E402
+
+sys.exit(smart.main())
