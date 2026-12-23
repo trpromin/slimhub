@@ -92,6 +92,49 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(len(outputs.cycle_rows(rows, None)), 3)
         self.assertEqual(len(outputs.cycle_rows(rows, ["sink:gone"])), 3)   # выбранных нет — все
 
+    def test_absent_connectors(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, st in {"card0-HDMI-A-1": "connected", "card0-HDMI-A-2": "disconnected", "card0-DP-1": "disconnected",
+                             "card0-Writeback-1": "disconnected", "card1-DP-1": "disconnected"}.items():
+                (Path(d) / name).mkdir()
+                (Path(d) / name / "status").write_text(st + "\n")
+            self.assertEqual(outputs.absent_connectors(["HDMI-A-1"], d), ["DP-1", "HDMI-A-2"])
+            self.assertEqual(outputs.absent_connectors([], d + "/нет"), [])
+
+    def card_dump(self, analog="unknown", active=None):
+        dev = {"id": 41, "type": "PipeWire:Interface:Device", "info": {
+            "props": {"media.class": "Audio/Device", "device.name": "alsa_card.pci-0000_00_1f.3", "device.description": "Built-in Audio"},
+            "params": {"EnumProfile": [
+                {"index": 0, "name": "off"},
+                {"index": 1, "name": "output:analog-stereo+input:analog-stereo", "available": analog},
+                {"index": 2, "name": "output:analog-stereo", "description": "Analog Stereo Output", "available": analog},
+                {"index": 5, "name": "output:iec958-stereo", "description": "Digital Stereo (IEC958) Output", "available": "unknown"}]}}}
+        sink = {"id": 80, "type": "PipeWire:Interface:Node", "info": {"props": {
+            "media.class": "Audio/Sink", "node.name": f"alsa_output.pci-0000_00_1f.3.{active}", "device.id": 41,
+            "node.description": "Built-in Audio " + str(active), "device.profile.name": active}}}
+        return outputs.parse_pw_dump([dev] + ([sink] if active else []))
+
+    def test_card_outputs_of_other_profiles(self):
+        a = self.card_dump(active="iec958-stereo")
+        self.assertEqual([(c["node"], c["kind"]) for c in a["cards"]], [("alsa_output.pci-0000_00_1f.3.analog-stereo", "analog")])
+        rows = outputs.build_rows([], a, [], ["DP-1"])
+        self.assertEqual([(r["label"], r["audioOk"], bool(r.get("absent"))) for r in rows],
+                         [("Built-in Audio iec958-stereo", True, False), ("Built-in Audio Analog Stereo", True, False),
+                          ("DisplayPort 1", False, True)])
+        # штекера нет — внизу, без переключателей и не в окне «Звук»
+        rows = outputs.build_rows([], self.card_dump(analog="no", active="iec958-stereo"), [])
+        self.assertTrue(rows[-1]["absent"] and rows[-1]["kind"] == "analog")
+        self.assertEqual(len(outputs.cycle_rows(rows, None)), 1)
+
+    def test_set_audio_switches_card_profile(self):
+        cmds = []
+        states = [self.card_dump(active="iec958-stereo"), self.card_dump(active="analog-stereo")]
+        with mock.patch.object(outputs.shutil, "which", return_value="/usr/bin/x"), mock.patch.object(outputs.time, "sleep"), \
+                mock.patch.object(outputs, "audio_state", side_effect=states), \
+                mock.patch.object(outputs, "_run", side_effect=lambda c, timeout=5: cmds.append(c) or (0, "")):
+            self.assertEqual(outputs.set_audio("sink:alsa_output.pci-0000_00_1f.3.analog-stereo"), {"ok": True})
+        self.assertEqual(cmds, [["wpctl", "set-profile", "41", "2"], ["wpctl", "set-default", "80"]])
+
 
 class PictureTest(unittest.TestCase):
     def setUp(self):

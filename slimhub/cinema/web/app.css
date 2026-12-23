@@ -166,10 +166,10 @@ input{font:inherit}
 .chip.f{border-color:var(--acc);background:#000}
 .chip .ci,.prow2 .pi{position:relative;flex:none;width:36px;height:36px;border-radius:10px;background:rgba(255,255,255,.09);color:var(--soft);display:flex;align-items:center;justify-content:center}
 .sdot{position:absolute;right:-3px;bottom:-3px;width:10px;height:10px;border-radius:50%;background:#4ADE80;border:2px solid #0B0F14}
-.sdot.warn{background:#FBBF24}
+.sdot.warn{background:#FFE600}
 .chip .ct{display:flex;flex-direction:column;gap:1px;min-width:0}
 .chip .ct small{font-size:12px;font-weight:500;color:#9FB0C2;white-space:nowrap}
-.chip .ct small.warn{color:#FBBF24}
+.chip .ct small.warn{color:#FFE600}
 .chip .ct b{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chip .cv{flex:none;color:#9FB0C2;display:flex}
 .picker{position:absolute;left:0;top:62px;width:500px;padding:14px;border-radius:20px;border:1px solid rgba(255,255,255,.12);background:linear-gradient(#171E27,#11161D);box-shadow:0 30px 70px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:4px;animation:det .25s}
@@ -184,7 +184,7 @@ input{font:inherit}
 .prow2 .pt small{font-size:14px;font-weight:400;color:#9FB0C2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* значок выбора в списке: тот же кружок с точкой, что в окнах лаунчера (web/app.css) */
 .radio{flex:none;width:24px;height:24px;box-sizing:border-box;border:2px solid rgba(255,255,255,.4);border-radius:50%}
-.radio.on{background:radial-gradient(circle,var(--acc) 0 6px,transparent 6.5px);border-color:var(--acc)}
+.radio.on{background:radial-gradient(circle,#4ADE80 0 6px,transparent 6.5px);border-color:#4ADE80}
 /* сортировка и фильтр: тот же список, что у источников, но под кнопкой справа */
 .picker.right{left:auto;right:0}
 .prow2 .pv{flex:none;max-width:270px;display:flex;align-items:center;gap:8px;font-size:16px;font-weight:500;color:var(--soft)}
@@ -198,7 +198,7 @@ input{font:inherit}
 .dlg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:600px;padding:34px 38px 32px;border-radius:26px;border:1px solid rgba(255,255,255,.14);background:linear-gradient(#171E27,#11161D);box-shadow:0 40px 90px rgba(0,0,0,.65);display:flex;flex-direction:column;gap:14px;z-index:8;animation:det .3s}
 .dlg h2{margin:0;font:800 28px/1.15 Manrope,sans-serif;letter-spacing:-.01em}
 .dlg p{margin:0;font-size:17px;line-height:1.5;color:var(--soft)}
-.dico{width:60px;height:60px;border-radius:18px;background:rgba(251,191,36,.16);color:#FBBF24;display:flex;align-items:center;justify-content:center}
+.dico{width:60px;height:60px;border-radius:18px;background:rgba(255,230,0,.16);color:#FFE600;display:flex;align-items:center;justify-content:center}
 .dbtns{display:flex;flex-direction:column;gap:10px;margin-top:10px}
 .btn.wide{width:100%;justify-content:center;min-height:52px;font-weight:600}
 
@@ -211,15 +211,15 @@ input{font:inherit}
 .srows{display:flex;flex-direction:column;gap:8px}
 .srow2{display:flex;align-items:center;gap:14px;height:80px;padding:0 16px;border-radius:16px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);cursor:pointer;transition:border-color .2s,background .2s}
 .srow2.f{border-color:var(--acc);background:#000}
-.srow2.confirm{border-color:rgba(251,191,36,.5);background:rgba(251,191,36,.06);cursor:default}
+.srow2.confirm{border-color:rgba(255,230,0,.5);background:rgba(255,230,0,.06);cursor:default}
 .sico{flex:none;width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,.09);color:var(--soft);display:flex;align-items:center;justify-content:center}
-.sico.warn{background:rgba(251,191,36,.16);color:#FBBF24}
+.sico.warn{background:rgba(255,230,0,.16);color:#FFE600}
 .stx{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
 .stx b{font-size:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stx small{font-size:14px;color:#9FB0C2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tag{flex:none;display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:8px;font:600 12px Inter,sans-serif;letter-spacing:.03em;background:rgba(255,255,255,.09);color:var(--soft);white-space:nowrap}
 .tag.ok{background:rgba(74,222,128,.14);color:#4ADE80}
-.tag.warn,.tag.mod{background:rgba(251,191,36,.16);color:#FBBF24}
+.tag.warn,.tag.mod{background:rgba(255,230,0,.16);color:#FFE600}
 .tag.muted{background:rgba(255,255,255,.08);color:#B4C0CC}
 .btn.sm{min-height:44px;padding:0 16px;font-size:15px;border-radius:12px;white-space:nowrap}
 .btn.icon{width:44px;padding:0;justify-content:center}
@@ -247,3 +247,7 @@ input{font:inherit}
 .tmsg.err{color:#FCA5A5}
 .fside{flex:1;min-width:0;padding:20px 22px;border-radius:18px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);display:flex;flex-direction:column;gap:10px}
 .fside p{margin:0;font-size:15px;line-height:1.55;color:var(--soft)}
+
+/* Фокус — одинаковый везде: рамка цвета темы 3px (1 + 2 внутри), без заливки; как :focus-visible в лаунчере */
+.btn.f,.opt.f,.opt.act.f,.prow2.f,.srow2.f,.tcard2.f,.xb.f,.top .pill.f,.top .fld.f,.top .tb.f,.top .chip.f{background:#000;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.opt.act:not(.f){background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.22)}

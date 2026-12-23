@@ -54,6 +54,20 @@ class RuntipiTest(unittest.TestCase):
         self.assertTrue(a["running"])
         self.assertEqual(a["categories"], ["data", "photography"])
 
+    def test_runtipi_down(self):
+        def core(name, state="running"):
+            return {"Names": ["/" + name], "State": state, "Labels": {"com.docker.compose.project": "runtipi"}}
+        app = ctr("jellyfin:migrated", "jellyfin", state="exited")
+        ok = [core("runtipi"), core("runtipi-db"), app]
+        self.assertFalse(docker.runtipi_down(ok, True))                        # остановлено приложение, а не Runtipi
+        self.assertTrue(docker.runtipi_down([core("runtipi"), core("runtipi-db", "exited")], True))
+        self.assertFalse(docker.runtipi_down([core("runtipi", "restarting")], True))
+        self.assertTrue(docker.runtipi_down([app], True))                      # контейнеров Runtipi нет вовсе
+        self.assertTrue(docker.runtipi_down(None, True))                       # Docker не отвечает
+        self.assertFalse(docker.runtipi_down(None, False))                     # Runtipi не установлен — не тревога
+        self.assertFalse(docker.containers(self.repos + "/нет.sock", {"repos": self.repos + "/нет"})["runtipiDown"])
+        self.assertTrue(docker.containers(self.repos + "/нет.sock", {"repos": self.repos})["runtipiDown"])
+
     def test_user_port_https_suffix(self):
         self.app("plex", {"name": "Plex", "https": True, "url_suffix": "web"})
         (a,) = docker.parse_runtipi([ctr("plex:migrated", "plex", ports=[port(32401, 32400)])], self.repos, host="tv.local")

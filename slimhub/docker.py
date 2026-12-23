@@ -157,7 +157,23 @@ def parse_runtipi(items: list[dict], repos: str, host: str = "localhost") -> lis
     return out
 
 
+def runtipi_down(items: list[dict] | None, installed: bool) -> bool:
+    """Runtipi установлен, но не работает: нет его контейнеров, один из них остановлен или Docker не отвечает (None).
+
+    Контейнеры самого Runtipi — проект compose «runtipi» (runtipi, runtipi-db, runtipi-reverse-proxy, runtipi-queue);
+    контейнеры приложений (метка runtipi.managed) сюда не входят.
+    """
+    if not installed:
+        return False
+    core = [c for c in items or [] if (c.get("Labels") or {}).get("runtipi.managed") != "true"
+            and (c.get("Labels") or {}).get("com.docker.compose.project") == "runtipi"]
+    return not core or any((c.get("State") or "").lower() not in ("running", "restarting", "created") for c in core)
+
+
 def containers(sock_path: str, runtipi: dict | None = None) -> dict:
+    """Контейнеры, приложения Runtipi и runtipiDown — установлен, но не работает (лаунчер советует перезагрузку)."""
+    repos = (runtipi or {}).get("repos", "/opt/runtipi/repos")
+    down = runtipi_down(None, os.path.isdir(repos))      # Docker не отвечает
     conn = _UnixConnection(sock_path)
     try:
         conn.request("GET", "/containers/json?all=1")
@@ -166,9 +182,9 @@ def containers(sock_path: str, runtipi: dict | None = None) -> dict:
     except PermissionError:
         return {"ok": False, "error": i18n.t("docker.socket_permission")}
     except FileNotFoundError:
-        return {"ok": False, "error": i18n.t("docker.not_found", path=sock_path)}
+        return {"ok": False, "error": i18n.t("docker.not_found", path=sock_path), "runtipiDown": down}
     except OSError as e:
-        return {"ok": False, "error": i18n.t("docker.unavailable", error=str(e))}
+        return {"ok": False, "error": i18n.t("docker.unavailable", error=str(e)), "runtipiDown": down}
     finally:
         conn.close()
     if r.status != 200:
@@ -177,7 +193,7 @@ def containers(sock_path: str, runtipi: dict | None = None) -> dict:
         items = json.loads(body)
     except ValueError:
         return {"ok": False, "error": i18n.t("docker.bad_response")}
-    out = {"ok": True, "list": parse_containers(items)}
+    out = {"ok": True, "list": parse_containers(items), "runtipiDown": runtipi_down(items, os.path.isdir(repos))}
     if runtipi and runtipi.get("tiles", True):
-        out["runtipi"] = parse_runtipi(items, runtipi.get("repos", "/opt/runtipi/repos"), runtipi.get("host", "localhost"))
+        out["runtipi"] = parse_runtipi(items, repos, runtipi.get("host", "localhost"))
     return out

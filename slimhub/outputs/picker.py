@@ -108,14 +108,13 @@ class PickerWindow:
         .muted {{ color: #8B98A7; font-size: {p(13)}px; }}
         .row {{ min-height: {p(56)}px; padding: 0 {p(16)}px; border-radius: {p(12)}px; border: 1px solid rgba(255,255,255,.12); background: #000; }}
         .row label.name {{ font-weight: 600; font-size: {p(16)}px; color: #C9D4DF; }}
-        .row.on {{ border-color: {t['onBd']}; background: {t['onBg']}; }}
-        .row.on label.name {{ color: {t['onInk']}; }}
-        .row.focus {{ border-color: {t['acc']}; background: #1C1C1C; box-shadow: inset 0 0 0 2px {t['acc']}; }}
+        .row.on {{ background: #16181D; }}
+        .row.on label.name {{ color: #FFFFFF; }}
+        .row.focus {{ border-color: {t['acc']}; box-shadow: inset 0 0 0 2px {t['acc']}; }}
         .row.focus label.name {{ color: #FFFFFF; }}
-        .row.on.focus {{ background: {t['onBg']}; }}
         .mark {{ min-width: {p(20)}px; min-height: {p(20)}px; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); }}
-        .row.on .mark {{ border-color: {t['acc']}; }}
-        .dot {{ min-width: {p(12)}px; min-height: {p(12)}px; border-radius: 50%; background: {t['acc']}; }}
+        .row.on .mark {{ border-color: #4ADE80; }}
+        .dot {{ min-width: {p(12)}px; min-height: {p(12)}px; border-radius: 50%; background: #4ADE80; }}
         .kind {{ color: #8B98A7; font-size: {p(14)}px; }}
         .row.on .kind {{ color: #C9D4DF; }}
         .cap {{ border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px; color: #C9D4DF; font-size: {p(14)}px; }}

@@ -284,7 +284,11 @@
         { id: 'out:HDMI-A-1', connector: 'HDMI-A-1', kind: 'hdmi', label: 'HDMI 1 · LG TV', w: 3840, h: 2160, hz: 60, audioOk: true },
         { id: 'out:HDMI-A-2', connector: 'HDMI-A-2', kind: 'hdmi', label: 'HDMI 2 · Denon AVR', w: 1920, h: 1080, hz: 60, audioOk: true },
         { id: 'sink:bluez_output.demo', kind: 'bt', label: T('Наушники Bluetooth'), picture: null, audioOk: true },
-        { id: 'sink:spdif', kind: 'spdif', label: 'S/PDIF', picture: null, audioOk: true }
+        { id: 'sink:spdif', kind: 'spdif', label: 'S/PDIF', picture: null, audioOk: true },
+        { id: 'sink:analog', kind: 'analog', label: T('Линейный выход'), picture: null, audioOk: true },
+        // разъёмы, к которым ничего не подключено, — внизу списка, без переключателей
+        { id: 'out:HDMI-A-3', kind: 'hdmi', label: 'HDMI 3', picture: null, audioOk: false, absent: true },
+        { id: 'out:DP-1', kind: 'dp', label: 'DisplayPort 1', picture: null, audioOk: false, absent: true }
       ].map(r => Object.assign(r, { picture: r.connector ? out.picture.includes(r.connector) : null, audio: r.id === out.audio }));
       return { ok: true, sway: true, rows, picture: out.picture.slice(), main: rows.find(r => r.connector === out.picture[0]).label, pending: !!out.prev };
     };
@@ -437,7 +441,11 @@
     };
     return {
       saved, handlers, weather,
-      setFault(f) { st.fault = f; emit('stats', stats()); }
+      setFault(f) {
+        st.fault = f; emit('stats', stats());
+        const off = c => (f === 'ctstop' && c.name === 'immich-server') || (f === 'rtdown' && c.app === 'Runtipi');
+        emit('containers', { ok: true, runtipiDown: f === 'rtdown', list: containers.map(c => (off(c) ? { name: c.name, app: c.app, state: 'down', uptime: '' } : c)), runtipi });
+      }
     };
   })();
 

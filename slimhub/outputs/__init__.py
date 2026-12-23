@@ -111,25 +111,45 @@ def parse_sway_outputs(data) -> list[dict]:
     return sorted(out, key=key)
 
 
+def absent_connectors(present: list[str], root: str = "/sys/class/drm") -> list[str]:
+    """Разъёмы видеокарты, к которым ничего не подключено (sway их не показывает): card0-HDMI-A-2/status = disconnected."""
+    out = set()
+    for f in Path(root).glob("card*-*/status"):
+        name = f.parent.name.partition("-")[2]
+        try:
+            status = f.read_text(encoding="ascii", errors="replace").strip()
+        except OSError:
+            continue
+        if status == "disconnected" and name not in present and not name.startswith("Writeback"):
+            out.add(name)
+    return sorted(out)
+
+
 def video_outputs() -> list[dict]:
     return parse_sway_outputs(sway_json("get_outputs")) if sway_ok() else []
 
 
 # ---------------- звук (PipeWire) ----------------
 
+# Профили карты ALSA с одним выходом: такой выход можно включить, даже если сейчас у карты другой профиль
+CARD_PROFILES = {"output:analog-stereo": "analog", "output:iec958-stereo": "spdif"}
+
+
 def _props(obj) -> dict:
     return ((obj.get("info") or {}).get("props") or {}) if isinstance(obj, dict) else {}
 
 
 def parse_pw_dump(data) -> dict:
-    """Вывод `pw-dump` → {sinks: [...], routes: [...], default: node.name | None}.
+    """Вывод `pw-dump` → {sinks: [...], routes: [...], cards: [...], default: node.name | None}.
 
     sinks — узлы Audio/Sink: id, node (node.name), desc, device (id устройства), profile (device.profile.name),
             bt (адрес Bluetooth), kind: hdmi | bt | spdif | analog | other.
     routes — выходы HDMI карт ALSA (EnumRoute): device, index, name (hdmi-output-N), desc, available, monitor
             (имя монитора из ELD), profiles (индексы профилей с этим выходом), profile_names.
+    cards — аналоговый и цифровой (S/PDIF) выходы карт, для которых сейчас нет узла (у карты включён другой профиль):
+            node (имя узла, который появится), desc, kind, device, index (профиль), mapping, available.
     """
-    sinks, routes, default = [], [], None
+    sinks, routes, cards, default = [], [], [], None
     devices = {}
     for obj in data or []:
         if not isinstance(obj, dict):
@@ -168,6 +188,19 @@ def parse_pw_dump(data) -> dict:
             devices[obj.get("id")] = obj
     for did, dev in devices.items():
         params = (dev.get("info") or {}).get("params") or {}
+        dp = _props(dev)
+        card = dp.get("device.name") or ""
+        for pr in params.get("EnumProfile") or []:
+            kind = CARD_PROFILES.get(pr.get("name")) if isinstance(pr, dict) else None
+            if not kind or not card.startswith("alsa_card."):
+                continue
+            mapping = pr["name"].partition(":")[2]
+            if any(s["device"] == did and mapping in s["profile"].split("+") for s in sinks):
+                continue
+            desc = re.sub(r"\s+Output$", "", pr.get("description") or mapping)
+            cards.append({"node": f"alsa_output.{card[len('alsa_card.'):]}.{mapping}", "kind": kind, "device": did,
+                          "desc": " ".join(x for x in (dp.get("device.description"), desc) if x),
+                          "index": pr.get("index"), "mapping": mapping, "available": pr.get("available", "unknown")})
         profiles = {pr.get("index"): pr for pr in params.get("EnumProfile") or [] if isinstance(pr, dict)}
         for r in params.get("EnumRoute") or []:
             if not isinstance(r, dict) or r.get("direction") != "Output":
@@ -190,17 +223,18 @@ def parse_pw_dump(data) -> dict:
                 "profile_avail": {i: profiles[i].get("available", "unknown") for i in idx if i in profiles},
             })
     routes.sort(key=lambda r: (r["device"] or 0, [int(n) for n in re.findall(r"\d+", r["name"])] or [0]))
-    return {"sinks": sinks, "routes": routes, "default": default}
+    return {"sinks": sinks, "routes": routes, "cards": cards, "default": default}
 
 
 def audio_state() -> dict:
+    empty = {"sinks": [], "routes": [], "cards": [], "default": None}
     if not shutil.which("pw-dump"):
-        return {"sinks": [], "routes": [], "default": None}
+        return empty
     rc, out = _run(["pw-dump"], timeout=6)
     try:
-        return parse_pw_dump(json.loads(out)) if rc == 0 else {"sinks": [], "routes": [], "default": None}
+        return parse_pw_dump(json.loads(out)) if rc == 0 else empty
     except ValueError:
-        return {"sinks": [], "routes": [], "default": None}
+        return empty
 
 
 def _route_mapping(route: dict) -> str:
@@ -287,8 +321,9 @@ def settings() -> dict:
 
 # ---------------- список для интерфейса ----------------
 
-def build_rows(videos: list[dict], audio: dict, picture: list[str]) -> list[dict]:
-    """Строки «Найденные выходы»: выходы изображения (с их звуком HDMI) и отдельные выходы звука.
+def build_rows(videos: list[dict], audio: dict, picture: list[str], absent: list[str] = ()) -> list[dict]:
+    """Строки «Найденные выходы»: выходы изображения (с их звуком HDMI), отдельные выходы звука и в конце
+    неподключённые (absent: пустые видеоразъёмы и выходы карты, где система не видит штекера) — без переключателей.
 
     id: «out:<разъём>» или «sink:<node.name>»; audio — звук сейчас здесь; audioOk — звук можно включить;
     picture — None у выходов без изображения.
@@ -312,6 +347,14 @@ def build_rows(videos: list[dict], audio: dict, picture: list[str]) -> list[dict
             continue
         rows.append({"id": "sink:" + s["node"], "kind": s["kind"], "label": s["desc"], "picture": None,
                      "audio": s["node"] == audio["default"], "audioOk": True})
+    off = [{"id": "out:" + n, "kind": connector_label(n)[0], "label": connector_label(n)[1]} for n in absent]
+    for c in audio.get("cards") or []:
+        row = {"id": "sink:" + c["node"], "kind": c["kind"], "label": c["desc"]}
+        if c["available"] == "no":
+            off.append(row)
+        else:
+            rows.append({**row, "picture": None, "audio": False, "audioOk": True})
+    rows += [{**r, "picture": None, "audio": False, "audioOk": False, "absent": True} for r in off]
     return rows
 
 
@@ -319,7 +362,8 @@ def snapshot() -> dict:
     videos = video_outputs()
     audio = audio_state()
     picture = effective_picture(videos, load_picture())
-    rows = build_rows(videos, audio, picture)
+    absent = absent_connectors([v["name"] for v in videos]) if sway_ok() else []
+    rows = build_rows(videos, audio, picture, absent)
     return {"ok": True, "sway": sway_ok(), "rows": rows, "picture": picture,
             "main": next((r["label"] for r in rows if r.get("connector") == (picture[0] if picture else None)), "")}
 
@@ -335,8 +379,21 @@ def set_audio(row_id: str) -> dict:
     if row_id.startswith("sink:"):
         node = row_id[5:]
         s = next((x for x in audio["sinks"] if x["node"] == node), None)
-        if not s:
-            return {"ok": False, "error": "not_found"}
+        if not s:       # узла нет: у карты включён другой профиль — включить нужный
+            c = next((x for x in audio.get("cards") or [] if x["node"] == node), None)
+            if not c:
+                return {"ok": False, "error": "not_found"}
+            rc, msg = _run(["wpctl", "set-profile", str(c["device"]), str(c["index"])])
+            if rc != 0:
+                return {"ok": False, "error": msg.strip()[:160]}
+            for _ in range(15):        # узел появляется не сразу
+                time.sleep(0.2)
+                s = next((x for x in audio_state()["sinks"]
+                          if x["device"] == c["device"] and c["mapping"] in x["profile"].split("+")), None)
+                if s:
+                    break
+            if not s:
+                return {"ok": False, "error": "no_sink"}
         rc, msg = _run(["wpctl", "set-default", str(s["id"])])
         return {"ok": rc == 0, **({} if rc == 0 else {"error": msg.strip()[:160]})}
     if not row_id.startswith("out:"):
