@@ -60,7 +60,7 @@ usage() {
   --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi из лаунчера)
   --no-bluetooth      не ставить BlueZ (подключение пультов, клавиатур и наушников по Bluetooth из лаунчера)
   --no-raid           не ставить мастер RAID (создание массива и замена диска в настройках лаунчера, помощник slimhub-raid)
-  --no-backup         не ставить резервное копирование (restic, помощник slimhub-backup, расписание)
+  --no-backup         не ставить резервное копирование (restic, rclone, помощник slimhub-backup, расписание)
   --no-osk            не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
   --no-dmi            не ставить помощника slimhub-dmi (число планок памяти для энергопотребления: без него считается 2)
   --no-rapl           не открывать пользователю датчик энергии процессора (RAPL): потребление процессора будет оценкой
@@ -207,8 +207,9 @@ if [ "$APT" -eq 1 ]; then
   # Мастер RAID: mdadm (массивы), smartmontools (проверка нового диска перед заменой), rsync (перенос медиатеки на массив)
   [ "$RAID" -eq 1 ] && PKGS+=(mdadm smartmontools rsync)
   [ "$SMART" -eq 1 ] && PKGS+=(smartmontools)
-  # Резервные копии: restic (копии с шифрованием и версиями), nftables (блокировка интернета на время копии без VPN)
-  [ "$BACKUP" -eq 1 ] && PKGS+=(restic nftables)
+  # Резервные копии: restic (копии с шифрованием и версиями), nftables (блокировка интернета на время копии без VPN),
+  # rclone (облака), openssh-client (ssh-keyscan: ключ сервера SFTP)
+  [ "$BACKUP" -eq 1 ] && PKGS+=(restic nftables rclone openssh-client)
   # dmidecode: число планок памяти для расчёта энергопотребления
   [ "$DMI" -eq 1 ] && PKGS+=(dmidecode)
   # intel_gpu_top: проверка, что Jellyfin/Plex/Immich перекодируют видео на видеокарте
@@ -713,6 +714,7 @@ if [ "$BACKUP" -eq 1 ]; then
   say "Резервные копии: помощник slimhub-backup, расписание и правило sudo для $USER_NAME"
   [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
   install -D -m 0644 -o root -g root "$REPO/slimhub/backupctl.py" /usr/local/lib/slimhub-backup/backupctl.py
+  install -D -m 0644 -o root -g root "$REPO/slimhub/backupcloud.py" /usr/local/lib/slimhub-backup/backupcloud.py
   install -D -m 0644 -o root -g root "$REPO/slimhub/backup_words.txt" /usr/local/lib/slimhub-backup/backup_words.txt
   install -D -m 0755 -o root -g root "$REPO/system/backup/slimhub-backup" /usr/local/sbin/slimhub-backup
   BACKUP_SUDO="$(mktemp)"
@@ -730,6 +732,7 @@ if [ "$BACKUP" -eq 1 ]; then
     systemctl enable --now slimhub-backup.timer >/dev/null 2>&1 || warn "не удалось включить slimhub-backup.timer"
   fi
   command -v restic >/dev/null 2>&1 || warn "restic не установлен — копии не будут делаться (sudo apt install restic)"
+  command -v rclone >/dev/null 2>&1 || warn "rclone не установлен — копии в облако недоступны (sudo apt install rclone)"
   command -v nft >/dev/null 2>&1 || warn "nftables не установлен — копия при включённом VPN не начнётся (sudo apt install nftables)"
 else
   systemctl disable --now slimhub-backup.timer >/dev/null 2>&1 || true

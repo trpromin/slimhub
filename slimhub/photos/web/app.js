@@ -71,7 +71,7 @@
   }
   const ERR = {
     no_server: 'Immich не найден на этом сервере.', network: 'Сервер не отвечает. Проверьте, что Immich запущен.',
-    port_busy: 'Порт 8420 занят другой программой.', auth: 'Сеанс истёк, войдите снова.', server: 'Не удалось загрузить фото.'
+    port_busy: 'Порты 8420–8424 заняты другими программами.', auth: 'Сеанс истёк, войдите снова.', server: 'Не удалось загрузить фото.'
   };
   const errText = r => T(ERR[r && r.code] || 'Что-то пошло не так.');
 
@@ -91,35 +91,31 @@
 
   // ================= вход с телефона =================
   async function startLogin() {
-    S.phase = 'login'; S.login = { state: 'search' };
+    S.phase = 'login'; S.login = { state: 'search' }; S.lf = 0;
     loading(false); show('login');
     const r = await P.call('pairStart');
     if (S.phase !== 'login') return;
-    if (r.ok) S.login = { state: 'wait', url: r.url, server: r.server };
+    if (r.ok) S.login = { state: 'wait', url: r.url, address: r.address, server: r.server };
     else S.login = { state: 'error', err: errText(r) };
     renderLogin();
   }
-  function qrSvg(text) {
-    // Тёмные модули на белой плашке (телефон читает только такой), тихая зона — 2 модуля, как в лаунчере.
-    try {
-      const q = window.qrcode(0, 'M'); q.addData(text); q.make();
-      const n = q.getModuleCount(); let d = '';
-      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 2} ${y + 2}h1v1h-1z`;
-      return `<svg viewBox="0 0 ${n + 4} ${n + 4}" shape-rendering="crispEdges" role="img" style="background:#fff;border-radius:6px"><path d="${d}" fill="#000"/></svg>`;
-    } catch (e) { return ''; }
-  }
+  // Экран — общий для всех входов по QR (web/qrlogin.js); кнопки: «Новый код» и «Закрыть».
   function renderLogin() {
-    const L = S.login;
-    $('#lcap').textContent = T('Immich · сервер {s}', { s: (L.server || '').replace(/^https?:\/\//, '') });
-    $('#lh').textContent = T('Войдите с телефона');
-    $('#lsteps').innerHTML = `<li>${T('Наведите камеру телефона на QR-код.')}</li><li>${T('Откройте страницу и введите <b>логин и пароль Immich</b>.')}</li>`;
-    $('#lnote').textContent = T('ТВ получит доступ сам. Пароль на ТВ не вводится и не хранится.');
-    const wait = L.state === 'wait', fail = ['error', 'expired'].includes(L.state);
-    $('#qrbox').innerHTML = wait ? qrSvg(L.url) : '';
-    $('#qrurl').textContent = wait ? L.url.replace(/\?t=.*/, '') : '';
-    $('#qrspin').style.display = wait || L.state === 'search' ? '' : 'none';
-    $('#qrst').textContent = wait ? T('Жду подтверждения на телефоне') : L.state === 'expired' ? T('Ссылка устарела. Нажмите «Новый QR».') : L.state === 'error' ? L.err : '';
-    const b = $('#lbtn'); b.textContent = fail ? T('Повторить') : T('Новый QR'); b.hidden = L.state === 'search';
+    const L = S.login, wait = L.state === 'wait', busy = L.state === 'search';
+    $('#ltitle').textContent = T('Фотографии');
+    $('#lblock').innerHTML = window.SlimhubQr.block({
+      cap: L.server ? T('Immich · сервер {s}', { s: window.SlimhubQr.shortUrl(L.server) }) : 'Immich',
+      title: T('Войдите с телефона'),
+      steps: [T('Наведите камеру телефона на QR-код.'), T('Введите логин и пароль Immich.')],
+      note: T('Ваш сервер Slimhub не сохраняет ваш пароль.'),
+      state: wait ? 'wait' : busy ? 'busy' : 'error', url: L.url, address: wait ? L.address : '',
+      status: wait ? T('Жду подтверждения на телефоне') : busy ? '' : L.state === 'expired' ? T('Ссылка устарела. Нажмите «Новый код».') : L.err
+    });
+    $('#lfoot').innerHTML = `<span><kbd>← →</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('нажать')}</span><span><kbd>Back</kbd>${T('главная')}</span>`;
+    $('#lbtn').textContent = T('Новый код'); $('#lclose').textContent = T('Закрыть');
+    $('#lbtn').hidden = busy;
+    const f = busy ? 1 : S.lf;
+    $('#lbtn').classList.toggle('f', f === 0); $('#lclose').classList.toggle('f', f === 1);
   }
   P.on('pair', d => {
     if (S.phase !== 'login') return;
@@ -137,6 +133,7 @@
     if (S.gear) gearOff(); else gearOn(0);
   });
   $('#lbtn').onclick = () => startLogin();
+  $('#lclose').onclick = () => P.call('home');
 
   // ================= библиотека =================
   const MIN_SPLASH = 2500;      // ручное обновление: заставка Slimhub не короче 2,5 с, чтобы было видно, что оно было
@@ -542,7 +539,8 @@
     const back = isBack(e);
 
     if (s === 'login') {
-      if (k === 'Enter' || k === ' ') { if (!$('#lbtn').hidden) startLogin(); }
+      if (k === 'ArrowLeft' || k === 'ArrowRight') { S.lf = k === 'ArrowLeft' ? 0 : 1; renderLogin(); }
+      else if (k === 'Enter' || k === ' ') { if (S.lf === 1 || $('#lbtn').hidden) P.call('home'); else startLogin(); }
       else if (back) P.call('home');
       return;
     }

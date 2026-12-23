@@ -19,6 +19,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from slimhub import phonepage
+
 from . import jellyfin as jf
 from .providers import Context, Provider, next_episode
 
@@ -189,7 +191,10 @@ class JellyfinSource(Provider):
         stop = threading.Event()
         self._login = {"client": c, "secret": r["secret"], "stop": stop, "info": info}
         threading.Thread(target=self._poll, args=(self._login,), daemon=True, name="cinema-qc").start()
-        return {"ok": True, "code": r["code"], "server": server, "serverName": info.get("ServerName") or "Jellyfin"}
+        # Адрес для QR-кода: страница Quick Connect этого сервера, код уже подставлен (Jellyfin 10.9 и новее).
+        old = [int(x) for x in re.findall(r"\d+", str(info.get("Version") or "10.9"))[:2]] < [10, 9]
+        phone = f"{phonepage.lan_url(server)}/web/{'#!' if old else '#'}/quickconnect?code={r['code']}"
+        return {"ok": True, "code": r["code"], "server": server, "serverName": info.get("ServerName") or "Jellyfin", "phoneUrl": phone}
 
     def _poll(self, login: dict):
         c, secret, stop = login["client"], login["secret"], login["stop"]

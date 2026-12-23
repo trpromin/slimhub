@@ -1,0 +1,35 @@
+/* Slimhub — единый экран «данные с телефона» (qrlogin.js): лаунчер, «Фотографии», «Фильмотека».
+   Окно повторяет мастера «Диски и RAID» и «Резервные копии» (.rwiz в app.css): заголовок, содержимое, кнопки, подсказки. */
+.qrw{position:absolute;inset:0;background:#0A0B0F;color:#E6EDF3;display:flex;flex-direction:column}
+.qrw-top{padding:30px 56px 0}
+.qrw-top h2{margin:0;font:800 34px/1.36 Manrope,sans-serif;letter-spacing:-.01em}
+.qrw-body{flex:1;min-height:0;padding:0 56px;display:flex;flex-direction:column}
+.qrw-body>div:first-child{flex:1;min-height:0;display:flex}
+.qrw-nav{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 56px 14px}
+.qrw-nav>div{display:flex;gap:12px}
+.qrw-nav .btn{height:56px;min-height:56px;padding:0 28px;font-size:18px;border-radius:12px}
+.qrw-foot{flex:none;height:52px;box-sizing:border-box;border-top:1px solid rgba(255,255,255,.08);padding:0 48px;display:flex;align-items:center;gap:18px;font-size:14px;color:#8B98A7}
+.qrw-foot kbd{display:inline-block;margin-right:6px;padding:2px 7px;border:1px solid #2A3644;border-radius:6px;font:500 14px Inter,sans-serif;color:#C9D4DF}
+
+.qrl{flex:1;min-height:0;display:flex;align-items:center;gap:70px;padding:0 40px;width:100%;box-sizing:border-box}
+.qrl-l{flex:1;min-width:0;display:flex;flex-direction:column;gap:16px}
+.qrl-cap{font-size:14px;color:#8B98A7}
+.qrl-t{font:800 38px/1.12 Manrope,sans-serif;letter-spacing:-.01em}
+.qrl-steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px;counter-reset:q}
+.qrl-steps li{display:flex;gap:14px;align-items:center;font-size:17px;line-height:1.4;counter-increment:q}
+.qrl-steps li::before{content:counter(q);flex:none;width:28px;height:28px;box-sizing:border-box;border-radius:50%;border:1px solid rgba(255,255,255,.25);color:#8B98A7;display:flex;align-items:center;justify-content:center;font:700 14px Manrope,sans-serif}
+.qrl-note{font-size:14px;line-height:1.5;color:#8B98A7}
+.qrl-c{flex:none;width:340px;box-sizing:border-box;border-radius:24px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);display:flex;flex-direction:column;align-items:center;gap:12px;padding:22px;text-align:center}
+.qrl-pic{width:230px;height:230px;display:flex;align-items:center;justify-content:center}
+.qrl-box{width:230px;height:230px;box-sizing:border-box;padding:8px;border-radius:14px;background:#fff}
+.qrl-box svg{width:100%;height:100%;display:block}
+.qrl-code{font:800 34px/1.1 Manrope,sans-serif;letter-spacing:.06em}
+.qrl-code.long{font-size:22px;letter-spacing:.02em}
+.qrl-addr{font-size:15px;color:#C9D4DF;overflow-wrap:anywhere}
+.qrl-st{display:flex;align-items:center;justify-content:center;gap:10px;font-size:14px;line-height:1.4;color:#B4C0CC;overflow-wrap:anywhere}
+.qrl-c.bad .qrl-st{color:#FCA5A5}
+.qrl-ok,.qrl-bad{width:84px;height:84px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:800 44px Manrope,sans-serif;background:#4ADE80;color:#06210F}
+.qrl-bad{background:#F87171;color:#2A0707}
+.qrl-spin{flex:none;width:16px;height:16px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(255,255,255,.2);border-top-color:var(--acc);animation:qrlSpin .8s linear infinite}
+.qrl-spin.big{width:44px;height:44px;border-width:4px}
+@keyframes qrlSpin{to{transform:rotate(360deg)}}

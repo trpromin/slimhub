@@ -11,11 +11,12 @@
     slimhub-backup run|restore          долгие операции: идут в фоне, ход — в /run/slimhub-backup/job.json
     slimhub-backup open                 даты копий на диске (JSON на stdin, ключ — для новой установки)
     slimhub-backup vpn-retry            подключить VPN и снять блокировку интернета
+    slimhub-backup cloud-keys|cloud-start|cloud-poll|cloud-form     вход в облако (backupcloud.py)
     slimhub-backup tick                 расписание, отложенные копии, восстановление после сбоя
 
 Помощник не доверяет вызывающему: назначения берутся только из своего списка дисков, пути данных заданы здесь,
 ключ и параметры передаются через stdin (их не видно в списке процессов). Ошибки — коды BackupError.code,
-тексты на языке пользователя подбирает лаунчер. Только стандартная библиотека Python, restic, nft и docker.
+тексты на языке пользователя подбирает лаунчер. Только стандартная библиотека Python, restic, rclone, nft и docker.
 """
 from __future__ import annotations
 
@@ -35,6 +36,14 @@ import tempfile
 import time
 import urllib.request
 from pathlib import Path
+
+try:
+    from slimhub import backupcloud as cloud                       # лаунчер и тесты
+except ImportError:                                                # помощник: python3 -I, файл лежит рядом (каталог root)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import backupcloud as cloud
+
+BackupError = cloud.BackupError
 
 
 def _env_path(name: str, default: str) -> Path:
@@ -65,18 +74,13 @@ MEDIA_GROUPS = {"photo": ("data/images",), "film": ("data/movies", "data/shows",
 FILESYSTEMS = ("ext2", "ext3", "ext4", "xfs", "btrfs", "ntfs", "exfat", "vfat", "f2fs")
 BUSY_BYTES_PER_SEC = 1024 * 1024            # сеть занята сильнее — идёт просмотр с другого устройства или загрузка
 SCHEDULE_HOUR = 3
+STAGE = "stage"                              # своё хранилище на системном диске: из него программы уходят в облако
+CLOUD_LIMITS = (0, 1024, 2048, 4096)         # КиБ/с для отправки в облако, 0 — без ограничения
+CLOUD_HOURS = 20                             # дольше одна отправка не идёт: ночная копия программ не должна ждать неделю
+FRESH_HOURS = 20                             # копия на диске не старше — в облако уходит она, программы не останавливаются
+DNS_APPS = re.compile(r"adguard|pi-?hole", re.I)
 APP_RE = re.compile(r"^app:(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}/)?[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 NTFY_RE = re.compile(r"^https://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9_-]{8,64}$")
-
-
-class BackupError(Exception):
-    def __init__(self, code: str, **detail):
-        super().__init__(code)
-        self.code = code
-        self.detail = detail
-
-    def as_dict(self) -> dict:
-        return {"ok": False, "error": self.code, **self.detail}
 
 
 # ---------------------------------------------------------------- файлы
@@ -121,6 +125,7 @@ def load_config() -> dict | None:
     cfg["keep"] = {**DEFAULT_KEEP, **(cfg.get("keep") or {})}
     cfg["notify"] = {"url": None, **(cfg.get("notify") or {})}
     cfg["notify"]["events"] = {**DEFAULT_EVENTS, **(cfg["notify"].get("events") or {})}
+    cfg["limit"] = cfg.get("limit") if cfg.get("limit") in CLOUD_LIMITS else 0
     return cfg
 
 
@@ -319,6 +324,121 @@ def repo_path(mount: Path) -> Path:
     return repo
 
 
+# ---------------------------------------------------------------- облака
+# На каждое облако — свой rclone.conf (раздел «cloud»): rclone сам переписывает файл, когда обновляет токен.
+
+def is_cloud(did) -> bool:
+    return isinstance(did, str) and bool(cloud.ID_RE.match(did))
+
+
+def cloud_file(cid: str, ext: str) -> Path:
+    if not is_cloud(cid):
+        raise BackupError("bad_request")
+    return ETC / "clouds" / f"{cid}.{ext}"
+
+
+def list_clouds() -> list[dict]:
+    """Облака, в которые выполнен вход, — в том же виде, что диски в candidates()."""
+    out = []
+    for p in sorted((ETC / "clouds").glob("cloud-*.json")):
+        d = read_json(p)
+        if isinstance(d, dict) and is_cloud(p.stem) and d.get("kind") in cloud.KINDS and cloud_file(p.stem, "conf").is_file():
+            out.append({"id": p.stem, "kind": d["kind"], "name": d.get("name") or d["kind"], "cloud": True, "mount": None,
+                        "path": d.get("path"), "free": d.get("free"), "has_repo": bool(d.get("has_repo")), "ts": d.get("ts", 0)})
+    return out
+
+
+def save_cloud(cid: str, section: dict, info: dict) -> None:
+    write_secret(cloud_file(cid, "conf"), cloud.dump_sections({"cloud": section}))
+    os.chmod(cloud_file(cid, "conf").parent, 0o700)
+    write_json(cloud_file(cid, "json"), {**info, "ts": time.time()})
+
+
+def drop_cloud(cid: str) -> None:
+    for ext in ("conf", "json", "hosts"):
+        cloud_file(cid, ext).unlink(missing_ok=True)
+
+
+class Place:
+    """Место, где лежит копия: диск (подключается на время работы) или облако."""
+
+    def __init__(self, did: str, runner: Runner, cands: list[dict] | None = None):
+        self.id, self.runner = did, runner
+        self.cloud = is_cloud(did)
+        self.mounted = self.relay = self.root = None
+        self.env: dict = {}
+        if self.cloud:
+            self.info = next((c for c in list_clouds() if c["id"] == did), None)
+            if not self.info:
+                raise BackupError("cloud_login")
+        elif did != STAGE:
+            self.mounted = Mounted(did, runner, cands)
+
+    def __enter__(self) -> "Place":
+        if self.cloud:
+            self.repo = "rclone:cloud:" + self.info["path"]
+            conf = cloud_file(self.id, "conf")
+            self.env = {"RCLONE_CONFIG": str(conf)}
+            sec = cloud.read_sections(conf.read_text(encoding="utf-8")).get("cloud") or {}
+            if sec.get("type") == "onedrive" and sec.get("client_id") and not sec.get("client_secret"):
+                self.relay = cloud.TokenRelay().__enter__()
+                self.env["RCLONE_ONEDRIVE_TOKEN_URL"] = self.relay.url
+        elif self.id == STAGE:
+            self.root = STATE
+            self.repo = STATE / STAGE
+        else:
+            self.root = self.mounted.__enter__()
+            self.repo = repo_path(self.root)
+        return self
+
+    def __exit__(self, *a):
+        if self.relay:
+            self.relay.__exit__()
+        if self.mounted:
+            self.mounted.__exit__()
+
+    def rclone(self, *args: str, timeout: float = 25) -> subprocess.CompletedProcess:
+        r = self.runner.run(["rclone", "--contimeout", "10s", "--timeout", "20s", "--retries", "1", "--low-level-retries", "2",
+                             *args], check=False, timeout=timeout, env=self.env)
+        if r.returncode not in (0, 3):                     # 3 — папки нет
+            text = (r.stderr or "") + (r.stdout or "")
+            raise BackupError(cloud.classify(text) or "cloud_failed", output=text.strip()[-300:])
+        return r
+
+    def has_repo(self) -> bool:
+        if not self.cloud:
+            return (self.repo / "config").is_file()
+        r = self.rclone("lsf", "--files-only", "cloud:" + self.info["path"])
+        return r.returncode == 0 and "config" in r.stdout.split("\n")
+
+    def free(self) -> int | None:
+        """Свободное место; None — облако его не сообщает."""
+        if not self.cloud:
+            return free_bytes(self.root)
+        try:
+            d = json.loads(self.rclone("about", "--json", "cloud:").stdout or "{}")
+        except (BackupError, ValueError):
+            return None
+        n = d.get("free")
+        if n is None and d.get("total"):
+            n = d["total"] - (d.get("used") or 0) - (d.get("trashed") or 0)
+        return max(0, int(n)) if n is not None else None
+
+    def refresh(self) -> dict:
+        """Проверяет вход и запоминает место и наличие копии — экран показывает их без обращения к облаку."""
+        info = read_json(cloud_file(self.id, "json")) or {}
+        info.update(has_repo=self.has_repo(), free=self.free(), ts=time.time())
+        write_json(cloud_file(self.id, "json"), info)
+        return info
+
+    def restic(self, pw: Path | None = None, limit: int = 0) -> "Restic":
+        return Restic(self.repo, self.runner, pw, place=self, limit=limit)
+
+
+def all_dests(runner: Runner) -> list[dict]:
+    return candidates(lsblk_nodes(runner)) + list_clouds()
+
+
 # ---------------------------------------------------------------- что копируется
 
 def list_apps() -> list[tuple[str, str]]:
@@ -419,26 +539,41 @@ def sizes(cfg: dict | None) -> dict:
 # ---------------------------------------------------------------- restic
 
 class Restic:
-    def __init__(self, repo: Path, runner: Runner, password_file: Path | None = None):
+    def __init__(self, repo: Path | str, runner: Runner, password_file: Path | None = None, place: Place | None = None, limit: int = 0):
         self.repo, self.runner = repo, runner
         self.pw = password_file or key_file()
+        self.place, self.limit = place, limit
+        self.cloud = bool(place and place.cloud)
 
     def __call__(self, *args: str, check: bool = True, timeout: float | None = None) -> subprocess.CompletedProcess:
         cache = STATE / "cache"
         cache.mkdir(parents=True, exist_ok=True)
-        r = self.runner.run(["restic", "-r", str(self.repo), "--password-file", str(self.pw), "--cache-dir", str(cache),
-                             "--retry-lock", "5m", *args], check=False, timeout=timeout)
+        cmd = ["restic", "-r", str(self.repo), "--password-file", str(self.pw), "--cache-dir", str(cache), "--retry-lock", "5m"]
+        if self.cloud:
+            cmd += ["-o", "rclone.program=rclone", "-o", "rclone.args=serve restic --stdio"]
+            if self.limit:
+                cmd += ["--limit-upload", str(self.limit)]
+            if args[0] in ("backup", "copy"):
+                # по истечении времени restic сам закрывает копию (SIGINT): отправленное остаётся, в следующий раз — остальное
+                cmd = ["timeout", "--foreground", "-s", "INT", "-k", "300", str(CLOUD_HOURS * 3600), *cmd]
+        r = self.runner.run([*cmd, *args], check=False, timeout=timeout, env=self.place.env if self.place else None)
+        if self.cloud and r.returncode == 124:
+            raise BackupError("cloud_partial")
         if check and r.returncode != 0:
-            text = (r.stderr or "") + (r.stdout or "")
-            if "wrong password" in text:
-                raise BackupError("wrong_key")
-            if "no space left" in text.lower() or "disk quota" in text.lower():
-                raise BackupError("no_space")
-            raise BackupError("restic_failed", rc=r.returncode, output=text.strip()[-400:])
+            raise self.error(r)
         return r
 
+    def error(self, r: subprocess.CompletedProcess) -> BackupError:
+        text = (r.stderr or "") + (r.stdout or "")
+        if "wrong password" in text:
+            return BackupError("wrong_key")
+        if "no space left" in text.lower() or "disk quota" in text.lower():
+            return BackupError("no_space")
+        code = cloud.classify(text) if self.cloud else None
+        return BackupError(code or "restic_failed", rc=r.returncode, output=text.strip()[-400:])
+
     def exists(self) -> bool:
-        return (self.repo / "config").is_file()
+        return self.place.has_repo() if self.place else (Path(self.repo) / "config").is_file()
 
     def init(self):
         """Создаёт хранилище; существующее проверяет нашим ключом (чужое не трогаем)."""
@@ -449,9 +584,15 @@ class Restic:
                 if e.code == "wrong_key":
                     raise BackupError("repo_other_key")
                 raise
+            self("unlock", check=False)      # снимает только брошенные блокировки (выключение посреди копии)
             return
-        self.repo.mkdir(mode=0o700, exist_ok=True)
+        if not self.cloud:
+            Path(self.repo).mkdir(mode=0o700, exist_ok=True)
         self("init")
+
+    def copy_from(self, source: "Restic", ids: list[str]) -> None:
+        """Снимки из локального хранилища в это; отправляются только данные, которых здесь ещё нет."""
+        self("copy", "--from-repo", str(source.repo), "--from-password-file", str(source.pw), *ids)
 
     def snapshots(self) -> list[dict]:
         r = self("snapshots", "--json", "--no-lock")
@@ -468,7 +609,9 @@ class Restic:
                     paths, _ = item_paths(item, None)
                 except BackupError:
                     continue
-                out.append({"id": s["id"], "item": item, "run": int(run), "paths": s.get("paths") or []})
+                size = tags.get("size") or ""
+                out.append({"id": s["id"], "item": item, "run": int(run), "paths": s.get("paths") or [],
+                            "size": int(size) if size.isdigit() else None})
         return out
 
     def backup(self, item: str, run: int, cfg: dict) -> bool:
@@ -476,20 +619,19 @@ class Restic:
         have = [str(p) for p in paths if p.exists()]
         if not have:
             return False
-        args = ["backup", "--host", RESTIC_HOST, "--tag", f"slimhub,item={item},run={run}"]
+        # размер — в метке: экран восстановления узнаёт его сразу, без чтения всего хранилища
+        args = ["backup", "--host", RESTIC_HOST, "--tag", f"slimhub,item={item},run={run},size={tree_size(paths, excl)}"]
         for p in excl:
             args += ["--exclude", str(p)]
         r = self(*args, *have, check=False)
         if r.returncode == 3:            # часть файлов не прочиталась (например, удалены во время копии)
             return True
         if r.returncode != 0:
-            text = (r.stderr or "").lower()
-            if "no space left" in text or "disk quota" in text:
-                raise BackupError("no_space")
-            if "wrong password" in text:
-                raise BackupError("wrong_key")
-            raise BackupError("restic_failed", rc=r.returncode, output=(r.stderr or "").strip()[-400:])
+            raise self.error(r)
         return True
+
+    def size_of(self, snap: dict) -> int:
+        return snap["size"] if snap.get("size") is not None else self.restore_size([snap["id"]])
 
     def restore_size(self, ids: list[str]) -> int:
         if not ids:
@@ -535,7 +677,7 @@ def _set_stopped(**kw) -> None:
     write_json(STATE / "stopped.json", d)
 
 
-def runtipi_containers(runner: Runner) -> list[str]:
+def runtipi_containers(runner: Runner, skip: re.Pattern | None = None) -> list[str]:
     """Работающие контейнеры Runtipi (его службы и приложения); чужие контейнеры не трогаем."""
     if not shutil.which("docker"):
         return []
@@ -547,14 +689,16 @@ def runtipi_containers(runner: Runner) -> list[str]:
         if len(f) != 4:
             continue
         cid, name, managed, wd = f
+        if skip and skip.search(name):
+            continue
         if managed == "true" or name.startswith("runtipi") or wd == str(TIPI) or wd.startswith(str(TIPI) + "/"):
             db = 0 if re.search(r"db|postgres|redis|mariadb|mysql|mongo|valkey", name) else 1
             out.append((db, name, cid))
     return [c for _, _, c in sorted(out)]           # базы первыми — так же и запускаем
 
 
-def stop_apps(runner: Runner) -> list[str]:
-    ids = runtipi_containers(runner)
+def stop_apps(runner: Runner, keep_dns: bool = False) -> list[str]:
+    ids = runtipi_containers(runner, DNS_APPS if keep_dns else None)
     if ids:
         _set_stopped(containers=ids)                # запоминаем до остановки: после сбоя tick запустит их снова
         runner.run(["docker", "stop", "-t", "60", *reversed(ids)], timeout=900)
@@ -833,6 +977,11 @@ class Job:
                 s["status"] = status
         self.save()
 
+    def drop(self, *ids: str):
+        """Этапы, которые не понадобились."""
+        self.data["steps"] = [s for s in self.data["steps"] if s["id"] not in ids]
+        self.save()
+
     def finish(self, result: dict | None = None):
         for s in self.data["steps"]:
             if s["status"] in ("run", "wait"):
@@ -879,47 +1028,109 @@ def recover(runner: Runner) -> None:
         unblock_internet(runner)
 
 
-def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner) -> dict:
-    """Копирует пары (назначение, группа). Ошибка одного назначения не отменяет остальные."""
+def fresh_source(cfg: dict, st: dict, present: set[str]) -> str | None:
+    """Недавняя копия программ на диске (или в своём хранилище): в облако можно отправить её, ничего не останавливая."""
+    ids = [d["id"] for d in cfg["dests"] if not is_cloud(d["id"]) and d["id"] in present] + [STAGE]
+    ok = {did: ((st["dests"].get(did) or {}).get("last") or {}).get("sys") or 0 for did in ids}
+    best = max(ok, key=lambda k: ok[k])
+    return best if time.time() - ok[best] < FRESH_HOURS * 3600 else None
+
+
+def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: bool = False) -> dict:
+    """Копирует пары (назначение, группа). Ошибка одного назначения не отменяет остальные.
+
+    В облако настройки и программы уходят не напрямую: пока программы остановлены, интернет может быть заблокирован,
+    а отправка идёт часами. Поэтому сначала копия на диск (RAID, USB или своё хранилище), затем, при работающих
+    программах, снимки отправляются в облако. reuse — взять готовую свежую копию с диска и программы не останавливать."""
     st = load_status()
-    sys_dests = [d for d, g in pairs if g == "sys"]
+    cands = candidates(lsblk_nodes(runner))
+    local_sys = [d for d, g in pairs if g == "sys" and not is_cloud(d)]
+    cloud_sys = [d for d, g in pairs if g == "sys" and is_cloud(d)]
     big = [(d, g) for d, g in pairs if g != "sys"]
-    will_block = bool(sys_dests) and vpn_connected()
+    source = fresh_source(cfg, st, {c["id"] for c in cands}) if cloud_sys and reuse and not local_sys else None
+    will_block = bool(local_sys or (cloud_sys and not source)) and vpn_connected()
+    offline = bool(_stopped().get("blocked"))            # интернет закрыт с прошлого раза, VPN так и не подключился
+    stop_steps = ["block", "stop", "copy", "start", "vpn"]
     steps = ["check"]
-    if sys_dests:
-        steps += (["block"] if will_block else []) + ["stop", "copy", "start"] + (["vpn"] if will_block else [])
-    steps += (["files"] if big else []) + ["keep"]
+    if local_sys or (cloud_sys and not source):
+        steps += [x for x in stop_steps if will_block or x not in ("block", "vpn")]
+    steps += (["upload"] if cloud_sys else []) + (["files"] if big else []) + ["keep"]
     job = Job("backup", steps)
     run = int(time.time())
     errors: dict[str, str] = {}
     done: list[tuple[str, str]] = []
-    cands = candidates(lsblk_nodes(runner))
+    waiting: dict[str, str] = {}                         # облако: отправка продолжится сама — «vpn» или «partial»
     name = {d["id"]: d.get("name") or d["id"] for d in cfg["dests"]}
 
     def fail_dest(did: str, e: BackupError):
         errors[did] = e.code
-        st["dests"].setdefault(did, {})["error"] = {"code": e.code, "ts": time.time(), **e.detail}
-        notify(cfg, "nospace" if e.code == "no_space" else "error", text(cfg, "nospace" if e.code == "no_space" else "error", name[did]), runner)
+        d = st["dests"].setdefault(did, {})
+        old, now = d.get("error") or {}, time.time()
+        told = old.get("told") if old.get("code") == e.code and now - (old.get("told") or 0) < 86400 else None
+        d["error"] = {"code": e.code, "ts": now, "told": told or now, **e.detail}
+        if not told:                                     # об одной и той же ошибке — не чаще раза в сутки
+            notify(cfg, "nospace" if e.code == "no_space" else "error",
+                   text(cfg, "nospace" if e.code == "no_space" else "error", name.get(did, did)), runner)
+
+    def room(place: Place, need: int):
+        free = place.free()
+        if free is not None and need > free:
+            raise BackupError("no_space", need=need, free=free)
 
     def copy(did: str, group: str):
-        with Mounted(did, runner, cands) as mnt:
-            restic = Restic(repo_path(mnt), runner)
+        with Place(did, runner, cands) as place:
+            restic = place.restic(limit=cfg.get("limit") or 0)
             restic.init()
             last = st["dests"].setdefault(did, {}).setdefault("last", {})
             items = group_items(group)
             if not last.get(group):              # первая копия — полная: место проверяем заранее
-                need = sum(tree_size(*item_paths(i, cfg)) for i in items)
-                free = free_bytes(mnt)
-                if need > free:
-                    raise BackupError("no_space", need=need, free=free)
+                room(place, sum(tree_size(*item_paths(i, cfg)) for i in items))
             copied = [restic.backup(i, run, cfg) for i in items]
             if any(copied):
                 last[group] = time.time()
-                done.append((did, group))
+                if did != STAGE:
+                    done.append((did, group))
+
+    def upload(did: str, src: Place, snaps: list[dict]):
+        with Place(did, runner) as place:
+            restic = place.restic(limit=cfg.get("limit") or 0)
+            restic.init()
+            last = st["dests"].setdefault(did, {}).setdefault("last", {})
+            if not last.get("sys"):
+                room(place, sum(x["size"] or 0 for x in snaps))
+            restic.copy_from(src.restic(), [x["id"] for x in snaps])
+            last["sys"] = time.time()
+            done.append((did, "sys"))
+
+    def to_cloud(did: str, action):
+        """Отправка в облако: «не закончено» — не ошибка, продолжится при следующей проверке расписания."""
+        if did in errors or did in waiting:
+            return
+        try:
+            action()
+        except BackupError as e:
+            if e.code == "cloud_partial":
+                waiting[did] = "partial"
+            else:
+                fail_dest(did, e)
 
     try:
         job.step("check")
-        if sys_dests:
+        # Облако проверяем до остановки программ: ради недоступного облака их не трогаем
+        for did in dict.fromkeys(cloud_sys + [d for d, _ in big if is_cloud(d)]):
+            if offline:
+                waiting[did] = "vpn"
+                continue
+            try:
+                with Place(did, runner) as place:
+                    place.refresh()
+            except BackupError as e:
+                fail_dest(did, e)
+        cloud_sys = [d for d in cloud_sys if d not in errors and (d not in waiting or not source)]
+        own = bool(cloud_sys) and not source and not local_sys
+        if not local_sys and not own:
+            job.drop(*stop_steps)
+        if local_sys or own:
             try:
                 if will_block:
                     job.step("block")
@@ -927,11 +1138,21 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner) -> dict:
                 job.step("stop")
                 stop_apps(runner)
                 job.step("copy")
-                for did in sys_dests:
+                for did in local_sys:
                     try:
                         copy(did, "sys")
+                        source = source or did
                     except BackupError as e:
                         fail_dest(did, e)
+                if cloud_sys and not source:
+                    try:
+                        copy(STAGE, "sys")
+                        source = STAGE
+                    except BackupError as e:
+                        if e.code == "no_space":
+                            e = BackupError("no_space_stage", **e.detail)
+                        for did in cloud_sys:
+                            fail_dest(did, e)
             finally:
                 job.step("start")
                 failed = start_apps(runner)
@@ -939,34 +1160,58 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner) -> dict:
                     errors["apps"] = "apps_not_started"
                     notify(cfg, "error", text(cfg, "error", "docker start"), runner)
         vpn_down = False
-        if will_block:
+        if will_block and (local_sys or own):
             job.step("vpn")
             if not reconnect_vpn(runner):
                 vpn_down = True              # данные скопированы: это предупреждение в конце, а не ошибка копии
                 job.step("vpn", "error")
                 notify(cfg, "vpn", text(cfg, "vpn"), runner)
+                for did in dict.fromkeys(cloud_sys + [d for d, _ in big if is_cloud(d)]):
+                    waiting.setdefault(did, "vpn")
+        if cloud_sys and source:
+            job.step("upload")
+            with Place(source, runner, cands) as src:
+                snaps = [x for x in src.restic().snapshots() if item_group(x["item"]) == "sys"]
+                newest = max((x["run"] for x in snaps), default=0)
+                snaps = [x for x in snaps if x["run"] == newest]
+                for did in cloud_sys:
+                    to_cloud(did, lambda did=did: upload(did, src, snaps))
         if big:
             job.step("files")
-            for did, g in big:
-                if did not in errors:
+            for did, g in sorted(big, key=lambda p: is_cloud(p[0])):         # диски быстрее — сначала они
+                if is_cloud(did):
+                    to_cloud(did, lambda did=did, g=g: copy(did, g))
+                elif did not in errors:
                     try:
                         copy(did, g)
                     except BackupError as e:
                         fail_dest(did, e)
         job.step("keep")
         for did in dict.fromkeys(d for d, _ in done):
+            if did in errors or did in waiting:
+                continue
             try:
-                with Mounted(did, runner, cands) as mnt:
-                    maintain(cfg, st, did, Restic(repo_path(mnt), runner))
+                with Place(did, runner, cands) as place:
+                    maintain(cfg, st, did, place.restic())
+                    if place.cloud:
+                        place.refresh()
             except BackupError as e:
                 fail_dest(did, e)
+        tidy_stage(cfg, st, runner)
         for did in dict.fromkeys(d for d, _ in pairs):
+            d = st["dests"].setdefault(did, {})
             if did not in errors:
-                st["dests"].setdefault(did, {}).pop("error", None)
+                d.pop("error", None)
+            if did in waiting:
+                d["resume"] = waiting[did]
+            else:
+                d.pop("resume", None)
         st["pending"], st["deferred"] = False, None
         st["last_run"] = time.time()
         save_status(st)
         result = {"done": [list(x) for x in done], "errors": errors, "names": name}
+        if waiting:
+            result["waiting"] = waiting
         if vpn_down:
             result["vpn"] = "failed"                 # интернет остаётся заблокированным: окно предложит подключить VPN
         dest_errors = [v for k, v in errors.items() if k != "apps"]
@@ -985,6 +1230,20 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner) -> dict:
     except Exception as e:  # noqa: BLE001 — ход операции не должен остаться «идёт»
         job.fail(BackupError("internal", output=str(e)[:200]))
         raise
+
+
+def tidy_stage(cfg: dict, st: dict, runner: Runner) -> None:
+    """Своё хранилище держит только последнюю копию и не нужно, если облаков с программами больше нет."""
+    if not (STATE / STAGE).is_dir():
+        return
+    if not any(is_cloud(d["id"]) and d.get("freq", {}).get("sys", "off") != "off" for d in cfg["dests"]):
+        shutil.rmtree(STATE / STAGE, ignore_errors=True)
+        st["dests"].pop(STAGE, None)
+        return
+    try:
+        Restic(STATE / STAGE, runner)("forget", "--host", RESTIC_HOST, "--group-by", "host,paths", "--keep-last", "1", "--prune")
+    except BackupError:
+        pass                                             # место освободится в следующий раз
 
 
 def maintain(cfg: dict, st: dict, did: str, restic: Restic) -> None:
@@ -1114,6 +1373,12 @@ def outward_link(roots: list[Path], base: Path) -> str | None:
     return None
 
 
+def safe_media(items: list[str], cfg: dict) -> None:
+    bad = outward_link([p for i in items for p in item_paths(i, cfg)[0]], media_dir())
+    if bad:
+        raise BackupError("unsafe_link", item=bad)
+
+
 def swap_in(staging: Path, previous: Path, items: list[str], cfg: dict) -> None:
     """Ставит восстановленное на место; прежнее сначала откладывается в previous."""
     home = config_home(cfg)
@@ -1166,8 +1431,9 @@ def run_restore(req: dict, runner: Runner) -> dict:
     cfg.setdefault("user_uid", req.get("user_uid"))
     pw = Path(req["pw"])
     will_block = vpn_connected()
+    from_cloud = is_cloud(req["dest"])
     job = Job("restore", ["check", "download"] + (["block"] if will_block else []) + ["stop", "replace", "start"]
-              + (["vpn"] if will_block else []))
+              + (["vpn"] if will_block else []) + (["media"] if from_cloud else []))
     stamp = time.strftime("%Y%m%d-%H%M%S")
     staging = TIPI / ".slimhub-restore" / stamp
     previous = TIPI / ".slimhub-previous" / stamp
@@ -1175,8 +1441,8 @@ def run_restore(req: dict, runner: Runner) -> dict:
     umask = os.umask(0o022)          # восстановленные папки должны быть доступны программам
     try:
         job.step("check")
-        with Mounted(req["dest"], runner) as mnt:
-            restic = Restic(repo_path(mnt), runner, pw)
+        with Place(req["dest"], runner) as place:
+            restic = place.restic(pw)
             snaps = restic.snapshots()
             items = mode_items(req.get("mode"), snaps, int(req["run"]), req.get("items") or [])
             chosen = pick_snapshots(snaps, int(req["run"]), items)
@@ -1186,13 +1452,21 @@ def run_restore(req: dict, runner: Runner) -> dict:
             media_items = [i for i in items if i in chosen and item_group(i) != "sys"]
             TIPI.mkdir(parents=True, exist_ok=True)
             media_dir().mkdir(parents=True, exist_ok=True)
-            need_sys = restic.restore_size([chosen[i]["id"] for i in sys_items])
-            need_media = sum(extra_space(i, restic.restore_size([chosen[i]["id"]]), cfg) for i in media_items)
+            need_sys = sum(restic.size_of(chosen[i]) for i in sys_items)
+            need_media = sum(extra_space(i, restic.size_of(chosen[i]), cfg) for i in media_items)
             same_fs = os.stat(TIPI).st_dev == os.stat(media_dir()).st_dev
             for where, need in ((TIPI, need_sys + (need_media if same_fs else 0)),
                                 (media_dir(), 0 if same_fs else need_media)):
                 if need and need > free_bytes(where):
                     raise BackupError("no_space", need=need, free=free_bytes(where))
+            # Из облака фото и файлы загружаются в конце: при остановленных программах интернет может быть закрыт
+            later = media_items if from_cloud else []
+            now_media = [] if from_cloud else media_items
+            if not later:
+                job.drop("media")
+            if later and not sys_items:
+                will_block = False
+                job.drop("download", "block", "stop", "replace", "start", "vpn")
             job.step("download")
             if sys_items:
                 shutil.rmtree(staging.parent, ignore_errors=True)
@@ -1203,24 +1477,23 @@ def run_restore(req: dict, runner: Runner) -> dict:
             if will_block:
                 job.step("block")
                 block_internet(runner)
-            job.step("stop")
-            stop_apps(runner)
-            stopped = True
-            job.step("replace")
+            if sys_items or now_media:
+                job.step("stop")
+                stop_apps(runner)
+                stopped = True
+                job.step("replace")
             # проверяем после остановки программ: пока они не работают, новую ссылку подложить некому
-            bad = outward_link([p for i in media_items for p in item_paths(i, cfg)[0]], media_dir())
-            if bad:
-                raise BackupError("unsafe_link", item=bad)
+            safe_media(now_media, cfg)
             if sys_items:
                 shutil.rmtree(previous.parent, ignore_errors=True)        # хранится только одно прежнее состояние
                 previous.mkdir(parents=True, mode=0o700)
                 os.chmod(previous.parent, 0o700)
                 swap_in(staging, previous, sys_items, cfg)
-            for i in media_items:
+            for i in now_media:
                 restic("restore", chosen[i]["id"], "--target", "/", "--include", str(media_dir()))
         job.step("start")
+        failed = start_apps(runner) if stopped else []
         stopped = False
-        failed = start_apps(runner)
         adopt(req, pw)
         result = {"items": items, "apps_failed": len(failed)}
         internet = True
@@ -1237,6 +1510,20 @@ def run_restore(req: dict, runner: Runner) -> dict:
                 result["runtipi"] = "skipped"
             elif restart_runtipi(runner):
                 result["runtipi"] = "not_started"    # тоже не ошибка: окно предложит запустить Runtipi вручную
+        if later:
+            if not internet:
+                raise BackupError("cloud_blocked")       # программы восстановлены, а фото и файлы — нет: это уже ошибка
+            job.step("media")
+            # DNS-сервер (AdGuard Home, Pi-hole) продолжает работать: без него облако не найти
+            stop_apps(runner, keep_dns=True)
+            stopped = True
+            safe_media(later, cfg)
+            with Place(req["dest"], runner) as place:
+                restic = place.restic(pw)
+                for i in later:
+                    restic("restore", chosen[i]["id"], "--target", "/", "--include", str(media_dir()))
+            result["apps_failed"] += len(start_apps(runner))
+            stopped = False
         job.finish(result)
         return result
     except BackupError as e:
@@ -1268,6 +1555,15 @@ def adopt(req: dict, pw: Path) -> None:
     if cfg:
         if req.get("user_uid"):
             cfg["user_uid"] = req["user_uid"]
+        # Данных входа в облако в копии нет. Облако, из которого восстановили, продолжает работать под новым входом;
+        # для остальных окно предложит войти снова.
+        here = {c["id"]: c for c in list_clouds()}
+        src = here.get(req.get("dest"))
+        old = [d for d in cfg["dests"] if is_cloud(d["id"]) and d["id"] not in here]
+        same = [d for d in old if src and d.get("kind") == src["kind"]]
+        if same and src["id"] not in {d["id"] for d in cfg["dests"]}:
+            pick = next((d for d in same if d.get("name") == src["name"]), same[0])
+            pick["id"], pick["name"] = src["id"], src["name"]
         save_config(cfg)
 
 
@@ -1297,11 +1593,13 @@ def cmd_scan(req: dict, runner: Runner) -> dict:
     cands = candidates(lsblk_nodes(runner))
     running = (read_json(RUN / "job.json") or {}).get("state") == "running"
     dests = [_dest_report(c, runner) if (c["mount"] or not running) else {**c, "free": None} for c in cands]
+    dests += [{k: v for k, v in c.items() if k not in ("mount", "path", "ts")} for c in list_clouds()]
     return {"ok": True, "restic": shutil.which("restic") is not None, "dests": dests,
             "sizes": (cached or {}).get("sizes"), "sizing": not fresh,
             "apps": [i for i, _ in list_apps()], "has_key": key_file().is_file(), "vpn": vpn_connected(),
             "playing": playing(runner), "raid_present": any(c["kind"] == "raid" for c in cands),
-            "config": None if not cfg else {"dests": cfg["dests"], "keep": cfg["keep"], "notify": cfg["notify"],
+            "cloud": cloud_state(runner),
+            "config": None if not cfg else {"dests": cfg["dests"], "keep": cfg["keep"], "notify": cfg["notify"], "limit": cfg["limit"],
                                             "show_key": cfg.get("show_key", True)},
             "status": st, "blocked": bool(_stopped().get("blocked"))}
 
@@ -1318,6 +1616,8 @@ def _dest_entry(req: dict, cands: list[dict]) -> dict:
     c = next((x for x in cands if x["id"] == req.get("id")), None)
     if not c:
         raise BackupError("dest_missing")
+    if c.get("cloud") and not cloud_file(c["id"], "conf").is_file():
+        raise BackupError("cloud_login")
     freq = {g: (req.get("freq") or {}).get(g, "off") for g in GROUPS}
     if any(v not in FREQ for v in freq.values()):
         raise BackupError("bad_request")
@@ -1336,7 +1636,7 @@ def cmd_setup(req: dict, runner: Runner) -> dict:
     wanted = req.get("dests") or []
     if not wanted:
         raise BackupError("nothing_selected")
-    cands = candidates(lsblk_nodes(runner))
+    cands = all_dests(runner)
     entries = [_dest_entry(d, cands) for d in wanted]
     if not cfg:
         pending = ETC / "key.pending"
@@ -1348,8 +1648,10 @@ def cmd_setup(req: dict, runner: Runner) -> dict:
     else:
         pw = key_file()
     for e in entries:                              # сначала проверяем все хранилища, потом сохраняем
-        with Mounted(e["id"], runner, cands) as mnt:
-            Restic(repo_path(mnt), runner, pw).init()
+        with Place(e["id"], runner, cands) as place:
+            restic = place.restic(pw)
+            if not place.cloud or restic.exists():      # в облаке хранилище создаст первая копия: это небыстро
+                restic.init()
     if pw.name == "key.pending":
         os.replace(pw, key_file())
     cfg["language"] = req.get("language") if req.get("language") in TEXTS else cfg.get("language", "en")
@@ -1362,7 +1664,7 @@ def cmd_edit(req: dict, runner: Runner) -> dict:
     cfg = load_config()
     if not cfg or not any(d["id"] == req.get("id") for d in cfg["dests"]):
         raise BackupError("not_configured")
-    entry = _dest_entry(req, candidates(lsblk_nodes(runner)))
+    entry = _dest_entry(req, all_dests(runner))
     cfg["dests"] = [entry if d["id"] == entry["id"] else d for d in cfg["dests"]]
     save_config(cfg)
     return {"ok": True}
@@ -1373,7 +1675,9 @@ def cmd_remove(req: dict, runner: Runner) -> dict:
     if not cfg:
         raise BackupError("not_configured")
     cfg["dests"] = [d for d in cfg["dests"] if d["id"] != req.get("id")]
-    save_config(cfg)                               # сами копии на диске не удаляются
+    save_config(cfg)                               # сами копии не удаляются
+    if is_cloud(req.get("id")):
+        drop_cloud(req["id"])                      # а данные входа в облако — да
     return {"ok": True}
 
 
@@ -1390,6 +1694,10 @@ def cmd_settings(req: dict, runner: Runner) -> dict:
                 raise BackupError("bad_request")
             cfg["keep"][k] = keep.get(k, cfg["keep"][k])
         cfg["keep"]["test"] = bool(keep.get("test", cfg["keep"]["test"]))
+    if req.get("limit") is not None:
+        if req["limit"] not in CLOUD_LIMITS:
+            raise BackupError("bad_request")
+        cfg["limit"] = req["limit"]
     n = req.get("notify")
     if n is not None:
         if n.get("enable") and not cfg["notify"]["url"]:
@@ -1400,7 +1708,7 @@ def cmd_settings(req: dict, runner: Runner) -> dict:
             if k in (n.get("events") or {}):
                 cfg["notify"]["events"][k] = bool(n["events"][k])
     save_config(cfg)
-    return {"ok": True, "notify": cfg["notify"], "keep": cfg["keep"]}
+    return {"ok": True, "notify": cfg["notify"], "keep": cfg["keep"], "limit": cfg["limit"]}
 
 
 def cmd_key(req: dict, runner: Runner) -> dict:
@@ -1440,10 +1748,32 @@ def _existing(path: Path) -> Path:
 
 
 def cmd_open(req: dict, runner: Runner) -> dict:
+    """Даты и состав копии. Облако отвечает дольше, чем ждёт экран: его читает фоновая задача, а экран спрашивает
+    результат по token."""
+    if req.get("token"):
+        if not re.match(r"^[0-9a-f]{12}$", str(req["token"])):
+            raise BackupError("bad_request")
+        f = ensure_run() / f"open.{req['token']}.json"
+        out = read_json(f)
+        if out is None:
+            return {"ok": True, "pending": True, "token": req["token"]}
+        f.unlink(missing_ok=True)
+        return out
     pw, temp = _password_for(req)
+    dest = str(req.get("dest"))
+    if is_cloud(dest):
+        for f in ensure_run().glob("open.*.json"):               # ответы, за которыми никто не пришёл
+            f.unlink(missing_ok=True)
+        token = secrets.token_hex(6)
+        _spawn("_open", {"dest": dest, "run": req.get("run"), "pw": str(pw), "temp_pw": temp, "token": token})
+        return {"ok": True, "pending": True, "token": token}
+    return open_copy(dest, req.get("run"), pw, temp, runner)
+
+
+def open_copy(dest: str, run, pw: Path, temp: bool, runner: Runner) -> dict:
     try:
-        with Mounted(str(req.get("dest")), runner) as mnt:
-            restic = Restic(repo_path(mnt), runner, pw)
+        with Place(dest, runner) as place:
+            restic = place.restic(pw)
             if not restic.exists():
                 raise BackupError("no_copy_here")
             snaps = restic.snapshots()
@@ -1453,9 +1783,9 @@ def cmd_open(req: dict, runner: Runner) -> dict:
                 chosen = pick_snapshots(snaps, d["run"], sorted({s["item"] for s in snaps}))
                 out.append({"run": d["run"], "items": sorted(chosen, key=lambda i: (i != "slim", i))})
             total, extra = {}, {}
-            run = req.get("run") if isinstance(req.get("run"), int) else (out[0]["run"] if out else 0)
+            run = run if isinstance(run, int) else (out[0]["run"] if out else 0)
             for item, s in pick_snapshots(snaps, run, sorted({s["item"] for s in snaps})).items():
-                total[item] = restic.restore_size([s["id"]])
+                total[item] = restic.size_of(s)
                 extra[item] = extra_space(item, total[item], load_config() or {})
             tipi, media = _existing(TIPI), _existing(media_dir())
             return {"ok": True, "dates": out, "sizes": total, "need": extra, "free": free_bytes(tipi),
@@ -1463,6 +1793,140 @@ def cmd_open(req: dict, runner: Runner) -> dict:
     finally:
         if temp:
             pw.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- вход в облако
+
+def rclone_backends(runner: Runner) -> set[str]:
+    r = runner.run(["rclone", "help", "backends"], check=False, timeout=20)
+    return {line.split()[0] for line in r.stdout.splitlines() if line.startswith("  ") and line.split()}
+
+
+def cloud_state(runner: Runner) -> dict:
+    """Какие облака можно выбрать: MEGA, например, есть не в каждой сборке rclone."""
+    if not shutil.which("rclone"):
+        return {"rclone": False, "kinds": [], "keys": []}
+    have = rclone_backends(runner)
+    keys = read_json(ETC / "cloud-keys.json") or {}
+    return {"rclone": True, "kinds": [k for k, v in cloud.KINDS.items() if v["type"] is None or v["type"] in have],
+            "keys": [k for k in keys if k in cloud.OAUTH]}
+
+
+def _cloud_kind(req: dict, login: str) -> str:
+    kind = req.get("kind")
+    if kind not in cloud.KINDS or cloud.KINDS[kind]["login"] not in (login, "import" if login == "form" else login):
+        raise BackupError("bad_request")
+    if not shutil.which("rclone"):
+        raise BackupError("rclone_missing")
+    return kind
+
+
+def _cloud_id(req: dict) -> str:
+    """Новое облако или повторный вход в уже настроенное."""
+    if req.get("id") is None:
+        cfg = load_config()
+        used = {d["id"] for d in (cfg or {}).get("dests", [])}
+        for c in list_clouds():                       # входы, которыми так и не воспользовались
+            if c["id"] not in used and time.time() - c["ts"] > 3600:
+                drop_cloud(c["id"])
+        return "cloud-" + secrets.token_hex(4)
+    if not is_cloud(req["id"]):
+        raise BackupError("bad_request")
+    return req["id"]
+
+
+def cmd_cloud_keys(req: dict, runner: Runner) -> dict:
+    """Свои ключи приложения (один раз на вид облака). Пустой запрос — забыть."""
+    kind = _cloud_kind(req, "device")
+    keys = read_json(ETC / "cloud-keys.json") or {}
+    if req.get("forget"):
+        keys.pop(kind, None)
+    else:
+        cid, secret = cloud.clean(req.get("client_id")), cloud.clean(req.get("client_secret"))
+        if not re.match(r"^[A-Za-z0-9._-]{8,200}$", cid):
+            raise BackupError("cloud_field", field="client_id")
+        if cloud.KINDS[kind]["secret"] and not secret:
+            raise BackupError("cloud_field", field="client_secret")
+        entry = {"client_id": cid, **({"client_secret": secret} if cloud.KINDS[kind]["secret"] else {})}
+        cloud.device_start(kind, entry)               # сразу проверяем: облако должно выдать код
+        keys[kind] = entry
+    write_json(ETC / "cloud-keys.json", keys)
+    return {"ok": True}
+
+
+def cmd_cloud_start(req: dict, runner: Runner) -> dict:
+    kind = _cloud_kind(req, "device")
+    keys = (read_json(ETC / "cloud-keys.json") or {}).get(kind)
+    if not keys:
+        raise BackupError("cloud_no_keys")
+    cid = _cloud_id(req)
+    d = cloud.device_start(kind, keys)
+    write_json(ETC / "cloud-pending.json", {"id": cid, "kind": kind, **d})
+    return {"ok": True, "id": cid, "code": d["user_code"], "url": d["url"], "interval": d["interval"], "expires": d["expires"]}
+
+
+def cmd_cloud_poll(req: dict, runner: Runner) -> dict:
+    p = read_json(ETC / "cloud-pending.json")
+    if not p or p["id"] != req.get("id"):
+        raise BackupError("cloud_expired")
+    keys = (read_json(ETC / "cloud-keys.json") or {}).get(p["kind"])
+    if not keys or time.time() > p["expires"]:
+        raise BackupError("cloud_expired")
+    if time.time() - p.get("asked", 0) < p["interval"]:
+        return {"ok": True, "state": "pending"}
+    write_json(ETC / "cloud-pending.json", {**p, "asked": time.time()})
+    token = cloud.device_poll(p["kind"], keys, p["device_code"])
+    if not token:
+        return {"ok": True, "state": "pending"}
+    (ETC / "cloud-pending.json").unlink(missing_ok=True)
+    return _connect(p["id"], p["kind"], cloud.device_section(p["kind"], keys, token), cloud.FOLDER,
+                    cloud.KINDS[p["kind"]]["name"], runner)
+
+
+def cmd_cloud_form(req: dict, runner: Runner) -> dict:
+    kind = _cloud_kind(req, "form")
+    fields = req.get("fields")
+    if not isinstance(fields, dict):
+        raise BackupError("bad_request")
+    if kind == "other":
+        section, path, name = cloud.import_section(fields.get("config"), fields.get("folder"))
+    else:
+        section, path, name = cloud.form_section(
+            kind, fields, lambda pw: runner.run(["rclone", "obscure", "-"], input=pw, timeout=20).stdout.strip())
+    if section["type"] not in rclone_backends(runner):
+        raise BackupError("cloud_unsupported", output=section["type"])
+    return _connect(_cloud_id(req), kind, section, path, name, runner)
+
+
+def _connect(cid: str, kind: str, section: dict, path: str, name: str, runner: Runner) -> dict:
+    """Сохраняет вход и проверяет его: создаёт папку копии. Не вышло — прежний вход остаётся как был."""
+    old = [(cloud_file(cid, x), cloud_file(cid, x).read_bytes() if cloud_file(cid, x).is_file() else None)
+           for x in ("conf", "json", "hosts")]
+    if section["type"] == "sftp" and kind == "sftp":
+        # ключ сервера запоминаем при входе: подменённому серверу пароль потом не отправится
+        r = runner.run(["ssh-keyscan", "-T", "8", "-p", section["port"], section["host"]], check=False, timeout=20)
+        hosts = "\n".join(x for x in r.stdout.splitlines() if x and not x.startswith("#"))
+        if not hosts:
+            raise BackupError("cloud_offline")
+        write_secret(cloud_file(cid, "hosts"), hosts)
+        section = {**section, "known_hosts_file": str(cloud_file(cid, "hosts"))}
+    try:
+        save_cloud(cid, section, {"kind": kind, "name": name, "path": path})
+        with Place(cid, runner) as place:
+            place.rclone("mkdir", "cloud:" + path)
+            info = place.refresh()
+    except BackupError:
+        for f, data in old:
+            if data is None:
+                f.unlink(missing_ok=True)
+            else:
+                f.write_bytes(data)
+        raise
+    st = load_status()
+    if (st["dests"].get(cid) or {}).pop("error", None):          # вошли снова: прежняя ошибка больше не держит расписание
+        save_status(st)
+        publish(load_config(), st)
+    return {"ok": True, "state": "ok", "id": cid, "name": name, "free": info.get("free"), "has_repo": info.get("has_repo")}
 
 
 def _spawn(command: str, params: dict) -> None:
@@ -1489,6 +1953,13 @@ def worker(command: str, params: dict, runner: Runner | None = None) -> None:
         except OSError:
             return
         sizes(load_config() or params)
+        return
+    if command == "_open":
+        try:
+            out = open_copy(params["dest"], params.get("run"), Path(params["pw"]), params.get("temp_pw"), runner)
+        except BackupError as e:
+            out = e.as_dict()
+        write_json(RUN / f"open.{params['token']}.json", out)
         return
     lock = Lock()
     lock.acquire(wait=60)                # расписание могло занять замок на пару секунд
@@ -1580,9 +2051,16 @@ def cmd_tick(req: dict, runner: Runner, now: dt.datetime | None = None) -> dict:
             return {"ok": True, "skipped": "not_configured"}
         now = now or dt.datetime.now()
         st = load_status()
-        pairs = all_pairs(cfg) if st.get("pending") else due_pairs(cfg, st, now)
+        manual = bool(st.get("pending"))
+        pairs = all_pairs(cfg) if manual else due_pairs(cfg, st, now)
+        if not manual and _stopped().get("blocked"):
+            pairs = [p for p in pairs if not is_cloud(p[0])]          # интернет закрыт до подключения VPN
+        # прерванная отправка в облако продолжается сразу, не дожидаясь ночи
+        resume = [p for p in pairs if (st["dests"].get(p[0]) or {}).get("resume")]
+        if not manual and resume and not in_window(cfg, st, pairs, now):
+            pairs = resume
         _stale(cfg, st, runner)
-        if not pairs or not (st.get("pending") or in_window(cfg, st, pairs, now)):
+        if not pairs or not (manual or resume or in_window(cfg, st, pairs, now)):
             publish(cfg, st)
             return {"ok": True, "skipped": "not_due"}
         why = busy(runner)
@@ -1591,11 +2069,11 @@ def cmd_tick(req: dict, runner: Runner, now: dt.datetime | None = None) -> dict:
             save_status(st)
             return {"ok": True, "skipped": why}
         # Отсутствующий USB-диск не повод останавливать программы каждые пять минут: повтор раз в 6 часов.
-        present = {c["id"] for c in candidates(lsblk_nodes(runner))}
+        present = {c["id"] for c in all_dests(runner)}
         for did in {d for d, _ in pairs} - present:
             err = st["dests"].setdefault(did, {}).get("error") or {}
-            if time.time() - err.get("ts", 0) > 6 * 3600:
-                st["dests"][did]["error"] = {"code": "dest_missing", "ts": time.time()}
+            if time.time() - err.get("ts", 0) > (24 if is_cloud(did) else 6) * 3600:
+                st["dests"][did]["error"] = {"code": "cloud_login" if is_cloud(did) else "dest_missing", "ts": time.time()}
                 name = next(d.get("name") or d["id"] for d in cfg["dests"] if d["id"] == did)
                 notify(cfg, "error", text(cfg, "error", name), runner)
         pairs = [(d, g) for d, g in pairs if d in present
@@ -1604,7 +2082,7 @@ def cmd_tick(req: dict, runner: Runner, now: dt.datetime | None = None) -> dict:
         save_status(st)
         if not pairs:
             return {"ok": True, "skipped": "no_destination"}
-        run_backup(cfg, pairs, runner)
+        run_backup(cfg, pairs, runner, reuse=not manual)
         return {"ok": True, "ran": [list(p) for p in pairs]}
     finally:
         lock.release()
@@ -1626,7 +2104,8 @@ def _stale(cfg: dict, st: dict, runner: Runner) -> None:
 
 COMMANDS = {"scan": cmd_scan, "keygen": cmd_keygen, "setup": cmd_setup, "edit": cmd_edit, "remove": cmd_remove,
             "settings": cmd_settings, "key": cmd_key, "hide-key": cmd_hide_key, "open": cmd_open, "run": cmd_run,
-            "restore": cmd_restore, "vpn-retry": cmd_vpn_retry, "tick": cmd_tick}
+            "restore": cmd_restore, "vpn-retry": cmd_vpn_retry, "cloud-keys": cmd_cloud_keys, "cloud-start": cmd_cloud_start,
+            "cloud-poll": cmd_cloud_poll, "cloud-form": cmd_cloud_form, "tick": cmd_tick}
 
 
 def main(argv=None) -> int:

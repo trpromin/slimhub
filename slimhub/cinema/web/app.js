@@ -177,7 +177,7 @@
     async requestCode(server) {
       this.setState({ qc: { state: 'loading' }, server, editServer: false, lf: 0 });
       const r = await C.call('qcStart', { server });
-      if (r.ok) this.setState({ qc: { state: 'wait', code: r.code }, server: r.server, serverName: r.serverName });
+      if (r.ok) this.setState({ qc: { state: 'wait', code: r.code, url: r.phoneUrl }, server: r.server, serverName: r.serverName });
       else if (r.code === 'qc_disabled') this.setState({ qc: { state: 'disabled' }, serverName: r.serverName || '' });
       else this.setState({ qc: { state: 'error', err: errText(r) } });
     }
@@ -205,15 +205,17 @@
 
     loginButtons() {
       const s = this.state;
-      if (s.editServer) return ['input', 'connect', 'cancel'];
+      if (s.editServer) return ['input', 'cancel', 'connect'];
       const b = ['code', 'server'];
       if (s.sources.length > 1) b.push('sources');
+      b.push('close');
       return b;
     }
 
     loginAct(id) {
       const s = this.state;
       if (id === 'input') return this.focusInput();
+      if (id === 'close') { C.call('qcCancel'); return C.call('home'); }
       if (id === 'connect') return s.serverText.trim() && this.requestCode(s.serverText.trim());
       if (id === 'cancel') { C.call('qcCancel'); return this.setState({ editServer: false, lf: 0 }, () => this.requestCode(s.server)); }
       if (id === 'code') return this.requestCode(s.server);
@@ -1291,7 +1293,7 @@
       const btns = this.loginButtons();
       if (inInput) {
         if (k === 'Enter') { e.preventDefault(); document.activeElement.blur(); this.loginAct('connect'); }
-        else if (k === 'ArrowDown') { e.preventDefault(); document.activeElement.blur(); this.setState({ lf: 1 }); }
+        else if (k === 'ArrowDown') { e.preventDefault(); document.activeElement.blur(); this.setState({ lf: 2 }); }
         else if (isBack(e)) { e.preventDefault(); document.activeElement.blur(); this.loginAct('cancel'); }
         return;
       }
@@ -1321,43 +1323,40 @@
       const s = this.state, q = s.qc;
       const btns = this.loginButtons();
       const f = id => btns[Math.min(s.lf, btns.length - 1)] === id;
-      let box;
-      if (q.state === 'wait') box = html`<span class="cap">${T('Код')}</span><div class="num">${q.code.length === 6 ? q.code.slice(0, 3) + ' ' + q.code.slice(3) : q.code}</div><div class="st" style="display:flex;align-items:center;gap:10px"><span class="spin"></span>${T('Ждём подтверждения…')}</div>`;
-      else if (q.state === 'expired') box = html`<div class="st">${T('Код больше не действует.')}</div><div class="st">${T('Нажмите «Новый код».')}</div>`;
-      else if (q.state === 'disabled') box = html`<div class="err">${T('Quick Connect выключен на сервере.')}</div><div class="st">${T('Включите: Панель управления → Общие → «Разрешить быстрое подключение» (Quick Connect).')}</div>`;
-      else if (q.state === 'error') box = html`<div class="err">${q.err}</div>`;
-      else if (q.state === 'noserver') box = html`<div class="st">${T('Jellyfin не найден на этом компьютере. Введите адрес сервера.')}</div>`;
-      else box = html`<span class="spin"></span><div class="st">${q.state === 'search' ? T('Ищем сервер Jellyfin…') : T('Получаем код…')}</div>`;
-      return html`<div class="login">
-        <div class="lbox">
-          <div class="left">
-            <div style="display:flex;align-items:center;gap:12px"><span class="mark">${I.film(24)}</span><span class="h1">${T('Кинотеатр')}</span></div>
-            <h1>${T('Вход в Jellyfin')}</h1>
-            <ol class="steps">
-              <li>${T('Откройте Jellyfin на телефоне или компьютере и войдите.')}</li>
-              <li>${html`${T('Профиль')} → <b>Quick Connect</b>`}</li>
-              <li>${T('Введите код с экрана и подтвердите.')}</li>
-            </ol>
-            ${s.sources.length > 1
-              ? html`<p>${T('Источник')}: <b>${(this.activeSrc() || {}).name || ''}</b> <span style="color:var(--muted)">${s.server}</span></p>`
-              : html`<p>${T('Сервер')}: <b>${s.serverName || '—'}</b> <span style="color:var(--muted)">${s.server}</span></p>`}
-            ${s.editServer ? html`<div class="srv">
+      const src = this.activeSrc() || {}, many = s.sources.length > 1;
+      const where = many ? src.name : s.serverName;
+      const status = {
+        wait: T('Жду подтверждения на телефоне'), expired: T('Код больше не действует.') + ' ' + T('Нажмите «Новый код».'),
+        disabled: T('Quick Connect выключен на сервере.') + ' ' + T('Включите: Панель управления → Общие → «Разрешить быстрое подключение» (Quick Connect).'),
+        error: q.err, noserver: T('Jellyfin не найден на этом компьютере. Введите адрес сервера.'), search: T('Ищем сервер Jellyfin…')
+      }[q.state] || T('Получаем код…');
+      // Экран — общий для всех входов по QR (web/qrlogin.js). QR ведёт на страницу Quick Connect, код там уже подставлен.
+      const block = window.SlimhubQr.block({
+        cap: ['Jellyfin', where && where !== 'Jellyfin' ? where : null, window.SlimhubQr.shortUrl(s.server)].filter(Boolean).join(' · '),
+        title: T('Войдите с телефона'),
+        steps: [T('Наведите камеру телефона на QR-код.'), T('Войдите в Jellyfin, если он попросит.'), T('Сверьте код с экраном и подтвердите.')],
+        note: T('Или в Jellyfin на телефоне или компьютере: Профиль → Quick Connect.') + ' ' + T('Ваш сервер Slimhub не сохраняет ваш пароль.'),
+        state: q.state === 'wait' ? 'wait' : ['expired', 'disabled', 'error', 'noserver'].includes(q.state) ? 'error' : 'busy',
+        url: q.url, label: 'Quick Connect', status, address: q.state === 'wait' ? window.SlimhubQr.shortUrl(q.url) : '',
+        code: q.state !== 'wait' ? '' : q.code.length === 6 ? q.code.slice(0, 3) + ' ' + q.code.slice(3) : q.code
+      });
+      const btn = (id, label, cls) => html`<button class=${'btn' + (cls || '') + (f(id) ? ' f' : '')} onClick=${() => this.loginAct(id)}>${label}</button>`;
+      return html`<div class="qrw">
+        <div class="qrw-top"><h2>${T('Кинотеатр')}</h2></div>
+        <div class="qrw-body">
+          ${s.editServer ? html`<div class="qrl"><div class="qrl-l">
+              <span class="qrl-cap">Jellyfin</span><span class="qrl-t">${T('Адрес сервера')}</span>
+              <span class="qrl-note">${q.state === 'noserver' ? status : T('Например, http://192.168.1.20:8096')}</span>
               <label class=${'fld' + (f('input') ? ' f' : '')} onClick=${() => this.setState({ lf: 0 }, () => this.focusInput())}>
                 ${I.search(20)}<input ref=${el => { this.inputRef = el; }} value=${s.serverText} placeholder="http://192.168.1.20:8096"
                   onInput=${e => this.setState({ serverText: e.target.value })} onFocus=${() => this.setState({ lf: 0 })}/>
-              </label>
-              <div class="btns">
-                <button class=${'btn pri' + (f('connect') ? ' f' : '')} onClick=${() => this.loginAct('connect')}>${T('Подключиться')}</button>
-                <button class=${'btn' + (f('cancel') ? ' f' : '')} onClick=${() => this.loginAct('cancel')}>${T('Отмена')}</button>
-              </div></div>`
-              : html`<div class="btns">
-                <button class=${'btn pri' + (f('code') ? ' f' : '')} onClick=${() => this.loginAct('code')}>${I.restart(20)}${T('Новый код')}</button>
-                <button class=${'btn' + (f('server') ? ' f' : '')} onClick=${() => this.loginAct('server')}>${T('Другой сервер')}</button>
-                ${btns.includes('sources') ? html`<button class=${'btn' + (f('sources') ? ' f' : '')} onClick=${() => this.loginAct('sources')}>${I.layers(20)}${T('Другой источник')}</button>` : null}
-              </div>`}
-          </div>
-          <div class="code">${box}</div>
+              </label></div></div>`
+            : html`<div dangerouslySetInnerHTML=${{ __html: block }}></div>`}
         </div>
+        <div class="qrw-nav">${s.editServer
+          ? html`<div></div><div>${btn('cancel', T('Отмена'))}${btn('connect', T('Подключиться'), ' pri')}</div>`
+          : html`<div>${btn('code', T('Новый код'))}${btn('server', T('Другой сервер'))}${btns.includes('sources') ? btn('sources', T('Другой источник')) : null}</div><div>${btn('close', T('Закрыть'))}</div>`}</div>
+        <div class="qrw-foot"><span><kbd>← →</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('нажать')}</span><span><kbd>Back</kbd>${s.editServer ? T('назад') : many ? T('источники') : T('в лаунчер')}</span></div>
       </div>`;
     }
 

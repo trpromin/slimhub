@@ -122,7 +122,7 @@
         if (src.id === 'home') demo.logged = true; else src.logged = true;
         emit('qc', { state: 'ok', loggedIn: true, server: a.server, serverName: src.name, userName: 'Гость', source: src.id });
       }, 3000);
-      return { ok: true, code: '482 913'.replace(' ', ''), server: a.server, serverName: src.name };
+      return { ok: true, code: '482 913'.replace(' ', ''), phoneUrl: 'http://192.168.1.20:8096/web/#/quickconnect?code=482913', server: a.server, serverName: src.name };
     },
     qcCancel() { clearTimeout(demo.timer); return { ok: true }; },
     logout() { const x = demo.cur(); if (x.id === 'home') demo.logged = false; else x.logged = false; return { ok: true, account: demo.pub(x).account }; },

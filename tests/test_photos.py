@@ -8,12 +8,13 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from slimhub import phonepage  # noqa: E402
 from slimhub.photos import immich as im  # noqa: E402
 from slimhub.photos import service  # noqa: E402
 
@@ -193,7 +194,9 @@ class TestLibraryPairing(Base):
         return r
 
     def post(self, url, **form):
-        req = Request(url, data=urlencode(form).encode(), method="POST")
+        base, key = url.split("#")                       # ключ — только в QR-коде, по сети не уходит
+        body = phonepage.b64(phonepage.seal(phonepage.unb64(key), json.dumps(form).encode())).encode()
+        req = Request(base, data=body, method="POST")
 
         def go():
             try:
@@ -206,7 +209,7 @@ class TestLibraryPairing(Base):
     def test_pairing_flow_stores_token_not_password(self):
         r = self.start_pair()
         self.assertEqual(r["server"], self.url)
-        pair = r["url"].replace(service.local_ip(), "127.0.0.1")
+        pair = r["url"].replace(phonepage.local_ip(), "127.0.0.1")
         self.assertIn("<form", _retry_os(lambda: urlopen(pair, timeout=5).read().decode()))   # страница для телефона
         code, body = self.post(pair, email="a@b.c", password="bad")  # неверный пароль: токена нет
         self.assertEqual(code, 200)
@@ -214,6 +217,7 @@ class TestLibraryPairing(Base):
         code, body = self.post(pair, email="a@b.c", password="pw")
         self.assertEqual(code, 200)
         self.assertEqual(self.lib.account["token"], TOKEN)
+        self.assertTrue(json.loads(body)["done"])
         self.assertIsNotNone(self.lib.client)
         saved = self.path.read_text()
         self.assertNotIn("pw", json.loads(saved).values())
@@ -224,9 +228,9 @@ class TestLibraryPairing(Base):
 
     def test_wrong_token_and_tries_limit(self):
         r = self.start_pair()
-        base = r["url"].replace(service.local_ip(), "127.0.0.1")
+        base = r["url"].replace(phonepage.local_ip(), "127.0.0.1")
         self.assertEqual(self.post(base.replace("t=", "t=x"), email="a@b.c", password="pw")[0], 404)
-        for _ in range(service.PAIR_TRIES):
+        for _ in range(phonepage.TRIES):
             self.post(base, email="a@b.c", password="bad")
         self.assertEqual(self.post(base, email="a@b.c", password="pw")[0], 410)   # попытки исчерпаны
         self.assertFalse(self.lib.account.get("token"))

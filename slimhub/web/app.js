@@ -187,18 +187,8 @@
     else if (r.bottom > pr.bottom - 8) p.scrollTop += (r.bottom - pr.bottom + 8) / sc;
   }
 
-  // QR-код для ссылки: тёмные модули на белой плашке (телефон читает только такой), тихая зона — 2 модуля.
-  // Библиотека лежит рядом (vendor/qrcode.js), интернет не нужен. Не получилось (слишком длинная ссылка) — null.
-  function qrSvg(text, px) {
-    try {
-      const q = window.qrcode(0, 'M');
-      q.addData(text); q.make();
-      const n = q.getModuleCount();
-      let d = '';
-      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += 'M' + (c + 2) + ' ' + (r + 2) + 'h1v1h-1z';
-      return html`<svg viewBox=${'0 0 ' + (n + 4) + ' ' + (n + 4)} width=${px} height=${px} shape-rendering="crispEdges" role="img" aria-label=${T('QR-код для входа')} style="display: block; flex: none; background: #fff"><path d=${d} fill="#000"/></svg>`;
-    } catch (e) { return null; }
-  }
+  // Единый экран «данные с телефона» (qrlogin.js) внутри Preact.
+  const qrBlock = o => html`<div style="flex: 1; min-height: 0; display: flex" dangerouslySetInnerHTML=${{ __html: window.SlimhubQr.block(o) }}></div>`;
 
   // Wi-Fi: сила сигнала (0–100 %) — полоски и слово, диапазон «2.4» | «5» | «6» — подпись в ГГц.
   const sigBars = p => (p >= 75 ? 4 : p >= 55 ? 3 : p >= 35 ? 2 : 1);
@@ -2637,7 +2627,7 @@ ${s.wifiOpen ? this.renderWifi() : null}
 ${s.btOpen ? this.renderBt() : null}
 ${s.raidOpen ? this.renderRaid() : null}
 ${s.smartOpen ? this.renderSmart() : null}
-${s.bkOpen ? window.SlimhubBackup.render(this, { qr: qrSvg }) : null}
+${s.bkOpen ? window.SlimhubBackup.render(this, { qr: qrBlock }) : null}
 
 ${s.addOpen ? this.renderAdd() : null}
 
@@ -2700,56 +2690,34 @@ ${s.toasts.length > 0 ? html`
   </div>`;
     }
 
-    // Диалог входа в AdGuard VPN (как в артефакте): «Запрашиваю код входа…» → QR-код, ссылка и код → «Вход выполнен».
+    // Вход в AdGuard VPN: «Запрашиваю код входа…» → QR-код, ссылка и код → «Вход выполнен».
     // Служба slimhub-vpn держит `adguardvpn-cli login` в фоне; пароль вводится только на странице AdGuard.
     // При ошибке — «Повторить» и запасной путь через терминал (команда из config.json → vpn).
     renderVpnHelp() {
-      const s = this.state, l = s.vpnLogin || { state: 'starting' }, st = l.state;
+      const l = this.state.vpnLogin || { state: 'starting' }, st = l.state;
       const h = Object.assign({ login: 'sudo slimhub-vpn-cli login' }, S.boot.vpnHelp || {});
       const close = () => this.closeVpnHelp();
-      const spin = px => html`<span aria-hidden="true" style=${'flex: none; width: ' + px + 'px; height: ' + px + 'px; box-sizing: border-box; border-radius: 50%; border: ' + (px > 18 ? 3 : 2) + 'px solid rgba(255,255,255,.2); border-top-color: var(--acc); animation: spin .8s linear infinite'}></span>`;
-      const label = 'font-size: 14px; color: #8B98A7';
-      const row = 'display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px';
-      let body;
-      if (st === 'waiting') {
-        let link = '';
-        try { const u = new URL(l.url); link = u.host + u.pathname; } catch (e) { link = l.url || ''; }
-        const mins = l.expires_at ? Math.max(1, Math.ceil((l.expires_at * 1000 - Date.now()) / 60000)) : null;
-        body = html`
-      <div style="display: flex; gap: 28px; align-items: center">
-        <div style="flex: none; width: 216px; height: 216px; box-sizing: border-box; padding: 10px; border-radius: 16px; background: #FFFFFF; display: flex; align-items: center; justify-content: center">${l.url ? qrSvg(l.url, 196) : null}</div>
-        <div style="display: flex; flex-direction: column; gap: 14px; min-width: 0">
-          <div style="display: flex; flex-direction: column; gap: 4px"><span style=${label}>${T('1. Наведите камеру телефона на QR-код или откройте ссылку')}</span><span style="font-family: ui-monospace, monospace; font-size: 15px; color: #E6EDF3; overflow-wrap: anywhere">${link}</span></div>
-          ${l.code ? html`<div style="display: flex; flex-direction: column; gap: 4px"><span style=${label}>${T('2. Введите код')}</span><span data-vpn-code style="font-family: ui-monospace, monospace; font-weight: 700; font-size: 34px; letter-spacing: 3px; color: var(--acc-text)">${l.code}</span></div>` : null}
-          <span style=${label}>${l.code ? T('3. Войдите в аккаунт AdGuard и подтвердите вход') : T('2. Войдите в аккаунт AdGuard и подтвердите вход')}</span>
-        </div>
-      </div>
-      <div style="display: flex; align-items: center; gap: 12px; font-size: 14px; color: #B4C0CC">${spin(16)}${T('Жду подтверждения.')}${mins ? ' ' + T('Код действует ещё {n} мин.', { n: mins }) : ''}</div>
-      <div data-nav-row style=${row}><button class="btn" onClick=${close}>${T('Отмена')}</button><button class="btn" onClick=${() => this.restartVpnLogin()}>${T('Новый код')}</button></div>`;
-      } else if (st === 'success') {
-        body = html`
-      <div style="height: 216px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center">
-        <span aria-hidden="true" style="width: 56px; height: 56px; box-sizing: border-box; border-radius: 50%; background: rgba(74,222,128,.16); border: 2px solid #4ADE80; color: #4ADE80; display: flex; align-items: center; justify-content: center"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
-        <span style="font: 700 22px Manrope, sans-serif">${T('Вход выполнен')}</span>
-        <span style="font-size: 14px; color: #B4C0CC; line-height: 1.5">${T('AdGuard VPN готов. Ваше соединение защищено.')}</span>
-      </div>
-      <div data-nav-row style=${row}><button class="btn pri" data-autofocus onClick=${close}>${T('Готово')}</button></div>`;
-      } else if (st === 'starting') {
-        body = html`
-      <div style="height: 216px; display: flex; align-items: center; justify-content: center; gap: 14px; color: #B4C0CC; font-size: 15px">${spin(20)}${T('Запрашиваю код входа…')}</div>
-      <div data-nav-row style=${row}><button class="btn" onClick=${close}>${T('Отмена')}</button></div>`;
-      } else {   // failed, expired, cancelled
-        body = html`
-      <span data-vpn-err style="font-size: 15px; color: #FCA5A5; line-height: 1.5">${l.error || T('Вход не выполнен')}</span>
-      <div style="display: flex; flex-direction: column; gap: 6px"><span style=${label}>${T('Можно войти и в терминале на сервере:')}</span><span style="font-family: ui-monospace, monospace; font-size: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); border-radius: 10px; padding: 10px 14px; user-select: text; -webkit-user-select: text">${h.login}</span></div>
-      <div data-nav-row style=${row}><button class="btn" onClick=${close}>${T('Отмена')}</button><button class="btn" onClick=${() => this.openVpnTerm()}>${T('Терминал в Cockpit')}</button><button class="btn pri" data-autofocus onClick=${() => this.restartVpnLogin()}>${T('Повторить')}</button></div>`;
-      }
+      const wait = st === 'waiting', ok = st === 'success', busy = st === 'starting', fail = !wait && !ok && !busy;   // failed, expired, cancelled
+      const mins = l.expires_at ? Math.max(1, Math.ceil((l.expires_at * 1000 - Date.now()) / 60000)) : null;
+      const btn = (label, fn, cls, af) => html`<button class=${'btn' + (cls || '')} data-autofocus=${af ? 'true' : null} onClick=${fn}>${label}</button>`;
       return html`
-  <div data-modal="vpnHelp" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
-    <div role="dialog" aria-label=${T('Вход в AdGuard VPN')} onClick=${e => e.stopPropagation()} style="width: 640px; max-height: 680px; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 16px; animation: zoom .25s both">
-      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Вход в AdGuard VPN')}</span>
-      ${body}
+  <div class="qrw" data-modal="vpnHelp" role="dialog" aria-label=${T('Вход в AdGuard VPN')} style="animation: fade .2s both">
+    <div class="qrw-top"><h2>AdGuard VPN</h2></div>
+    <div class="qrw-body">
+      ${qrBlock({
+        cap: T('Сеть и VPN') + ' · AdGuard VPN', title: ok ? T('Вход выполнен') : fail ? T('Вход не выполнен') : T('Войдите с телефона'),
+        steps: wait || busy ? [T('Наведите камеру телефона на QR-код.'), !wait || l.code ? T('Введите код с экрана.') : null, T('Подтвердите вход в аккаунте AdGuard.')] : [],
+        note: ok ? T('AdGuard VPN готов. Ваше соединение защищено.') : fail ? T('Можно войти и в терминале на сервере:') + ' ' + h.login : T('Ваш сервер Slimhub не сохраняет ваш пароль.'),
+        state: wait ? 'wait' : ok ? 'ok' : busy ? 'busy' : 'error', url: l.url, label: T('QR-код для входа'), code: wait ? l.code : '',
+        address: wait ? window.SlimhubQr.shortUrl(l.url) : '',
+        status: wait ? T('Жду подтверждения на телефоне') + (mins ? '. ' + T('Код действует ещё {n} мин.', { n: mins }) : '') : ok ? '' : busy ? T('Запрашиваю код входа…') : l.error || T('Вход не выполнен')
+      })}
     </div>
+    <div class="qrw-nav" data-nav-row>
+      <div>${wait ? btn(T('Новый код'), () => this.restartVpnLogin()) : fail ? btn(T('Терминал в Cockpit'), () => this.openVpnTerm()) : null}</div>
+      <div>${ok ? btn(T('Готово'), close, ' pri', true) : btn(T('Закрыть'), close, '', !fail)}${fail ? btn(T('Повторить'), () => this.restartVpnLogin(), ' pri', true) : null}</div>
+    </div>
+    <div class="qrw-foot"><span><kbd>← → ↑ ↓</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('подтвердить')}</span><span><kbd>Back</kbd>${T('назад')}</span></div>
   </div>`;
     }
 

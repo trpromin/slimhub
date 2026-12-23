@@ -6,6 +6,7 @@
 <title>Фотографии</title>
 <!-- Общие файлы лаунчера (шрифты, масштаб сцены, QR) — из slimhub/web; в окне «Фотографий» это slimhub-photos://app/web/… -->
 <link rel="stylesheet" href="../../web/fonts/fonts.css">
+<link rel="stylesheet" href="../../web/qrlogin.css">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -13,19 +14,11 @@
 
   <!-- вход с телефона -->
   <div class="screen" id="login">
-    <div class="lbox">
-      <div class="left">
-        <div class="cap" id="lcap"></div>
-        <h1 id="lh"></h1>
-        <ol class="steps" id="lsteps"></ol>
-        <div class="lbtns"><button class="btn f" id="lbtn"></button></div>
-        <div class="lnote" id="lnote"></div>
-      </div>
-      <div class="qrcard">
-        <div class="qrbox" id="qrbox"></div>
-        <div class="qrurl" id="qrurl"></div>
-        <div class="qrst"><span class="spin" id="qrspin"></span><span id="qrst"></span></div>
-      </div>
+    <div class="qrw">
+      <div class="qrw-top"><h2 id="ltitle"></h2></div>
+      <div class="qrw-body"><div id="lblock"></div></div>
+      <div class="qrw-nav"><div><button class="btn" id="lbtn"></button></div><div><button class="btn" id="lclose"></button></div></div>
+      <div class="qrw-foot" id="lfoot"></div>
     </div>
   </div>
 
@@ -104,6 +97,7 @@
   </div>
 </div>
 <script src="../../web/vendor/qrcode.js"></script>
+<script src="../../web/qrlogin.js"></script>
 <script src="../../web/stage.js"></script>
 <script src="i18n.js"></script>
 <script src="bridge.js"></script>

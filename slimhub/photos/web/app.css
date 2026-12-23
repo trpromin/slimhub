@@ -69,24 +69,10 @@ input{font:inherit}
 @keyframes clPulse{50%{transform:scale(1.5);opacity:.7}}
 @media (prefers-reduced-motion:reduce){.cl-dot{animation:none!important}.cl-arc{animation:clSpin 3s linear infinite!important}}
 
-/* вход по QR */
-#login{background:radial-gradient(ellipse 70% 80% at 75% 30%,#0E3A52 0,#0B0F14 65%)}
-.lbox{position:absolute;left:150px;right:150px;top:0;bottom:0;display:flex;gap:70px;align-items:center}
-.lbox .left{flex:1;display:flex;flex-direction:column;gap:18px}
-.lbox h1{margin:0;font:700 44px/1.1 var(--head);letter-spacing:-.02em}
-.lbox p{margin:0;font-size:17px;line-height:1.55;color:var(--soft)}
-.steps{margin:0;padding:0 0 0 22px;font-size:17px;line-height:1.85;color:var(--soft)}
-.steps b{color:var(--ink);font-weight:600}
-.qrcard{flex:none;width:350px;border-radius:24px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);display:flex;flex-direction:column;align-items:center;gap:16px;padding:26px;text-align:center}
-.qrbox{background:#fff;border-radius:14px;padding:14px;width:240px;height:240px}
-.qrbox canvas{width:100%;height:100%;display:block;image-rendering:pixelated}
-.qrurl{font:500 14px var(--body);color:var(--soft);word-break:break-all}
-.qrst{display:flex;align-items:center;gap:12px;font-size:15px;color:var(--soft)}
-.spin{width:20px;height:20px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:var(--acc);animation:clSpin 1s linear infinite}
+/* вход по QR — общий экран: slimhub/web/qrlogin.css */
 .btn{min-height:46px;padding:0 20px;border-radius:14px;border:1px solid transparent;background:#000;color:var(--ink);font-size:16px;font-weight:500;display:inline-flex;align-items:center;gap:10px;transition:background .2s,border-color .2s}
 .btn.f{border-color:var(--acc);background:rgba(255,255,255,.1)}
 .btn.pri{background:var(--acc-on);border-color:var(--acc-on-bd)}
-.lnote{font-size:14px;color:var(--muted);line-height:1.5}
 
 /* сетка фото */
 .scroller{position:absolute;left:0;right:0;top:92px;bottom:52px;overflow-y:auto;padding:4px 48px 40px;scrollbar-width:none;
@@ -160,8 +146,6 @@ input{font:inherit}
 .toast{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);z-index:60;max-width:80%;padding:14px 22px;border-radius:14px;background:rgba(14,19,25,.96);border:1px solid rgba(255,255,255,.14);font-size:16px;opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s linear .3s}
 .toast.on{opacity:1;visibility:visible;transition:opacity .3s}
 .toast.err{border-color:#8A3333;color:#FCA5A5}
-.qrbox svg{width:100%;height:100%;display:block}
-.lbtns{display:flex;gap:12px;flex-wrap:wrap}
 .tile{background-size:cover;background-position:center}
 .cover{background-size:cover;background-position:center}
 

@@ -40,7 +40,7 @@
     pairStart() {
       clearTimeout(demo.timer);
       demo.timer = setTimeout(() => emit('pair', { state: 'ok', account: { loggedIn: true, userName: 'Гость', server: 'http://192.168.1.110:3001' } }), 3000);
-      return { ok: true, url: 'http://192.168.1.110:8420/pair?t=demo', server: 'http://192.168.1.110:3001' };
+      return { ok: true, url: 'http://192.168.1.110:8420/pair?t=demo0demo0de#AAAAAAAAAAAAAAAAAAAAAA', address: '192.168.1.110:8420', server: 'http://192.168.1.110:3001' };
     },
     pairCancel() { clearTimeout(demo.timer); return { ok: true }; },
     logout() { return { ok: true, account: { loggedIn: false } }; },

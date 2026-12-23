@@ -18,7 +18,14 @@
   const GROUPS = ['sys', 'photo', 'film', 'rest'];
   const groupName = g => ({ sys: T('Настройки и программы'), photo: T('Фото и видео (Immich)'), film: T('Фильмы и сериалы'), rest: T('Остальные файлы') })[g];
   const freqName = f => ({ daily: T('Ежедневно'), weekly: T('Еженедельно'), monthly: T('Ежемесячно'), off: T('Не копировать') })[f];
-  const kindName = k => ({ raid: T('Диски RAID'), raid2: T('Второй RAID'), usb: T('USB-диск') })[k] || k;
+  const kindName = k => ({ raid: T('Диски RAID'), raid2: T('Второй RAID'), usb: T('USB-диск'), google: 'Google Drive', onedrive: 'OneDrive', yandex: T('Яндекс Диск'),
+    webdav: 'Nextcloud / WebDAV', sftp: 'SFTP', s3: 'S3', b2: 'Backblaze B2', mega: 'MEGA', other: T('Другое облако') })[k] || k;
+  // Облака: вход по коду (нужны свои ключи приложения, один раз) или адрес и пароль. Поля и подписи — у лаунчера (slimhub/backup.py).
+  const BY_CODE = ['google', 'onedrive', 'yandex'];
+  const CLOUDS = BY_CODE.concat(['webdav', 'sftp', 's3', 'b2', 'mega', 'other']);
+  const isCloud = k => CLOUDS.includes(k);
+  const cloudNote = k => ({ webdav: T('Адрес, логин, пароль'), sftp: T('Сервер по SSH'), s3: T('Ключи доступа'), b2: T('Ключи доступа'), mega: T('Почта и пароль'),
+    other: T('Настройка rclone, в т. ч. Dropbox') })[k] || T('Вход с телефона');
   const DEFAULT_FREQ = { sys: 'daily', photo: 'weekly', film: 'off', rest: 'monthly' };
 
   const size = n => {
@@ -39,7 +46,8 @@
 
   // ---------- состояние ----------
   const set = (app, patch, done) => {
-    const moved = patch.step && patch.step !== (app.state.bk || {}).step;
+    const from = (app.state.bk || {}).step, moved = patch.step && patch.step !== from;
+    if (moved && (from === 'login' || from === 'rkey')) call('phone-stop');
     app.setState(s => ({ bk: Object.assign({}, s.bk, patch) }), done);
     if (moved) focusStep(app);
   };
@@ -66,7 +74,7 @@
   function canLeave(bk) {
     if (!running(bk)) return true;
     const cur = bk.job && (bk.job.steps || []).find(s => s.status === 'run');
-    return !!(bk.job && bk.job.kind === 'backup' && cur && (cur.id === 'files' || cur.id === 'keep'));
+    return !!(bk.job && cur && (bk.job.kind === 'backup' ? ['upload', 'files', 'keep'] : ['media']).includes(cur.id));
   }
 
   function close(app) {
@@ -74,13 +82,17 @@
     stop(app);
     app.setState({ bkOpen: false, bkAsk: false });
   }
-  function stop(app) { clearInterval(app.bkTimer); app.bkTimer = null; }
+  function stop(app) {
+    clearInterval(app.bkTimer); app.bkTimer = null;
+    if (['login', 'rkey'].includes((app.state.bk || {}).step)) call('phone-stop');
+  }
 
   // Шаг назад; с главного экрана и с экрана результата — закрыть окно.
   function parent(bk) {
     const flow = bk.flow;
     return ({
       raid: 'home', dest: flow === 'add' ? 'home' : 'raid', nokopy: 'dest', data: 'dest',
+      login: { restore: 'src', relogin: 'home' }[flow] || 'dest', typed: 'login', rkeytv: 'rkey',
       key: bk.extId ? 'data' : 'nokopy', confirm: { setup: 'key', add: 'data' }[flow] || 'home',
       keep: 'home', noti: 'home', edit: 'home', keyview: 'home', src: 'home',
       rkey: 'src', what: bk.typed ? 'rkey' : 'src', rconfirm: 'what'
@@ -89,6 +101,8 @@
   function back(app) {
     if (app.state.bkAsk) return app.setState({ bkAsk: false });
     const bk = app.state.bk || {}, up = parent(bk);
+    if (up === 'login') return startLogin(app, bk.login.kind, bk.login.id);
+    if (up === 'rkey') return askKey(app);
     if (up) set(app, { step: up, err: '', busy: false }); else close(app);
   }
 
@@ -118,18 +132,26 @@
         if (j.state === 'running') return set(app, { job: j });
         set(app, { job: j, step: j.state === 'done' ? 'done' : 'fail', err: '' }, () => refresh(app));
       });
+    } else if (bk.step === 'login' || bk.step === 'rkey') {
+      pollLogin(app);
     } else if ((bk.info && bk.info.sizing && app.bkTicks % 2 === 0) || (bk.step === 'dest' && app.bkTicks % 4 === 0)) {
       refresh(app);   // размеры ещё считаются; на выборе диска ждём, пока его подключат
     }
   }
 
   // Действие помощника: пока ждём ответ, повторное нажатие не срабатывает.
-  function act(app, action, data, ok) {
+  function act(app, action, data, ok, bad) {
     if (app.state.bk.busy) return;
-    set(app, { busy: true, err: '' }, () => call(action, data).then(r => {
-      if (!app.state.bkOpen) return;
+    const at = app.state.bk.step, my = app.bkAct = (app.bkAct || 0) + 1;
+    set(app, { busy: true, err: '', code: null }, () => call(action, data).then(function answer(r) {
+      if (!app.state.bkOpen || app.bkAct !== my || !app.state.bk.busy) return;
+      if (app.state.bk.step !== at) return set(app, { busy: false });
+      // копию в облаке читает фоновая задача помощника: спрашиваем, пока не ответит
+      if (r && r.ok && r.pending) return setTimeout(() => call(action, { token: r.token }).then(answer), 1500);
       set(app, { busy: false }, () => {
-        if (r && r.ok) ok(r); else set(app, { err: (r && r.error) || T('ошибка'), code: r && r.code });
+        if (r && r.ok) return ok(r);
+        const err = (r && r.error) || T('ошибка');
+        if (!bad || !bad(r || {}, err)) set(app, { err });
       });
     }));
   }
@@ -161,7 +183,7 @@
 
   function startSetup(app) {
     const raid = raidDest(app.state.bk.info);
-    set(app, { step: 'raid', flow: 'setup', useRaid: !!raid, extId: null, freq: Object.assign({}, DEFAULT_FREQ), show: true, saved: false, words: null, err: '' });
+    set(app, { step: 'raid', flow: 'setup', useRaid: !!raid, extId: null, cloudKind: null, freq: Object.assign({}, DEFAULT_FREQ), show: true, saved: false, words: null, err: '' });
   }
 
   function toKey(app) {
@@ -184,30 +206,94 @@
     });
   }
 
-  // ---------- восстановление ----------
-  function startRestore(app) {
-    set(app, { step: 'src', flow: 'restore', src: null, typed: '', copy: null, mode: 'apps', picked: {}, date: 0, err: '' }, () => refresh(app));
+  // ---------- вход в облако и ввод с телефона ----------
+  // bk.login: { kind, id, what: 'keys' | 'form' | 'code' | 'key', state: 'busy' | 'wait' | 'ok' | 'error', url, address, code, status, res }
+  const login = (app, patch) => set(app, { login: Object.assign({}, app.state.bk.login, patch) });
+
+  function startLogin(app, kind, id, fresh) {
+    const keys = ((app.state.bk.info || {}).cloud || {}).keys || [];
+    const what = !BY_CODE.includes(kind) ? 'form' : fresh || !keys.includes(kind) ? 'keys' : 'code';
+    set(app, { step: 'login', err: '', busy: false, login: { kind, id: id || null, what, state: 'busy' } }, () => (what === 'code' ? askCode(app) : askPhone(app)));
+  }
+  function askKey(app) {
+    set(app, { step: 'rkey', err: '', busy: false, code: null, login: { what: 'key', state: 'busy' } }, () => askPhone(app));
+  }
+  // Ответ относится к прежнему входу, если окно закрыли или начали заново.
+  const same = (app, seq) => app.state.bkOpen && app.bkSeq === seq && ['login', 'rkey'].includes(app.state.bk.step);
+  function askPhone(app) {
+    const l = app.state.bk.login, seq = app.bkSeq = (app.bkSeq || 0) + 1;
+    call('phone-start', { what: l.what, kind: l.kind, name: l.kind ? kindName(l.kind) : '', id: l.id || undefined }).then(r => {
+      if (same(app, seq)) login(app, r && r.ok ? { state: 'wait', url: r.url, address: r.address } : { state: 'error', status: (r && r.error) || T('ошибка') });
+    });
+  }
+  function askCode(app) {
+    const l = app.state.bk.login, seq = app.bkSeq = (app.bkSeq || 0) + 1;
+    login(app, { what: 'code', state: 'busy', status: '', url: '', address: '', code: '' });
+    call('cloud-start', { kind: l.kind, id: l.id || undefined }).then(r => {
+      if (same(app, seq)) login(app, r && r.ok ? { state: 'wait', url: r.url, code: r.code, pid: r.id } : { state: 'error', status: (r && r.error) || T('ошибка') });
+    });
+  }
+  function pollLogin(app) {
+    const l = app.state.bk.login, seq = app.bkSeq;
+    if (!l || l.state !== 'wait' || app.bkPolling) return;
+    if (l.what === 'code' && app.bkTicks % 3) return;
+    app.bkPolling = true;
+    call(l.what === 'code' ? 'cloud-poll' : 'phone-poll', { id: l.pid }).then(r => {
+      app.bkPolling = false;
+      if (!same(app, seq)) return;
+      if (!r || !r.ok) return login(app, { state: 'error', status: (r && r.error) || T('ошибка') });
+      if (r.state === 'expired') return login(app, { state: 'error', status: T('Ссылка устарела. Нажмите «Новый код».') });
+      if (r.state === 'ok') got(app, l.what === 'code' ? r : r.result || {});
+    });
+  }
+  // Данные получены: ключи приложения → код; вход → дальше; ключ восстановления → открыть копию.
+  function got(app, res) {
+    const l = app.state.bk.login;
+    if (l.what === 'keys') { refresh(app); return askCode(app); }
+    if (l.what === 'key') {
+      login(app, { state: 'busy' });
+      return set(app, { typed: res.key }, () => openCopy(app, undefined, () => set(app, { step: 'what', date: 0 }), (r, err) => { login(app, { state: 'error', status: err }); return true; }));
+    }
+    login(app, { state: 'ok', res });
+    refresh(app);
+    focusStep(app);
+  }
+  function afterLogin(app) {
+    const bk = app.state.bk, res = bk.login.res;
+    if (bk.flow === 'relogin') { app.notify(T('Вход выполнен')); return set(app, { step: 'home', flow: '' }, () => refresh(app)); }
+    if (bk.flow !== 'restore') return set(app, { step: 'data', extId: res.id }, () => refresh(app));
+    if (!res.has_repo) return set(app, { step: 'src', err: T('В этом облаке нет копии: {x}', { x: kindName(bk.login.kind) }) });
+    set(app, { src: res.id, step: 'src' }, () => fromSource(app));
+  }
+  function typeOnTv(app) {
+    const l = app.state.bk.login;
+    if (l.what === 'key') return set(app, { step: 'rkeytv', err: '' });
+    act(app, 'fields', { what: l.what, kind: l.kind }, r => set(app, { step: 'typed', fields: r.fields, values: {} }));
+  }
+  function sendTyped(app) {
+    const bk = app.state.bk, l = bk.login;
+    act(app, l.what === 'keys' ? 'cloud-keys' : 'cloud-form', l.what === 'keys' ? Object.assign({ kind: l.kind }, bk.values) : { kind: l.kind, id: l.id || undefined, fields: bk.values },
+      r => set(app, { step: 'login' }, () => got(app, r)));
   }
 
-  function openCopy(app, run, then) {
+  // ---------- восстановление ----------
+  function startRestore(app) {
+    set(app, { step: 'src', flow: 'restore', src: null, cloudKind: null, anyCloud: false, typed: '', copy: null, mode: 'apps', picked: {}, date: 0, err: '' }, () => refresh(app));
+  }
+
+  function openCopy(app, run, then, bad) {
     const bk = app.state.bk;
     act(app, 'open', { dest: bk.src, key: bk.typed || undefined, run }, r => {
-      if (!r.dates.length) return set(app, { err: T('На этом диске нет копии') });
+      if (!r.dates.length) return set(app, { err: T('Здесь нет копии') });
       set(app, { copy: r }, then);
-    });
+    }, bad);
   }
 
   function fromSource(app) {
     const bk = app.state.bk;
-    if (!bk.info.has_key) return set(app, { step: 'rkey', err: '' });
-    act(app, 'open', { dest: bk.src }, r => set(app, { copy: r, step: 'what', date: 0, typed: '' }));
+    if (!bk.info.has_key) return askKey(app);
     // ключ не подошёл (копия другой установки) — спрашиваем ключ этой копии
-    setTimeout(function wait() {
-      const b = app.state.bk;
-      if (!app.state.bkOpen) return;
-      if (b.busy) return setTimeout(wait, 200);
-      if (b.step === 'src' && b.code === 'wrong_key') set(app, { step: 'rkey', err: '', code: null });
-    }, 200);
+    act(app, 'open', { dest: bk.src }, r => set(app, { copy: r, step: 'what', date: 0, typed: '' }), r => r.code === 'wrong_key' && (askKey(app), true));
   }
 
   function chosenItems(bk) {
@@ -266,14 +352,15 @@
     const stepper = () => {
       const names = STEPS[bk.flow];
       if (!names || ['home', 'keep', 'noti', 'edit', 'keyview'].includes(step)) return null;
-      const at = { nokopy: 'dest', done: 'run', fail: 'run' }[step] || step;
+      const at = { nokopy: 'dest', done: 'run', fail: 'run', rkeytv: 'rkey', login: bk.flow === 'restore' ? 'src' : 'dest', typed: bk.flow === 'restore' ? 'src' : 'dest' }[step] || step;
       let cur = names.findIndex(n => n[0] === at);
       if (step === 'done') cur = names.length;
       return html`<div class="rsteps" style=${'--w: ' + (140 * names.length) + 'px'}>${names.map((n, i) => html`<span class=${'rst' + (i < cur ? ' dn' : i === cur ? ' cur' : '')}><b>${i < cur ? '✓' : i + 1}</b>${n[1]}</span>`)}</div>`;
     };
     const title = () => bk.flow === 'restore' && step !== 'home' ? T('Восстановление')
       : step === 'keep' ? T('Хранение и проверка') : step === 'noti' ? T('Уведомления') : step === 'keyview' ? T('Ключ восстановления')
-      : step === 'edit' ? kindName((configured(info).find(d => d.id === bk.editId) || {}).kind) : T('Резервные копии');
+      : step === 'edit' ? kindName((configured(info).find(d => d.id === bk.editId) || {}).kind)
+      : bk.flow === 'relogin' ? kindName(bk.login.kind) : T('Резервные копии');
 
     const locked = !canLeave(bk), busyRun = running(bk);
     const wrap = body => html`
@@ -336,19 +423,22 @@
         const s = st[d.id] || {}, here = found(info).find(x => x.id === d.id);
         const what = GROUPS.filter(g => d.freq[g] !== 'off').map(groupName).join(', ');
         const last = Math.max(0, ...Object.values(s.last || {}));
-        const state = s.error ? [RED, s.message] : !here ? [ORANGE, T('диск не подключён')] : last ? [GREEN, T('в порядке')] : [GREY, T('ещё не копировалось')];
+        const relog = isCloud(d.kind) && (!here || (s.error && ['cloud_login', 'cloud_hostkey'].includes(s.error.code)));
+        const state = relog ? [RED, s.message || T('нужен вход')] : s.error ? [RED, s.message] : !here ? [ORANGE, T('диск не подключён')]
+          : s.resume ? [ORANGE, T('отправка продолжится')] : last ? [GREEN, T('в порядке')] : [GREY, T('ещё не копировалось')];
         return html`<div class="rtr" data-nav-row style="grid-template-columns: 200px minmax(0,1fr) 200px 250px 130px; min-height: 56px">
-          <span style="font-weight: 600">${kindName(d.kind)}<br/><span style="font-weight: 400; font-size: 13px; color: #8B98A7">${d.name}</span></span>
+          <span style="font-weight: 600">${kindName(d.kind)}<br/><span style="font-weight: 400; font-size: 13px; color: #8B98A7">${d.name === kindName(d.kind) ? T('облако') : d.name}</span></span>
           <span>${what}</span><span>${when(last)}</span>
           <span style="display: flex; align-items: center; gap: 8px"><span class="rled" style=${'background: ' + state[0]}></span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap" title=${state[1]}>${state[1]}</span></span>
-          <button class="btn" onClick=${() => go('edit', { flow: '', editId: d.id, freq: Object.assign({}, d.freq) })}>${T('Изменить')}</button>
+          ${relog ? html`<button class="btn pri" onClick=${() => { set(app, { flow: 'relogin' }); startLogin(app, d.kind, d.id); }}>${T('Войти')}</button>`
+            : html`<button class="btn" onClick=${() => go('edit', { flow: '', editId: d.id, freq: Object.assign({}, d.freq) })}>${T('Изменить')}</button>`}
         </div>`;
       };
       return wrap(html`
         ${line}${missing}
         ${cards(!set_ ? [
           card({ title: T('Настроить копирование'), badge: true, af: !info.blocked, dis: !info.restic, text: T('Что, куда и как часто копировать'), note: raidDest(info) ? T('RAID найден.') : T('RAID не найден, этот шаг можно пропустить.'), fn: () => startSetup(app) }),
-          card({ title: T('Восстановить из копии'), dis: !info.restic, text: T('Новая установка или замена системного диска'), note: T('Понадобятся диск с копией и ключ восстановления.'), fn: () => startRestore(app) })
+          card({ title: T('Восстановить из копии'), dis: !info.restic, text: T('Новая установка или замена системного диска'), note: T('Понадобятся диск с копией или вход в облако и ключ восстановления.'), fn: () => startRestore(app) })
         ] : [
           card({ title: T('Сделать копию сейчас'), af: !info.blocked, text: T('Все назначения сразу'), note: T('Программы остановятся на несколько минут.'), fn: () => go('confirm', { flow: 'now' }) }),
           card({ title: T('Восстановить'), text: T('Всё, только Slimhub или выбранные программы'), note: T('Последняя копия: {x}', { x: when((info.status || {}).last_run) }), fn: () => startRestore(app) })
@@ -358,8 +448,8 @@
           ${cfg.map(row)}</div>` : null}
         ${err}
         ${nav(set_ ? [
-          btn(T('Добавить назначение'), 'btn', () => go('dest', { flow: 'add', extId: null, freq: Object.assign({}, DEFAULT_FREQ) })),
-          btn(T('Хранение и проверка'), 'btn', () => go('keep', { flow: '', keep: Object.assign({}, info.config.keep) })),
+          btn(T('Добавить назначение'), 'btn', () => go('dest', { flow: 'add', extId: null, cloudKind: null, freq: Object.assign({}, DEFAULT_FREQ) })),
+          btn(T('Хранение и проверка'), 'btn', () => go('keep', { flow: '', keep: Object.assign({ limit: info.config.limit || 0 }, info.config.keep) })),
           info.config.show_key ? btn(T('Ключ'), 'btn', () => act(app, 'key', {}, r => go('keyview', { flow: '', words: r.key.split('-') }))) : null,
           btn(T('Уведомления'), 'btn', () => go('noti', { flow: '' }))
         ] : null, btn(T('Закрыть'), 'btn', () => close(app)))}`);
@@ -375,33 +465,89 @@
           card({ title: T('Пропустить'), check: true, sel: !bk.useRaid, text: T('Без копии на RAID'), note: T('Тогда нужна внешняя копия. Добавить RAID можно позже.'), fn: () => set(app, { useRaid: false }) })
         ] : [
           card({ title: T('Создать RAID'), text: T('RAID не найден'), note: T('Откроется мастер «Диски и RAID». Нужно минимум 2 свободных диска. Потом вернитесь к настройке копий.'), fn: () => { close(app); app.openRaid(); } }),
-          card({ title: T('Пропустить'), badge: true, check: true, sel: true, af: true, text: T('Продолжить без RAID'), note: T('Копия будет только на внешнем диске. RAID можно добавить позже.'), fn: () => set(app, { useRaid: false }) })
+          card({ title: T('Пропустить'), badge: true, check: true, sel: true, af: true, text: T('Продолжить без RAID'), note: T('Копия будет только внешней: облако или USB-диск. RAID можно добавить позже.'), fn: () => set(app, { useRaid: false }) })
         ])}
         ${strip(ORANGE, T('RAID не заменяет внешнюю копию: он не поможет при краже, пожаре, скачке напряжения или случайном удалении.'))}
         ${nav(null, [cancel, prev, btn(T('Далее'), 'btn pri', () => go('dest'))])}`);
     }
 
+    // ---------- маленькие карточки по группам: облака и диски ----------
+    const mini = o => html`<button class=${'rcard' + (o.sel ? ' sel' : '')} disabled=${!!o.dis} data-autofocus=${o.af ? 'true' : null} aria-pressed=${o.sel ? 'true' : 'false'} onClick=${o.fn}
+      style="gap: 3px; padding: 11px 44px 11px 18px; min-height: 68px; border-radius: 16px">
+      <span class="rchk" style="top: 50%; margin-top: -14px">${o.sel ? '✓' : ''}</span>
+      <span style="font: 700 18px Manrope, sans-serif">${o.title}</span>${o.note ? sub(o.note) : null}</button>`;
+    const group = (head, list, empty) => html`<div style="display: flex; flex-direction: column; gap: 9px; flex: none">${panelHead(head)}
+      ${list && list.length ? html`<div data-nav-row style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">${list}</div>` : sub(empty)}</div>`;
+    const clouds = (sel, pick, af) => {
+      const c = info.cloud || {}, have = c.kinds || [], keys = c.keys || [];
+      if (!c.rclone) return strip(GREY, T('Для облаков нужна программа rclone: sudo ./install.sh'));
+      const one = (k, i) => mini({ title: kindName(k), sel: sel === k, dis: !have.includes(k), af: af && !i,
+        note: !have.includes(k) ? T('Нет в установленном rclone') : BY_CODE.includes(k) && !keys.includes(k) ? T('Вход с телефона, свои ключи') : cloudNote(k), fn: () => pick(k) });
+      return html`${group(T('Вход по QR-коду'), BY_CODE.map(one))}${group(T('Адрес и пароль или ключ'), CLOUDS.slice(3).map(k => one(k, 1)))}`;
+    };
+
+    // ---------- вход: облако, ключи приложения, ключ восстановления ----------
+    if (step === 'login' || step === 'rkey') {
+      const l = bk.login || {}, k = l.kind, ok = l.state === 'ok', w = l.what, key = step === 'rkey', busy = l.state === 'busy' || (key && bk.busy);
+      const src = found(info).find(d => d.id === bk.src) || {};
+      const point = T('Наведите камеру телефона на QR-код.');
+      const steps = ok ? [] : w === 'code' ? [point, T('Войдите в аккаунт и введите код с экрана.'), T('Разрешите доступ.')]
+        : w === 'keys' ? [point, T('Создайте приложение у провайдера по инструкции на телефоне.'), T('Вставьте его ID и секрет на телефоне.')]
+        : w === 'form' ? [point, T('Введите на телефоне: {x}.', { x: cloudNote(k).toLocaleLowerCase() })] : [point, T('Введите шесть слов ключа.')];
+      const note = ok ? (w === 'form' ? T('Эти данные сохраняются на вашем сервере Slimhub, чтобы копии шли по расписанию.') : (k === 'google' ? T('Slimhub видит только те файлы, которые создал сам.') + ' ' : '') + T('Ваш сервер Slimhub не сохраняет ваш пароль.'))
+        : w === 'code' ? T('Ваш сервер Slimhub не сохраняет ваш пароль.') : w === 'keys' ? T('Нужно один раз. Ключи хранятся только на этом сервере.')
+        : w === 'form' ? T('Данные шифруются на странице телефона и сохраняются на вашем сервере Slimhub, чтобы копии шли по расписанию.')
+        : T('Ключ показывался при настройке копирования. Без него копию открыть нельзя.');
+      const again = () => (key ? askKey(app) : w === 'code' ? askCode(app) : startLogin(app, k, l.id, w === 'keys'));
+      return wrap(html`
+        ${ui.qr({ cap: key ? T('Копия найдена: {x}', { x: kindName(src.kind) }) : kindName(k),
+          title: ok ? T('Вход выполнен') : { keys: T('Ключи приложения'), form: T('Введите данные с телефона'), key: T('Введите ключ восстановления') }[w] || T('Войдите с телефона'),
+          steps, note, state: busy ? 'busy' : l.state, url: l.url, code: w === 'code' && l.state === 'wait' ? l.code : '',
+          address: busy || ok || l.state === 'error' ? '' : l.address || window.SlimhubQr.shortUrl(l.url),
+          status: ok ? (l.res && l.res.free != null ? T('свободно {x}', { x: size(l.res.free) }) : T('Подключено')) : key && bk.busy ? T('Открываю копию…')
+            : busy ? T('Запрашиваю код…') : l.state === 'error' ? l.status : w === 'code' ? T('Жду подтверждения на телефоне') : T('Жду данные с телефона') })}
+        ${err}
+        ${nav([ok || busy ? null : btn(T('Новый код'), 'btn', again),
+            ok || w === 'code' || k === 'other' ? null : btn(T('Ввести на телевизоре'), 'btn', () => typeOnTv(app), bk.busy),
+            !ok && w === 'code' ? btn(T('Другие ключи'), 'btn', () => startLogin(app, k, l.id, true)) : null],
+          [cancel, prev, key ? null : btn(bk.flow === 'relogin' ? T('Готово') : T('Далее'), 'btn pri', () => afterLogin(app), !ok || bk.busy, ok)])}`);
+    }
+    if (step === 'typed') {
+      const v = bk.values || {}, F = bk.fields || [];
+      const send = () => { if (F.every(f => f.optional || (v[f.name] || '').trim())) sendTyped(app); };
+      return wrap(html`
+        ${sub(T('Эти данные сохраняются на вашем сервере Slimhub, чтобы копии шли по расписанию.'))}
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; flex: none">
+          ${F.map((f, i) => html`<label key=${f.name} style="display: flex; flex-direction: column; gap: 6px; font-size: 15px; color: #B4C0CC">${f.label}
+            <input class="in" data-autofocus=${i ? null : 'true'} type=${f.secret ? 'password' : 'text'} autocomplete="off" spellcheck="false" placeholder=${f.placeholder || ''} value=${v[f.name] || ''}
+              style="height: 52px; font-size: 18px" onInput=${e => set(app, { values: Object.assign({}, app.state.bk.values, { [f.name]: e.target.value }) })}
+              onKeyDown=${e => { if (e.key === 'Enter') { e.preventDefault(); send(); } }} />${f.hint ? html`<span style="font-size: 13px; color: #8B98A7">${f.hint}</span>` : null}</label>`)}
+        </div>
+        ${bk.busy ? sub(T('Проверяю вход…')) : null}${err}
+        ${nav(null, [cancel, prev, btn(T('Проверить и сохранить'), 'btn pri', send, bk.busy || !F.every(f => f.optional || (v[f.name] || '').trim()))])}`);
+    }
+
     // ---------- настройка: куда ----------
     if (step === 'dest') {
       const used = new Set(configured(info).map(d => d.id));
-      const list = found(info).filter(d => d.kind !== 'raid' && !used.has(d.id));
+      const list = found(info).filter(d => d.kind !== 'raid' && !d.cloud && !used.has(d.id));
       const raidToo = bk.flow === 'add' && raidDest(info) && !used.has(raidDest(info).id) ? [raidDest(info)] : [];
       const all = list.concat(raidToo);
       return wrap(html`
-        ${sub(T('Диск рядом: USB-диск или второй массив RAID. Диск не форматируется, копия ложится в папку slimhub-backup.'))}
-        ${all.length ? cards(all.map((d, i) => card({ title: kindName(d.kind), check: true, sel: bk.extId === d.id, dis: !!d.error, af: i === 0,
-          text: (d.name || d.device) + ' · ' + T('свободно {x}', { x: size(d.free) }), note: d.error ? d.error_text : d.has_repo ? T('На этом диске уже есть копия') : d.fstype,
-          fn: () => set(app, { extId: d.id }) })), 3)
-          : strip(GREY, T('Внешних дисков не найдено. Подключите USB-диск: он появится здесь.'))}
+        ${clouds(bk.cloudKind, k => set(app, { cloudKind: k, extId: null }), !all.length)}
+        ${group(T('Диск рядом'), all.length ? all.map((d, i) => mini({ title: kindName(d.kind), sel: bk.extId === d.id, dis: !!d.error, af: i === 0,
+          note: d.error ? d.error_text : (d.name || d.device) + ' · ' + T('свободно {x}', { x: size(d.free) }) + (d.has_repo ? ' · ' + T('копия уже есть') : ''),
+          fn: () => set(app, { extId: d.id, cloudKind: null }) })) : null,
+          T('USB-диск появится здесь, когда вы его подключите. Диск не форматируется, копия ложится в папку slimhub-backup.'))}
         ${err}
         ${nav(bk.flow === 'setup' && bk.useRaid && raidDest(info) ? btn(T('Без внешней копии'), 'btn', () => go('nokopy', { extId: null })) : null,
-          [cancel, prev, btn(T('Далее'), 'btn pri', () => (raidDest(info) && bk.extId === raidDest(info).id ? go('data', { freq: { sys: 'daily', photo: 'off', film: 'off', rest: 'off' } }) : go('data')), !bk.extId || !all.some(d => d.id === bk.extId))])}`);
+          [cancel, prev, btn(T('Далее'), 'btn pri', () => (bk.cloudKind ? startLogin(app, bk.cloudKind) : raidDest(info) && bk.extId === raidDest(info).id ? go('data', { freq: { sys: 'daily', photo: 'off', film: 'off', rest: 'off' } }) : go('data')), !bk.cloudKind && !all.some(d => d.id === bk.extId))])}`);
     }
     if (step === 'nokopy') {
       return wrap(html`
         ${strip(ORANGE, T('Без внешней копии фото и видео останутся в одном месте.'))}
         ${cards([
-          card({ title: T('Выбрать внешнюю копию'), badge: true, af: true, text: T('USB-диск или второй RAID'), note: T('Поможет при краже, пожаре, ошибке в системе и отказе всего массива.'), fn: () => go('dest') }),
+          card({ title: T('Выбрать внешнюю копию'), badge: true, af: true, text: T('Облако, сервер или USB-диск'), note: T('Поможет при краже, пожаре, ошибке в системе и отказе всего массива.'), fn: () => go('dest') }),
           card({ title: T('Продолжить без неё'), text: T('Копия только на RAID'), note: T('Защищены только настройки и программы. Добавить назначение можно позже.'), fn: () => { set(app, { extId: null }, () => toKey(app)); } })
         ])}
         ${err}${nav(null, [cancel, prev])}`);
@@ -416,8 +562,9 @@
       const short = n != null && free != null && n > free;
       const cols = 'grid-template-columns: 250px 110px minmax(0,1fr); min-height: 62px';
       const space = nothing ? strip(ORANGE, T('Ничего не выбрано.'))
-        : !dest ? strip(ORANGE, T('диск не подключён'))
+        : !dest ? strip(ORANGE, isCloud((configured(info).find(d => d.id === id) || {}).kind) ? T('нужен вход') : T('диск не подключён'))
         : n == null ? strip(GREY, T('Считаю размеры данных…'))
+        : free == null && dest.cloud ? strip(ORANGE, T('{dest}: облако не сообщает свободное место. Проверьте сами, что хватит {need}.', { dest: kindName(dest.kind), need: size(n) }))
         : short ? strip(RED, T('Не хватает места: нужно {need}, свободно {free} ({dest}). Продолжить нельзя, уменьшите выбор.', { need: size(n), free: size(free), dest: kindName(dest.kind) }))
         : strip(GREEN, T('Места достаточно: нужно {need}, свободно {free} ({dest}).', { need: size(n), free: size(free), dest: kindName(dest.kind) }));
       const bad = nothing || short || (step === 'data' && (n == null || !dest));
@@ -433,7 +580,7 @@
         </div>
         ${space}${err}
         ${step === 'edit'
-          ? nav(btn(T('Убрать назначение'), 'btn', () => act(app, 'remove', { id }, () => { app.notify(T('Назначение убрано. Файлы копии на диске остались.')); go('home'); refresh(app); })),
+          ? nav([isCloud((configured(info).find(d => d.id === id) || {}).kind) ? btn(T('Войти снова'), 'btn', () => { const k = configured(info).find(d => d.id === id).kind; set(app, { flow: 'relogin' }); startLogin(app, k, id); }) : null, btn(T('Убрать назначение'), 'btn', () => act(app, 'remove', { id }, () => { app.notify(isCloud((configured(info).find(d => d.id === id) || {}).kind) ? T('Назначение убрано, вход в облако забыт. Сама копия в облаке осталась.') : T('Назначение убрано. Файлы копии на диске остались.')); go('home'); refresh(app); }))],
               [cancel, prev, btn(T('Сохранить'), 'btn pri', () => act(app, 'edit', { id, freq: bk.freq }, () => { go('home'); refresh(app); }), bad || bk.busy)])
           : nav(null, [cancel, prev, btn(T('Далее'), 'btn pri', () => (bk.flow === 'add' ? go('confirm') : toKey(app)), bad || bk.busy, true)])}`);
     }
@@ -470,6 +617,7 @@
       }
       const keep = (info.config && info.config.keep) || { daily: 3, weekly: 4, monthly: 1 };
       const apps = (info.apps || []).map(itemName).join(', ');
+      const toCloud = (bk.flow === 'now' ? configured(info).map(d => d.kind) : [(found(info).find(d => d.id === bk.extId) || {}).kind]).some(isCloud);
       return wrap(html`
         ${info.playing ? strip(ORANGE, T('Сейчас идёт фильм. Копия начнётся сама, когда просмотр закончится.')) : null}
         <div style="display: flex; gap: 32px; flex: 1; min-height: 0">
@@ -478,6 +626,7 @@
             ${rows}
             ${kv(T('Хранить'), T('Дневных: {d}, недельных: {w}, месячных: {m}', { d: keep.daily, w: keep.weekly, m: keep.monthly }))}
             ${sub(T('Большие файлы копируются в фоне, сервером можно пользоваться.'))}
+            ${toCloud ? sub(T('Первая отправка в облако может идти несколько дней. Если она прервётся, то продолжится сама. Скорость можно ограничить в «Хранение и проверка».')) : null}
           </div>
           <div class="rpanel" style="width: 470px; flex: none; border-color: rgba(244,162,97,.4)">
             ${panelHead(T('На время копирования баз'), ORANGE)}
@@ -501,7 +650,8 @@
       const job = bk.job, restore = bk.flow === 'restore';
       const NAMES = { check: restore ? T('Чтение копии') : T('Проверка свободного места'), download: T('Получение настроек из копии'), block: T('Блокировка интернета'),
         stop: T('Остановка программ'), copy: T('Копия настроек и баз'), replace: T('Замена данных'), start: T('Запуск программ'),
-        vpn: T('VPN подключается, интернет открывается'), files: T('Копия больших файлов'), keep: T('Удаление старых версий и проверка') };
+        vpn: T('VPN подключается, интернет открывается'), upload: T('Отправка настроек и программ в облако'), media: T('Загрузка фото и файлов из облака'),
+        files: T('Копия больших файлов'), keep: T('Удаление старых версий и проверка') };
       const steps = (job && job.steps) || [];
       const ok = steps.filter(s => s.status === 'ok').length;
       return wrap(html`
@@ -511,7 +661,7 @@
           ${steps.map(s => html`<div class="rrow" style=${s.status === 'wait' ? 'opacity: .55' : s.status === 'run' ? 'font-weight: 600' : ''}>
             <span class=${'rdot' + (s.status === 'ok' ? ' ok' : s.status === 'run' ? ' run' : s.status === 'error' ? ' err' : '')}>${s.status === 'ok' ? '✓' : ''}</span><span>${NAMES[s.id] || s.id}</span></div>`)}
         </div>
-        ${nav(null, canLeave(bk) ? btn(T('Закрыть, копия продолжится'), 'btn pri', () => close(app), false, true) : null)}`);
+        ${nav(null, canLeave(bk) ? btn(restore ? T('Закрыть, восстановление продолжится') : T('Закрыть, копия продолжится'), 'btn pri', () => close(app), false, true) : null)}`);
     }
 
     // ---------- результат ----------
@@ -532,6 +682,7 @@
       const warn = [
         vpnDown ? T('VPN не подключился') + '. ' + T('Интернет на сервере остаётся заблокированным. Домашняя сеть и пульт работают.')
           + (told ? ' ' + T('Уведомление ntfy отправлено без VPN: это единственное исключение, сервис ntfy видит ваш IP-адрес.') : '') : null,
+        Object.values(res.waiting || {}).length ? (Object.values(res.waiting).includes('vpn') ? T('Копия в облако ещё не отправлена: она уйдёт сама, когда подключится VPN.') : T('Отправка в облако не закончена и продолжится сама.')) : null,
         restore && res.runtipi === 'not_started' ? T('Runtipi не запустился. Запустите его вручную или перезагрузите сервер.') : null,
         restore && res.runtipi === 'skipped' ? T('Runtipi не перезапущен. Перезагрузите сервер, чтобы он применил восстановленные настройки.') : null,
         restore && res.apps_failed ? T('Не все программы запустились снова. Проверьте их в списке контейнеров.') : null].filter(Boolean).join(' ');
@@ -554,16 +705,18 @@
 
     // ---------- восстановление ----------
     if (step === 'src') {
-      const list = found(info).filter(d => d.has_repo);
+      const list = found(info).filter(d => d.has_repo), all = !configured(info).length || bk.anyCloud;
+      const pick = d => () => set(app, { src: d.id, cloudKind: null, err: '' });
       return wrap(html`
-        ${list.length ? cards(list.map((d, i) => card({ title: kindName(d.kind), check: true, sel: bk.src === d.id, af: i === 0,
-          text: d.name || d.device, note: d.kind === 'raid' ? T('Настройки и программы') : T('свободно {x}', { x: size(d.free) }), fn: () => set(app, { src: d.id, err: '' }) })), 3)
-          : strip(GREY, info.sizing ? T('Ищу копии на дисках…') : T('Копий на дисках не найдено. Подключите диск с копией.'),
-              btn(T('Проверить ещё раз'), 'btn', () => refresh(app), false, true))}
-        ${err}
-        ${nav(null, [cancel, prev, btn(T('Далее'), 'btn pri', () => fromSource(app), !bk.src || bk.busy)])}`);
+        ${group(T('Найденные копии'), list.map((d, i) => mini({ title: kindName(d.kind), sel: bk.src === d.id, af: i === 0, fn: pick(d),
+          note: d.cloud ? (d.name === kindName(d.kind) ? T('облако') : d.name) : (d.name || d.device) + (d.kind === 'raid' ? ' · ' + T('Настройки и программы') : '') })),
+          info.sizing ? T('Ищу копии на дисках…') : T('Копий на дисках не найдено. Подключите диск с копией или войдите в облако.'))}
+        ${all ? clouds(bk.cloudKind, k => set(app, { cloudKind: k, src: null, err: '' }), !list.length) : null}
+        ${bk.busy ? sub(T('Открываю копию…')) : null}${err}
+        ${nav([btn(T('Проверить ещё раз'), 'btn', () => refresh(app)), all ? null : btn(T('Другое облако'), 'btn', () => set(app, { anyCloud: true }))],
+          [cancel, prev, btn(T('Далее'), 'btn pri', () => (bk.cloudKind ? startLogin(app, bk.cloudKind) : fromSource(app)), !(bk.src || bk.cloudKind) || bk.busy)])}`);
     }
-    if (step === 'rkey') {
+    if (step === 'rkeytv') {
       const open_ = () => openCopy(app, undefined, () => go('what', { date: 0 }));
       return wrap(html`
         ${sub(T('Введите шесть слов ключа через пробел. Ключ показывался при настройке копирования.'))}
@@ -641,9 +794,10 @@
           ${row('daily', T('Дневные'), nums([0, 3, 7, 14]), T('По умолчанию {n}', { n: 3 }))}
           ${row('weekly', T('Недельные'), nums([0, 2, 4, 8, 12]), T('По умолчанию {n}', { n: 4 }))}
           ${row('monthly', T('Месячные'), nums([0, 1, 3, 6, 12]), T('По умолчанию {n}', { n: 1 }))}
+          ${configured(info).some(d => isCloud(d.kind)) ? row('limit', T('Отправка в облако'), [[0, T('Без ограничения')], [4096, '4'], [2048, '2'], [1024, '1']], T('Скорость, МБ/с')) : null}
           ${row('test', T('Пробное восстановление'), [[true, T('Включено')], [false, T('Выключено')]], T('Рекомендуем. Раз в месяц несколько маленьких файлов'))}
         </div>
-        ${err}${nav(null, [prev, btn(T('Сохранить'), 'btn pri', () => act(app, 'settings', { keep }, () => { go('home'); refresh(app); }), bk.busy, true)])}`);
+        ${err}${nav(null, [prev, btn(T('Сохранить'), 'btn pri', () => act(app, 'settings', { keep, limit: keep.limit }, () => { go('home'); refresh(app); }), bk.busy, true)])}`);
     }
 
     // ---------- уведомления ----------
@@ -655,14 +809,8 @@
         ${sub(T('Сообщения на телефон через приложение ntfy. Они идут через сервер ntfy.sh: в них только название диска и что случилось.'))}
         ${err}${nav(null, [prev, btn(T('Включить уведомления'), 'btn pri', () => change({ enable: true }), bk.busy, true)])}`);
       return wrap(html`
-        <div style="display: flex; gap: 32px; flex: none">
-          <div style="flex: none; width: 216px; height: 216px; box-sizing: border-box; padding: 10px; border-radius: 16px; background: #FFFFFF; display: flex; align-items: center; justify-content: center">${ui.qr(n.url, 196)}</div>
-          <div class="rpanel" style="flex: 1">
-            <span style="font-weight: 600; font-size: 18px">${T('Подключите телефон')}</span>
-            ${sub(T('1. Установите приложение ntfy. 2. Подпишитесь в нём на тему ниже (или наведите камеру на QR-код).'))}
-            <span style="font: 700 22px Manrope, sans-serif; word-break: break-all">${n.url.replace('https://', '')}</span>
-          </div>
-        </div>
+        ${ui.qr({ cap: T('Приложение ntfy'), title: T('Подключите телефон'), steps: [T('Установите приложение ntfy.'), T('Наведите камеру телефона на QR-код.'), T('Подпишитесь на тему.')],
+          note: T('В сообщениях только название диска и что случилось. Они идут через сервер ntfy.sh.'), state: 'idle', url: n.url, address: n.url.replace('https://', ''), status: T('Тема для подписки') })}
         <div data-nav-row style="display: flex; gap: 12px; flex-wrap: wrap; flex: none">
           ${EVENTS.map(e => radio(e[1], !!n.events[e[0]], () => change({ events: { [e[0]]: !n.events[e[0]] } }), 'checkbox'))}
         </div>

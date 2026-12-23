@@ -306,6 +306,8 @@ slimhub/
 │   ├── storage.py                ZFS и mdadm
 │   ├── backup.py                 резервные копии: клиент помощника slimhub-backup
 │   ├── backupctl.py              slimhub-backup (от root): restic, расписание, блокировка интернета, восстановление
+│   ├── backupcloud.py            облака для копий: вход по коду, настройка rclone, проверка ввода
+│   ├── phonepage.py              страница для телефона (QR): Immich, ключи и пароли облаков, ключ восстановления
 │   ├── backup_words.txt          слова ключа восстановления (список BIP39)
 │   ├── raid.py                   мастер RAID: клиент помощника slimhub-raid, состояние дисков и операций
 │   ├── raidctl.py                slimhub-raid: сканирование дисков и (от root) создание массива, замена диска
@@ -330,6 +332,7 @@ slimhub/
 │       ├── splash.js             экраны приветствия и завершения
 │       ├── bridge.js             мост и демо-режим
 │       ├── backup.js             окно «Резервные копии»
+│       ├── qrlogin.js, qrlogin.css   единый экран «QR-код и телефон» для лаунчера, Фотографий и Фильмотеки
 │       ├── defaults.js           заводские настройки и ярлыки
 │       ├── icons.js              SVG-иконки
 │       ├── fonts/                Inter, Manrope (OFL)

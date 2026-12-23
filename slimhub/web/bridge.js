@@ -69,11 +69,11 @@
       }, 600 + i * 1200));
     };
     // Резервные копии в демо: RAID и USB-диск, копия идёт «по шагам»; ничего не копируется
-    const bk = { config: null, status: { dests: {} }, job: null, copy: false };
+    const bk = { config: null, status: { dests: {} }, job: null, copy: false, clouds: [], keys: [], polls: 0, phone: null };
     const GBn = 1e9;
     const bkDests = () => [
       { id: 'fs-raid', kind: 'raid', name: 'md0', device: 'md0', fstype: 'ext4', size: 1000 * GBn, free: 614 * GBn, has_repo: bk.copy },
-      { id: 'fs-usb', kind: 'usb', name: 'Backup 2TB', device: 'sde1', fstype: 'ext4', size: 2000 * GBn, free: 1800 * GBn, has_repo: bk.copy }];
+      { id: 'fs-usb', kind: 'usb', name: 'Backup 2TB', device: 'sde1', fstype: 'ext4', size: 2000 * GBn, free: 1800 * GBn, has_repo: bk.copy }].concat(bk.clouds.map(c => Object.assign({ has_repo: bk.copy }, c)));
     const bkSizes = { slim: 0.4 * GBn, 'app:migrated/immich': 9 * GBn, 'app:migrated/jellyfin': 8 * GBn, 'app:migrated/adguard': 0.2 * GBn, photo: 420 * GBn, film: 610 * GBn, rest: 19 * GBn };
     const bkRun = (kind, ids, result) => {
       bk.job = { kind, state: 'running', steps: ids.map(id => ({ id, status: 'wait' })), result: null, error: null };
@@ -85,7 +85,27 @@
     const bkWords = ['lake', 'orbit', 'maple', 'violin', 'copper', 'harbor'];
     const backup = (action, d) => {
       if (action === 'scan') return { ok: true, restic: true, dests: bkDests(), sizes: bkSizes, sizing: false, apps: Object.keys(bkSizes).filter(k => k.startsWith('app:')),
-        has_key: !!bk.config, vpn: true, playing: false, config: bk.config, status: bk.status, blocked: false, job: bk.job };
+        has_key: !!bk.config, vpn: true, playing: false, config: bk.config,
+        cloud: { rclone: true, kinds: ['google', 'onedrive', 'yandex', 'webdav', 'sftp', 's3', 'b2', 'other'], keys: bk.keys }, status: bk.status, blocked: false, job: bk.job };
+      // Облака в демо: телефон «отвечает» сам через несколько секунд
+      const cloudOk = (kind, id) => {
+        const c = { id: id || 'cloud-' + ('0000000' + Math.floor(Math.random() * 1e8).toString(16)).slice(-8), kind, name: { google: 'Google Drive', onedrive: 'OneDrive', yandex: 'Yandex Disk', webdav: 'cloud.example.org' }[kind] || kind,
+          cloud: true, free: kind === 'sftp' ? null : 1200 * GBn };
+        bk.clouds = bk.clouds.filter(x => x.id !== c.id).concat(c);
+        return { ok: true, state: 'ok', id: c.id, name: c.name, free: c.free, has_repo: true };
+      };
+      if (action === 'phone-start') { bk.phone = d; bk.polls = 0; return { ok: true, url: 'http://192.168.1.110:8420/pair?t=demo0demo0de#AAAAAAAAAAAAAAAAAAAAAA', address: '192.168.1.110:8420' }; }
+      if (action === 'phone-poll') {
+        if (++bk.polls < 3) return { ok: true, state: 'wait' };
+        if (bk.phone.what === 'keys') { bk.keys.push(bk.phone.kind); return { ok: true, state: 'ok', result: { ok: true } }; }
+        return { ok: true, state: 'ok', result: bk.phone.what === 'key' ? { key: bkWords.join('-') } : cloudOk(bk.phone.kind, bk.phone.id) };
+      }
+      if (action === 'fields') return { ok: true, fields: { keys: [['client_id', 'Client ID'], ['client_secret', 'Client secret', 1]], form: [['url', 'WebDAV URL'], ['user', 'User'], ['pass', 'Password', 1], ['folder', 'Folder']] }[d.what]
+        .map(f => ({ name: f[0], label: f[1], secret: !!f[2], optional: f[0] === 'folder', placeholder: f[0] === 'folder' ? 'slimhub-backup' : '' })) };
+      if (action === 'cloud-keys') { bk.keys.push(d.kind); return { ok: true }; }
+      if (action === 'cloud-form') return cloudOk(d.kind, d.id);
+      if (action === 'cloud-start') { bk.polls = 0; bk.phone = d; return { ok: true, id: d.id || 'cloud-new', code: { google: 'GQVQ-JKEC', onedrive: 'XXXR9P379', yandex: 'h5nbcr6c' }[d.kind], url: { google: 'https://www.google.com/device', onedrive: 'https://microsoft.com/devicelogin', yandex: 'https://oauth.yandex.ru/device' }[d.kind], interval: 5 }; }
+      if (action === 'cloud-poll') return ++bk.polls < 2 ? { ok: true, state: 'pending' } : cloudOk(bk.phone.kind, bk.phone.id);
       if (action === 'keygen') return { ok: true, key: bkWords.join('-') };
       if (action === 'setup') {
         const kinds = { 'fs-raid': 'raid', 'fs-usb': 'usb' }, full = f => Object.assign({ sys: 'off', photo: 'off', film: 'off', rest: 'off' }, f);
@@ -93,12 +113,12 @@
         bk.config = { show_key: bk.config ? bk.config.show_key : !!d.show_key,
           keep: bk.config ? bk.config.keep : { daily: 3, weekly: 4, monthly: 1, test: true },
           notify: bk.config ? bk.config.notify : { url: null, events: { error: true, nospace: true, vpn: true, stale: true, success: false } },
-          dests: old.filter(o => !d.dests.some(n => n.id === o.id)).concat(d.dests.map(n => ({ id: n.id, kind: kinds[n.id], name: bkDests().find(x => x.id === n.id).name, freq: full(n.freq) }))) };
+          dests: old.filter(o => !d.dests.some(n => n.id === o.id)).concat(d.dests.map(n => ({ id: n.id, kind: kinds[n.id] || bkDests().find(x => x.id === n.id).kind, name: bkDests().find(x => x.id === n.id).name, freq: full(n.freq) }))) };
         return { ok: true };
       }
       if (action === 'run') {
         if (d.later) return { ok: true, later: true };
-        bkRun('backup', ['check', 'block', 'stop', 'copy', 'start', 'vpn', 'files', 'keep'], () => {
+        bkRun('backup', ['check', 'block', 'stop', 'copy', 'start', 'vpn'].concat(bk.config.dests.some(x => x.id.startsWith('cloud-')) ? ['upload'] : [], ['files', 'keep']), () => {
           const now = Date.now() / 1000;
           bk.copy = true; bk.status.last_run = now;
           bk.config.dests.forEach(x => { bk.status.dests[x.id] = { last: { sys: now } }; });
@@ -124,7 +144,8 @@
           if (n.enable === false) bk.config.notify.url = null;
           Object.assign(bk.config.notify.events, n.events || {});
         }
-        return { ok: true, notify: bk.config.notify, keep: bk.config.keep };
+        if (d.limit != null) bk.config.limit = d.limit;
+        return { ok: true, notify: bk.config.notify, keep: bk.config.keep, limit: bk.config.limit || 0 };
       }
       return { ok: true };
     };

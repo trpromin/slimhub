@@ -130,22 +130,10 @@ input{font:inherit}
 .opt .l b{font-size:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .opt .l small{font-size:14px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-/* вход */
-.login{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse 70% 80% at 75% 30%,#0E3A52 0,#0B0F14 65%)}
-.lbox{width:880px;display:flex;gap:64px;align-items:center}
-.lbox .left{flex:1;display:flex;flex-direction:column;gap:18px}
-.lbox h1{margin:0;font:700 44px/1.1 Manrope,sans-serif;letter-spacing:-.02em}
-.lbox p{margin:0;font-size:17px;line-height:1.55;color:var(--soft)}
-.steps{margin:0;padding:0 0 0 22px;font-size:16px;line-height:1.8;color:var(--soft)}
-.steps b{color:var(--ink)}
-.code{flex:none;width:340px;height:300px;border-radius:24px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px}
-.code .num{font:700 64px Manrope,sans-serif;letter-spacing:.08em;color:#F0F9FF}
-.code .st{font-size:15px;color:var(--soft);line-height:1.5}
-.code .err{font-size:15px;color:#FCA5A5;line-height:1.5}
+/* вход по QR — общий экран: slimhub/web/qrlogin.css */
+.qrl .fld{flex:none;width:620px;max-width:100%}
 .spin{width:22px;height:22px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:var(--acc);animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-.srv{display:flex;flex-direction:column;gap:10px;margin-top:8px}
-.srv .fld{flex:none}
 .btns{display:flex;gap:12px;flex-wrap:wrap}
 .btn{min-height:48px;padding:0 20px;border-radius:14px;border:1px solid rgba(255,255,255,.14);background:#000;color:var(--ink);font-size:16px;font-weight:500;display:flex;align-items:center;gap:10px;transition:background .2s,border-color .2s,filter .2s}
 .btn.pri{background:var(--acc-on);border-color:var(--acc-on-bd);color:var(--acc-on-ink)}

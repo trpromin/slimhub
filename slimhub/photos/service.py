@@ -1,27 +1,21 @@
 """Учётная запись и запросы «Фотографий» без GTK (тестируется отдельно, tests/test_photos.py).
 
 Вход без пароля на ТВ: на экране QR-код со ссылкой на страницу входа, которую ТВ сам отдаёт по локальной сети
-(порт 8420). Человек открывает её на телефоне, вводит почту и пароль Immich — пароль уходит прямиком на сервер Immich,
-ТВ получает только токен сеанса (~/.config/slimhub/photos.json, права 600). Пароль нигде не сохраняется и в журнал не пишется.
+(slimhub/phonepage.py, порт 8420). Человек открывает её на телефоне, вводит почту и пароль Immich; страница шифрует их
+одноразовым ключом из QR-кода. ТВ входит с ними на сервер Immich и сохраняет только токен сеанса (~/.config/slimhub/photos.json, права 600). Пароль нигде не сохраняется и в журнал не пишется.
 Команды cmd_* вызываются из окна (app.py) в пуле потоков и возвращают {ok: true, …} или {ok: false, code}.
 События для интерфейса уходят через on_event(type, data): pair — ход входа, auth — сеанс истёк.
 """
 from __future__ import annotations
 
-import html
 import json
 import logging
 import os
-import secrets
-import socket
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
 
-from slimhub import i18n
+from slimhub import i18n, phonepage
 
 from . import immich as im
 
@@ -51,125 +45,7 @@ def cached_thumb(client: im.Client, cache, asset_id: str, size: str = "thumb", l
     return (data, ctype) if load else True
 
 
-PAIR_PORT = 8420
-PAIR_TTL = 15 * 60       # ссылка живёт столько, дальше нужен новый QR
-PAIR_TRIES = 8           # неудачных попыток ввода пароля на одну ссылку
-
-
-def local_ip() -> str:
-    """Адрес ТВ в локальной сети (по маршруту наружу; пакеты при этом не отправляются)."""
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("10.255.255.255", 1))
-        return s.getsockname()[0]
-    except OSError:
-        return "127.0.0.1"
-    finally:
-        s.close()
-
-
-class PairServer:
-    """Одноразовая страница входа для телефона. Запускается, пока на ТВ открыт экран «Войдите с телефона»."""
-
-    def __init__(self, on_login, port: int | None = None, lang: str | None = None):
-        self.on_login = on_login          # (email, password) -> None | кидает ImmichError
-        self.port = PAIR_PORT if port is None else port
-        self.lang = lang
-        self.token = secrets.token_urlsafe(9)
-        self.expires = time.monotonic() + PAIR_TTL
-        self.tries = 0
-        self.done = False
-        self.httpd: ThreadingHTTPServer | None = None
-
-    def tr(self, key: str, **kw) -> str:
-        return i18n.tr(self.lang or i18n.get_language(), "photos.pair." + key, **kw)
-
-    def alive(self) -> bool:
-        return not self.done and time.monotonic() < self.expires and self.tries < PAIR_TRIES
-
-    def start(self) -> int:
-        owner = self
-
-        class H(BaseHTTPRequestHandler):
-            def log_message(self, *a):          # без записи адресов и тел запросов в журнал
-                pass
-
-            def _send(self, code: int, body: str):
-                data = body.encode()
-                self.send_response(code)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.end_headers()
-                self.wfile.write(data)
-
-            def _ok_path(self) -> bool:
-                u = urlparse(self.path)
-                return u.path == "/pair" and parse_qs(u.query).get("t", [""])[0] == owner.token
-
-            def do_GET(self):
-                if not self._ok_path():
-                    return self._send(404, owner.page(msg=owner.tr("bad_link"), form=False))
-                if not owner.alive():
-                    return self._send(410, owner.page(msg=owner.tr("expired"), form=False))
-                self._send(200, owner.page())
-
-            def do_POST(self):
-                if not self._ok_path():
-                    return self._send(404, owner.page(msg=owner.tr("bad_link"), form=False))
-                if not owner.alive():
-                    return self._send(410, owner.page(msg=owner.tr("expired"), form=False))
-                try:
-                    n = min(int(self.headers.get("Content-Length") or 0), 4096)
-                    form = parse_qs(self.rfile.read(n).decode("utf-8", "replace"))
-                    email = (form.get("email") or [""])[0].strip()
-                    password = (form.get("password") or [""])[0]
-                except (ValueError, OSError):
-                    return self._send(400, owner.page(msg=owner.tr("bad_form")))
-                if not email or not password:
-                    return self._send(400, owner.page(msg=owner.tr("bad_form"), email=email))
-                try:
-                    owner.on_login(email, password)
-                except im.ImmichError as e:
-                    owner.tries += 1
-                    key = "wrong" if e.code == "login" else "no_server"
-                    return self._send(200, owner.page(msg=owner.tr(key), email=email, err=True))
-                owner.done = True
-                self._send(200, owner.page(msg=owner.tr("done"), form=False, ok=True))
-
-        self.httpd = ThreadingHTTPServer(("0.0.0.0", self.port), H)
-        self.httpd.daemon_threads = True
-        threading.Thread(target=self.httpd.serve_forever, daemon=True, name="photos-pair").start()
-        return self.httpd.server_address[1]
-
-    def stop(self):
-        if self.httpd:
-            threading.Thread(target=self.httpd.shutdown, daemon=True).start()
-            try:
-                self.httpd.server_close()
-            except OSError:
-                pass
-            self.httpd = None
-
-    def page(self, msg: str = "", form: bool = True, email: str = "", err: bool = False, ok: bool = False) -> str:
-        e = html.escape
-        colour = "#FCA5A5" if err else ("#86EFAC" if ok else "#C9D4DF")
-        body = f'<p class="m" style="color:{colour}">{e(msg)}</p>' if msg else ""
-        if form:
-            body += (f'<form method="post"><label>{e(self.tr("email"))}<input name="email" type="email" value="{e(email)}" '
-                     f'autocomplete="username" autocapitalize="none" required></label>'
-                     f'<label>{e(self.tr("password"))}<input name="password" type="password" autocomplete="current-password" required></label>'
-                     f'<button>{e(self.tr("submit"))}</button></form><p class="n">{e(self.tr("note"))}</p>')
-        return ('<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-                '<title>Slimhub</title><style>body{margin:0;background:#0B0F14;color:#E6EDF3;font:16px system-ui,sans-serif;display:flex;'
-                'justify-content:center;padding:32px 20px}main{width:100%%;max-width:380px}h1{font-size:24px;margin:0 0 6px}'
-                '.s{color:#8B98A7;margin:0 0 22px}form{display:flex;flex-direction:column;gap:16px}label{display:flex;flex-direction:column;'
-                'gap:6px;color:#C9D4DF;font-size:14px}input{font:inherit;padding:13px 14px;border-radius:12px;border:1px solid #2A3644;'
-                'background:#06080C;color:#E6EDF3}button{font:inherit;font-weight:600;padding:14px;border:0;border-radius:12px;background:#C91D28;'
-                'color:#fff}.m{margin:0 0 16px}.n{color:#8B98A7;font-size:13px;margin-top:18px}</style></head><body><main>'
-                '<h1>%s</h1><p class="s">%s</p>%s</main></body></html>') % (
-            self.lang or i18n.get_language(), e(self.tr("title")), e(self.tr("sub")), body)
+PAIR_PORT: int | None = None       # None — порты страницы для телефона по умолчанию (phonepage.PORT); тесты берут свободный
 
 
 class Library:
@@ -181,7 +57,7 @@ class Library:
         self.client: im.Client | None = None
         if self.account.get("token") and self.account.get("server"):
             self.client = im.Client(self.account["server"], self.account["token"])
-        self.pair: PairServer | None = None
+        self.pair: phonepage.PhonePage | None = None
         self._cache: dict = {}
         self._lock = threading.Lock()
 
@@ -243,27 +119,34 @@ class Library:
         except im.ImmichError as e:
             return {"ok": False, "code": e.code if e.code != "not_found" else "no_server"}
 
-        def on_login(email, password):
+        def on_login(v):
             c = im.Client(server)
-            r = c.login(email, password)
-            self.account.update({"server": server, "token": r["token"], "userName": r["userName"] or email})
+            try:
+                r = c.login(v["email"], v["password"])
+            except im.ImmichError as e:
+                raise phonepage.PageError(i18n.t("photos.pair.wrong" if e.code == "login" else "photos.pair.no_server"))
+            self.account.update({"server": server, "token": r["token"], "userName": r["userName"] or v["email"]})
             self.save()
             self.client = c
             self._cache.clear()
             self.on_event("pair", {"state": "ok", "account": self.account_public()})
 
-        p = PairServer(on_login)
+        t = lambda k: i18n.t("photos.pair." + k)  # noqa: E731
+        p = phonepage.PhonePage(
+            t("title"), t("sub"),
+            [{"name": "email", "label": t("email"), "type": "email", "autocomplete": "username"},
+             {"name": "password", "label": t("password"), "secret": True, "autocomplete": "current-password"}],
+            on_login, submit=t("submit"), done=t("done"), note=t("note"), port=PAIR_PORT)
         try:
-            port = p.start()
+            url = p.start()
         except OSError:
             return {"ok": False, "code": "port_busy"}
         self.pair = p
         threading.Thread(target=self._watch, args=(p,), daemon=True, name="photos-pair-watch").start()
-        return {"ok": True, "url": f"http://{local_ip()}:{port}/pair?t={p.token}", "server": server}
+        return {"ok": True, "url": url, "address": p.address, "server": server}
 
-    def _watch(self, p: PairServer):
-        while p.alive():
-            time.sleep(1)
+    def _watch(self, p: phonepage.PhonePage):
+        p.wait()
         p.stop()
         if not p.done and self.pair is p:
             self.on_event("pair", {"state": "expired"})
