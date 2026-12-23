@@ -28,6 +28,8 @@ a{color:var(--acc-text)}
 body:has([data-zone]:focus) .tile.sel:not(:focus-visible){transform:none;border-color:transparent!important;background:rgba(0,0,0,.32)!important;box-shadow:none}
 body:has([data-zone]:focus) .ctile:not(:focus-visible){border-color:transparent!important;background:rgba(0,0,0,.32)!important;box-shadow:none;translate:none}
 body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparent!important;border-color:transparent!important;box-shadow:none}
+.lbar{transition:opacity .25s}
+body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней кнопке — полоса у ярлыка списка скрыта */
 .colon{animation:blink 1s steps(1) infinite}
 .litem{transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s,color .2s;cursor:pointer;border-radius:14px}
 .litem:focus-visible,.litem.sel{background:#000!important;border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc);outline:none}
