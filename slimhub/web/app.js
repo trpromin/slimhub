@@ -255,6 +255,7 @@
       if (!['auto', 'always', 'off'].includes(base.osk)) base.osk = DEFAULTS.osk;
       base.keys = K.normalize(base.keys);
       if (!['menu', 'off', 'none'].includes(base.powerKey)) base.powerKey = DEFAULTS.powerKey;
+      base.pointerOff = Array.isArray(base.pointerOff) ? base.pointerOff.filter(x => typeof x === 'string') : [];
       base.keyRepeat = base.keyRepeat !== false;
       if (![300, 500, 800].includes(base.keyRepeatDelay)) base.keyRepeatDelay = DEFAULTS.keyRepeatDelay;
       if (![80, 150, 300].includes(base.keyRepeatRate)) base.keyRepeatRate = DEFAULTS.keyRepeatRate;
@@ -622,6 +623,8 @@
       }
       // мастер RAID: на каждом шаге фокус сразу на кнопке продолжения
       if (s.raidOpen && prevState.raidOpen && s.raidStep !== prevState.raidStep) this.raidFocus();
+      // Настройки → Кнопки: список указателей для «Аэромышь» (при каждом открытии вкладки)
+      if (s.settings && s.tab === 'keys' && !(prevState.settings && prevState.tab === 'keys')) this.ptrLoad();
       // Настройки → Регион: состояние часов сервера и выбранные раскладки физической клавиатуры
       if (s.settings && s.tab === 'weather' && !(prevState.settings && prevState.tab === 'weather')) { this.clockLoad(); this.hwLoad(); }
       // Настройки → Выходы: список выходов, пока вкладка открыта — раз в 4 с (Bluetooth подключили, выход звука сменился)
@@ -1517,7 +1520,8 @@
       // выбранный ярлык. К «Контейнерам» внизу — мышь.
       const to = SlimNav.move(ae, cands, dir, {
         group: el => el.dataset.zone || 'content',
-        exits: this.state.navTop ? { content: { up: 'top' }, top: { down: 'content' } } : {},
+        // В списке ярлыки идут по вертикали, а кнопки справа вверху: → ведёт к ним, ← обратно.
+        exits: this.state.navTop ? (list ? { content: { up: 'top', right: 'top' }, top: { down: 'content', left: 'content' } } : { content: { up: 'top' }, top: { down: 'content' } }) : {},
         enter: g => (g === 'content' ? cur : g === 'top' ? cands.find(el => el.dataset.zone === 'top') : null)
       });
       if (to) { focusEl(to); return; }
@@ -1764,6 +1768,17 @@
     }
 
     // ---------- дата, время и часовой пояс сервера (sysclock.py, timedatectl) ----------
+    // ---------- Настройки → Кнопки → «Аэромышь» ----------
+    async ptrLoad() {
+      const r = await S.call('pointers', {});
+      if (r && r.ok) this.setState({ ptrs: r.devices || [] });
+    }
+    ptrToggle(d, on) {
+      const off = this.state.pointerOff.filter(x => x !== d.id);
+      if (!on) off.push(d.id);
+      this.setState({ pointerOff: off });
+      this.notify(on ? T('Указатель включён: {x}', { x: d.name }) : T('Указатель отключён: {x}', { x: d.name }));
+    }
     // ---------- Настройки → Выходы ----------
     async outLoad() {
       const r = await S.call('outputs', {});
@@ -3578,7 +3593,7 @@ ${s.toasts.length > 0 ? html`
         ${toggleRow(T('Рамка у ярлыков'), T('Обводка плиток на главном экране.'), s.tileBorder, flip('tileBorder', T('Рамка у ярлыков выключена'), T('Рамка у ярлыков включена')))}
         ${toggleRow(T('Подсказки навигации'), T('Клавиши управления внизу слева.'), s.showHints, flip('showHints', T('Подсказки навигации скрыты'), T('Подсказки навигации показаны')))}
         ${toggleRow(T('Строка состояния'), T('Сеть, VPN, RAID и контейнеры внизу справа.'), s.showStatus, flip('showStatus', T('Строка состояния скрыта'), T('Строка состояния показана')))}
-        ${toggleRow(T('Верхние кнопки с пульта'), T('Стрелка ↑ с ярлыков ведёт на настройки и питание.'), s.navTop, flip('navTop', T('Верхние кнопки с пульта недоступны'), T('Верхние кнопки с пульта доступны')))}
+        ${toggleRow(T('Верхние кнопки с пульта'), T('Стрелками можно дойти до кнопок настроек и питания.'), s.navTop, flip('navTop', T('Верхние кнопки с пульта недоступны'), T('Верхние кнопки с пульта доступны')))}
         ${toggleRow(T('Кнопка питания'), T('В правом верхнем углу главного экрана.'), s.showPower, flip('showPower', T('Кнопка питания скрыта'), T('Кнопка питания показана')))}
         </section>
         <section class="grp"><span class="gh">${T('Часы')}</span>
@@ -3641,7 +3656,7 @@ ${s.toasts.length > 0 ? html`
           // Две кнопки у каждого действия: пульт и клавиатура. Нажатие открывает окно назначения (renderLearn).
           const cols = html`<span style="display: flex; gap: 8px; font: 500 12px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #8B98A7"><span style="width: 128px; text-align: center">${T('Пульт')}</span><span style="width: 128px; text-align: center">${T('Клавиатура')}</span></span>`;
           const hd = (title) => html`<span class="gh" style="display: flex; justify-content: space-between; align-items: center">${title}${cols}</span>`;
-          const keyBtn = (a, slot) => html`<button class="btn" data-nav aria-haspopup=${K.locked(a[0], slot) ? null : 'dialog'} disabled=${K.locked(a[0], slot)} aria-label=${T(a[1]) + ': ' + (slot ? T('клавиша клавиатуры') : T('кнопка пульта'))} onClick=${() => this.startLearn(a[0], slot)} style="width: 128px; height: 56px; padding: 0 14px; display: flex; justify-content: center; align-items: center; gap: 6px"><span style="font-weight: 600; font-size: 16px">${K.name(s.keys[a[0]][slot])}</span>${K.locked(a[0], slot) ? null : html`<span style="color: #8B98A7">›</span>`}</button>`;
+          const keyBtn = (a, slot) => html`<button class="btn" data-nav aria-haspopup=${K.locked(a[0], slot) ? null : 'dialog'} disabled=${K.locked(a[0], slot)} aria-label=${T(a[1]) + ': ' + (slot ? T('клавиша клавиатуры') : T('кнопка пульта'))} onClick=${() => this.startLearn(a[0], slot)} style="width: 128px; height: 56px; padding: 0 14px; display: flex; justify-content: center; align-items: center; gap: 6px; box-sizing: border-box"><span title=${K.name(s.keys[a[0]][slot])} style="font-weight: 600; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${K.name(s.keys[a[0]][slot])}</span>${K.locked(a[0], slot) ? null : html`<span style="color: #8B98A7; flex: none">›</span>`}</button>`;
           const keyRow = a => html`
             <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px">
               <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="font-weight: 600">${T(a[1])}</span><span style="font-size: 13px; color: #8B98A7">${T(a[2])}</span></div>
@@ -3657,6 +3672,17 @@ ${s.toasts.length > 0 ? html`
           ${toggleRow(T('Повтор при удержании'), T('Листать карусель при удержании.'), s.keyRepeat, flip('keyRepeat', T('Повтор при удержании выключен'), T('Повтор при удержании включен')))}
           ${choice('rdel', T('Задержка перед повтором'), mk([[300, T('0,3 с')], [500, T('0,5 с')], [800, T('0,8 с')]], s.keyRepeatDelay, 'keyRepeatDelay', x => T('Задержка перед повтором: {x}', { x: x[1] })), { note: T('Сколько держать до повтора.') })}
           ${choice('rrate', T('Скорость повтора'), mk([[300, T('Медленно')], [150, T('Средне')], [80, T('Быстро')]], s.keyRepeatRate, 'keyRepeatRate', x => T('Скорость повтора: {x}', { x: x[1].toLowerCase() })))}
+        </section>
+        <section class="grp"><span class="gh">${T('Аэромышь')}</span>
+          ${(() => {
+            // Устройства из системы плюс отключённые, которых сейчас нет (чтобы их можно было включить обратно)
+            const known = s.ptrs || [], ids = new Set(known.map(d => d.id));
+            const list = known.concat(s.pointerOff.filter(id => !ids.has(id)).map(id => ({ id, name: id.split(':').slice(2).join(':').replace(/_/g, ' ') || id, absent: true })));
+            return list.length
+              ? list.map(d => toggleRow(d.name, s.pointerOff.includes(d.id) ? T('Курсор отключён') : d.absent ? T('Не подключено') : T('Курсор работает'), !s.pointerOff.includes(d.id), () => this.ptrToggle(d, s.pointerOff.includes(d.id)), d.name))
+              : html`<span style="font-size: 13px; color: #8B98A7">${s.ptrs ? T('Мышей и аэромышей не найдено.') : T('Загрузка…')}</span>`;
+          })()}
+          <span style="font-size: 13px; color: #8B98A7">${T('Выключите указатель пульта, если курсор мешает. Кнопки пульта продолжат работать.')}</span>
         </section>
         <section class="grp"><span class="gh">${T('Проверка кнопок')}</span>
           <button class="btn" aria-haspopup="dialog" onClick=${() => this.openKeyTest()} style="align-self: flex-start">${T('Проверить кнопки')}</button>

@@ -31,7 +31,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, config, docker, i18n, outputs, power, preload, quitkey, raid, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, config, docker, i18n, outputs, pointers, power, preload, quitkey, raid, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -403,7 +403,11 @@ class SlimhubApp(Gtk.Application):
         config.save_settings(a)
         # Кнопка пульта «Закрыть приложение» — привязка sway (quitkey.py); ошибку покажет интерфейс.
         # Удержание «Выкл. звук» — привязки sway на эти кнопки (outputs/menukey.py).
-        return {"ok": True, "quit": quitkey.sync(a.get("keys")), "menu": menukey.sync(a)}
+        return {"ok": True, "quit": quitkey.sync(a.get("keys")), "menu": menukey.sync(a), "pointers": pointers.sync(a)}
+
+    def cmd_pointers(self, a):
+        """Список указателей (мышь, аэромышь пульта) для Настройки → Кнопки → «Аэромышь»."""
+        return {"ok": True, "devices": pointers.devices()}
 
     # ---------- выходы (Настройки → Выходы) ----------
     def cmd_outputs(self, a):
@@ -709,10 +713,14 @@ def main(argv=None) -> int:
         quitkey.sync((config.load_settings() or {}).get("keys"))
     except Exception:  # noqa: BLE001
         log.exception("кнопка «Закрыть приложение»")
-    try:   # то же для долгого «Меню»
+    try:   # то же для удержания «Выкл. звук»
         menukey.sync(config.load_settings())
     except Exception:  # noqa: BLE001
-        log.exception("долгое «Меню»")
+        log.exception("удержание «Выкл. звук»")
+    try:   # отключённые указатели: после перезапуска sway настройки ввода сбрасываются
+        pointers.sync(config.load_settings())
+    except Exception:  # noqa: BLE001
+        log.exception("отключение указателей")
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
     # Кнопка Home: sway сам переключает на стол 1 и не передаёт клавишу окну, поэтому о нажатии лаунчер узнаёт

@@ -427,6 +427,7 @@
       kbState: () => kbState(),
       kbApply: a => { kb.layouts = a.layouts.map(x => ({ layout: x.layout, variant: x.variant || '' })); kb.switch = [].concat(a.switch || kb.switch).slice(0, 2); return kbState(); },
       setIdle: () => ({ ok: true }),
+      pointers: () => ({ ok: true, devices: [{ id: '1d57:ad03:G20S_PRO_Mouse', name: 'G20S PRO Mouse' }, { id: '093a:2510:PixArt_Cherry_USB_Optical_Mouse', name: 'PixArt Cherry USB Optical Mouse' }] }),
       // Выходы (slimhub/outputs): два HDMI (телевизор и ресивер), наушники Bluetooth, S/PDIF, как в артефакте
       outputs: () => outSnap(),
       outputsAudio: a => { out.audio = a.id; return { ok: true }; },
