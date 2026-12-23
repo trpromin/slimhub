@@ -58,6 +58,7 @@
   "vpn.sudo_denied": "нет прав sudo для slimhub-vpn-cli (проверьте /etc/sudoers.d/slimhub-vpn)",
   "vpn.login_expired": "время на вход вышло, начните заново",
   "vpn.login_no_link": "программа не выдала ссылку для входа за {timeout} с",
+  "vpn.tunnel_dead": "VPN подключён, но данные через него не идут",
   "vpn.login_failed": "вход не выполнен: {reason}",
 
   "actions.no_target": "у ярлыка нет команды или адреса",

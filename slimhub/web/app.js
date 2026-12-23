@@ -483,6 +483,12 @@
         const known = this.smartKnown || new Set();
         if (bad.some(k => !known.has(k))) this.notify(T('Проблема с диском: подробности в Настройки → Система → Здоровье дисков'));
         this.smartKnown = new Set(bad);
+        // VPN «подключён», но данные через туннель не идут (служба переподключила и не помогло): сказать один раз,
+        // а когда связь вернётся — сообщить об этом
+        const dead = !!(d && d.vpn && d.vpn.tunnel === 'dead');
+        if (dead && !this.vpnDead) this.notify(T('VPN подключён, но интернета через него нет. Выключите VPN или выберите другое место.'));
+        if (!dead && this.vpnDead && d && d.vpn && d.vpn.state === 'connected') this.notify(T('Связь через VPN восстановлена'));
+        this.vpnDead = dead;
         this.setState({ stats: d });
       });
       S.on('containers', d => { this.setState({ containers: d }); this.syncRuntipi(d); });
