@@ -58,17 +58,16 @@ body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparen
 .ib:disabled{opacity:.35;cursor:default}
 
 .btn{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#000;color:#C9D4DF;font:500 15px Inter,sans-serif;cursor:pointer}
-.btn{transition:background .2s,border-color .2s,filter .2s}.btn:focus-visible{background:rgba(255,255,255,.1);border-color:var(--acc);outline:none}.btn.pri:focus-visible{background:var(--on-bg);filter:brightness(1.35)}.btn.pri{background:var(--on-bg);color:var(--on-ink);border-color:var(--on-bd)}.btn.dng{background:#E11D2A;border-color:#E11D2A;color:#FFFFFF}.btn.dng:focus-visible{background:#F0303C;border-color:#FFFFFF}
+.btn{transition:background .2s,border-color .2s,filter .2s}.btn:focus-visible{background:rgba(255,255,255,.1);border-color:var(--acc);outline:none}
 .btn:disabled{opacity:.5;cursor:default}
 
-/* Пункты-флажки и выбор одного из списка в окнах (role=checkbox / radio): справа квадрат или кружок.
-   Отмечен — заливка темы и залитый значок с галочкой; не отмечен — пустой значок. Фокус — яркая рамка акцента
+/* Пункты-флажки и выбор одного из списка в окнах (role=checkbox / radio): справа кружок.
+   Отмечен — заливка темы и кружок с точкой; не отмечен — пустой значок. Фокус — яркая рамка акцента
    поверх любого из двух видов, поэтому видно и что выбрано, и где курсор. Свои цвета в style= не задавать. */
 .btn:is([role=checkbox],[role=radio]),.wrow[role=radio]{gap:12px}
-.btn:is([role=checkbox],[role=radio])::after,.wrow[role=radio]::after{content:"";flex:none;align-self:center;width:24px;height:24px;box-sizing:border-box;border:2px solid rgba(255,255,255,.3);border-radius:7px;display:flex;align-items:center;justify-content:center;font:700 15px/1 Inter,sans-serif;color:var(--acc-ink);transition:background .2s,border-color .2s}
-.btn[role=radio]::after,.wrow[role=radio]::after{border-radius:50%}
+.btn:is([role=checkbox],[role=radio])::after,.wrow[role=radio]::after{content:"";flex:none;align-self:center;width:24px;height:24px;box-sizing:border-box;border:2px solid rgba(255,255,255,.4);border-radius:50%;transition:background .2s,border-color .2s}
 .btn:is([role=checkbox],[role=radio])[aria-checked=true],.wrow[role=radio][aria-checked=true]{background:var(--on-bg);border-color:var(--on-bd);color:var(--on-ink)}
-.btn:is([role=checkbox],[role=radio])[aria-checked=true]::after,.wrow[role=radio][aria-checked=true]::after{content:"✓";background:var(--acc);border-color:var(--acc)}
+.btn:is([role=checkbox],[role=radio])[aria-checked=true]::after,.wrow[role=radio][aria-checked=true]::after{background:radial-gradient(circle,var(--acc) 0 6px,transparent 6.5px);border-color:var(--acc)}
 .btn:is([role=checkbox],[role=radio]):focus-visible,.wrow[role=radio]:focus-visible{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);color:#fff}
 .btn:is([role=checkbox],[role=radio])[aria-checked=true]:focus-visible,.wrow[role=radio][aria-checked=true]:focus-visible{background:var(--on-bg);filter:brightness(1.25)}
 /* Окно «Сети Wi-Fi»: строка сети (имя, защита, сигнал) */
@@ -145,13 +144,13 @@ body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparen
 .rst.dn b{background:#4ADE80;border-color:#4ADE80;color:#06210F}
 .rcard{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:9px;text-align:left;padding:20px 22px;border-radius:20px;border:1px solid rgba(255,255,255,.12);background:#111318;color:#E6EDF3;font:inherit;cursor:pointer;transition:border-color .2s,filter .2s}
 .rcard:focus-visible{border-color:var(--acc);outline:none}
-.rcard.sel{border:2px solid #4ADE80;background:rgba(74,222,128,.08)}
-.rcard.sel:focus-visible{border-color:#86EFAC}
+.rcard.sel{border:2px solid var(--on-bd);background:var(--on-bg)}
+.rcard.sel:focus-visible{border-color:var(--acc)}
 .rcard:disabled{opacity:.5;cursor:default}
 
 .rbadge{position:absolute;top:-13px;left:20px;padding:4px 12px;border-radius:99px;background:#4ADE80;color:#06210F;font-size:13px;font-weight:700}
-.rchk{position:absolute;top:14px;right:14px;width:28px;height:28px;border-radius:50%;border:2px solid rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center;font-weight:700}
-.rcard.sel .rchk{background:#4ADE80;border-color:#4ADE80;color:#06210F}
+.rchk{position:absolute;top:14px;right:14px;width:24px;height:24px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(255,255,255,.4)}
+.rcard.sel .rchk{background:radial-gradient(circle,var(--acc) 0 6px,transparent 6.5px);border-color:var(--acc)}
 .rtbl{border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden;flex:none}
 .rtr{display:grid;grid-template-columns:90px 60px minmax(0,1fr) 220px 300px;gap:14px;align-items:center;padding:0 20px;min-height:38px;font-size:15px;border-top:1px solid rgba(255,255,255,.07)}
 .rtr.th{min-height:30px;border-top:none;color:#8B98A7;font-size:12px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;background:rgba(255,255,255,.03)}
@@ -174,3 +173,6 @@ body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparen
 .gpg{position:absolute;top:172px;width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.32);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#E6EDF3;cursor:pointer;transition:background .2s;animation:fade .4s both}
 
 @keyframes spin{to{transform:rotate(360deg)}}
+/* Единственная окрашенная кнопка — выключение сервера */
+.btn.pwr{background:#E11D2A;border-color:#E11D2A;color:#FFFFFF}.btn.pwr:focus-visible{background:#F0303C;border-color:#FFFFFF}
+@keyframes ktleft{from{width:100%}to{width:0}}

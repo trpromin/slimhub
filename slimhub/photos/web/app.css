@@ -33,10 +33,7 @@ input{font:inherit}
 .opt{flex:1 1 0;min-width:0;height:116px;padding:0 22px;display:flex;align-items:center;gap:14px;border-radius:18px;border:1px solid transparent;background:#000;color:var(--ink);transition:background .2s,border-color .2s,transform .2s}
 .opt.f{border-color:var(--acc);background:rgba(255,255,255,.1)}
 .opt.f{transform:translateY(-3px)}
-.opt.dng{background:#E11D2A;color:#fff}
-.opt.dng.f{background:#F0303C;border-color:#fff}
 .opt .ico{flex:none;width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,.09);display:flex;align-items:center;justify-content:center}
-.opt.dng .ico{background:rgba(255,255,255,.18)}
 .opt .l{display:flex;flex-direction:column;gap:4px;min-width:0}
 .opt .l b{font-size:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .opt .l small{font-size:14px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -72,7 +69,6 @@ input{font:inherit}
 /* вход по QR — общий экран: slimhub/web/qrlogin.css */
 .btn{min-height:46px;padding:0 20px;border-radius:14px;border:1px solid transparent;background:#000;color:var(--ink);font-size:16px;font-weight:500;display:inline-flex;align-items:center;gap:10px;transition:background .2s,border-color .2s}
 .btn.f{border-color:var(--acc);background:rgba(255,255,255,.1)}
-.btn.pri{background:var(--acc-on);border-color:var(--acc-on-bd)}
 
 /* сетка фото */
 .scroller{position:absolute;left:0;right:0;top:92px;bottom:52px;overflow-y:auto;padding:4px 48px 40px;scrollbar-width:none;

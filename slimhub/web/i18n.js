@@ -7,7 +7,7 @@
   const D = {
     en: {
       // Здоровье дисков (SMART)
-      'Проблема с диском: подробности в Настройки → Система → Здоровье дисков': 'Disk problem: see Settings → System → Disk health', 'Здоровье дисков': 'Disk health', 'нет свежих данных': 'no recent data', 'опасно': 'at risk', 'внимание': 'attention', 'Диск может выйти из строя': 'A disk may fail', 'Диск требует внимания': 'A disk needs attention', 'Подробнее': 'Details', 'Диски': 'Disks', 'системный диск': 'system disk', 'диск RAID': 'RAID disk', 'другой диск': 'other disk', 'самопроверка SMART не пройдена': 'SMART self-assessment failed', 'атрибут SMART ниже порога': 'a SMART attribute is below its threshold', 'нечитаемые секторы: {n}': 'unreadable sectors: {n}', 'неисправимые секторы: {n}': 'uncorrectable sectors: {n}', 'переназначенные секторы: {n}': 'reallocated sectors: {n}', 'неисправленные ошибки чтения: {n}': 'uncorrectable read errors: {n}', 'растут ошибки передачи (проверьте кабель)': 'transfer errors are growing (check the cable)', 'критическое предупреждение NVMe': 'NVMe critical warning', 'заканчиваются резервные блоки': 'spare blocks are running out', 'ошибки носителя: {n}': 'media errors: {n}', 'износ: {n} %': 'wear: {n}%', 'температура {n} °C': 'temperature {n} °C', 'перегрев: {n} °C': 'overheating: {n} °C', 'наработка: {n} ч': 'powered on: {n} h', 'спит': 'asleep', 'Проверено {n} мин назад': 'Checked {n} min ago', 'Закрыть': 'Close', 'ГБ': 'GB', 'Сбой диска': 'Disk failure',
+      'Здоровье дисков': 'Disk health', 'нет свежих данных': 'no recent data', 'опасно': 'at risk', 'внимание': 'attention', 'Диск может выйти из строя': 'A disk may fail', 'Диск требует внимания': 'A disk needs attention', 'Подробнее': 'Details', 'Диски': 'Disks', 'системный диск': 'system disk', 'диск RAID': 'RAID disk', 'другой диск': 'other disk', 'самопроверка SMART не пройдена': 'SMART self-assessment failed', 'атрибут SMART ниже порога': 'a SMART attribute is below its threshold', 'нечитаемые секторы: {n}': 'unreadable sectors: {n}', 'неисправимые секторы: {n}': 'uncorrectable sectors: {n}', 'переназначенные секторы: {n}': 'reallocated sectors: {n}', 'неисправленные ошибки чтения: {n}': 'uncorrectable read errors: {n}', 'растут ошибки передачи (проверьте кабель)': 'transfer errors are growing (check the cable)', 'критическое предупреждение NVMe': 'NVMe critical warning', 'заканчиваются резервные блоки': 'spare blocks are running out', 'ошибки носителя: {n}': 'media errors: {n}', 'износ: {n} %': 'wear: {n}%', 'температура {n} °C': 'temperature {n} °C', 'перегрев: {n} °C': 'overheating: {n} °C', 'наработка: {n} ч': 'powered on: {n} h', 'спит': 'asleep', 'Проверено {n} мин назад': 'Checked {n} min ago', 'Закрыть': 'Close', 'ГБ': 'GB', 'Сбой диска': 'Disk failure',
       // Настройки → Выходы
       'Выходы': 'Outputs', 'Настройки выходов возвращены': 'Output settings restored', 'Звук: {x}': 'Sound: {x}', 'Звук не переключён: {x}': 'Sound not switched: {x}', 'Картинка не переключена: {x}': 'Picture not switched: {x}', 'Bluetooth': 'Bluetooth', 'Цифровой выход': 'Digital output', 'Аналоговый выход': 'Analog output', 'Выход звука HDMI': 'HDMI audio output', 'Выход звука': 'Audio output', 'Гц': 'Hz', 'чёрный экран': 'black screen', 'Найденные выходы': 'Detected outputs', 'sway недоступен: выходы изображения не видны.': 'sway is not available: video outputs are not visible.', 'Выходы не найдены.': 'No outputs found.', 'Звук на выходе {x}': 'Sound on {x}', 'Картинка': 'Picture', 'Картинка на выходе {x}': 'Picture on {x}', 'Последний выход с картинкой. Сначала включите картинку на другом выходе.': 'Last output with picture. Turn on the picture on another output first.', 'Без картинки выход остаётся включённым: иначе пропадёт звук.': 'Without picture the output stays on: otherwise the sound stops.', 'Экран при простое': 'Screen when idle', 'Не гасить выходы без картинки': 'Keep outputs without picture on', 'Звук не прервётся при гашении экрана': 'Sound continues when the screen turns off', 'Гаснут все выходы': 'All outputs turn off', 'Выходы без картинки не гаснут': 'Outputs without picture stay on', 'Гасить экран через': 'Turn off screen after', 'Быстрое переключение звука': 'Quick sound switching', 'Долгое нажатие «Меню»': 'Long press “Menu”', 'Работает в любом приложении': 'Works in any app', 'Долгое нажатие «Меню» выключено': 'Long press “Menu” off', 'Долгое нажатие «Меню» включено': 'Long press “Menu” on', 'Выходы для переключения': 'Outputs to switch between', '{n} из {m}': '{n} of {m}', 'Выходы для переключения сохранены': 'Outputs to switch between saved', 'Подтвердить': 'Confirm', 'Применить настройки?': 'Apply settings?', 'Картинка перенесена на {name}. Без подтверждения настройки откатятся.': 'The picture moved to {name}. Without confirmation the settings are reverted.', 'Откат через {n} с': 'Reverting in {n} s', 'Наушники Bluetooth': 'Bluetooth headphones',
       'Красная': 'Red', 'Бирюзовая': 'Teal', 'Синяя': 'Blue', 'Тема: {x}': 'Theme: {x}',
@@ -75,7 +75,7 @@
     },
     de: {
       // Здоровье дисков (SMART)
-      'Проблема с диском: подробности в Настройки → Система → Здоровье дисков': 'Laufwerksproblem: siehe Einstellungen → System → Laufwerkszustand', 'Здоровье дисков': 'Laufwerkszustand', 'нет свежих данных': 'keine aktuellen Daten', 'опасно': 'kritisch', 'внимание': 'Achtung', 'Диск может выйти из строя': 'Ein Laufwerk könnte ausfallen', 'Диск требует внимания': 'Ein Laufwerk braucht Aufmerksamkeit', 'Подробнее': 'Details', 'системный диск': 'Systemlaufwerk', 'диск RAID': 'RAID-Laufwerk', 'другой диск': 'anderes Laufwerk', 'самопроверка SMART не пройдена': 'SMART-Selbstbewertung nicht bestanden', 'атрибут SMART ниже порога': 'ein SMART-Attribut liegt unter dem Grenzwert', 'нечитаемые секторы: {n}': 'nicht lesbare Sektoren: {n}', 'неисправимые секторы: {n}': 'nicht korrigierbare Sektoren: {n}', 'переназначенные секторы: {n}': 'neu zugewiesene Sektoren: {n}', 'неисправленные ошибки чтения: {n}': 'nicht korrigierbare Lesefehler: {n}', 'растут ошибки передачи (проверьте кабель)': 'Übertragungsfehler nehmen zu (Kabel prüfen)', 'критическое предупреждение NVMe': 'kritische NVMe-Warnung', 'заканчиваются резервные блоки': 'Reserveblöcke gehen zur Neige', 'ошибки носителя: {n}': 'Medienfehler: {n}', 'износ: {n} %': 'Verschleiß: {n} %', 'температура {n} °C': 'Temperatur {n} °C', 'перегрев: {n} °C': 'Überhitzung: {n} °C', 'наработка: {n} ч': 'Betriebsstunden: {n}', 'спит': 'im Standby', 'Проверено {n} мин назад': 'Vor {n} Min. geprüft', 'Сбой диска': 'Laufwerksfehler',
+      'Здоровье дисков': 'Laufwerkszustand', 'нет свежих данных': 'keine aktuellen Daten', 'опасно': 'kritisch', 'внимание': 'Achtung', 'Диск может выйти из строя': 'Ein Laufwerk könnte ausfallen', 'Диск требует внимания': 'Ein Laufwerk braucht Aufmerksamkeit', 'Подробнее': 'Details', 'системный диск': 'Systemlaufwerk', 'диск RAID': 'RAID-Laufwerk', 'другой диск': 'anderes Laufwerk', 'самопроверка SMART не пройдена': 'SMART-Selbstbewertung nicht bestanden', 'атрибут SMART ниже порога': 'ein SMART-Attribut liegt unter dem Grenzwert', 'нечитаемые секторы: {n}': 'nicht lesbare Sektoren: {n}', 'неисправимые секторы: {n}': 'nicht korrigierbare Sektoren: {n}', 'переназначенные секторы: {n}': 'neu zugewiesene Sektoren: {n}', 'неисправленные ошибки чтения: {n}': 'nicht korrigierbare Lesefehler: {n}', 'растут ошибки передачи (проверьте кабель)': 'Übertragungsfehler nehmen zu (Kabel prüfen)', 'критическое предупреждение NVMe': 'kritische NVMe-Warnung', 'заканчиваются резервные блоки': 'Reserveblöcke gehen zur Neige', 'ошибки носителя: {n}': 'Medienfehler: {n}', 'износ: {n} %': 'Verschleiß: {n} %', 'температура {n} °C': 'Temperatur {n} °C', 'перегрев: {n} °C': 'Überhitzung: {n} °C', 'наработка: {n} ч': 'Betriebsstunden: {n}', 'спит': 'im Standby', 'Проверено {n} мин назад': 'Vor {n} Min. geprüft', 'Сбой диска': 'Laufwerksfehler',
       // Настройки → Выходы
       'Выходы': 'Ausgänge', 'Настройки выходов возвращены': 'Ausgangseinstellungen zurückgesetzt', 'Звук: {x}': 'Ton: {x}', 'Звук не переключён: {x}': 'Ton nicht umgeschaltet: {x}', 'Картинка не переключена: {x}': 'Bild nicht umgeschaltet: {x}', 'Bluetooth': 'Bluetooth', 'Цифровой выход': 'Digitalausgang', 'Аналоговый выход': 'Analogausgang', 'Выход звука HDMI': 'HDMI-Audioausgang', 'Выход звука': 'Audioausgang', 'Гц': 'Hz', 'чёрный экран': 'schwarzer Bildschirm', 'Найденные выходы': 'Erkannte Ausgänge', 'sway недоступен: выходы изображения не видны.': 'sway ist nicht verfügbar: Bildausgänge sind nicht sichtbar.', 'Выходы не найдены.': 'Keine Ausgänge gefunden.', 'Звук на выходе {x}': 'Ton auf {x}', 'Картинка': 'Bild', 'Картинка на выходе {x}': 'Bild auf {x}', 'Последний выход с картинкой. Сначала включите картинку на другом выходе.': 'Letzter Ausgang mit Bild. Schalten Sie zuerst das Bild an einem anderen Ausgang ein.', 'Без картинки выход остаётся включённым: иначе пропадёт звук.': 'Ohne Bild bleibt der Ausgang an: sonst fällt der Ton aus.', 'Экран при простое': 'Bildschirm bei Inaktivität', 'Не гасить выходы без картинки': 'Ausgänge ohne Bild nicht abschalten', 'Звук не прервётся при гашении экрана': 'Der Ton läuft weiter, wenn der Bildschirm ausgeht', 'Гаснут все выходы': 'Alle Ausgänge schalten ab', 'Выходы без картинки не гаснут': 'Ausgänge ohne Bild bleiben an', 'Гасить экран через': 'Bildschirm ausschalten nach', 'Быстрое переключение звука': 'Schnelles Umschalten des Tons', 'Долгое нажатие «Меню»': 'Langes Drücken von „Menü“', 'Работает в любом приложении': 'Funktioniert in jeder App', 'Долгое нажатие «Меню» выключено': 'Langes Drücken von „Menü“ aus', 'Долгое нажатие «Меню» включено': 'Langes Drücken von „Menü“ an', 'Выходы для переключения': 'Ausgänge zum Umschalten', '{n} из {m}': '{n} von {m}', 'Выходы для переключения сохранены': 'Ausgänge zum Umschalten gespeichert', 'Подтвердить': 'Bestätigen', 'Применить настройки?': 'Einstellungen übernehmen?', 'Картинка перенесена на {name}. Без подтверждения настройки откатятся.': 'Das Bild ist auf {name} umgezogen. Ohne Bestätigung werden die Einstellungen zurückgesetzt.', 'Откат через {n} с': 'Zurücksetzen in {n} s', 'Наушники Bluetooth': 'Bluetooth-Kopfhörer',
       'Красная': 'Rot', 'Бирюзовая': 'Türkis', 'Синяя': 'Blau', 'Тема: {x}': 'Design: {x}',
@@ -606,12 +606,6 @@
     "Первоначальная синхронизация идёт в фоне: массив уже работает.": "Initial synchronisation runs in the background: the array already works.",
     "Не выключайте сервер, пока операция не закончится.": "Do not turn the server off until the operation has finished.",
     "Готово": "Done",
-    "Перестройка массива: {p} %": "Rebuilding the array: {p} %",
-    "Найден новый диск для замены": "A new drive for replacement was found",
-    "Массив деградирован: вставьте новый диск": "The array is degraded: insert a new drive",
-    "Найдены свободные диски: {n}": "Free drives found: {n}",
-    "Есть неиспользуемые диски": "Unused drives found",
-    "RAID не создан: данные не защищены.": "No RAID is set up: data is not protected.",
     "Настроить": "Set up",
   });
   Object.assign(D.de, {
@@ -681,12 +675,6 @@
     "Первоначальная синхронизация идёт в фоне: массив уже работает.": "Die erste Synchronisierung läuft im Hintergrund: Das Array ist bereits nutzbar.",
     "Не выключайте сервер, пока операция не закончится.": "Schalten Sie den Server erst aus, wenn der Vorgang beendet ist.",
     "Готово": "Fertig",
-    "Перестройка массива: {p} %": "Array wird neu aufgebaut: {p} %",
-    "Найден новый диск для замены": "Neues Ersatzlaufwerk gefunden",
-    "Массив деградирован: вставьте новый диск": "Array ist beeinträchtigt: Neues Laufwerk einsetzen",
-    "Найдены свободные диски: {n}": "Freie Laufwerke gefunden: {n}",
-    "Есть неиспользуемые диски": "Ungenutzte Laufwerke gefunden",
-    "RAID не создан: данные не защищены.": "Kein RAID eingerichtet: Daten sind nicht geschützt.",
     "Настроить": "Einrichten",
   });
 
@@ -721,8 +709,6 @@
     "Ярлык Cockpit удалён. Терминал: https://localhost:9090/system/terminal": "Cockpit shortcut was removed. Terminal: https://localhost:9090/system/terminal",
     "Не удалось открыть терминал: {err}": "Could not open the terminal: {err}",
     "Откроется Cockpit: раздел «Терминал»": "Cockpit will open: “Terminal” section",
-    "Локальная сеть": "Local network",
-    "Интернет": "Internet",
     "Процессор": "Processor",
     "Память": "Memory",
     "Системный диск": "System disk",
@@ -738,9 +724,6 @@
     "{n} дисков": "{n} disks",
     "деградирован": "degraded",
     "{a} из {b} дисков": "{a} of {b} disks",
-    "нет связи": "no link",
-    "доступен": "available",
-    "через VPN": "via VPN",
     "нет доступа": "no access",
     "нет сети": "no network",
     "нет интернета": "no internet",
@@ -962,8 +945,6 @@
     "Ярлык Cockpit удалён. Терминал: https://localhost:9090/system/terminal": "Cockpit-Verknüpfung wurde entfernt. Terminal: https://localhost:9090/system/terminal",
     "Не удалось открыть терминал: {err}": "Terminal konnte nicht geöffnet werden: {err}",
     "Откроется Cockpit: раздел «Терминал»": "Cockpit öffnet sich: Bereich „Terminal“",
-    "Локальная сеть": "Lokales Netzwerk",
-    "Интернет": "Internet",
     "Процессор": "Prozessor",
     "Память": "Arbeitsspeicher",
     "Системный диск": "Systemlaufwerk",
@@ -979,9 +960,6 @@
     "{n} дисков": "{n} Laufwerke",
     "деградирован": "beeinträchtigt",
     "{a} из {b} дисков": "{a} von {b} Laufwerken",
-    "нет связи": "keine Verbindung",
-    "доступен": "verfügbar",
-    "через VPN": "über VPN",
     "нет доступа": "kein Zugriff",
     "нет сети": "kein Netzwerk",
     "нет интернета": "kein Internet",
@@ -1328,14 +1306,6 @@
     "Нажмите любую кнопку пульта": "Press any remote button",
     "не назначена": "not assigned",
     "Вернуть кнопки по умолчанию": "Restore default buttons",
-    "Кнопка не определяется": "Button not detected",
-    "Нажмите кнопку, которая не определяется… (10 с)": "Press the button that is not detected… (10 s)",
-    "Кнопка дошла до лаунчера: {k}. Назначьте её действию выше.": "The button reached the launcher: {k}. Assign it to an action above.",
-    "Лаунчер ничего не получил, USB-приёмника пульта в системе нет. Проверьте, что он вставлен (lsusb).": "The launcher received nothing and no USB remote receiver is present. Check that it is plugged in (lsusb).",
-    "Лаунчер ничего не получил. Приёмник виден, но эта кнопка до системы не доходит или не превращается в клавишу. Инструкция: «Пульт не передаёт часть кнопок» в документации (slimhub-remote).": "The launcher received nothing. The receiver is visible, but this button does not reach the system or is not turned into a key. See “The remote does not send some buttons” in the documentation (slimhub-remote).",
-    "кнопки есть только в hidraw — ядро не превращает их в клавиши": "buttons exist only in hidraw – the kernel does not turn them into keys",
-    "часть кнопок может не превращаться в клавиши": "some buttons may not become keys",
-    "устройство ввода есть": "input device present",
     "Сбросить управление?": "Reset controls?",
     "Кнопки, повтор при удержании и кнопка питания вернутся к стандартным.": "Buttons, key repeat and the power button return to their defaults.",
     "Сбросить": "Reset",
@@ -1431,14 +1401,6 @@
     "Нажмите любую кнопку пульта": "Beliebige Taste drücken",
     "не назначена": "nicht belegt",
     "Вернуть кнопки по умолчанию": "Standardtasten wiederherstellen",
-    "Кнопка не определяется": "Taste wird nicht erkannt",
-    "Нажмите кнопку, которая не определяется… (10 с)": "Drücken Sie die nicht erkannte Taste… (10 s)",
-    "Кнопка дошла до лаунчера: {k}. Назначьте её действию выше.": "Die Taste hat den Launcher erreicht: {k}. Weisen Sie sie oben einer Aktion zu.",
-    "Лаунчер ничего не получил, USB-приёмника пульта в системе нет. Проверьте, что он вставлен (lsusb).": "Der Launcher hat nichts empfangen und es gibt keinen USB-Empfänger. Prüfen Sie, ob er eingesteckt ist (lsusb).",
-    "Лаунчер ничего не получил. Приёмник виден, но эта кнопка до системы не доходит или не превращается в клавишу. Инструкция: «Пульт не передаёт часть кнопок» в документации (slimhub-remote).": "Der Launcher hat nichts empfangen. Der Empfänger ist sichtbar, aber diese Taste erreicht das System nicht oder wird nicht zur Taste. Siehe „Die Fernbedienung sendet einige Tasten nicht“ in der Dokumentation (slimhub-remote).",
-    "кнопки есть только в hidraw — ядро не превращает их в клавиши": "Tasten nur in hidraw – der Kernel macht daraus keine Tasten",
-    "часть кнопок может не превращаться в клавиши": "manche Tasten werden evtl. nicht zu Tasten",
-    "устройство ввода есть": "Eingabegerät vorhanden",
     "Сбросить управление?": "Steuerung zurücksetzen?",
     "Кнопки, повтор при удержании и кнопка питания вернутся к стандартным.": "Tasten, Tastenwiederholung und Ein/Aus-Taste werden auf Standard zurückgesetzt.",
     "Сбросить": "Zurücksetzen",
@@ -2219,6 +2181,56 @@
     "Во время копии настроек программы останавливаются на несколько минут. Если идёт фильм, копия начнётся после него.": "Während der Sicherung der Einstellungen werden Programme einige Minuten angehalten. Läuft ein Film, startet die Sicherung danach.",
     "Если сервер в это время выключен, копия не делается: в «Система» появится предупреждение, следующая копия пойдёт в свой срок.": "Ist der Server dann ausgeschaltet, wird nicht gesichert: Unter „System“ erscheint ein Hinweis, die nächste Sicherung läuft planmäßig.",
     "Сервер был выключен": "Server war aus"
+  });
+
+  // Диски и RAID одной кнопкой, «Подключение», проверка кнопок в отдельном окне
+  Object.assign(D.en, {
+    "Здоровье": "Health",
+    "Проверено дисков: {n}": "Disks checked: {n}",
+    "Проблема с диском: подробности в Настройки → Система → Диски и RAID": "Disk problem: see Settings → System → Disks & RAID",
+    "Массива RAID пока нет, заменять нечего.": "There is no RAID array yet, nothing to replace.",
+    "есть свободные": "free disks available",
+    "Диски: {x}": "Disks: {x}",
+    "RAID: перестройка {p} %": "RAID: rebuilding {p} %",
+    "RAID: есть диск для замены": "RAID: replacement disk found",
+    "RAID заполнен": "RAID full",
+    "RAID: нет нового диска": "RAID: no new disk",
+    "Подключение": "Connection",
+    "Кабель": "Cable",
+    "интернет есть": "internet available",
+    "только локальная сеть": "local network only",
+    "Через Wi-Fi": "Over Wi-Fi",
+    "используется системой": "used by the system",
+    "Проверить кнопки": "Test buttons",
+    "мышь": "mouse",
+    "До этого:": "Before:",
+    "Окно закроется само через 5 секунд без нажатий.": "This window closes by itself after 5 seconds without a press.",
+    "Средняя кнопка мыши": "Middle mouse button",
+    "Кнопка мыши": "Mouse button"
+  });
+  Object.assign(D.de, {
+    "Здоровье": "Zustand",
+    "Проверено дисков: {n}": "Geprüfte Laufwerke: {n}",
+    "Проблема с диском: подробности в Настройки → Система → Диски и RAID": "Laufwerksproblem: siehe Einstellungen → System → Laufwerke & RAID",
+    "Массива RAID пока нет, заменять нечего.": "Noch kein RAID-Array vorhanden, nichts zu ersetzen.",
+    "есть свободные": "freie vorhanden",
+    "Диски: {x}": "Laufwerke: {x}",
+    "RAID: перестройка {p} %": "RAID: Neuaufbau {p} %",
+    "RAID: есть диск для замены": "RAID: Ersatzlaufwerk gefunden",
+    "RAID заполнен": "RAID voll",
+    "RAID: нет нового диска": "RAID: kein neues Laufwerk",
+    "Подключение": "Verbindung",
+    "Кабель": "Kabel",
+    "интернет есть": "Internet vorhanden",
+    "только локальная сеть": "nur lokales Netz",
+    "Через Wi-Fi": "Über WLAN",
+    "используется системой": "vom System verwendet",
+    "Проверить кнопки": "Tasten testen",
+    "мышь": "Maus",
+    "До этого:": "Zuvor:",
+    "Окно закроется само через 5 секунд без нажатий.": "Das Fenster schließt sich nach 5 Sekunden ohne Tastendruck von selbst.",
+    "Средняя кнопка мыши": "Mittlere Maustaste",
+    "Кнопка мыши": "Maustaste"
   });
 
   const boot = window.SLIMHUB_BOOT || {};
