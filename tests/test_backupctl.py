@@ -268,7 +268,10 @@ class TestWithRestic(Case):
     def test_tick_defers_while_a_film_is_playing(self):
         self.fill()
         key, r = self.configure()
-        night = dt.datetime.now().replace(hour=3, minute=30)
+        # 03:30 того «дня расписания», в который идёт реальное время: день расписания начинается в SCHEDULE_HOUR,
+        # поэтому в час ночи сегодняшние 03:30 были бы «завтра» и вторая проверка снова нашла бы копию просроченной
+        night = (dt.datetime.now() - dt.timedelta(hours=b.SCHEDULE_HOUR)).replace(hour=b.SCHEDULE_HOUR, minute=30,
+                                                                                  second=0, microsecond=0)
         with mock.patch.object(b, "busy", lambda runner: "playback"):
             self.assertEqual(b.cmd_tick({}, r, night)["skipped"], "playback")
         self.assertEqual(b.load_status()["deferred"], "playback")
