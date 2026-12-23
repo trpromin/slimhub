@@ -50,7 +50,7 @@ flowchart LR
 | 3 | Фильмотека (Jellyfin) и её плеер mpv | Поле `ws` ярлыка «Кинотеатр» |
 | 4 | Фотографии (Immich) | Поле `ws` ярлыка «Фотографии» |
 | 5–6 | Киоски заводских ярлыков: Runtipi, Cockpit | Поле `ws` ярлыка |
-| 7–9 | Примеры («Медиасервер», «Фото и видео», «Музыка»): страница приложения в магазине Runtipi | Поле `ws` ярлыка |
+| 7–10 | Примеры («Медиасервер», «Фото и видео», «Музыка», «Защита сети»): страница приложения в магазине Runtipi | Поле `ws` ярлыка |
 | 4, 10+ | Добавленные программы, киоски и ярлыки приложений Runtipi | Следующий свободный номер при добавлении ярлыка |
 
 Открытие ярлыка-программы: `swaymsg workspace number N`; если на столе уже есть окно — всё; если окно ярлыка
@@ -132,8 +132,8 @@ Python выполняет команду в пуле потоков и отве�
 | `vpnLocations` | — | Доступные места AdGuard VPN с пингом: `{ok, locations:[{iso,country,city,ping,connect}], premium_hidden}` |
 | `weather` | `{city, units}` | Задать город и единицы для `WeatherFeed`; результат придёт событием `weather`. Тот же город повторно не запрашивается |
 | `setIdle` | `{screenOff: секунды}` | Перезапустить swayidle с новым таймаутом (0 — выключить) |
-| `outputs` | — | Настройки → Выходы: `{ok, sway, rows:[{id, kind, label, connector?, w, h, hz, picture: bool\|null, audio, audioOk}], picture, main, pending}` |
-| `outputsAudio` | `{id}` | Звук по умолчанию на выход (`wpctl set-default`; у HDMI без узла сначала профиль карты) |
+| `outputs` | — | Настройки → Выходы: `{ok, sway, rows:[{id, kind, label, connector?, w, h, hz, picture: bool\|null, audio, audioOk, absent?}], picture, main, pending}` |
+| `outputsAudio` | `{id}` | Звук по умолчанию на выход (`wpctl set-default`; у выхода без узла сначала профиль карты) |
 | `outputsPicture` | `{picture: [разъём], confirm}` | Выходы с картинкой; пустой список — отказ `last_picture`. `confirm` — без `outputsConfirm` через 15 с откат |
 | `outputsConfirm` | `{keep}` | Ответ на «Применить настройки?»: оставить или откатить сразу |
 | `wifiList` | `{rescan?}` | Сети рядом: `{ok, iface, radio, current, networks:[{ssid, signal, security, kind: open\|psk\|wep\|enterprise, band, in_use, saved}]}`; `rescan` — искать заново |
@@ -162,7 +162,7 @@ Python выполняет команду в пуле потоков и отве�
 | Событие | Период | Данные |
 |---|---|---|
 | `stats` | 3 с | `{cpu, cpuTemp, ram:{used,total}, sys:{used,total}, storage:{kind,name,used,total,ok,devices,devicesTotal}, lan:{up,iface,wireless,speed}, inet, vpn:{state,installed,logged_in,connected,location,error}, wifi:{available,reason,iface,radio,connected,ssid,signal,security,band}, bt:{available,reason,powered,blocked,connected:[{mac,name}]}, raid, energy:{ok,watts,source,parts:{cpu,disks,board,memory},memory:{dimms,type,detected},disks,hours[24],avg24,dayKwh,avgDayKwh,avgDays,forecastBasis}}` |
-| `containers` | 5 с | `{ok, list:[{name, app, state: up\|restart\|down, uptime}]}` или `{ok:false, error}` |
+| `containers` | 5 с | `{ok, list:[{name, app, state: up\|restart\|down, uptime}], runtipiDown}` или `{ok:false, error, runtipiDown}`; `runtipiDown` — Runtipi установлен, но не работает |
 | `weather` | 30 мин и по запросу | `{ok, temp, code, text, icon, city}` или `{ok:false, error}` |
 | `home` | по нажатию Home | `{}`: sway перехватывает Home и сообщает лаунчеру через D-Bus; лаунчер закрывает окна и ставит фокус на выбранный ярлык |
 | `outputs` | подключение или отключение выхода; откат | Как ответ команды `outputs`; `reverted: true` — картинка возвращена без подтверждения |
@@ -181,7 +181,10 @@ Python выполняет команду в пуле потоков и отве�
   Лаунчер применяет его при старте и после каждого события sway `output` (через 1,5 с), не включая погашенный экран.
 - **Звук.** `pw-dump`: узлы `Audio/Sink`, выходы HDMI карт ALSA (`EnumRoute`) и звук по умолчанию (метаданные
   `default`). Разъём sway и выход HDMI связываются по имени монитора (EDID ↔ ELD `device.product.name`), иначе по
-  порядку. Нет узла для выхода (у карты выбран другой профиль) — `wpctl set-profile`, затем `wpctl set-default`.
+  порядку. Нет узла для выхода (у карты выбран другой профиль) — `wpctl set-profile`, затем `wpctl set-default`;
+  так же включаются аналоговый выход и S/PDIF карты (профили `output:analog-stereo`, `output:iec958-stereo`).
+- **Неподключённые.** Пустые видеоразъёмы — `/sys/class/drm/*/status`, выходы карты без штекера — профиль с
+  `available: no`. В списке они последние (`absent`), в окно «Звук» не попадают.
 - **Защита.** Пустой набор картинки — отказ; выключение картинки в настройках — подтверждение 12 с в интерфейсе и
   откат в Python через 15 с; нет подключённого выхода с картинкой — первый подключённый; `slimhub-outputs reset`.
 - **Простой.** swayidle вызывает `slimhub-outputs idle-off` / `idle-on`: при «Не гасить выходы без картинки» гаснут

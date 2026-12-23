@@ -31,7 +31,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, config, docker, i18n, outputs, power, preload, quitkey, raid, remotes, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, config, docker, i18n, outputs, power, preload, quitkey, raid, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -475,10 +475,6 @@ class SlimhubApp(Gtk.Application):
     def cmd_preload(self, a):
         """«Улучшение быстродействия»: {level: off|low|medium|high|max, tiles: [ярлыки главного экрана]}."""
         return self.preloader.configure(a.get("level"), a.get("tiles"))
-
-    def cmd_remoteInfo(self, a):
-        """Что видит система: USB-приёмники пультов и их устройства (для «Кнопка не определяется»)."""
-        return {"ok": True, "devices": remotes.scan()}
 
     def cmd_listApps(self, a):
         return {"ok": True, "apps": apps.installed_apps()}

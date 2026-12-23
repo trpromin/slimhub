@@ -22,58 +22,59 @@ a{color:var(--acc-text)}
 @keyframes blink{50%{opacity:.2}}
 .glass{background:rgba(0,0,0,.32)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .tile{animation:up .6s cubic-bezier(.2,.8,.2,1) backwards;transition:transform .25s,background .25s,border-color .25s;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-.tile:focus-visible,.tile.sel{transform:translateY(-6px) scale(1.04);background:rgba(0,0,0,.9)!important;border-color:var(--acc)!important;outline:none}
+/* выбранный ярлык во всех формах меню (сетка, карусель, список): непрозрачный фон, рамка 3px (1 + 2 внутри) */
+.tile:focus-visible,.tile.sel{transform:translateY(-6px) scale(1.04);background:#000!important;border-style:solid!important;border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc);outline:none}
 /* фокус на кнопках вверху/внизу: выделенный ярлык без рамки и подсветки (только пока фокус действительно там) */
-body:has([data-zone]:focus) .tile.sel:not(:focus-visible){transform:none;border-color:transparent!important;background:rgba(0,0,0,.32)!important}
-body:has([data-zone]:focus) .ctile:not(:focus-visible){border-color:transparent!important;background:rgba(0,0,0,.32)!important;translate:none}
-body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparent!important;border-color:transparent!important}
-.nb .ctile.sel,.nb .tile,.nb .tile:focus-visible,.nb .tile.sel,.nb .ctile,.nb .ctile:focus-visible,.nb .tb,.nb .tb:focus-visible,.nb .wxbox{border-color:transparent!important}
+body:has([data-zone]:focus) .tile.sel:not(:focus-visible){transform:none;border-color:transparent!important;background:rgba(0,0,0,.32)!important;box-shadow:none}
+body:has([data-zone]:focus) .ctile:not(:focus-visible){border-color:transparent!important;background:rgba(0,0,0,.32)!important;box-shadow:none;translate:none}
+body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparent!important;border-color:transparent!important;box-shadow:none}
 .colon{animation:blink 1s steps(1) infinite}
 .litem{transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s,color .2s;cursor:pointer;border-radius:14px}
-.litem:focus-visible,.litem.sel{background:rgba(0,0,0,.45)!important;outline:none}
-.litem:focus-visible,.litem.sel{border-color:var(--acc)!important}.nb .litem{border-color:transparent!important}
+.litem:focus-visible,.litem.sel{background:#000!important;border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc);outline:none}
 .grp{display:flex;flex-direction:column;gap:18px;padding:18px 20px 20px;border:1px solid rgba(255,255,255,.07);border-radius:16px;background:#000}
 .gh{font:700 14px Manrope,sans-serif;letter-spacing:.04em;color:var(--acc-text);padding-bottom:12px;margin-bottom:-4px;border-bottom:1px solid rgba(255,255,255,.07)}
 .tab{position:relative;min-height:50px;padding:0 14px;border:none;background:transparent;border-radius:10px 10px 0 0;color:#8B98A7;font:500 16px Inter,sans-serif;cursor:pointer;transition:color .2s,background .2s}
-.tab::after{content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--acc);transform:scaleX(0);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.tab::after{content:"";position:absolute;left:14px;right:14px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:var(--acc);transform:scaleX(0);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
 .tab:focus-visible{color:#E6EDF3;background:rgba(255,255,255,.08);outline:none}.tab.on{color:#E6EDF3}.tab.on::after{transform:scaleX(1)}
 .tb{width:56px;height:56px;border-radius:16px;border:1px solid transparent;background:rgba(0,0,0,.32);color:#E6EDF3;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:background .25s,border-color .25s,transform .25s}
 .tb{position:relative}
 /* Число предупреждений («Требует внимания») на шестерёнке */
-.tbn{position:absolute;top:-7px;right:-7px;min-width:24px;height:24px;box-sizing:border-box;padding:0 6px;border-radius:12px;background:#FACC15;color:#0A0B0F;font:800 14px/24px Manrope,sans-serif;text-align:center}
+.tbn{position:absolute;top:-7px;right:-7px;min-width:24px;height:24px;box-sizing:border-box;padding:0 6px;border-radius:12px;background:#FFE600;color:#0A0B0F;font:800 14px/24px Manrope,sans-serif;text-align:center}
 .tb:focus-visible{background:rgba(0,0,0,.9);border-color:var(--acc);outline:none}
-.ctb{min-height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:transparent;color:#8B98A7;font:400 14px Inter,sans-serif;cursor:pointer;transition:color .2s,border-color .2s,background .2s}
-.ctb:focus-visible{color:#E6EDF3;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);outline:none}
+/* Кнопка контейнеров: форма клавиши подсказок, поведение кнопки меню (.tb) */
+.ctb{height:23px;display:flex;align-items:center;gap:6px;padding:0 7px;border-radius:6px;border:1px solid transparent;background:rgba(0,0,0,.32);color:#C9D4DF;font:500 14px Inter,sans-serif;cursor:pointer;transition:background .25s,border-color .25s}
+.ctb:focus-visible{color:#E6EDF3;background:rgba(0,0,0,.9);border-color:var(--acc);outline:none}
 .ctile{transition:transform .45s cubic-bezier(.2,.8,.2,1),translate .25s,opacity .45s,background .25s,border-color .25s;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-.ctile:focus-visible,.ctile.sel{background:rgba(0,0,0,.9)!important;border-color:var(--acc)!important;translate:0 -6px;outline:none}
+.ctile:focus-visible,.ctile.sel{background:#000!important;border-style:solid!important;border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc);translate:0 -6px;outline:none}
+/* «Рамка у ярлыков» выключена: ни рамки, ни кольца у ярлыков и кнопок главного экрана */
+.nb :is(.tile,.ctile,.litem,.tb,.ctb,.wxbox){border-color:transparent!important}
+.nb :is(.tile,.ctile,.litem){box-shadow:none!important}
 .pill{padding:10px 16px;min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#000;color:#C9D4DF;font:500 15px Inter,sans-serif;cursor:pointer}
-.pill{transition:background .2s,border-color .2s,filter .2s}.pill:focus-visible{background:rgba(255,255,255,.1);border-color:var(--acc);outline:none}.pill.on:focus-visible{background:var(--on-bg);filter:brightness(1.35)}.pill.on{background:var(--on-bg);border-color:var(--on-bd);color:var(--on-ink)}
-.sw{flex:none;width:52px;height:30px;border-radius:15px;border:none;background:#000;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);position:relative;cursor:pointer;transition:background .2s}
-.sw::after{content:"";position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:#C9D4DF;transition:transform .2s}
-.sw.on{background:var(--acc);box-shadow:none}.sw.on::after{transform:translateX(22px);background:var(--acc-ink)}.sw:not(.on):focus-visible{background:rgba(255,255,255,.1);outline:none}.sw.on:focus-visible{filter:brightness(1.25);outline:none}
-.sw:focus-visible{box-shadow:0 0 0 2px var(--acc)}
-.sw.on:focus-visible{box-shadow:0 0 0 2px #fff}
+/* выбранная — приглушённый цвет темы; рамка навигации поверх остаётся яркой */
+.pill{transition:background .2s,border-color .2s}.pill.on{background:var(--on-bg);border-color:var(--on-bd);color:var(--on-ink)}
+/* Переключатель: включён — зелёный во всех темах; фокус — широкое кольцо цвета темы с зазором. Без transition: мерцал */
+.sw{flex:none;width:52px;height:30px;border-radius:15px;border:none;background:#000;box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);position:relative;cursor:pointer}
+.sw::after{content:"";position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:#C9D4DF}
+.sw.on{background:#4ADE80;box-shadow:none}.sw.on::after{transform:translateX(22px);background:#fff}
+.sw:focus-visible{box-shadow:inset 0 0 0 2px rgba(255,255,255,.45),0 0 0 2px #000,0 0 0 5px var(--acc);outline:none}
+.sw.on:focus-visible{box-shadow:0 0 0 2px #000,0 0 0 5px var(--acc)}
 .ib{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#000;color:#C9D4DF;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .2s,border-color .2s}
-.ib:focus-visible{background:rgba(255,255,255,.1);border-color:var(--acc);outline:none}
 .ib:disabled{opacity:.35;cursor:default}
 
 .btn{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#000;color:#C9D4DF;font:500 15px Inter,sans-serif;cursor:pointer}
-.btn{transition:background .2s,border-color .2s,filter .2s}.btn:focus-visible{background:rgba(255,255,255,.1);border-color:var(--acc);outline:none}.btn.pri:focus-visible{background:var(--on-bg);filter:brightness(1.35)}.btn.pri{background:var(--on-bg);color:var(--on-ink);border-color:var(--on-bd)}.btn.dng{background:#E11D2A;border-color:#E11D2A;color:#FFFFFF}.btn.dng:focus-visible{background:#F0303C;border-color:#FFFFFF}
+.btn{transition:background .2s,border-color .2s}
 .btn:disabled{opacity:.5;cursor:default}
 
-/* Пункты-флажки и выбор одного из списка в окнах (role=checkbox / radio): справа квадрат или кружок.
-   Отмечен — заливка темы и залитый значок с галочкой; не отмечен — пустой значок. Фокус — яркая рамка акцента
+/* Пункты-флажки и выбор одного из списка в окнах (role=checkbox / radio): справа кружок.
+   Отмечен — зелёная точка в кружке; не отмечен — пустой кружок. Фокус — рамка цвета темы
    поверх любого из двух видов, поэтому видно и что выбрано, и где курсор. Свои цвета в style= не задавать. */
 .btn:is([role=checkbox],[role=radio]),.wrow[role=radio]{gap:12px}
-.btn:is([role=checkbox],[role=radio])::after,.wrow[role=radio]::after{content:"";flex:none;align-self:center;width:24px;height:24px;box-sizing:border-box;border:2px solid rgba(255,255,255,.3);border-radius:7px;display:flex;align-items:center;justify-content:center;font:700 15px/1 Inter,sans-serif;color:var(--acc-ink);transition:background .2s,border-color .2s}
-.btn[role=radio]::after,.wrow[role=radio]::after{border-radius:50%}
-.btn:is([role=checkbox],[role=radio])[aria-checked=true],.wrow[role=radio][aria-checked=true]{background:var(--on-bg);border-color:var(--on-bd);color:var(--on-ink)}
-.btn:is([role=checkbox],[role=radio])[aria-checked=true]::after,.wrow[role=radio][aria-checked=true]::after{content:"✓";background:var(--acc);border-color:var(--acc)}
-.btn:is([role=checkbox],[role=radio]):focus-visible,.wrow[role=radio]:focus-visible{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);color:#fff}
-.btn:is([role=checkbox],[role=radio])[aria-checked=true]:focus-visible,.wrow[role=radio][aria-checked=true]:focus-visible{background:var(--on-bg);filter:brightness(1.25)}
+.btn:is([role=checkbox],[role=radio])::after,.wrow[role=radio]::after{content:"";flex:none;align-self:center;width:24px;height:24px;box-sizing:border-box;border:2px solid rgba(255,255,255,.4);border-radius:50%;transition:background .2s,border-color .2s}
+.btn:is([role=checkbox],[role=radio])[aria-checked=true],.wrow[role=radio][aria-checked=true]{background:#16181D;border-color:rgba(255,255,255,.14);color:#E6EDF3}
+.btn:is([role=checkbox],[role=radio])[aria-checked=true]::after,.wrow[role=radio][aria-checked=true]::after{background:radial-gradient(circle,#4ADE80 0 6px,transparent 6.5px);border-color:#4ADE80}
+.btn:is([role=checkbox],[role=radio]):focus-visible,.wrow[role=radio]:focus-visible{color:#fff}
 /* Окно «Сети Wi-Fi»: строка сети (имя, защита, сигнал) */
 .wrow{flex:1;min-width:0;min-height:56px;padding:6px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:#000;color:#E6EDF3;font:500 15px Inter,sans-serif;cursor:pointer;transition:background .2s,border-color .2s}
-.wrow:focus-visible{background:rgba(255,255,255,.1);border-color:var(--acc);outline:none}
 .in{height:44px;box-sizing:border-box;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.35);color:#E6EDF3;font:400 15px Inter,sans-serif;width:100%}
 .in:focus{outline:2px solid var(--acc);outline-offset:1px}
 .applist{display:flex;flex-direction:column;gap:10px;max-height:300px;overflow-y:auto;padding-right:4px}
@@ -113,19 +114,17 @@ body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparen
 @media (prefers-reduced-motion:reduce){.sp-dot,.sp-chips span.cur::before{animation:none!important}#stage.rv>*{animation:none}}
 /* Строка ярлыка в настройках: название открывает окно «Ярлык» */
 .rowbtn{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:6px 10px;margin:-6px -10px;border:1px solid transparent;border-radius:10px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;transition:background .2s,border-color .2s}
-.rowbtn:focus-visible{background:rgba(255,255,255,.1);border-color:var(--acc);outline:none}
 /* Выбор значка в окне «Ярлык» */
 .icopick{display:grid;grid-template-columns:repeat(13,1fr);gap:7px}
 .icopick .ib{width:100%;height:44px}
 .icopick .ib.on{background:var(--on-bg);border-color:var(--on-bd);color:var(--on-ink)}
-/* Заготовка ярлыка: пунктирная рамка, приглушённый значок */
-.phmark{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--acc-text);opacity:.85}
+/* Заготовка ярлыка: приглушённый значок и плашка «Установить» */
+.ibadge{flex:none;display:inline-block;padding:4px 11px;border-radius:99px;background:var(--acc);color:var(--acc-ink);font:700 12px/16px Inter,sans-serif;white-space:nowrap}
 /* Выпадающий список (выбор программы в окне «Новый ярлык»): поле как .in, список под ним */
 .dd{display:flex;align-items:center;gap:10px;text-align:left;cursor:pointer;color:#E6EDF3}
 
 .ddlist{display:flex;flex-direction:column;gap:2px;max-height:236px;overflow-y:auto;padding:4px;border:1px solid rgba(255,255,255,.14);border-radius:10px;background:#0A0A0A}
 .ddi{flex:none;display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:#C9D4DF;font:500 15px Inter,sans-serif;text-align:left;cursor:pointer}
-.ddi:focus-visible{background:rgba(255,255,255,.1);border-color:var(--acc);outline:none}
 .ddi.on{background:var(--on-bg);color:var(--on-ink)}
 
 /* Мастер «Диски и RAID»: полноэкранное окно, степпер, карточки выбора */
@@ -144,14 +143,12 @@ body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparen
 .rst.cur b{background:#38BDF8;border-color:#38BDF8;color:#06202E}
 .rst.dn b{background:#4ADE80;border-color:#4ADE80;color:#06210F}
 .rcard{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:9px;text-align:left;padding:20px 22px;border-radius:20px;border:1px solid rgba(255,255,255,.12);background:#111318;color:#E6EDF3;font:inherit;cursor:pointer;transition:border-color .2s,filter .2s}
-.rcard:focus-visible{border-color:var(--acc);outline:none}
-.rcard.sel{border:2px solid #4ADE80;background:rgba(74,222,128,.08)}
-.rcard.sel:focus-visible{border-color:#86EFAC}
+.rcard.sel{background:#16181D;border-color:rgba(255,255,255,.14)}
 .rcard:disabled{opacity:.5;cursor:default}
 
 .rbadge{position:absolute;top:-13px;left:20px;padding:4px 12px;border-radius:99px;background:#4ADE80;color:#06210F;font-size:13px;font-weight:700}
-.rchk{position:absolute;top:14px;right:14px;width:28px;height:28px;border-radius:50%;border:2px solid rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center;font-weight:700}
-.rcard.sel .rchk{background:#4ADE80;border-color:#4ADE80;color:#06210F}
+.rchk{position:absolute;top:14px;right:14px;width:24px;height:24px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(255,255,255,.4)}
+.rcard.sel .rchk{background:radial-gradient(circle,#4ADE80 0 6px,transparent 6.5px);border-color:#4ADE80}
 .rtbl{border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden;flex:none}
 .rtr{display:grid;grid-template-columns:90px 60px minmax(0,1fr) 220px 300px;gap:14px;align-items:center;padding:0 20px;min-height:38px;font-size:15px;border-top:1px solid rgba(255,255,255,.07)}
 .rtr.th{min-height:30px;border-top:none;color:#8B98A7;font-size:12px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;background:rgba(255,255,255,.03)}
@@ -164,7 +161,7 @@ body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparen
 .rrow{display:flex;align-items:center;gap:14px;font-size:17px;height:40px}
 .rdot{flex:none;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;border:1px solid rgba(255,255,255,.25);color:#8B98A7}
 .rdot.ok{background:#4ADE80;border-color:#4ADE80;color:#06210F}
-.rdot.run{border:2px solid #F4A261;color:#F4A261}
+.rdot.run{border:2px solid #FFE600;color:#FFE600}
 .rdot.err{border-color:#F87171;color:#F87171}
 .rled{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
 .rblk{width:20px;height:20px;border-radius:5px;background:#4ADE80}
@@ -174,3 +171,10 @@ body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparen
 .gpg{position:absolute;top:172px;width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.32);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#E6EDF3;cursor:pointer;transition:background .2s;animation:fade .4s both}
 
 @keyframes spin{to{transform:rotate(360deg)}}
+/* Фокус кнопок, карточек и строк — одинаковый: рамка цвета темы 3px (1 + 2 внутри), без заливки. У выбранной
+   кнопки-варианта под рамкой остаётся её приглушённый цвет. !important: у части кнопок свои цвета в style=. */
+:is(.btn,.ib,.rowbtn,.ddi,.wrow,.pill,.rcard):focus-visible{border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc)!important;outline:none}
+:is(.btn,.ib,.rowbtn,.ddi,.wrow,.pill):not(.on):focus-visible{background:#000!important}
+/* Выключение сервера: тёмная кнопка, надпись ярко-красная во всех темах */
+.btn.pwr{color:#F00;font-weight:700}
+@keyframes ktleft{from{width:100%}to{width:0}}

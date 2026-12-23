@@ -1,7 +1,7 @@
 /* Фильмотека Slimhub: интерфейс по макету «Фильмотека Slimhub».
  * Экраны: вход (Quick Connect) → медиатека (список слева, карточка справа) → меню снизу (смотреть, с начала,
  * актёры, инфо о файле) · сезоны и серии · коллекция. Поиск по названию, описанию и актёрам — в поле сверху.
- * Источники: переключатель в шапке (если источников больше одного), настройки источников, добавление
+ * Источники: переключатель в шапке, настройки источников, добавление
  * и проверка подключения. Что источник не умеет (caps), интерфейс не показывает.
  * Управление с пульта: стрелки, OK, Back, PageUp/PageDown. Мышь и колесо тоже работают.
  */
@@ -51,7 +51,6 @@
     folder: s => svg('M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', s),
     plus: s => svg('M12 5v14M5 12h14', s),
     chev: s => svg('M6 9l6 6 6-6', s),
-    gear: s => svg('M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1', s),
     warn: s => svg('M12 3.5l10 17.5H2zM12 10v5M12 18h.01', s),
     puzzle: s => svg('M4 7h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4H4z', s),
     sort: s => svg('M4 6h16M7 12h10M10 18h4', s),
@@ -505,22 +504,21 @@
       if (sh.kind === 'account') {
         const o = [{ id: 'close', icon: I.x, label: T('Отмена'), sub: '' }];
         o.push({ id: 'refresh', icon: I.restart, label: T('Обновить медиатеку'), sub: T('загрузить списки заново') });
-        o.push({ id: 'sources', icon: I.layers, label: T('Источники'), sub: T('подключение и настройка') });
-        if (caps.logout && (this.state.account || {}).loggedIn) o.push({ id: 'logout', dng: true, icon: I.logout, label: T('Выход из профиля'), sub: T('из Jellyfin на этом ТВ') });
+        if (caps.logout && (this.state.account || {}).loggedIn) o.push({ id: 'logout', icon: I.logout, label: T('Выход из профиля'), sub: T('из Jellyfin на этом ТВ') });
         return o;
       }
       const it = this.full(sh.it);
       const o = [];
       if (it.type === 'Series') {
         const nu = sh.nextUp;
-        o.push({ id: 'playNext', pri: true, icon: I.play, label: nu ? T('Смотреть') : T('Сезоны и серии'), sub: nu ? T('S{s} E{e} · {n}', { s: nu.season, e: nu.episode, n: nu.name }) : (sh.nuLoaded ? T('всё просмотрено') : '…') });
+        o.push({ id: 'playNext', icon: I.play, label: nu ? T('Смотреть') : T('Сезоны и серии'), sub: nu ? T('S{s} E{e} · {n}', { s: nu.season, e: nu.episode, n: nu.name }) : (sh.nuLoaded ? T('всё просмотрено') : '…') });
         if (nu) o.push({ id: 'seasons', icon: I.list, label: T('Сезоны и серии'), sub: it.children ? plural(it.children, 'сезон') : '' });
         o.push({ id: 'autoplay', icon: I.next, label: T('Автозапуск'), sub: this.autoplay() ? T('следующая серия: вкл.') : T('следующая серия: выкл.') });
         o.push({ id: 'cast', icon: I.people, label: T('Создатели'), sub: T('в ролях и создатели'), toggle: true });
         return o;
       }
       const hasProg = it.progress > 0 && it.positionTicks > 0;
-      o.push({ id: 'play', pri: true, icon: I.play, label: hasProg ? T('Продолжить') : T('Смотреть'), sub: hasProg ? T('с {t}', { t: hms(it.positionTicks / TICKS) }) : T('с начала') });
+      o.push({ id: 'play', icon: I.play, label: hasProg ? T('Продолжить') : T('Смотреть'), sub: hasProg ? T('с {t}', { t: hms(it.positionTicks / TICKS) }) : T('с начала') });
       if (hasProg) o.push({ id: 'restart', icon: I.restart, label: T('С начала'), sub: '0:00:00' });
       o.push({ id: 'cast', icon: I.people, label: T('Создатели'), sub: T('в ролях и создатели'), toggle: true });
       const m = it.media;
@@ -713,7 +711,7 @@
           <p>${[it.seriesName, it.season != null && it.episode != null ? T('Сезон {s} · Серия {e}', { s: it.season, e: it.episode }) : '', dur(it.minutes)].filter(Boolean).join(' · ')}</p>
           ${n.left !== null ? html`<p>${T('Начнётся через {n} с', { n: n.left })}</p>` : null}
           <div class="dbtns">
-            <button class=${'btn wide pri' + (n.f === 0 ? ' f' : '')} onClick=${() => this.playNext()}>${I.play(20)}${n.left !== null ? T('Смотреть сейчас') : T('Смотреть')}</button>
+            <button class=${'btn wide' + (n.f === 0 ? ' f' : '')} onClick=${() => this.playNext()}>${I.play(20)}${n.left !== null ? T('Смотреть сейчас') : T('Смотреть')}</button>
             <button class=${'btn wide' + (n.f === 1 ? ' f' : '')} onClick=${() => this.closeNext()}>${T('Отмена')}</button>
           </div>
         </div>`;
@@ -723,7 +721,7 @@
     topItems() {
       const scr = this.cur();
       const items = [];
-      if (this.state.sources.length > 1) items.push({ id: 'source' });
+      if (this.state.sources.length > 0) items.push({ id: 'source' });
       items.push({ id: 'search' });
       if (scr && scr.kind === 'view' && this.state.views.length > 1) this.state.views.forEach(v => items.push({ id: 'view', v }));
       if (scr && scr.kind === 'series') (scr.seasons || []).forEach(se => items.push({ id: 'season', se }));
@@ -1061,15 +1059,15 @@
         <button class=${'chip' + (focused || s.picker ? ' f' : '')} aria-haspopup="listbox" aria-expanded=${s.picker ? 'true' : 'false'}
             aria-label=${T('Источник: {n}. Сменить источник', { n: src.name })} onClick=${() => (s.picker ? this.setState({ picker: null }) : this.openPicker())}>
           <span class="ci">${srcIcon(src, 20)}<i class=${'sdot' + (warn ? ' warn' : '')}></i></span>
-          <span class="ct"><small class=${warn ? 'warn' : ''}>${warn ? T(STATUS[st][0]) : src.typeTitle}</small><b>${src.name}</b></span>
+          <span class="ct"><b>${src.name}</b><small class=${warn ? 'warn' : ''}>${warn ? T(STATUS[st][0]) : src.typeTitle}</small></span>
           <span class="cv">${I.chev(18)}</span>
         </button>
         ${s.picker ? html`<div class="picker" role="listbox" aria-label=${T('Источники')}>
           <div class="cap" style="padding:4px 6px 10px">${T('Источники')}</div>
           ${items.map((it, i) => it.id === 'src' ? this.renderPickRow(it.src, i === pf)
             : html`${it.id === 'add' ? html`<div class="sep"></div>` : null}
-              <button class=${'prow2' + (it.id === 'add' ? ' add' : '') + (i === pf ? ' f' : '')} onClick=${() => this.pickerAct(it)}>
-                <span class=${'pi' + (it.id === 'add' ? ' acc' : '')}>${it.id === 'add' ? I.plus(20) : I.gear(20)}</span>
+              <button class=${'prow2' + (i === pf ? ' f' : '')} onClick=${() => this.pickerAct(it)}>
+                <span class="pi">${it.id === 'add' ? I.plus(20) : I.gear(20)}</span>
                 <span class="pt">${it.id === 'add' ? T('Добавить источник') : T('Настройки источников')}</span></button>`)}
         </div>` : null}
       </span>`;
@@ -1084,7 +1082,7 @@
           onClick=${() => this.pickerAct({ id: 'src', src })}>
         <span class="pi">${srcIcon(src, 22)}<i class=${'sdot' + (warn ? ' warn' : '')}></i></span>
         <span class="pt"><b>${src.name}</b><small>${sub}</small></span>
-        ${cur ? html`<span class="pc">${I.check(22)}</span>` : null}
+        <span class=${'radio' + (cur ? ' on' : '')} aria-hidden="true"></span>
       </button>`;
     }
 
@@ -1100,7 +1098,7 @@
           <span class="dico">${I.warn(30)}</span>
           <h2>${T('Источник «{n}» недоступен', { n: src.name || '' })}</h2>
           <p>${s.unavail.code === 'missing_module' ? T(ERR.missing_module) : T('Не удалось подключиться к источнику. Убедитесь, что сервер включён и доступен в вашей сети.')}</p>
-          <div class="dbtns">${items.map((it, i) => html`<button class=${'btn wide' + (i === 0 ? ' pri' : '') + (i === f ? ' f' : '')} onClick=${() => this.unavailAct(it)}>
+          <div class="dbtns">${items.map((it, i) => html`<button class=${'btn wide' + (i === f ? ' f' : '')} onClick=${() => this.unavailAct(it)}>
             ${it.id === 'retry' ? I.restart(20) : null}${label(it)}</button>`)}</div>
         </div>`;
     }
@@ -1134,7 +1132,7 @@
       const s = this.state, p = s.page;
       const startupName = s.startup === 'last' ? T('Последний использованный') : ((this.srcById(s.startup) || {}).name || T('Последний использованный'));
       return html`
-        <p class="lead">${T('Источники определяют, откуда Фильмотека получает каталог и видео. Если подключено несколько источников, в верхней панели появляется переключатель.')}</p>
+        <p class="lead">${T('Источники определяют, откуда Фильмотека получает каталог и видео. Переключить источник можно в верхней панели.')}</p>
         <div class="srows">${s.sources.map(src => {
           const st = this.statusOf(src);
           const lab = STATUS[st];
@@ -1142,7 +1140,7 @@
             return html`<div class="srow2 confirm">
               <span class="sico warn">${I.warn(24)}</span>
               <span class="stx"><b>${T('Удалить источник «{n}»?', { n: src.name })}</b><small>${T('Настройки и вход этого источника будут удалены. Файлы на сервере не затрагиваются.')}</small></span>
-              <button class=${'btn sm danger' + (isF(c => c.id === 'rmYes') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'rmYes', src })}>${T('Удалить')}</button>
+              <button class=${'btn sm' + (isF(c => c.id === 'rmYes') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'rmYes', src })}>${T('Удалить')}</button>
               <button class=${'btn sm' + (isF(c => c.id === 'rmNo') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'rmNo', src })}>${T('Отмена')}</button>
             </div>`;
           }
@@ -1158,7 +1156,7 @@
           </div>`;
         })}</div>
         <div style="display:flex;margin-top:14px">
-          <button class=${'btn pri' + (isF(c => c.id === 'add') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'add' })}>${I.plus(20)}${T('Добавить источник')}</button>
+          <button class=${'btn' + (isF(c => c.id === 'add') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'add' })}>${I.plus(20)}${T('Добавить источник')}</button>
         </div>
         <div class="srow3">
           <span class="stx"><b>${T('Источник при запуске')}</b><small>${T('Открывать последний использованный источник или всегда один и тот же')}</small></span>
@@ -1220,7 +1218,7 @@
           ${msg || html`<div class="tmsg"></div>`}
           <div class="btns">
             <button class=${'btn' + (isF(c => c.id === 'test') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'test' })}>${I.restart(20)}${T('Проверить подключение')}</button>
-            <button class=${'btn pri' + (isF(c => c.id === 'save') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'save' })}>${saveLabel}</button>
+            <button class=${'btn' + (isF(c => c.id === 'save') ? ' f' : '')} onClick=${() => this.settingsAct({ id: 'save' })}>${saveLabel}</button>
           </div>
         </div>
         <div class="fside">
@@ -1315,7 +1313,7 @@
       const s = this.state;
       return html`
         ${s.phase === 'login' ? this.renderLogin() : s.phase === 'settings' ? this.renderSettings() : this.renderLib()}
-        ${s.offline ? html`<div class="toast err" style="top:148px" role="alert">${T('Нет связи с сервером')}</div>` : null}
+        ${s.offline ? html`<div class="toast err" style="top:148px;bottom:auto" role="alert">${T('Нет связи с сервером')}</div>` : null}
         ${s.toast ? html`<div class=${'toast' + (s.toast.err ? ' err' : '')} role="status">${s.toast.text}</div>` : null}`;
     }
 
@@ -1354,7 +1352,7 @@
             : html`<div dangerouslySetInnerHTML=${{ __html: block }}></div>`}
         </div>
         <div class="qrw-nav">${s.editServer
-          ? html`<div></div><div>${btn('cancel', T('Отмена'))}${btn('connect', T('Подключиться'), ' pri')}</div>`
+          ? html`<div></div><div>${btn('cancel', T('Отмена'))}${btn('connect', T('Подключиться'))}</div>`
           : html`<div>${btn('code', T('Новый код'))}${btn('server', T('Другой сервер'))}${btns.includes('sources') ? btn('sources', T('Другой источник')) : null}</div><div>${btn('close', T('Закрыть'))}</div>`}</div>
         <div class="qrw-foot"><span><kbd>← →</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('нажать')}</span><span><kbd>Back</kbd>${s.editServer ? T('назад') : many ? T('источники') : T('в лаунчер')}</span></div>
       </div>`;
@@ -1368,7 +1366,6 @@
       const it = this.full(vis[sel] && vis[sel].it);
       const top = this.topItems();
       const tf = s.zone === 'top' ? Math.min(s.topIdx, top.length - 1) : -1;
-      const title = !scr || scr.kind === 'view' ? T('Кинотеатр') : scr.parent.name;
       const n = vis.length;
       const off = 24 + Math.min(0, 2 * PITCH - sel * PITCH);
       const thumb = n > 1 ? Math.round(sel / (n - 1) * (516 - 44)) : 0;
@@ -1380,10 +1377,6 @@
         ${s.picker ? html`<div class="pscrim" onClick=${() => this.setState({ picker: null })}></div>` : null}
         ${s.filt ? html`<div class="pscrim" onClick=${() => this.setState({ filt: null })}></div>` : null}
         <div class=${'top' + (s.picker || s.filt ? ' up' : '')}>
-          <div style="display:flex;align-items:center;gap:12px;flex:none;max-width:320px">
-            <span class="mark">${scr && scr.kind !== 'view' ? I.back(22) : I.film(24)}</span>
-            <span class="h1" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${title}</span>
-          </div>
           ${top.some(t => t.id === 'source') ? this.renderChip(tf === 0) : null}
           <label class=${'fld' + (top[tf] && top[tf].id === 'search' ? ' f' : '')} onClick=${() => this.setState({ zone: 'top', topIdx: this.searchIdx() }, () => this.focusInput())}>
             ${I.search(22)}
@@ -1547,7 +1540,7 @@
             </div>
           </div>
           <div class="opts">
-            ${opts.map((o, i) => html`<button class=${'opt' + (o.pri ? ' pri' : '') + (o.dng ? ' dng' : '') + (s.zone === 'sheet' && i === Math.min(s.opt, opts.length - 1) ? ' f' : '') + (o.toggle && s.panel === o.id ? ' act' : '')}
+            ${opts.map((o, i) => html`<button class=${'opt' + (s.zone === 'sheet' && i === Math.min(s.opt, opts.length - 1) ? ' f' : '') + (o.toggle && s.panel === o.id ? ' act' : '')}
                 onClick=${() => { this.setState({ opt: i }); this.sheetAct(o.id); }}>
               <span class="ico">${o.icon(26)}</span>
               <span class="l"><b>${o.label}</b>${o.sub ? html`<small>${o.sub}</small>` : null}</span>

@@ -49,6 +49,8 @@ window.SLIMHUB_DEFAULTS = {
   // Энергопотребление (Настройки → Система): цена за 1 кВт·ч и валюта для подсчёта стоимости
   energyPrice: 0.35,
   energyCurrency: '€',
+  // VPN без входа: «Не напоминать» убирает пункт из «Требует внимания».
+  vpnNoRemind: false,
 
   // AdGuard VPN: выбранное место {iso, city, country, connect} или null — «как в прошлый раз»
   vpnLoc: null,
@@ -79,6 +81,7 @@ window.SLIMHUB_DEFAULTS = {
     { id: 'ph-jellyfin', ph: 'jellyfin', name: 'Медиасервер', sub: 'Jellyfin Server', kind: 'url', mode: 'app', icon: 'mediaserver', ws: 7, visible: true, target: 'http://localhost/app-store/migrated/jellyfin' },
     { id: 'ph-immich', ph: 'immich', name: 'Фото и видео', sub: 'Immich', kind: 'url', mode: 'app', icon: 'photo', ws: 8, visible: true, target: 'http://localhost/app-store/migrated/immich' },
     { id: 'ph-navidrome', ph: 'navidrome', name: 'Музыка', sub: 'Navidrome', kind: 'url', mode: 'app', icon: 'music', ws: 9, visible: true, target: 'http://localhost/app-store/migrated/navidrome' },
+    { id: 'ph-adguard', ph: 'adguard', name: 'Защита сети', sub: 'AdGuard Home', kind: 'url', mode: 'app', icon: 'shield', ws: 10, visible: true, target: 'http://localhost/app-store/migrated/adguard' },
     { id: 'ff', name: 'Браузер', sub: 'Firefox', kind: 'app', icon: 'globe', ws: 2, visible: true, target: 'firefox' },
     { id: 'rt', name: 'Приложения', sub: 'Runtipi', kind: 'url', mode: 'app', icon: 'apps', ws: 5, visible: true, target: 'http://localhost' },
     { id: 'ck', name: 'Сервер', sub: 'Cockpit', kind: 'url', mode: 'app', icon: 'server', ws: 6, visible: true, target: 'https://localhost:9090' }
@@ -88,5 +91,7 @@ window.SLIMHUB_DEFAULTS = {
   // Примеры уже добавлены (служебное: прежним установкам они добавляются один раз при обновлении).
   phSeeded: true,
   // Ярлык «Фотографии» добавлен в этой версии: прежним установкам он добавляется один раз (после «Кинотеатра»).
-  pfSeeded: true
+  pfSeeded: true,
+  // Пример AdGuard Home добавлен позже: прежним установкам — один раз.
+  agSeeded: true
 };

@@ -10,6 +10,7 @@
   const { T } = window.SlimhubI18n;   // T('русский текст', {параметры}) → перевод на текущий язык
   const DEFAULTS = window.SLIMHUB_DEFAULTS;
   const PERSIST = Object.keys(DEFAULTS);
+  const DOWN_GRACE = S.native ? 120000 : 0;   // мс: сколько контейнер должен быть остановлен до предупреждения
   const clone = o => JSON.parse(JSON.stringify(o));
   const K = window.SlimKeys;   // кнопки управления (keys.js)
   const GiB = 2 ** 30;
@@ -32,7 +33,7 @@
     dark: '#0B0F14',
     black: '#000'
   };
-  const GREEN = '#4ADE80', ORANGE = '#F4A261', RED = '#F87171', GREY = '#8B98A7';
+  const GREEN = '#4ADE80', YELLOW = '#FFE600' /* любая проблема, как блок «Требует внимания» */, GREY = '#8B98A7', BLUE = '#60A5FA';
   // Названия стран по-русски по ISO-коду (Intl есть в WebKitGTK и Chromium); иначе — название от AdGuard.
   // Названия стран — на языке интерфейса (Intl.DisplayNames), запасной вариант — название от службы VPN.
   const LOCALES = { en: 'en-US', ru: 'ru-RU', de: 'de-DE' };
@@ -48,9 +49,9 @@
     } catch (e) { return fallback || iso || ''; }
   };
   const titleCase = t => String(t || '').toLowerCase().replace(/(^|[\s-])\S/g, c => c.toUpperCase());
-  const pingColor = p => (p == null ? GREY : (p < 60 ? GREEN : (p < 150 ? ORANGE : RED)));
+  const pingColor = p => (p == null ? GREY : (p < 60 ? GREEN : YELLOW));
   const VPN_TXT = { connected: 'подключён', disconnected: 'выключен', not_logged_in: 'нет входа', not_installed: 'не установлен', error: 'ошибка' };   // русские ключи словаря: вывод через T(VPN_TXT[…])
-  const VPN_COL = { connected: GREEN, disconnected: ORANGE, not_logged_in: ORANGE, not_installed: GREY, error: RED };
+  const VPN_COL = { connected: GREEN, disconnected: YELLOW, not_logged_in: YELLOW, not_installed: GREY, error: YELLOW };
 
   // ---------- форматирование ----------
   const num = (x, d) => x.toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -212,7 +213,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'bkAsk', 'bkOpen', 'raidOpen', 'smartOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['keyTest', 'btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'bkAsk', 'bkOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -277,6 +278,16 @@
         base.tiles = [...clone(ph), ...base.tiles];
         base.phSeeded = true;
       }
+      // Пример AdGuard Home появился позже остальных: добавляем один раз после «Музыки».
+      if (Array.isArray(saved.tiles) && saved.agSeeded === undefined) {
+        if (!base.tiles.some(t => t.id === 'ph-adguard' || /^rt:adguard:/.test(t.rt || ''))) {
+          const at = base.tiles.findIndex(t => t.id === 'ph-navidrome');
+          // стол — следующий свободный: 10-й мог уже достаться приложению пользователя
+          const ag = { ...clone(DEFAULTS.tiles.find(t => t.id === 'ph-adguard')), ws: Math.max(9, ...base.tiles.map(t => t.ws || 0)) + 1 };
+          base.tiles.splice(at < 0 ? base.tiles.length : at + 1, 0, ag);
+        }
+        base.agSeeded = true;
+      }
       // Ярлык «Фотографии» (slimhub-photos) появился позже: установке со своими ярлыками добавляем его один раз.
       if (Array.isArray(saved.tiles) && saved.pfSeeded === undefined) {
         if (!base.tiles.some(t => t.id === 'pf' || t.target === 'slimhub-photos')) {
@@ -288,7 +299,7 @@
       this.state = {
         ...base,
         now: new Date(), openId: null, settings: false, tab: 'system', dimmed: false, preview: false, ci: 0,
-        learn: null, osd: null, powerRemote: false, remoteLast: '', rcHelp: null,
+        learn: null, osd: null, powerRemote: false,
         powerOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false,
         // дата и время сервера (sysclock.py): состояние, окно «Часовой пояс» (список и поиск), окно «Дата и время» (поля)
         clock: null, tzOpen: false, tzZones: null, tzErr: '', tzQ: '', timeOpen: false, tmD: '', tmM: '', tmY: '', tmH: '', tmMin: '', tmErr: '', tmBusy: false,
@@ -298,7 +309,7 @@
         stageW: STAGE.w, stageH: STAGE.h, barTight: false,
         // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
         addOpen: false, aKind: 'app', aSel: null, aName: '', aSub: '', aIcon: 'apps', aUrl: '', aMode: 'app', aErr: '', aDrop: false,
-        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, enOpen: false, smartOpen: false, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, ctOpen: false, setClosing: false, ctClosing: false,
+        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, enOpen: false, smartOpen: false, keyTest: null, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, ctOpen: false, setClosing: false, ctClosing: false,
         // окно «Сети Wi-Fi»: шаг list | pass | connecting | err, список сетей (null — ещё не получен), выбранная сеть и пароль
         wifiOpen: false, wifiStep: 'list', wifiNets: null, wifiScan: false, wifiRadio: true, wifiCur: null, wifiListErr: '', wifiSel: null, wifiPass: '', wifiErr: '', wifiCode: '',
         // окно «Bluetooth»: шаг list | code | connecting | err, устройства (null — ещё не получены), выбранное, код сопряжения
@@ -437,8 +448,8 @@
       if (s.wifiOpen) { this.wifiBack(); return true; }   // с пароля и ошибки — к списку, со списка — закрыть
       if (s.btOpen) { this.btBack(); return true; }       // с кода, подключения и ошибки — к списку, со списка — закрыть
       if (s.bkOpen) { window.SlimhubBackup.back(this); return true; }
-      if (s.raidOpen) { this.raidBack(); return true; }
       if (s.smartOpen) { this.setState({ smartOpen: false }); return true; }
+      if (s.raidOpen) { this.raidBack(); return true; }
       if (s.langOpen) { this.setState({ langOpen: false }); return true; }
       if (s.powerOpen) { this.setState({ powerOpen: false }); return true; }
       if (s.ctOpen) { this.toggleCt(); return true; }
@@ -481,7 +492,7 @@
         // Новая проблема с диском — сказать один раз; постоянно она видна в нижней строке и в «Требует внимания»
         const bad = ((d && d.smart && d.smart.disks) || []).flatMap(x => x.problems.map(p => x.name + ':' + p.code));
         const known = this.smartKnown || new Set();
-        if (bad.some(k => !known.has(k))) this.notify(T('Проблема с диском: подробности в Настройки → Система → Здоровье дисков'));
+        if (bad.some(k => !known.has(k))) this.notify(T('Проблема с диском: подробности в Настройки → Система → Диски и RAID'));
         this.smartKnown = new Set(bad);
         // VPN «подключён», но данные через туннель не идут (служба переподключила и не помогло): сказать один раз,
         // а когда связь вернётся — сообщить об этом
@@ -491,7 +502,7 @@
         this.vpnDead = dead;
         this.setState({ stats: d });
       });
-      S.on('containers', d => { this.setState({ containers: d }); this.syncRuntipi(d); });
+      S.on('containers', d => { this.trackDown(d); this.setState({ containers: d }); this.syncRuntipi(d); });
       S.on('weather', d => this.setState({ weather: d }));
       S.on('btReq', d => {
         const r = (d && d.req) || null;
@@ -503,9 +514,9 @@
         this.setState({ outData: d });
         if (d && d.reverted) { this.outConfirmStop(); this.notify(T('Настройки выходов возвращены')); }
       });
-      S.on('home', () => { this.goHome(); });   // Home/«Домой» (sway → D-Bus → лаунчер)
+      S.on('home', () => { if (this.state.keyTest) this.keyTestSeen('Home'); else this.goHome(); });   // Home/«Домой» (sway → D-Bus → лаунчер)
       S.on('notify', d => this.notify(d && d.text ? d.text : String(d)));
-      S.on('power', () => this.remotePower());   // кнопка питания (sway → D-Bus)
+      S.on('power', () => { if (this.state.keyTest) this.keyTestSeen('Power'); else this.remotePower(); });   // кнопка питания (sway → D-Bus)
       S.on('osk', d => { this.oskFrac = (d && d.h) || 0; this.liftSoon(); });   // высота экранной клавиатуры (slimhub-osk → D-Bus)
       // Клавишу Menu окно забирает до WebKit (app.py, on_key_capture) и присылает сюда: так же, как нажатую в странице.
       S.on('menukey', () => this.onKey({ key: 'ContextMenu', code: 'ContextMenu', keyCode: 93, repeat: false, target: document.activeElement || document.body, preventDefault() {}, stopPropagation() {} }));
@@ -553,6 +564,7 @@
     componentWillUnmount() {
       clearInterval(this.timer); clearInterval(this.weatherTimer); clearInterval(this.raidTimer); clearInterval(this.bkTimer); clearInterval(this.vpnLoginTimer);
       clearTimeout(this.pv); clearTimeout(this.saveT); clearTimeout(this.wT); clearTimeout(this.preT);
+      if (this.state.keyTest) this.closeKeyTest();
       document.removeEventListener('keydown', this.onKeyBound);
       document.removeEventListener('focusin', this.onFocusInBound);
       document.removeEventListener('focusout', this.onFocusOutBound);
@@ -608,6 +620,8 @@
         const root = this.modalRoot(top), ae = document.activeElement;
         if (root && !(ae && ae !== root && root.contains(ae))) this.restoreFocus(top);
       }
+      // мастер RAID: на каждом шаге фокус сразу на кнопке продолжения
+      if (s.raidOpen && prevState.raidOpen && s.raidStep !== prevState.raidStep) this.raidFocus();
       // Настройки → Регион: состояние часов сервера и выбранные раскладки физической клавиатуры
       if (s.settings && s.tab === 'weather' && !(prevState.settings && prevState.tab === 'weather')) { this.clockLoad(); this.hwLoad(); }
       // Настройки → Выходы: список выходов, пока вкладка открыта — раз в 4 с (Bluetooth подключили, выход звука сменился)
@@ -646,9 +660,20 @@
     }
     toggleCt() {
       if (this.state.ctClosing) return;
-      if (!this.state.ctOpen) return this.setState({ ctOpen: true });
+      if (!this.state.ctOpen) {
+        if (this.state.settings) this.closeSettings();   // список открывается на главном экране, а не поверх настроек
+        return this.setState({ ctOpen: true });
+      }
       this.setState({ ctClosing: true });
       setTimeout(() => this.setState({ ctOpen: false, ctClosing: false }), 300);
+    }
+    // Когда контейнер (или весь Runtipi, ключ '#rt') впервые увиден остановленным. Предупреждение — только через
+    // DOWN_GRACE: при загрузке сервера и обновлении приложений контейнеры ненадолго останавливаются сами.
+    trackDown(d) {
+      const now = Date.now(), was = this.downAt || {}, at = {};
+      if (d && d.runtipiDown) at['#rt'] = was['#rt'] || now;
+      ((d && d.ok && d.list) || []).filter(c => c.state === 'down').forEach(c => { at[c.name] = was[c.name] || now; });
+      this.downAt = at;
     }
     // Ярлыки приложений Runtipi: появились в Docker — добавить, пропали больше чем на минуту — убрать
     // (обновление приложения пересоздаёт контейнеры, и на несколько секунд их нет). Сменился порт — обновить адрес.
@@ -915,6 +940,9 @@
     raidBack() {
       const s = this.state, up = { pick: 'home', level: 'pick', confirm: 'level', addConfirm: 'home' }[s.raidStep];
       if (up) this.setState({ raidStep: up, raidErr: '', raidForce: false }); else this.closeRaid();
+    }
+    raidFocus() {
+      setTimeout(() => { const el = document.querySelector('[data-modal="raidOpen"] [data-autofocus]'); if (el) el.focus(); }, 40);
     }
     raidRefresh() {
       S.call('raidInfo', {}).then(r => {
@@ -1240,7 +1268,53 @@
     // ---------- клавиатура и пульт ----------
     // Кнопки берутся из настроек «Управление» (keys.js): e.key → действие → то, что делает лаунчер.
     // Стрелки, «Назад», Home и Меню работают и на встроенных кнопках, пока те не отданы другому действию.
+    // Окно «Проверка кнопок»: перехватывает всё раньше остальных обработчиков, только показывает нажатое
+    // и само закрывается через 5 с после последнего нажатия.
+    openKeyTest() {
+      this.kt = e => {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.type === 'keydown' && !e.repeat) { this.wake(); this.keyTestSeen(K.norm(e.key)); }
+        else if (e.type === 'mousedown') { this.wake(); this.keyTestSeen(['Левая кнопка мыши', 'Средняя кнопка мыши', 'Правая кнопка мыши'][e.button] || 'Кнопка мыши'); }
+      };
+      this.ktTypes = ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel'];
+      this.ktTypes.forEach(t => window.addEventListener(t, this.kt, { capture: true, passive: false }));
+      this.setState({ keyTest: { log: [], n: 0 } });
+      this.keyTestArm();
+    }
+    keyTestArm() { clearTimeout(this.ktTimer); this.ktTimer = setTimeout(() => this.closeKeyTest(), 5000); }
+    keyTestSeen(k) {
+      if (!this.state.keyTest) return;
+      this.setState(st => ({ keyTest: { log: [k, ...st.keyTest.log].slice(0, 6), n: st.keyTest.n + 1 } }));
+      this.keyTestArm();
+    }
+    closeKeyTest() {
+      clearTimeout(this.ktTimer);
+      (this.ktTypes || []).forEach(t => window.removeEventListener(t, this.kt, { capture: true }));
+      this.setState({ keyTest: null });
+    }
+
+    renderKeyTest() {
+      const { log, n } = this.state.keyTest, last = log[0];
+      const label = k => (/кнопка мыши/i.test(k) ? T(k) : K.name(k));
+      const hit = last && K.ACTIONS.find(a => this.state.keys[a[0]].includes(last));
+      return html`
+  <div data-modal="keyTest" style="position: absolute; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${T('Проверка кнопок')} style="width: min(520px, calc(100% - 64px)); box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; animation: zoom .25s both">
+      <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Проверка кнопок')}</span>
+      <div role="status" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 130px">
+        <span style=${'font: 800 ' + (last && label(last).length > 10 ? 30 : 52) + 'px Manrope, sans-serif'}>${last ? label(last) : '—'}</span>
+        <span style="font-size: 16px; color: #8B98A7">${!last ? T('Нажмите любую кнопку пульта') : /кнопка мыши/i.test(last) ? T('мышь') : hit ? T(hit[1]) : T('не назначена')}</span>
+      </div>
+      <span style="font-size: 13px; color: #8B98A7; min-height: 18px">${log.length > 1 ? T('До этого:') + ' ' + log.slice(1).map(label).join(' · ') : ''}</span>
+      <div style="align-self: stretch; height: 4px; border-radius: 2px; background: rgba(255,255,255,.1); overflow: hidden"><div key=${n} style="height: 100%; background: var(--acc); animation: ktleft 5s linear both"></div></div>
+      <span style="font-size: 13px; color: #8B98A7">${T('Окно закроется само через 5 секунд без нажатий.')}</span>
+    </div>
+  </div>`;
+    }
+
     onKey(e) {
+      // Из sway кнопки приходят событиями (Home, питание, Menu) и мимо перехвата окна проверки
+      if (this.state.keyTest) { e.preventDefault(); if (!e.repeat) this.keyTestSeen(K.norm(e.key)); return; }
       const s = this.state;
       // Затемнение снимается первым нажатием, но само нажатие не теряется: стрелка сразу работает.
       this.wake();
@@ -1256,11 +1330,6 @@
       // (Backspace и Delete стирают символы, даже если их назначили на действие)
       if (inInput && (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete')) return;
       const act = K.actionOf(s.keys, e);
-      if (s.settings && s.tab === 'keys' && !e.repeat && !MODIFIER_KEYS.has(e.key)) {
-        const h = s.rcHelp;
-        // Мастер «Кнопка не определяется»: кнопка дошла до лаунчера (первые 0,5 с — это нажатие самой кнопки мастера)
-        this.setState({ remoteLast: K.norm(e.key), ...(h && h.phase === 'wait' && Date.now() - h.t > 500 ? { rcHelp: { ...h, phase: 'ok', key: K.norm(e.key) } } : {}) });
-      }
       // Кнопка питания никогда не выключает сразу: окно «Питание», вопрос или ничего (настройка).
       if (act === 'power') { e.preventDefault(); if (!e.repeat) this.remotePower(); return; }
       // «Закрыть приложение» закрывает sway (quitkey.py): лаунчер не закрывается, до сюда кнопка доходит редко
@@ -1358,18 +1427,6 @@
       if (s.powerKey === 'off') this.setState({ confirm: 'poweroff', confirmArg: null, confirmBack: null });
       else this.setState({ powerOpen: true, powerRemote: true });
     }
-    // «Кнопка не определяется»: ждём нажатие 10 секунд; если лаунчер ничего не получил — показываем, что видит система.
-    startRcHelp() {
-      const h = { phase: 'wait', t: Date.now() };
-      this.setState({ rcHelp: h });
-      clearTimeout(this.rcT);
-      this.rcT = setTimeout(async () => {
-        if (this.state.rcHelp !== h && !(this.state.rcHelp && this.state.rcHelp.t === h.t)) return;
-        const r = await S.call('remoteInfo', {});
-        const cur = this.state.rcHelp;
-        if (cur && cur.t === h.t && cur.phase === 'wait') this.setState({ rcHelp: { ...cur, phase: 'none', devs: (r && r.devices) || [] } });
-      }, 10000);
-    }
     startLearn(act, slot) {
       const l = { act, slot };
       this.setState({ learn: l });
@@ -1386,7 +1443,7 @@
       }
       const lab = a => T((K.ACTIONS.find(x => x[0] === a) || [a, a])[1]);
       clearTimeout(this.learnT);
-      this.setState({ keys: r.map, learn: null, remoteLast: key || '' });
+      this.setState({ keys: r.map, learn: null });
       this.notify(!key ? T('«{a}»: кнопка убрана', { a: lab(l.act) })
         : r.other ? T('Кнопка {k} теперь у «{a}», а «{b}» получила {o}', { k: K.name(key), a: lab(l.act), b: lab(r.other[0]), o: K.name(r.old) })
         : T('«{a}»: {k}', { a: lab(l.act), k: K.name(key) }));
@@ -1504,16 +1561,16 @@
       const bs = p => (10000 / Math.max(p, 1)).toFixed(1) + '%';
       // col — цвет значения: оранжевый с порога предупреждения (80 %, 75 °C), красный выше (90 %, 85 °C)
       const meter = (label, val, p, col) => ({ label: T(label), val, w: p + '%', bs: bs(p), col: col || '#B4C0CC' });
-      const pcol = p => p >= 90 ? RED : (p >= 80 ? ORANGE : null);
+      const pcol = p => (p >= 80 ? YELLOW : null);
       if (!st) {
         return {
           meters: ['Процессор', 'Память', 'Системный диск', 'RAID-хранилище'].map(l => meter(l, '…', 0)),
-          statuses: [{ label: T('Локальная сеть'), text: '…', color: GREY }, { label: T('Интернет'), text: '…', color: GREY }],
-          attn: [], raidStatus: '…', raidText: '…', raidColor: GREY, netText: '…', netColor: GREY, vpnText: '…', vpnColor: GREY, vpnSub: '…', vpnShort: '…', vpnBtn: '…', vpnPing: null, vpnShow: false, vpnOn: false, raidSub: '…', raidAttn: false
+          statuses: [{ label: T('Подключение'), text: '…', color: GREY }],
+          attn: [], raidStatus: '…', raidText: '…', raidColor: GREY, netText: '…', netColor: GREY, vpnText: '…', vpnColor: GREY, vpnSub: '…', vpnShort: '…', vpnBtn: '…', vpnPing: null, vpnShow: false, vpnOn: false, diskText: '…', diskColor: GREY, diskFree: '', raidAttn: false
         };
       }
       const cpuVal = st.cpu + ' %' + (st.cpuTemp != null ? ' · ' + st.cpuTemp + ' °C' : '');
-      const tc = st.cpuTemp == null ? null : (st.cpuTemp >= 85 ? RED : (st.cpuTemp >= 75 ? ORANGE : null));
+      const tc = st.cpuTemp == null ? null : (st.cpuTemp >= 75 ? YELLOW : null);
       const rp = pct(st.ram.used, st.ram.total), sp = pct(st.sys.used, st.sys.total);
       const sto = st.storage || { kind: 'none' };
       const hasSto = sto.kind && sto.kind !== 'none';
@@ -1525,8 +1582,13 @@
         meter('RAID-хранилище', !hasSto ? T('не найдено') : (sto.used == null ? (sto.total ? T('объём {x}, заполнение неизвестно', { x: gb(sto.total) }) : T('заполнение неизвестно')) : T('занято {x}', { x: usedOf(sto.used, sto.total) })), dp, hasSto && sto.used != null ? pcol(dp) : null)
       ];
       let raidStatus, raidText, raidColor;
-      if (!hasSto) { raidStatus = T('не настроен'); raidText = T('нет'); raidColor = GREY; }
-      else if (sto.ok) {
+      // Настроен = есть пул ZFS или массив mdadm. Без него это не «в норме» и не проблема: серый «не настроен».
+      const rhs = st.raid || {};
+      const raidOn = hasSto || rhs.arrays > 0;
+      if (!raidOn) { raidStatus = T('не настроен'); raidText = T('не настроен'); raidColor = GREY; }
+      else if (!hasSto) {
+        raidStatus = rhs.degraded ? T('деградирован') : T('в норме'); raidText = raidStatus; raidColor = rhs.degraded ? YELLOW : GREEN;
+      } else if (sto.ok) {
         // «2 диска», «3 диска», «5 дисков»: число, а не «оба»/«все», чтобы запись подходила для любого числа дисков
         const dn = sto.devicesTotal, dm = dn % 100;
         const disksTxt = (dm >= 11 && dm <= 14) || dn % 10 === 0 || dn % 10 >= 5 ? T('{n} дисков', { n: dn }) : (dn % 10 === 1 ? T('{n} диск', { n: dn }) : T('{n} диска', { n: dn }));
@@ -1534,7 +1596,7 @@
         raidText = T('в норме'); raidColor = GREEN;
       } else {
         raidStatus = T('деградирован') + (sto.devicesTotal ? ' · ' + T('{a} из {b} дисков', { a: sto.devices, b: sto.devicesTotal }) : '');
-        raidText = T('деградирован'); raidColor = RED;
+        raidText = T('деградирован'); raidColor = YELLOW;
       }
       const lan = st.lan && st.lan.up, inet = !!st.inet;
       const vpn = st.vpn || {};
@@ -1545,22 +1607,25 @@
       const same = sel && curLoc && [sel.city, sel.iso, sel.connect].some(x => x && String(x).toLowerCase() === curLoc);
       const vpnCountry = same ? countryRu(sel.iso, sel.country) : (vpn.location ? titleCase(vpn.location) : '');
       const vpnWhere = same ? countryRu(sel.iso, sel.country) + (sel.city ? ', ' + sel.city : '') : vpnCountry;
-      // Подсказка у кнопки «Диски и RAID»: что сейчас стоит сделать
       const rh = st.raid || {};
-      const raidSub = rh.rebuilding != null ? T('Перестройка массива: {p} %', { p: Math.round(rh.rebuilding) })
-        : rh.degraded && rh.replace > 0 ? T('Найден новый диск для замены')
-        : rh.degraded ? T('Массив деградирован: вставьте новый диск')
-        : (!rh.arrays && rh.free >= 2) ? T('Найдены свободные диски: {n}', { n: rh.free })
-        : '';
-      const raidAttn = !!(rh.degraded && rh.replace > 0) || (!rh.arrays && rh.free >= 2);
       // Здоровье дисков (служба slimhub-smart); null — контроль не установлен
       const sm = st.smart || null;
-      const smartColor = !sm || sm.stale ? GREY : sm.level === 'crit' ? RED : sm.level === 'warn' ? ORANGE : sm.level === 'ok' ? GREEN : GREY;
+      const smartColor = !sm || sm.stale ? GREY : sm.level === 'crit' || sm.level === 'warn' ? YELLOW : sm.level === 'ok' ? GREEN : GREY;
       const smartText = !sm ? '' : sm.stale ? T('нет свежих данных') : sm.level === 'crit' ? T('опасно') : sm.level === 'warn' ? T('внимание') : sm.level === 'ok' ? T('в норме') : T('нет данных');
+      // Одна строка на кнопке «Диски и RAID». Что массива нет, уже написано выше, у полосы «RAID-хранилище».
+      // Сначала неполадки массива, иначе: здоровье дисков и есть ли свободные.
+      const smLevel = sm && !sm.stale ? sm.level : null;
+      const health = !sm ? '' : sm.stale ? T('нет свежих данных') : smLevel === 'crit' ? T('опасно') : smLevel === 'warn' ? T('внимание') : smLevel === 'ok' ? T('в норме') : T('нет данных');
+      const diskText = rh.rebuilding != null ? T('RAID: перестройка {p} %', { p: Math.round(rh.rebuilding) })
+        : rh.degraded ? (rh.replace > 0 ? T('RAID: есть диск для замены') : T('RAID деградирован'))
+        : health ? T('Диски: {x}', { x: health }) : T('Диски и RAID');
+      const diskFree = rh.rebuilding == null && !rh.degraded && rh.free > 0 ? T('есть свободные') : '';
+      const diskColor = rh.degraded || rh.rebuilding != null ? YELLOW : smartColor;
+      const raidAttn = !!(rh.degraded && rh.replace > 0) || !!(sm && sm.level === 'crit');
       // «Требует внимания»: только то, что решается действием пользователя
       const attn = [];
       const bh = st.backup || {};
-      if (bh.blocked && !bh.busy) attn.push({ title: T('Интернет заблокирован'), sub: T('VPN не подключился после копии.'), btn: T('Резервные копии'), pri: true, act: 'backup' });
+      if (bh.blocked && !bh.busy) attn.push({ title: T('Интернет заблокирован'), sub: T('VPN не подключился после копии.'), btn: T('Резервные копии'), act: 'backup' });
       else if (bh.failed) attn.push({ title: T('Копия не удалась'), sub: T('Подробности в окне «Резервные копии».'), btn: T('Резервные копии'), act: 'backup' });
       if (bh.missed && !bh.busy) attn.push({ title: T('Копия не сделана'), sub: T('Сервер был выключен в назначенное время: {x}.', { x: new Date(bh.missed * 1000).toLocaleString(locale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) }), btn: T('Резервные копии'), act: 'backup' });
       // Порог включается на отметке, выключается на 5 пунктов ниже: у границы не мигает
@@ -1570,27 +1635,33 @@
       else if (!st.inet) attn.push({ title: T('Нет интернета'), sub: T('Сеть есть, но выхода в интернет нет. Проверьте роутер и кабель провайдера.') });
       if (rh.degraded && rh.rebuilding == null) {
         const repl = rh.replace > 0;
-        attn.push({ title: T('Данные без защиты'), sub: T('Массив работает не на всех дисках.') + ' ' + (repl ? T('Найден новый диск для замены.') : T('Вставьте новый диск.')), btn: repl ? T('Заменить диск') : T('Диски и RAID'), pri: repl, act: 'raid' });
+        attn.push({ title: T('Данные без защиты'), sub: T('Массив работает не на всех дисках.') + ' ' + (repl ? T('Найден новый диск для замены.') : T('Вставьте новый диск.')), btn: repl ? T('Заменить диск') : T('Диски и RAID'), act: 'raid' });
       }
       ((sm && sm.disks) || []).filter(d => d.problems.length).forEach(d => attn.push({
         title: d.level === 'crit' ? T('Диск может выйти из строя') : T('Диск требует внимания'),
-        sub: d.model + ' · ' + this.smartRole(d) + ': ' + d.problems.map(p => this.smartProblem(p)).join(', ') + '.', btn: T('Подробнее'), pri: d.level === 'crit', act: 'smart' }));
-      if (!rh.arrays && rh.free >= 2) attn.push({ title: T('Есть неиспользуемые диски'), sub: T('Найдены свободные диски: {n}', { n: rh.free }) + '. ' + T('RAID не создан: данные не защищены.'), btn: T('Диски и RAID'), pri: true, act: 'raid' });
-      if (vs === 'not_logged_in') attn.push({ title: T('VPN не подключён'), sub: T('Вход в AdGuard VPN не выполнен.'), btn: T('Как войти'), pri: false, act: 'vpn' });
+        sub: d.model + ' · ' + this.smartRole(d) + ': ' + d.problems.map(p => this.smartProblem(p)).join(', ') + '.', btn: T('Подробнее'), act: 'smart' }));
+      if (vs === 'not_logged_in' && !s.vpnNoRemind) attn.push({ title: T('VPN не подключён'), sub: T('Вход в AdGuard VPN не выполнен.'), btn: T('Войти'), act: 'vpn' });
+      // Контейнеры: Runtipi не работает — совет перезагрузить сервер; прочие остановленные — открыть список
+      // (сам Runtipi сюда не входит). Во время копии и восстановления контейнеры остановлены намеренно.
+      const isDown = k => !bh.busy && !!(this.downAt || {})[k] && Date.now() - this.downAt[k] >= DOWN_GRACE;
+      const rtDown = isDown('#rt');
+      const stopped = ((s.containers && s.containers.ok && s.containers.list) || []).filter(c => c.app !== 'Runtipi' && isDown(c.name));
+      if (rtDown) attn.push({ title: T('Runtipi не работает'), sub: T('Приложения сервера могут быть недоступны. Рекомендуем перезагрузить сервер.'), btn: T('Перезагрузка'), act: 'reboot' });
+      if (stopped.length) attn.push({ title: T('Остановлены контейнеры: {n}', { n: stopped.length }), sub: stopped.slice(0, 4).map(c => c.name).join(', ') + (stopped.length > 4 ? ' …' : ''), btn: T('Контейнеры'), act: 'ct' });
       const tcrit = over('tempC', st.cpuTemp, 85), twarn = over('tempW', st.cpuTemp, 75);
       if (tcrit) attn.push({ title: T('Температура процессора близка к критической'), sub: st.cpuTemp + ' °C. ' + T('Снизьте нагрузку и проверьте вентиляцию.') });
       else if (twarn) attn.push({ title: T('Высокая температура процессора'), sub: st.cpuTemp + ' °C. ' + T('Проверьте вентиляцию, не закрывайте корпус.') });
       if (over('ram', rp, 80)) attn.push({ title: T('Мало оперативной памяти'), sub: T('Занято {x}.', { x: usedOf(st.ram.used, st.ram.total) }) + ' ' + T('Остановите ненужные контейнеры.'), btn: T('Контейнеры'), act: 'ct' });
-      if (over('sto', hasSto && sto.used != null ? dp : null, 80)) attn.push({ title: T('Хранилище почти заполнено'), sub: T('Занято {x}.', { x: usedOf(sto.used, sto.total) }) + ' ' + T('Освободите место или добавьте диски большего объёма.'), btn: T('Диски и RAID'), act: 'raid' });
+      if (over('sto', hasSto && sto.used != null ? dp : null, 90)) attn.push({ title: T('Хранилище почти заполнено'), sub: T('Занято {x}.', { x: usedOf(sto.used, sto.total) }) + ' ' + T('Освободите место или добавьте диски большего объёма.'), btn: T('Диски и RAID'), act: 'raid' });
       if (over('sys', sp, 80)) attn.push({ title: T('Системный диск почти заполнен'), sub: T('Занято {x}.', { x: usedOf(st.sys.used, st.sys.total) }) + ' ' + T('Удалите ненужное или очистите журналы.') });
-      const kind = st.lan && st.lan.wireless ? 'Wi-Fi' : 'LAN';
+      // Одна строка «Подключение»: чем подключён сервер (кабель или Wi-Fi) и что доступно
+      const via = st.lan && st.lan.wireless ? 'Wi-Fi' : T('Кабель') + speedText(st.lan && st.lan.speed);
       const statuses = [
-        { label: T('Локальная сеть'), text: lan ? kind + speedText(st.lan.speed) : kind + ' · ' + T('нет связи'), color: lan ? GREEN : RED },
-        { label: T('Интернет'), text: inet ? T('доступен') + (vpn.connected ? ' · ' + T('через VPN') + (vpnCountry ? ' (' + vpnCountry + ')' : '') : '') : T('нет доступа'), color: inet ? GREEN : ORANGE }
+        { label: T('Подключение'), text: !lan ? T('нет сети') : via + ' · ' + (inet ? T('интернет есть') : T('только локальная сеть')), color: lan && inet ? GREEN : YELLOW }
       ];
       return {
-        meters, statuses, attn, smart: sm, smartColor, smartText, raidStatus, raidText, raidColor, raidSub, raidAttn, bkHint: bh,
-        netText: !lan ? T('нет сети') : (!inet ? T('нет интернета') : T('в сети')), netColor: !lan ? RED : (!inet ? ORANGE : GREEN),
+        meters, statuses, attn, smart: sm, smartColor, smartText, raidStatus, raidText, raidColor, diskText, diskColor, diskFree, raidAttn, bkHint: bh,
+        netText: !lan ? T('нет сети') : (!inet ? T('нет интернета') : T('в сети')), netColor: lan && inet ? GREEN : YELLOW,
         vpnText: vs === 'connected' && vpnWhere ? T('подключён') + ' · ' + vpnWhere : (VPN_TXT[vs] ? T(VPN_TXT[vs]) : '…'), vpnColor: VPN_COL[vs] || GREY,
         vpnShort: vs === 'connected' ? (vpnCountry || T('подключён')) : (VPN_TXT[vs] ? T(VPN_TXT[vs]) : '…'),
         vpnBtn: sel ? countryRu(sel.iso, sel.country) + (sel.city ? ' · ' + sel.city : '') : T('Выбрать'),
@@ -1599,7 +1670,7 @@
         vpnShow: !!st.vpn && vs !== 'not_installed',   // AdGuard VPN не установлен — его настроек и статуса нигде нет
         vpnSub: vs === 'connected' ? T('Домашняя сеть работает в обход VPN.')
           : vs === 'disconnected' ? T('Домашняя сеть работает в обход VPN.')
-          : vs === 'not_logged_in' ? T('Нет входа. Как войти — в блоке «Требует внимания».')
+          : vs === 'not_logged_in' ? T('Нет входа.')
           : vs === 'not_installed' ? T('Не установлен. Установка: sudo ./install-vpn.sh')
           : (vpn.error || T('Служба VPN не ответила.')),
         vpnOn: !!vpn.connected,
@@ -1641,7 +1712,7 @@
         dayCost: money(dayKwh), dayKwh: num(dayKwh, dayKwh < 10 ? 2 : 1),
         bars: hours.map((v, i) => ({ h: v == null ? '0%' : Math.max(4, v / top * 100).toFixed(1) + '%', bg: i === hours.length - 1 ? 'var(--acc)' : 'rgba(255,255,255,.22)' })),
         range: known.length > 1 ? T('от {a} до {b}', { a: w1(low), b: w1(top) }) : '',
-        parts, rows, basis, hint, hintCol: price == null ? ORANGE : GREY
+        parts, rows, basis, hint, hintCol: price == null ? YELLOW : GREY
       };
     }
     setEnergyPrice(text) {
@@ -1681,7 +1752,7 @@
       <input id="city-in" class="in" data-autofocus maxlength="60" value=${s.city} onInput=${e => this.setState({ city: e.target.value })} onKeyDown=${enter} style="width: 100%; box-sizing: border-box"/>
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
         <button class="btn" onClick=${() => this.cancelCity()}>${T('Отмена')}</button>
-        <button class="btn pri" onClick=${() => this.closeCity()}>${T('Готово')}</button>
+        <button class="btn" onClick=${() => this.closeCity()}>${T('Готово')}</button>
       </div>
     </div>
   </div>`;
@@ -1748,7 +1819,7 @@
         other: html`<rect x="3" y="7" width="18" height="10" rx="2"/><circle cx="8" cy="12" r="1.6"/><path d="M13 10h5M13 14h5"/>`
       };
       const ico = k => ICO[{ dp: 'hdmi', panel: 'hdmi' }[k] || k] || ICO.other;
-      const sub = r => r.picture === null
+      const sub = r => r.absent ? T('не подключён') : r.picture === null
         ? ({ bt: T('Bluetooth'), spdif: T('Цифровой выход'), analog: T('Аналоговый выход'), hdmi: T('Выход звука HDMI') }[r.kind] || T('Выход звука'))
         : [r.w && r.h ? r.w + '×' + r.h : '', r.hz ? r.hz + ' ' + T('Гц') : '', r.picture ? '' : T('чёрный экран')].filter(Boolean).join(' · ');
       const dash = html`<span style="height: 30px; display: flex; align-items: center; color: #8B98A7">—</span>`;
@@ -1764,13 +1835,13 @@
           ${d && !rows.length ? html`<span style="font-size: 13px; color: #8B98A7">${T('Выходы не найдены.')}</span>` : null}
           <div style="display: flex; flex-direction: column; gap: 8px">
             ${rows.map(r => { const locked = r.picture && pics <= 1; return html`
-            <div key=${r.id} data-nav-row style=${'display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: #000; border: 1px solid ' + (r.audio ? 'var(--on-bd)' : 'rgba(255,255,255,.1)')}>
+            <div key=${r.id} data-nav-row=${r.absent ? null : true} style=${'display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: #000; border: 1px solid rgba(255,255,255,.1)' + (r.absent ? '; opacity: .45' : '')}>
               <span style="flex: none; width: 40px; height: 40px; border-radius: 10px; background: rgba(255,255,255,.06); color: var(--acc-text); display: flex; align-items: center; justify-content: center">${svg(ico(r.kind))}</span>
               <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
                 <span style="font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${r.label}</span>
                 <span style="font-size: 12px; color: #8B98A7">${sub(r)}</span>
               </div>
-              ${col(T('Звук'), r.audioOk ? html`<button class=${sw(r.audio)} role="switch" aria-checked=${r.audio ? 'true' : 'false'} aria-label=${T('Звук на выходе {x}', { x: r.label })} onClick=${() => this.outAudio(r)}></button>` : dash)}
+              ${col(T('Звук'), r.audioOk ? html`<button class=${sw(r.audio)} role="switch" aria-checked=${r.audio ? 'true' : 'false'} aria-disabled=${r.audio ? 'true' : null} aria-label=${T('Звук на выходе {x}', { x: r.label })} style=${r.audio ? 'opacity: .5' : ''} onClick=${() => this.outAudio(r)}></button>` : dash)}
               ${col(T('Картинка'), r.picture === null ? dash : html`<button class=${sw(r.picture)} role="switch" aria-checked=${r.picture ? 'true' : 'false'} aria-disabled=${locked ? 'true' : null} aria-label=${T('Картинка на выходе {x}', { x: r.label })} style=${locked ? 'opacity: .5' : ''} onClick=${() => this.outPicture(r, rows)}></button>`)}
             </div>`; })}
           </div>
@@ -1808,7 +1879,7 @@
       </div>
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px">
         <button class="btn" onClick=${close}>${T('Отмена')}</button>
-        <button class="btn pri" disabled=${!draft.length} onClick=${save}>${T('Подтвердить')}</button>
+        <button class="btn" disabled=${!draft.length} onClick=${save}>${T('Подтвердить')}</button>
       </div>
     </div>
   </div>`;
@@ -1825,7 +1896,7 @@
       <span role="timer" style="font-size: 13px; color: #8B98A7">${T('Откат через {n} с', { n: c.left })}</span>
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px">
         <button class="btn" data-autofocus="true" onClick=${() => this.outConfirmAnswer(false)}>${T('Отмена')}</button>
-        <button class="btn pri" onClick=${() => this.outConfirmAnswer(true)}>${T('Подтвердить')}</button>
+        <button class="btn" onClick=${() => this.outConfirmAnswer(true)}>${T('Подтвердить')}</button>
       </div>
     </div>
   </div>`;
@@ -1920,7 +1991,7 @@
       <span style="font-size: 15px; color: #B4C0CC; line-height: 1.5">${T('Сейчас время сверяется по сети. Чтобы задать его вручную, выключите синхронизацию.')}</span>
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
         <button class="btn" onClick=${close}>${T('Отмена')}</button>
-        <button class="btn pri" data-autofocus onClick=${() => this.setNtp(false)}>${T('Выключить синхронизацию')}</button>
+        <button class="btn" data-autofocus onClick=${() => this.setNtp(false)}>${T('Выключить синхронизацию')}</button>
       </div>` : html`
       <div data-nav-row style="display: flex; align-items: flex-end; gap: 10px">
         ${field('tmD', T('День'), 2, 64, true)}${field('tmM', T('Месяц'), 2, 64)}${field('tmY', T('Год'), 4, 96)}
@@ -1931,7 +2002,7 @@
       ${s.tmErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.tmErr}</span>` : null}
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
         <button class="btn" onClick=${close}>${T('Отмена')}</button>
-        <button class="btn pri" disabled=${s.tmBusy} onClick=${() => this.submitTime()}>${T('Установить')}</button>
+        <button class="btn" disabled=${s.tmBusy} onClick=${() => this.submitTime()}>${T('Задать')}</button>
       </div>`;
       return html`
   <div data-modal="timeOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
@@ -2102,7 +2173,7 @@
       ${lays.length > 1 ? html`<button class="btn" data-nav aria-haspopup="dialog" disabled=${!cat} onClick=${() => this.hwGo('switch')} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
         <span>${T('Переключение раскладок')}</span><span style="color: #8B98A7; text-align: right">${swName} ›</span>
       </button>` : null}
-      ${h.noLatin ? html`<span style="font-size: 13px; color: #F4A261; line-height: 1.5">${T('Нет латинской раскладки: адреса сайтов и пароли с физической клавиатуры не набрать. Экранная клавиатура работает как прежде.')}</span>` : null}
+      ${h.noLatin ? html`<span style="font-size: 13px; color: #FFE600; line-height: 1.5">${T('Нет латинской раскладки: адреса сайтов и пароли с физической клавиатуры не набрать. Экранная клавиатура работает как прежде.')}</span>` : null}
       <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${h.live === false ? T('Sway не найден: раскладки сохранятся и начнут действовать после перезапуска экрана.') : T('Не больше {n} раскладок, первая — основная.', { n: max })}</span>` : null}
       <div data-nav-row style=${row}><button class="btn" onClick=${close}>${T('Готово')}</button></div>`;
       }
@@ -2162,7 +2233,7 @@
     renderSmart() {
       const sm = (this.state.stats || {}).smart || { disks: [], age: 0 };
       const close = () => this.setState({ smartOpen: false });
-      const color = l => l === 'crit' ? '#F87171' : l === 'warn' ? '#F4A261' : l === 'ok' ? '#4ADE80' : '#8B98A7';
+      const color = l => (l === 'crit' || l === 'warn' ? YELLOW : l === 'ok' ? GREEN : GREY);
       const word = l => l === 'crit' ? T('опасно') : l === 'warn' ? T('внимание') : l === 'ok' ? T('в норме') : T('нет данных');
       const facts = d => [this.smartRole(d), Math.round(d.size / 1e9) + ' ' + T('ГБ'), d.temp != null ? d.temp + ' °C' : null,
         d.wear != null ? T('износ: {n} %', { n: d.wear }) : null, d.hours != null ? T('наработка: {n} ч', { n: d.hours }) : null,
@@ -2171,14 +2242,14 @@
   <div data-modal="smartOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div role="dialog" aria-label=${T('Здоровье дисков')} onClick=${e => e.stopPropagation()} style="width: min(640px, calc(100% - 64px)); max-height: 90%; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Здоровье дисков')}</span>
-      <span style=${'font-size: 14px; color: ' + (sm.stale ? '#F4A261' : '#8B98A7')}>${T('Проверено {n} мин назад', { n: Math.round(sm.age / 60) })}</span>
-      ${sm.disks.map((d, i) => html`
-        <button class="btn" data-nav data-autofocus=${i === 0 ? 'true' : null} style="display: flex; flex-direction: column; align-items: stretch; gap: 4px; height: auto; padding: 14px 18px; text-align: left">
+      <span style=${'font-size: 14px; color: ' + (sm.stale ? '#FFE600' : '#8B98A7')}>${T('Проверено {n} мин назад', { n: Math.round(sm.age / 60) })}</span>
+      ${sm.disks.map(d => html`
+        <div style="display: flex; flex-direction: column; gap: 4px; padding: 14px 18px; border-radius: 12px; border: 1px solid rgba(255,255,255,.08); font-size: 15px">
           <span style="display: flex; justify-content: space-between; gap: 12px"><span style="font-weight: 600">${d.model}</span><span style=${'color: ' + color(d.level)}>● ${word(d.level)}</span></span>
           <span style="font-size: 13px; font-weight: 400; color: #8B98A7">${facts(d)}</span>
           ${d.problems.length ? html`<span style=${'font-size: 13px; font-weight: 400; color: ' + color(d.level)}>${d.problems.map(p => this.smartProblem(p)).join(', ')}</span>` : null}
-        </button>`)}
-      <div data-nav-row style="display: flex; justify-content: flex-end"><button class="btn" onClick=${close}>${T('Закрыть')}</button></div>
+        </div>`)}
+      <div data-nav-row style="display: flex; justify-content: flex-end"><button class="btn" data-autofocus="true" onClick=${close}>${T('Закрыть')}</button></div>
     </div>
   </div>`;
     }
@@ -2266,13 +2337,13 @@
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Цена за 1 кВт·ч')}</span>
       <label for="en-price" style="font-size: 14px; color: #B4C0CC">${T('По этой цене считается стоимость.')}</label>
       <div data-nav-row style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
-        <input id="en-price" class="in" data-autofocus inputmode="decimal" maxlength="8" value=${en.priceText} onInput=${e => this.setEnergyPrice(e.target.value)} onKeyDown=${enter} style=${'width: 130px; flex: none' + (en.priceBad ? '; border-color: ' + ORANGE : '')}/>
+        <input id="en-price" class="in" data-autofocus inputmode="decimal" maxlength="8" value=${en.priceText} onInput=${e => this.setEnergyPrice(e.target.value)} onKeyDown=${enter} style=${'width: 130px; flex: none' + (en.priceBad ? '; border-color: ' + YELLOW : '')}/>
         <span style="font-size: 18px; font-weight: 600; color: #B4C0CC">${T('{x} за 1 кВт·ч', { x: s.energyCurrency })}</span>
       </div>
-      ${en.priceBad ? html`<span style=${'font-size: 13px; color: ' + ORANGE}>${T('Введите число, например 0,35')}</span>` : (en.ok && en.hint ? html`<span style="font-size: 13px; color: #8B98A7">${en.hint}</span>` : null)}
+      ${en.priceBad ? html`<span style=${'font-size: 13px; color: ' + YELLOW}>${T('Введите число, например 0,35')}</span>` : (en.ok && en.hint ? html`<span style="font-size: 13px; color: #8B98A7">${en.hint}</span>` : null)}
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
         <button class="btn" onClick=${() => this.cancelEnPrice()}>${T('Отмена')}</button>
-        <button class="btn pri" onClick=${() => this.closeEnPrice()}>${T('Готово')}</button>
+        <button class="btn" onClick=${() => this.closeEnPrice()}>${T('Готово')}</button>
       </div>
     </div>
   </div>`;
@@ -2285,9 +2356,9 @@
       if (!w || w.reason === 'no_adapter' || w.reason === 'pending') return null;
       const WHY = { no_nm: 'NetworkManager не установлен: sudo ./install.sh', nm_down: 'NetworkManager не запущен', nm_error: 'NetworkManager не ответил',
         unmanaged: 'Адаптером Wi-Fi управляет не NetworkManager', no_device: 'NetworkManager не видит адаптер Wi-Fi' };
-      if (!w.available) return { val: T('недоступен'), color: ORANGE, sub: T(WHY[w.reason] || 'NetworkManager не ответил'), btn: false };
+      if (!w.available) return { val: T('недоступен'), color: YELLOW, sub: T(WHY[w.reason] || 'NetworkManager не ответил'), btn: false };
       if (!w.radio) return { val: T('выключен'), color: GREY, btn: true };
-      if (!w.connected) return { val: T('не подключён'), color: ORANGE, btn: true };
+      if (!w.connected) return { val: T('не подключён'), color: YELLOW, btn: true };
       return { val: w.ssid, color: GREEN, btn: true };
     }
 
@@ -2297,7 +2368,7 @@
       if (!b || b.reason === 'no_adapter' || b.reason === 'pending') return null;
       const WHY = { no_bluez: 'BlueZ не установлен: sudo ./install.sh', bluez_down: 'Служба Bluetooth не запущена',
         bluez_error: 'Служба Bluetooth не ответила', no_controller: 'Служба Bluetooth не видит адаптер', denied: 'Нет прав на Bluetooth: sudo ./install.sh (группа bluetooth)' };
-      if (!b.available) return { val: T('недоступен'), color: ORANGE, sub: T(WHY[b.reason] || 'Служба Bluetooth не ответила'), btn: false };
+      if (!b.available) return { val: T('недоступен'), color: YELLOW, sub: T(WHY[b.reason] || 'Служба Bluetooth не ответила'), btn: false };
       if (!b.powered) return { val: T('выключен'), color: GREY, btn: true };
       const names = (b.connected || []).map(d => d.name);
       if (!names.length) return { val: T('нет устройств'), color: GREY, btn: true };
@@ -2323,9 +2394,10 @@
       const sw = on => (on ? 'sw on' : 'sw');
       const mk = (opts, cur, key, msg) => opts.map(o => ({ label: o[1], cls: o[0] === cur ? 'pill on' : 'pill', pick: () => { this.idle = 0; this.setState({ [key]: o[0] }); if (msg && o[0] !== cur) this.notify(msg(o)); } }));
       const icon = (k, size) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(I.tile[k] || I.tile.apps)()}</svg>`;
-      // Значок плитки; у заготовки приглушён. Подпись заготовки начинается с «Пример».
+      // Значок плитки; у заготовки приглушён. На заготовке — плашка «Установить» (ibadge).
       const pic = (item, size) => (item.ph ? html`<span style="display: flex; opacity: .5">${icon(item.icon, size)}</span>` : icon(item.icon, size));
-      const tsub = t => (t.ph ? T('Пример · установить {x}', { x: T(t.sub || '') }) : T(t.sub));
+      const tsub = t => T(t.sub);
+      const ibadge = html`<span class="ibadge">${T('Установить')}</span>`;   // плашка на примерах: программа ещё не установлена
 
       const vis = s.tiles.filter(t => t.visible);
       const citems = [
@@ -2361,7 +2433,7 @@
           ...c, cur: a === 0, x: off * 250, sc: a === 0 ? 1.15 : (a === 1 ? 0.9 : 0.78),
           op: a === 0 ? 1 : (a === 1 ? 0.85 : (a === 2 ? 0.45 : (a === 3 && s.stageW >= 1600 ? 0.2 : 0))), z: 10 - a, pe: a <= 2 ? 'auto' : 'none',
           y: off * 76, ls: a === 0 ? 1 : (a === 1 ? 0.7 : 0.58), lop: a === 0 ? 1 : (a === 1 ? 0.6 : (a === 2 ? 0.28 : 0)), subOp: a === 0 ? 1 : 0,
-          bd: (c.ph ? 'dashed ' : 'solid ') + (a === 0 ? 'var(--acc)' : (c.ph ? 'rgba(255,255,255,.22)' : 'transparent')), bg: a === 0 ? 'rgba(0,0,0,.9)' : 'rgba(0,0,0,.32)',
+          bd: 'solid ' + (a === 0 ? 'var(--acc)' : 'transparent'), bg: a === 0 ? 'rgba(0,0,0,.9)' : 'rgba(0,0,0,.32)',
           click: () => (off === 0 ? c.act() : this.go(off))
         };
       });
@@ -2376,13 +2448,13 @@
       // подтверждения
       const delT = s.tiles.find(t => t.id === s.confirmArg);
       const conf = {
-        keysReset: [T('Сбросить управление?'), T('Кнопки, повтор при удержании и кнопка питания вернутся к стандартным.'), T('Сбросить'), 'btn dng'],
+        keysReset: [T('Сбросить управление?'), T('Кнопки, повтор при удержании и кнопка питания вернутся к стандартным.'), T('Сбросить'), 'btn'],
         delete: delT && delT.ph
-          ? [T('Удалить пример «{name}»?', { name: T(delT.name) }), T('Пример больше не появится.'), T('Удалить'), 'btn dng']
-          : [T('Удалить ярлык «{name}»?', { name: delT ? T(delT.name) : '' }), delT && delT.rt ? T('Приложение в Runtipi останется.') : T('Программа на сервере останется.'), T('Удалить'), 'btn dng'],
-        relaunch: [T('Перезапустить лаунчер?'), T('Открытые приложения продолжат работать.'), T('Перезапустить'), 'btn pri'],
-        reboot: [T('Перезагрузить сервер?'), T('Медиатека, фото и сетевые папки будут недоступны около минуты.'), T('Перезагрузить'), 'btn pri'],
-        poweroff: [T('Выключить сервер?'), T('Медиатека, фото и сетевые папки станут недоступны. Включить снова — кнопкой на корпусе.'), T('Выключить'), 'btn dng']
+          ? [T('Удалить пример «{name}»?', { name: T(delT.name) }), T('Пример больше не появится.'), T('Удалить'), 'btn']
+          : [T('Удалить ярлык «{name}»?', { name: delT ? T(delT.name) : '' }), delT && delT.rt ? T('Приложение в Runtipi останется.') : T('Программа на сервере останется.'), T('Удалить'), 'btn'],
+        relaunch: [T('Перезапустить лаунчер?'), T('Открытые приложения продолжат работать.'), T('Перезапустить'), 'btn'],
+        reboot: [T('Перезагрузить сервер?'), T('Медиатека, фото и сетевые папки будут недоступны около минуты.'), T('Перезагрузить'), 'btn'],
+        poweroff: [T('Выключить сервер?'), T('Медиатека, фото и сетевые папки станут недоступны. Включить снова — кнопкой на корпусе.'), T('Выключить'), 'btn pwr']
       }[s.confirm] || ['', '', '', 'btn'];
       const doConfirm = () => (s.confirm === 'keysReset' ? this.resetKeys() : s.confirm === 'delete' ? this.deleteTile(s.confirmArg) : this.power(s.confirm));
       // Из меню питания: «Отмена»/«Назад» в подтверждении возвращает в меню питания (на уровень ниже).
@@ -2390,7 +2462,7 @@
       const askRelaunch = ask('relaunch'), askReboot = ask('reboot'), askOff = ask('poweroff');
 
       // контейнеры
-      const stCol = { up: GREEN, restart: ORANGE, down: RED };
+      const stCol = { up: GREEN, restart: YELLOW, down: YELLOW };
       const stTxt = { up: T('работает'), restart: T('перезапуск'), down: T('остановлен') };
       const ctData = s.containers;
       const ct = ctData && ctData.ok ? ctData.list.map(c => ({ name: c.name, app: c.app, color: stCol[c.state] || GREY, state: (stTxt[c.state] || c.state) + (c.uptime ? ' · ' + c.uptime : ''), ok: c.state === 'up' })) : [];
@@ -2401,7 +2473,7 @@
       const list = s.tiles.map((t, i) => ({
         ...t,
         name: T(t.name),
-        kindLabel: t.ph ? T('Пример · заменится при установке {x}', { x: T(t.sub || 'приложения') })
+        kindLabel: t.ph ? 'Runtipi · ' + T(t.sub || 'приложение')
           : t.rt ? 'Runtipi · ' + t.target.replace(/^https?:\/\//, '')
           : t.kind === 'url' ? (t.mode === 'app' ? T('Киоск') : T('Вкладка')) + ' · ' + t.target.replace(/^https?:\/\//, '')
           : T('Программа') + ' · ' + (T(t.sub) || t.target),
@@ -2447,13 +2519,13 @@
       const ctIcon = html`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>`;
       const statusRow = (tight, probe) => html`
   <div style=${'display: flex; gap: 18px; align-items: center' + (probe ? '' : '; margin-left: auto')}>
-    <span>${T('Сеть')} <span style=${'color: ' + sys.netColor}>● ${sys.netText}</span></span>
-    ${sys.vpnShow ? html`<span>VPN <span style=${'color: ' + sys.vpnColor}>● ${sys.vpnShort}</span></span>` : null}
-    <span style=${sys.raidAttn || sys.raidColor === RED ? 'cursor: pointer' : ''} onClick=${() => { if (!probe && (sys.raidAttn || sys.raidColor === RED)) this.openRaid(); }}>RAID <span style=${'color: ' + sys.raidColor}>● ${sys.raidText}</span></span>
+    <span>${T('Сеть')} <span style=${'color: ' + sys.netColor + (sys.netColor === GREEN ? '; font-weight: 700' : '')}>● ${sys.netText}</span></span>
+    ${sys.vpnShow ? html`<span>VPN <span style=${'color: ' + sys.vpnColor + (sys.vpnColor === GREEN ? '; font-weight: 700' : '')}>● ${sys.vpnShort}</span></span>` : null}
+    <span style=${sys.raidAttn || sys.raidColor === YELLOW ? 'cursor: pointer' : ''} onClick=${() => { if (!probe && (sys.raidAttn || sys.raidColor === YELLOW)) this.openRaid(); }}>RAID <span style=${'color: ' + sys.raidColor + (sys.raidColor === GREEN ? '; font-weight: 700' : '')}>● ${sys.raidText}</span></span>
     ${sys.smart && (sys.smart.level === 'warn' || sys.smart.level === 'crit') ? html`<span style="cursor: pointer" onClick=${() => { if (!probe) this.openSmart(); }}>${T('Диски')} <span style=${'color: ' + sys.smartColor}>● ${sys.smartText}</span></span>` : null}
     ${probe
-      ? html`<span class="ctb">${ctIcon} ${T('Контейнеры')} · ${ctSummary}</span>`
-      : html`<button class="ctb" data-nav data-zone="bottom" onClick=${() => this.toggleCt()}>${ctIcon} ${tight ? '' : T('Контейнеры') + ' · '}${ctSummary}</button>`}
+      ? html`<span class="ctb">${ctIcon} ${ctSummary}</span>`
+      : html`<button class="ctb" data-nav data-zone="bottom" aria-label=${T('Контейнеры')} onClick=${() => this.toggleCt()}>${ctIcon} ${ctSummary}</button>`}
   </div>`;
 
       return html`
@@ -2507,9 +2579,10 @@ ${s.layout === 'grid' ? html`
         <button key=${t.id} class=${i === ci ? "tile sel" : "tile"} data-nav data-nav-index=${i} tabindex=${i === ci ? 0 : -1}
           onFocus=${() => { if (this.state.ci !== i) this.setState({ ci: i }); }}
           onClick=${() => this.openTile(t.id)}
-          style=${'animation-delay: ' + (0.1 + 0.07 * (i % gridPer)).toFixed(2) + 's; width: 200px; height: 172px; box-sizing: border-box; border-radius: 22px; border: 1px ' + (t.ph ? 'dashed rgba(255,255,255,.22)' : 'solid transparent') + '; background: rgba(0,0,0,.32); color: #E6EDF3; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 20px; text-align: left; font-family: Inter, sans-serif'}>
+          style=${'animation-delay: ' + (0.1 + 0.07 * (i % gridPer)).toFixed(2) + 's; width: 200px; height: 172px; box-sizing: border-box; border-radius: 22px; border: 1px solid transparent; background: rgba(0,0,0,.32); color: #E6EDF3; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 20px; text-align: left; font-family: Inter, sans-serif'}>
           <div style="width: 100%; display: flex; justify-content: space-between; align-items: flex-start">
             <span style="width: 52px; height: 52px; border-radius: 14px; background: var(--acc-soft); color: var(--acc-text); display: flex; align-items: center; justify-content: center">${pic(t, 28)}</span>
+            ${t.ph ? ibadge : null}
           </div>
           <div style="display: flex; flex-direction: column; gap: 3px; width: 100%">
             <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 21px">${T(t.name)}</span>
@@ -2531,6 +2604,7 @@ ${s.layout === 'carousel' ? html`
     ${carousel.map((c, i) => html`
       <button key=${'c' + i} class=${c.cur ? "ctile sel" : "ctile"} data-tile-index=${i} tabindex=${i === ci ? 0 : -1} onClick=${c.click} aria-label=${c.name} style=${`position: absolute; top: 40px; left: 50%; margin-left: -110px; width: 220px; height: 190px; box-sizing: border-box; border-radius: 24px; border: 1px ${c.bd}; background: ${c.bg}; color: #E6EDF3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font-family: Inter, sans-serif; transform: translateX(${c.x}px) scale(${c.sc}); opacity: ${c.op}; z-index: ${c.z}; pointer-events: ${c.pe}`}>
         <span style="width: 64px; height: 64px; border-radius: 18px; background: var(--acc-soft); color: var(--acc-text); display: flex; align-items: center; justify-content: center">${pic(c, 34)}</span>
+        ${c.ph ? html`<span style="position: absolute; top: 12px; right: 12px">${ibadge}</span>` : null}
         <span style="display: flex; flex-direction: column; align-items: center; gap: 3px">
           <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 21px">${c.name}</span>
           <span style=${'visibility: ' + subVis + '; font-size: 13px; color: #8B98A7'}>${c.sub}</span>
@@ -2549,6 +2623,7 @@ ${s.layout === 'list' ? html`
         <span style="width: 48px; height: 48px; flex: none; border-radius: 14px; background: var(--acc-soft); color: var(--acc-text); display: flex; align-items: center; justify-content: center">${pic(c, 26)}</span>
         <span style="display: flex; align-items: baseline; gap: 16px; white-space: nowrap">
           <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 38px; letter-spacing: -.5px">${c.name}</span>
+          ${c.ph ? html`<span style="align-self: center">${ibadge}</span>` : null}
           <span style=${'visibility: ' + subVis + '; font-size: 17px; color: #B4C0CC; opacity: ' + c.subOp + '; transition: opacity .3s'}>${c.sub}</span>
         </span>
       </button>`)}
@@ -2598,7 +2673,7 @@ ${s.powerOpen ? html`
         <button class="btn" onClick=${() => this.setState({ powerOpen: false })}>${T('Отмена')}</button>
         <button class="btn" onClick=${askRelaunch}>${T('Перезапустить лаунчер')}</button>
         <button class="btn" onClick=${askReboot}>${T('Перезагрузка')}</button>
-        <button class="btn dng" onClick=${askOff}>${T('Выключение')}</button>
+        <button class="btn pwr" onClick=${askOff}>${T('Выключение')}</button>
       </div>
     </div>
   </div>` : null}
@@ -2635,6 +2710,7 @@ ${s.wifiOpen ? this.renderWifi() : null}
 ${s.btOpen ? this.renderBt() : null}
 ${s.raidOpen ? this.renderRaid() : null}
 ${s.smartOpen ? this.renderSmart() : null}
+${s.keyTest ? this.renderKeyTest() : null}
 ${s.bkOpen ? window.SlimhubBackup.render(this, { qr: qrBlock }) : null}
 
 ${s.addOpen ? this.renderAdd() : null}
@@ -2690,7 +2766,7 @@ ${s.toasts.length > 0 ? html`
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 44px">${app.name}</span>
       <span style="font-size: 18px; color: #B4C0CC; max-width: 640px">${app.detail}</span>
       <span style="font-family: ui-monospace, monospace; font-size: 15px; color: var(--acc-text); background: var(--acc-soft); border: 1px solid var(--acc); border-radius: 10px; padding: 10px 16px">${app.cmd}</span>
-      <button class="btn pri" onClick=${() => this.setState({ openId: null })} style="margin-top: 16px; display: flex; align-items: center; gap: 10px; font-size: 17px; padding: 0 24px">
+      <button class="btn" onClick=${() => this.setState({ openId: null })} style="margin-top: 16px; display: flex; align-items: center; gap: 10px; font-size: 17px; padding: 0 24px">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>
         ${T('Домой (клавиша Home)')}
       </button>
@@ -2722,8 +2798,8 @@ ${s.toasts.length > 0 ? html`
       })}
     </div>
     <div class="qrw-nav" data-nav-row>
-      <div>${wait ? btn(T('Новый код'), () => this.restartVpnLogin()) : fail ? btn(T('Терминал в Cockpit'), () => this.openVpnTerm()) : null}</div>
-      <div>${ok ? btn(T('Готово'), close, ' pri', true) : btn(T('Закрыть'), close, '', !fail)}${fail ? btn(T('Повторить'), () => this.restartVpnLogin(), ' pri', true) : null}</div>
+      <div style="display: flex; gap: 12px">${wait ? btn(T('Новый код'), () => this.restartVpnLogin()) : fail ? btn(T('Терминал в Cockpit'), () => this.openVpnTerm()) : null}${ok || this.state.vpnNoRemind ? null : btn(T('Не напоминать'), () => { this.setState({ vpnNoRemind: true }); close(); })}</div>
+      <div>${ok ? btn(T('Готово'), close, '', true) : btn(T('Закрыть'), close, '', !fail)}${fail ? btn(T('Повторить'), () => this.restartVpnLogin(), '', true) : null}</div>
     </div>
     <div class="qrw-foot"><span><kbd>← → ↑ ↓</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('подтвердить')}</span><span><kbd>Back</kbd>${T('назад')}</span></div>
   </div>`;
@@ -2739,7 +2815,7 @@ ${s.toasts.length > 0 ? html`
       const ico = k => html`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(I.tile[k] || I.tile.apps)()}</svg>`;
       const lbl = 'display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #B4C0CC';
       const isUrl = t.kind === 'url', ownUrl = isUrl && !t.rt && !t.ph;
-      const kind = t.ph ? T('Пример') : t.rt ? T('Приложение Runtipi') : isUrl ? T('Веб-адрес') : T('Программа');
+      const kind = t.ph ? T('Установить') : t.rt ? T('Приложение Runtipi') : isUrl ? T('Веб-адрес') : T('Программа');
       const note = t.ph ? T('Открывает {x} в магазине Runtipi.', { x: T(t.sub || 'приложение') })
         : t.rt ? T('Адрес из Runtipi: {x}', { x: t.target.replace(/^https?:\/\//, '') })
         : !isUrl ? T('Команда: {x}', { x: t.target }) : '';
@@ -2765,9 +2841,9 @@ ${s.toasts.length > 0 ? html`
       ${note ? html`<span style="font-size: 13px; color: #8B98A7; line-height: 1.5; word-break: break-word">${note}</span>` : null}
       ${s.eErr ? html`<span style="font-size: 13px; color: #FCA5A5">${s.eErr}</span>` : null}
       <div data-nav-row style="display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 4px">
-        <button class="btn dng" onClick=${() => this.askDeleteTile()} style="margin-right: auto">${T('Удалить')}</button>
+        <button class="btn" onClick=${() => this.askDeleteTile()} style="margin-right: auto">${T('Удалить')}</button>
         <button class="btn" onClick=${close}>${T('Отмена')}</button>
-        <button class="btn pri" onClick=${save}>${T('Сохранить')}</button>
+        <button class="btn" onClick=${save}>${T('Сохранить')}</button>
       </div>
     </div>
   </div>`;
@@ -2844,7 +2920,7 @@ ${s.toasts.length > 0 ? html`
       ${s.aErr ? html`<span style="font-size: 13px; color: #FCA5A5">${s.aErr}</span>` : null}
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
         <button class="btn" onClick=${close}>${k === 'rt' ? T('Закрыть') : T('Отмена')}</button>
-        ${k === 'rt' ? null : html`<button class="btn pri" onClick=${add}>${T('Добавить')}</button>`}
+        ${k === 'rt' ? null : html`<button class="btn" onClick=${add}>${T('Добавить')}</button>`}
       </div>
     </div>
   </div>`;
@@ -2855,10 +2931,10 @@ ${s.toasts.length > 0 ? html`
       const s = this.state, close = () => this.setState({ vpnPick: false });
       const sel = s.vpnLoc;
       const isSel = l => sel && sel.iso === l.iso && (sel.city || '') === (l.city || '');
-      const row = (label, ping, cls, pick) => html`
-        <button class=${cls} onClick=${pick} style="display: flex; justify-content: space-between; align-items: center; gap: 14px; text-align: left; flex: none">
-          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${label}</span>
-          ${ping !== undefined ? html`<span style=${'flex: none; font-size: 13px; font-variant-numeric: tabular-nums; color: ' + pingColor(ping)}>${ping == null ? '—' : ping + ' ' + T('мс')}</span>` : null}
+      const row = (label, ping, on, pick) => html`
+        <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} onClick=${pick} style="display: flex; justify-content: space-between; align-items: center; gap: 14px; text-align: left; flex: none">
+          <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${label}</span>
+          ${ping !== undefined ? html`<span style=${'flex: none; margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums; color: ' + pingColor(ping)}>${ping == null ? '—' : ping + ' ' + T('мс')}</span>` : null}
         </button>`;
       return html`
   <div data-modal="vpnPick" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
@@ -2866,10 +2942,10 @@ ${s.toasts.length > 0 ? html`
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Страна VPN')}</span>
       <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px; max-height: 480px; overflow-y: auto; padding-right: 4px">
         <button class="btn" onClick=${close} style="flex: none">${T('Отмена')}</button>
-        ${row(T('Как в прошлый раз'), undefined, sel ? 'btn' : 'btn pri', () => this.pickVpnLoc(null))}
+        ${row(T('Как в прошлый раз'), undefined, !sel, () => this.pickVpnLoc(null))}
         ${!s.vpnLocs ? html`<span style="font-size: 14px; color: #8B98A7; padding: 6px 2px">${T('Получаю список серверов и пинг…')}</span>` : null}
         ${s.vpnLocsErr ? html`<span style="font-size: 14px; color: #FCA5A5; padding: 6px 2px">${s.vpnLocsErr}</span>` : null}
-        ${(s.vpnLocs || []).slice().sort((a, b) => countryRu(a.iso, a.country).localeCompare(countryRu(b.iso, b.country), locale()) || (a.city || '').localeCompare(b.city || '', locale())).map(l => row(countryRu(l.iso, l.country) + (l.city ? ' · ' + l.city : ''), l.ping, isSel(l) ? 'btn pri' : 'btn', () => this.pickVpnLoc(l)))}
+        ${(s.vpnLocs || []).slice().sort((a, b) => countryRu(a.iso, a.country).localeCompare(countryRu(b.iso, b.country), locale()) || (a.city || '').localeCompare(b.city || '', locale())).map(l => row(countryRu(l.iso, l.country) + (l.city ? ' · ' + l.city : ''), l.ping, !!isSel(l), () => this.pickVpnLoc(l)))}
       </div>
       ${s.vpnLocs && s.vpnPremium ? html`<span style="font-size: 13px; color: #8B98A7">${T('Ещё мест на платном тарифе: {n}. Список отсортирован по алфавиту.', { n: s.vpnPremium })}</span>` : (s.vpnLocs && s.vpnLocs.length ? html`<span style="font-size: 13px; color: #8B98A7">${T('Список отсортирован по алфавиту.')}</span>` : null)}
     </div>
@@ -2896,7 +2972,7 @@ ${s.toasts.length > 0 ? html`
         <input class="in" type="password" data-wifi-pass autocomplete="off" maxlength="64" value=${s.wifiPass} onInput=${e => this.setState({ wifiPass: e.target.value, wifiErr: '' })} onKeyDown=${enter} style="font-size: 18px"/>
       </label>
       ${s.wifiErr ? html`<span style="font-size: 13px; color: #FCA5A5">${s.wifiErr}</span>` : null}
-      <div data-nav-row style=${row + '; margin-top: 4px'}><button class="btn" onClick=${back}>${T('Назад')}</button><button class="btn pri" onClick=${() => this.wifiSubmit()}>${T('Подключиться')}</button></div>`;
+      <div data-nav-row style=${row + '; margin-top: 4px'}><button class="btn" onClick=${back}>${T('Назад')}</button><button class="btn" onClick=${() => this.wifiSubmit()}>${T('Подключиться')}</button></div>`;
       } else if (step === 'connecting' && n) {
         body = html`
       <div style="height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center">
@@ -2913,8 +2989,8 @@ ${s.toasts.length > 0 ? html`
       </div>
       <div data-nav-row style=${row}>
         <button class="btn" onClick=${back}>${T('К списку')}</button>
-        ${needPass ? html`<button class="btn pri" data-autofocus onClick=${() => this.wifiAskPass(n)}>${T('Ввести пароль заново')}</button>`
-          : html`<button class="btn pri" data-autofocus onClick=${() => this.wifiConnect(n, null)}>${T('Повторить')}</button>`}
+        ${needPass ? html`<button class="btn" data-autofocus onClick=${() => this.wifiAskPass(n)}>${T('Ввести пароль заново')}</button>`
+          : html`<button class="btn" data-autofocus onClick=${() => this.wifiConnect(n, null)}>${T('Повторить')}</button>`}
       </div>`;
       } else {
         const nets = s.wifiNets || [];
@@ -2929,7 +3005,7 @@ ${s.toasts.length > 0 ? html`
           const m = meta(x).concat(on ? [T('подключено')] : (x.saved ? [T('сохранена')] : [])).join(' · ');
           return html`
         <div data-nav-row style="display: flex; align-items: center; gap: 8px">
-          <button class="wrow" onClick=${() => this.wifiPick(x)} style=${on ? 'border-color: var(--on-bd)' : ''}>
+          <button class="wrow" onClick=${() => this.wifiPick(x)}>
             <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: left"><span style="font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${x.ssid}</span><span style=${'font-size: 12px; color: ' + (on ? GREEN : '#8B98A7')}>${m}</span></span>
             <span style="display: flex; align-items: center; gap: 12px; flex: none">
               ${x.kind !== 'open' ? html`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8B98A7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label=${T('Защищённая сеть')}><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>` : null}
@@ -2955,7 +3031,7 @@ ${s.toasts.length > 0 ? html`
       </div>
       <div data-nav-row style=${row}>
         <button class="btn" onClick=${close}>${T('Закрыть')}</button>
-        <button class="btn pri" data-autofocus onClick=${() => this.wifiRadioSet(true)}>${T('Включить Wi-Fi')}</button>
+        <button class="btn" data-autofocus onClick=${() => this.wifiRadioSet(true)}>${T('Включить Wi-Fi')}</button>
       </div>`;
       return html`
   <div data-modal="wifiOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
@@ -2963,7 +3039,7 @@ ${s.toasts.length > 0 ? html`
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; min-width: 0">
         <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">Wi-Fi</span>
         <span style="display: flex; align-items: center; gap: 14px; min-width: 0">
-          <span style=${'font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (!radio ? GREY : (cur ? GREEN : ORANGE))}>● ${!radio ? T('Выключен') : (cur ? T('Подключено: {x}', { x: cur }) : T('Нет подключения'))}</span>
+          <span style=${'font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (!radio ? GREY : (cur ? GREEN : YELLOW))}>● ${!radio ? T('Выключен') : (cur ? T('Подключено: {x}', { x: cur }) : T('Нет подключения'))}</span>
           <button class=${radio ? 'sw on' : 'sw'} aria-label="Wi-Fi" aria-pressed=${radio ? 'true' : 'false'} onClick=${() => this.wifiRadioSet(!radio)}></button>
         </span>
       </div>
@@ -2990,7 +3066,7 @@ ${s.toasts.length > 0 ? html`
       ${r.type === 'auth' || r.type === 'service' ? html`<span style="font-size: 14px; color: #B4C0CC">${T('Разрешайте, только если подключаете это устройство сами.')}</span>` : null}
       <div data-nav-row style="display: flex; gap: 10px; justify-content: center; margin-top: 6px">
         ${ask ? html`<button class="btn" onClick=${() => this.btAnswer(false)}>${T('Отклонить')}</button>
-        <button class="btn pri" data-autofocus onClick=${() => this.btAnswer(true)}>${T('Разрешить')}</button>`
+        <button class="btn" data-autofocus onClick=${() => this.btAnswer(true)}>${T('Разрешить')}</button>`
           : html`<button class="btn" data-autofocus onClick=${() => this.btAnswer(false)}>${T('Скрыть')}</button>`}
       </div>
     </div>
@@ -3032,7 +3108,7 @@ ${s.toasts.length > 0 ? html`
       </div>
       <div data-nav-row style=${row}>
         <button class="btn" onClick=${back}>${T('К списку')}</button>
-        <button class="btn pri" data-autofocus onClick=${() => this.btConnect(d)}>${T('Повторить')}</button>
+        <button class="btn" data-autofocus onClick=${() => this.btConnect(d)}>${T('Повторить')}</button>
       </div>`;
       } else if (!on) {
         body = html`
@@ -3043,7 +3119,7 @@ ${s.toasts.length > 0 ? html`
       </div>
       <div data-nav-row style=${row}>
         <button class="btn" onClick=${close}>${T('Закрыть')}</button>
-        <button class="btn pri" data-autofocus onClick=${() => this.btPowerSet(true)}>${T('Включить Bluetooth')}</button>
+        <button class="btn" data-autofocus onClick=${() => this.btPowerSet(true)}>${T('Включить Bluetooth')}</button>
       </div>`;
       } else {
         const devs = s.btDevs || [];
@@ -3054,7 +3130,7 @@ ${s.toasts.length > 0 ? html`
             c && x.battery != null ? T('заряд {x} %', { x: x.battery }) : null].filter(Boolean).join(' · ');
           return html`
         <div data-nav-row style="display: flex; align-items: center; gap: 8px">
-          <button class="wrow" onClick=${() => this.btPick(x)} style=${c ? 'border-color: var(--on-bd)' : ''}>
+          <button class="wrow" onClick=${() => this.btPick(x)}>
             <span style="display: flex; align-items: center; gap: 14px; min-width: 0">
               <span aria-hidden="true" style="flex: none; width: 40px; height: 40px; border-radius: 10px; background: rgba(255,255,255,.07); display: flex; align-items: center; justify-content: center">${btIcon(x.kind, c ? GREEN : '#C9D4DF')}</span>
               <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: left"><span style="font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${x.name}</span><span style=${'font-size: 12px; color: ' + (c ? GREEN : '#8B98A7')}>${meta}</span></span>
@@ -3087,7 +3163,7 @@ ${s.toasts.length > 0 ? html`
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; min-width: 0">
         <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">Bluetooth</span>
         <span style="display: flex; align-items: center; gap: 14px; min-width: 0">
-          <span style=${'font-size: 14px; white-space: nowrap; color: ' + (!on ? GREY : (nConn ? GREEN : ORANGE))}>● ${headTxt}</span>
+          <span style=${'font-size: 14px; white-space: nowrap; color: ' + (!on ? GREY : (nConn ? GREEN : YELLOW))}>● ${headTxt}</span>
           <button class=${on ? 'sw on' : 'sw'} aria-label="Bluetooth" aria-pressed=${on ? 'true' : 'false'} disabled=${step === 'connecting' || step === 'code'} onClick=${() => this.btPowerSet(!on)}></button>
         </span>
       </div>
@@ -3121,6 +3197,8 @@ ${s.toasts.length > 0 ? html`
       const sub = (t, c) => html`<span style=${'font-size: 14px; line-height: 1.4; color: ' + (c || GREY)}>${t}</span>`;
       const btn = (label, cls, fn, dis, af) => html`<button class=${cls} disabled=${!!dis} data-autofocus=${af ? 'true' : null} onClick=${fn} style="flex: none; height: 56px; padding: 0 28px; font-size: 18px">${label}</button>`;
       const stepper = (names, cur) => html`<div class="rsteps" style=${'--w: ' + (150 * names.length) + 'px'}>${names.map((t, i) => html`<span class=${'rst' + (i < cur ? ' dn' : i === cur ? ' cur' : '')}><b>${i < cur ? '✓' : i + 1}</b>${t}</span>`)}</div>`;
+      const foot = (main, left) => html`<div data-nav-row style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: auto 0 14px; flex: none">
+        <div>${left || null}</div><div style="display: flex; gap: 12px">${btn(T('Назад'), 'btn', back)}${main}</div></div>`;
       const err = s.raidErr ? html`<span style="font-size: 15px; color: #FCA5A5">${s.raidErr}</span>` : null;
       const bar = p => html`<div class="rbar"><i style=${'width: ' + Math.max(2, Math.min(100, p || 0)) + '%'}></i></div>`;
       const stepNames = { wipe: T('Очистка дисков'), array: T('Создание массива'), format: T('Форматирование ext4'), copy: T('Перенос файлов медиатеки'),
@@ -3132,7 +3210,7 @@ ${s.toasts.length > 0 ? html`
     <div class="rtop"><h2>${title}</h2>${stepperEl}</div>
     <div class="rbody">${body}</div>
     <div class="rfoot"><span><kbd>← → ↑ ↓</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('подтвердить')}</span>
-      ${running ? html`<span style="color: #F4A261">${T('Не выключайте сервер, пока операция не закончится.')}</span><button class="btn" disabled style="margin-left: auto; height: 38px; padding: 0 18px; font-size: 14px">${T('Закрыть (после окончания)')}</button>` : html`<span><kbd>Back</kbd>${T('назад')}</span>`}</div>
+      ${running ? html`<span style="color: #FFE600">${T('Не выключайте сервер, пока операция не закончится.')}</span><button class="btn" disabled style="margin-left: auto; height: 38px; padding: 0 18px; font-size: 14px">${T('Закрыть (после окончания)')}</button>` : html`<span><kbd>Back</kbd>${T('назад')}</span>`}</div>
   </div>`;
 
       // ---------- главный экран: что сделать ----------
@@ -3143,15 +3221,21 @@ ${s.toasts.length > 0 ? html`
         const replArr = repl && arrays.find(a => a.name === repl.array), replDisk = repl && byName(repl.disk);
         const srcM = replArr && (replArr.members || []).find(m => m.in_sync);
         const canCreate = free.length >= 2 && info.mdadm && info.installed;
-        const strip = deg ? [RED, T('Массив {a} ({l}, {s}) работает на {x} из {y} дисков. Данные без защиты.', { a: deg.name, l: lvlName(deg.level), s: hdd(deg.size), x: deg.active, y: deg.raid_disks })]
-          : reb ? [ORANGE, T('Массив {a} перестраивается: {p} %', { a: reb.name, p: Math.round(reb.progress || 0) }) + (reb.eta ? ' · ' + T('осталось около {t}', { t: etaText(reb.eta) }) : '')]
+        const strip = deg ? [YELLOW, T('Массив {a} ({l}, {s}) работает на {x} из {y} дисков. Данные без защиты.', { a: deg.name, l: lvlName(deg.level), s: hdd(deg.size), x: deg.active, y: deg.raid_disks })]
+          : reb ? [YELLOW, T('Массив {a} перестраивается: {p} %', { a: reb.name, p: Math.round(reb.progress || 0) }) + (reb.eta ? ' · ' + T('осталось около {t}', { t: etaText(reb.eta) }) : '')]
           : arrays.length ? [GREEN, T('Все массивы в порядке: {n}', { n: arrays.map(a => a.name + ' (' + lvlName(a.level) + ', ' + hdd(a.size) + ')').join(', ') })]
           : [GREY, T('Массивов RAID пока нет.')];
+        const sm = (s.stats || {}).smart || null;
+        const smBad = ((sm && sm.disks) || []).filter(d => d.problems.length);
+        const healthColor = l => (l === 'crit' || l === 'warn' ? YELLOW : l === 'ok' ? GREEN : GREY);
+        const healthWord = l => l === 'crit' ? T('опасно') : l === 'warn' ? T('внимание') : l === 'ok' ? T('в норме') : T('нет данных');
+        const healthOf = name => ((sm && sm.disks) || []).find(d => d.name === name);
+        const cols = 'grid-template-columns: 80px 56px minmax(0,1fr) 170px 250px 120px';
         const stateOf = d => {
           const a = memberOf(d);
           if (a) return [GREEN, T('в массиве {a}', { a: a.name }), false];
-          if (d.smart && d.smart.length) return [RED, T('неисправен, отключить'), true];
-          if (d.eligible) return [GREEN, repl && repl.disk === d.name ? T('новый, свободный') : T('свободный'), false];
+          if (d.smart && d.smart.length) return [YELLOW, T('неисправен, отключить'), true];
+          if (d.eligible) return [BLUE, repl && repl.disk === d.name ? T('новый, свободный') : T('свободный'), false];
           return [GREY, d.reason_text || d.reason, false];
         };
         return wrap(T('Диски и RAID'), null, html`
@@ -3159,7 +3243,7 @@ ${s.toasts.length > 0 ? html`
           <div style=${'display: flex; align-items: center; gap: 14px; padding: 12px 20px; border-radius: 14px; font-size: 16px; border: 1px solid ' + strip[0] + '66; background: ' + strip[0] + '14'}>
             <span class="rled" style=${'background: ' + strip[0] + '; width: 12px; height: 12px'}></span><span>${strip[1]}</span>
           </div>
-          <div data-nav-row style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; flex: none">
+          <div data-nav-row style=${'display: grid; grid-template-columns: repeat(' + (sm ? 3 : 2) + ', minmax(0, 1fr)); gap: 20px; flex: none'}>
             <button class=${'rcard' + (repl ? ' sel' : '')} disabled=${!repl || !info.installed} data-autofocus=${repl ? 'true' : null} onClick=${() => repl && this.raidAskAdd(repl.array, repl.disk)} style="min-height: 190px">
               ${repl ? html`<span class="rbadge">${T('РЕКОМЕНДУЕМ')}</span>` : null}
               <span style="font: 800 24px Manrope, sans-serif">${T('Заменить диск')}</span>
@@ -3171,24 +3255,32 @@ ${s.toasts.length > 0 ? html`
                   <span style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 12px; border: 1px solid #4ADE80; background: #0A0B0F; font-size: 15px"><span class="rled" style=${'background: ' + GREEN}></span>${replDisk.name + ' · ' + T('новый')}</span>
                 </div>
                 ${sub(T('Данные скопируются с {s}, сервером можно пользоваться.', { s: srcM ? srcM.disk : '' }))}`
-              : html`${sub(deg ? T('Нового диска пока нет. Вставьте диск (без горячей замены сначала выключите сервер), он появится здесь.') : T('Все массивы работают нормально, заменять нечего.'))}`}
+              : html`${sub(deg ? T('Нового диска пока нет. Вставьте диск (без горячей замены сначала выключите сервер), он появится здесь.') : arrays.length ? T('Все массивы работают нормально, заменять нечего.') : T('Массива RAID пока нет, заменять нечего.'))}`}
             </button>
             <button class="rcard" disabled=${!canCreate} data-autofocus=${!repl && canCreate ? 'true' : null} onClick=${() => this.setState({ raidStep: 'pick', raidSel: [], raidErr: '' })} style="min-height: 190px">
               <span style="font: 800 24px Manrope, sans-serif">${T('Создать новый массив')}</span>
               <span style="font-size: 16px">${T('RAID 1, 5, 6 или 10 на свободных дисках')}</span>
-              ${canCreate ? sub(T('Свободных дисков: {n}', { n: free.length }), GREEN) : html`<span style="font-size: 15px; color: #F4A261">${T('Нужно минимум 2 свободных диска, сейчас свободно: {n}', { n: free.length })}</span>`}
+              ${canCreate ? sub(T('Свободных дисков: {n}', { n: free.length }), BLUE) : html`<span style="font-size: 15px; color: #FFE600">${T('Нужно минимум 2 свободных диска, сейчас свободно: {n}', { n: free.length })}</span>`}
               ${sub(T('Вставьте ещё диск (без горячей замены сначала выключите сервер).'))}
             </button>
+            ${sm ? html`
+            <button class="rcard" aria-haspopup="dialog" onClick=${() => this.openSmart()} style="min-height: 190px">
+              <span style="font: 800 24px Manrope, sans-serif">${T('Здоровье дисков')}</span>
+              <span style=${'font-size: 16px; color: ' + healthColor(sm.stale ? '' : sm.level)}>● ${sm.stale ? T('нет свежих данных') : healthWord(sm.level)}</span>
+              ${smBad.length ? smBad.map(d => sub(d.name + ' · ' + d.model + ': ' + d.problems.map(p => this.smartProblem(p)).join(', '), healthColor(d.level))) : sub(T('Проверено дисков: {n}', { n: sm.disks.length }))}
+              ${sub(T('Проверено {n} мин назад', { n: Math.round(sm.age / 60) }))}
+            </button>` : null}
           </div>
           <div class="rtbl">
-            <div class="rtr th"><span>${T('Порт')}</span><span>${T('Диск')}</span><span>${T('Модель · объём')}</span><span>${T('Серийный № (на наклейке)')}</span><span>${T('Состояние')}</span></div>
+            <div class="rtr th" style=${cols}><span>${T('Порт')}</span><span>${T('Диск')}</span><span>${T('Модель · объём')}</span><span>${T('Серийный № (на наклейке)')}</span><span>${T('Состояние')}</span><span>${T('Здоровье')}</span></div>
             ${disks.map(d => { const st = stateOf(d); return html`
-              <div class=${'rtr' + (st[2] ? ' bad' : '')}>
+              <div class=${'rtr' + (st[2] ? ' bad' : '')} style=${cols}>
                 <span style=${'font-weight: 600; color: ' + (st[2] ? '#FCA5A5' : '#E6EDF3')}>${port(d)}</span>
                 <span style=${st[2] ? 'font-weight: 600; color: #FCA5A5' : ''}>${d.name}</span>
                 <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${(d.model || '—') + ' · ' + dsize(d)}</span>
                 <span style=${st[2] ? 'font-weight: 600; color: #FCA5A5' : 'color: #8B98A7'}>${d.serial || '—'}</span>
                 <span title=${d.smart_text || null} style=${'display: flex; align-items: center; gap: 8px; ' + (st[2] ? 'font-weight: 600; color: #FCA5A5' : '')}><span class="rled" style=${'background: ' + (st[0] === GREY ? '#6B7785' : st[0])}></span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${st[1]}</span></span>
+                <span style=${'color: ' + healthColor((healthOf(d.name) || {}).level)}>${healthOf(d.name) ? healthWord(healthOf(d.name).level) : '—'}</span>
               </div>`; })}
           </div>
           <div data-nav-row style="display: flex; justify-content: flex-end; margin: auto 0 14px">${btn(T('Закрыть'), 'btn', close)}</div>`);
@@ -3202,22 +3294,22 @@ ${s.toasts.length > 0 ? html`
           ${sub(T('Отметьте диски нового массива. Диски одного размера используются полностью.'))}
           <div data-nav-row style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; flex: none">
             ${free.map(d => html`
-              <button class=${'rcard' + (s.raidSel.includes(d.name) ? ' sel' : '')} data-autofocus=${d === free[0] ? 'true' : null} onClick=${() => this.raidTogglePick(d.name)} style="min-height: 176px">
-                <span class="rchk">${s.raidSel.includes(d.name) ? '✓' : ''}</span>
+              <button class=${'rcard' + (s.raidSel.includes(d.name) ? ' sel' : '')} onClick=${() => this.raidTogglePick(d.name)} style="min-height: 176px">
+                <span class="rchk"></span>
                 <span style="font-weight: 600; font-size: 18px">${d.name}</span>
                 <span style="font-size: 14px; color: #8B98A7">${d.model || T('Диск')}</span>
                 <span style="font-size: 14px; color: #8B98A7">${port(d)}${d.serial ? ' · ' + d.serial : ''}</span>
                 <span style="font: 700 26px Manrope, sans-serif">${dsize(d)}</span>
                 ${d.smart && d.smart.length ? sub(T('⚠ признаки износа: {x}', { x: d.smart_text }), '#FCA5A5')
-                  : d.has_data && d.has_data.length ? sub(T('⚠ есть данные: {x}. Будут стёрты', { x: d.has_data.join(', ') }), ORANGE) : sub(T('чистый'), '#86EFAC')}
+                  : d.has_data && d.has_data.length ? sub(T('⚠ есть данные: {x}. Будут стёрты', { x: d.has_data.join(', ') }), YELLOW) : sub(T('чистый'), '#86EFAC')}
               </button>`)}
           </div>
           ${rest.map(d => html`<div style="display: flex; align-items: center; gap: 18px; padding: 10px 16px; border-radius: 14px; border: 1px solid rgba(255,255,255,.08); opacity: .75; flex: none"><span style="font-weight: 600">${d.name}</span><span style="color: #8B98A7; font-size: 14px">${(d.model || '') + ' · ' + dsize(d)}</span><span style="color: #8B98A7; font-size: 14px; margin-left: auto">${T('недоступен: {x}', { x: d.reason_text || d.reason })}</span></div>`)}
           ${err}
-          <div data-nav-row style="display: flex; align-items: center; justify-content: space-between; margin: auto 0 14px">
-            <div><span style="font: 700 22px Manrope, sans-serif">${T('Выбрано {n}', { n: picked.length })}</span><span style="color: #8B98A7; font-size: 16px; margin-left: 14px">${picked.length ? T('{x} суммарно', { x: hdd(total) }) : ''}</span></div>
-            <div style="display: flex; gap: 12px">${btn(T('Отмена'), 'btn', close)}${btn(T('Назад'), 'btn', back)}${btn(T('Далее'), 'btn pri', () => this.raidToLevels(), picked.length < 2)}</div>
-          </div>`);
+          ${foot(html`<button class="btn" data-autofocus="true" aria-disabled=${picked.length < 2 ? 'true' : null}
+              onClick=${() => picked.length < 2 ? this.setState({ raidErr: T('Выберите минимум 2 диска') }) : this.raidToLevels()}
+              style=${'flex: none; height: 56px; padding: 0 28px; font-size: 18px' + (picked.length < 2 ? '; opacity: .5' : '')}>${T('Далее')}</button>`,
+            html`<span style="font: 700 22px Manrope, sans-serif">${T('Выбрано {n}', { n: picked.length })}</span><span style="color: #8B98A7; font-size: 16px; margin-left: 14px">${picked.length ? T('{x} суммарно', { x: hdd(total) }) : ''}</span>`)}`);
       }
 
       // ---------- создание: уровень ----------
@@ -3236,18 +3328,18 @@ ${s.toasts.length > 0 ? html`
           </div>
           <div data-nav-row style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; flex: none; margin-top: 8px">
             ${plan.levels.map(l => html`
-              <button class=${'rcard' + (s.raidLevel === l.level ? ' sel' : '')} disabled=${!l.ok} data-autofocus=${s.raidLevel === l.level ? 'true' : null} onClick=${() => this.setState({ raidLevel: l.level })} style="min-height: 300px">
+              <button class=${'rcard' + (s.raidLevel === l.level ? ' sel' : '')} disabled=${!l.ok} onClick=${() => this.setState({ raidLevel: l.level }, () => this.raidFocus())} style="min-height: 300px">
                 ${s.raidRec === l.level && l.ok ? html`<span class="rbadge">${T('РЕКОМЕНДУЕМ')}</span>` : null}
                 <span style="font: 800 24px Manrope, sans-serif">${lvlName(l.level)}</span>
                 ${sub(DESC[l.level])}
                 ${diag(l.level)}
                 <span style="font: 800 32px Manrope, sans-serif">${l.ok ? hdd(l.capacity) : '—'}</span>
-                ${l.ok ? html`<span style="font-size: 15px">${T('можно потерять дисков: {n}', { n: l.tolerance })}</span>${sub(NOTE[l.level])}` : html`<span style="font-size: 15px; color: #F4A261">${why(l)}</span>`}
+                ${l.ok ? html`<span style="font-size: 15px">${T('можно потерять дисков: {n}', { n: l.tolerance })}</span>${sub(NOTE[l.level])}` : html`<span style="font-size: 15px; color: #FFE600">${why(l)}</span>`}
               </button>`)}
           </div>
-          ${plan.uneven ? sub(T('Диски разного размера: лишнее место на больших дисках не используется ({x}).', { x: hdd(plan.wasted) }), ORANGE) : null}
+          ${plan.uneven ? sub(T('Диски разного размера: лишнее место на больших дисках не используется ({x}).', { x: hdd(plan.wasted) }), YELLOW) : null}
           ${err}
-          <div data-nav-row style="display: flex; justify-content: flex-end; gap: 12px; margin: auto 0 14px">${btn(T('Отмена'), 'btn', close)}${btn(T('Назад'), 'btn', back)}${btn(T('Далее'), 'btn pri', () => this.setState({ raidStep: 'confirm', raidErr: '' }), !s.raidLevel)}</div>`);
+          ${foot(btn(T('Далее'), 'btn', () => this.setState({ raidStep: 'confirm', raidErr: '' }), !s.raidLevel, true))}`);
       }
 
       // ---------- создание: подтверждение ----------
@@ -3268,14 +3360,11 @@ ${s.toasts.length > 0 ? html`
               <span style="font-size: 14px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; color: #F87171">${T('Будет безвозвратно стёрто')}</span>
               ${chosen.map(d => html`<div style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; background: rgba(248,113,113,.08); border: 1px solid rgba(248,113,113,.28); font-size: 15px">
                 <span style="font-weight: 600">${d.name}</span><span style="color: #8B98A7">${(d.model || '') + ' · ' + dsize(d) + ' · ' + port(d)}</span>
-                <span style=${'margin-left: auto; font-size: 13px; color: ' + (d.has_data && d.has_data.length ? ORANGE : '#86EFAC')}>${d.has_data && d.has_data.length ? T('⚠ данные: {x}', { x: d.has_data.join(', ') }) : T('пустой')}</span></div>`)}
+                <span style=${'margin-left: auto; font-size: 13px; color: ' + (d.has_data && d.has_data.length ? YELLOW : '#86EFAC')}>${d.has_data && d.has_data.length ? T('⚠ данные: {x}', { x: d.has_data.join(', ') }) : T('пустой')}</span></div>`)}
               ${err}
-              <div data-nav-row style="margin-top: auto; display: flex; flex-direction: column; gap: 12px">
-                ${btn(T('Создать RAID и стереть диски'), 'btn dng', () => this.raidStartCreate(), false, true)}
-                <div style="display: flex; gap: 12px">${btn(T('Назад'), 'btn', back)}${btn(T('Отмена'), 'btn', close)}</div>
-              </div>
             </div>
-          </div>`);
+          </div>
+          ${foot(btn(T('Создать RAID и стереть диски'), 'btn', () => this.raidStartCreate(), false, true))}`);
       }
 
       // ---------- замена: подтверждение ----------
@@ -3303,11 +3392,9 @@ ${s.toasts.length > 0 ? html`
               ${stp(2, T('Данные копируются с {s}', { s: sd.name }), (mins ? T('Примерно {t}. ', { t: etaText(mins * 60) }) : '') + T('Файлы остаются доступными, сервером можно пользоваться.'))}
               ${stp(3, T('Защита возвращается'), T('Когда копирование закончится, массив снова переживёт отказ диска.'))}
               ${err}
-              <div data-nav-row style="display: flex; gap: 12px; margin-top: auto; margin-bottom: 14px">
-                ${s.raidForce ? btn(T('Всё равно добавить'), 'btn dng', () => this.raidStartAdd(true), false, true) : btn(T('Добавить в массив'), 'btn pri', () => this.raidStartAdd(false), false, true)}${btn(T('Отмена'), 'btn', close)}
-              </div>
             </div>
-          </div>`);
+          </div>
+          ${foot(s.raidForce ? btn(T('Всё равно добавить'), 'btn', () => this.raidStartAdd(true), false, true) : btn(T('Добавить в массив'), 'btn', () => this.raidStartAdd(false), false, true))}`);
       }
 
       // ---------- выполнение и результат (общий для создания и замены) ----------
@@ -3340,7 +3427,7 @@ ${s.toasts.length > 0 ? html`
               ${sub(rebuild ? (arr.eta ? T('Осталось около {t}. ', { t: etaText(arr.eta) }) : '') + T('Идёт в фоне, сервером можно пользоваться. Полная защита появится, когда копирование закончится.') : (starting ? T('Перестройка начинается…') : T('Готово.')))}
             </div>
           </div>
-          <div data-nav-row style="display: flex; justify-content: flex-end; margin: auto 0 14px">${btn(T('Готово'), 'btn pri', close, false, true)}</div>`);
+          <div data-nav-row style="display: flex; justify-content: flex-end; margin: auto 0 14px">${btn(T('Готово'), 'btn', close, false, true)}</div>`);
       }
       if (failed) {
         return wrap(title, stepper(names, stIdx), html`
@@ -3350,7 +3437,7 @@ ${s.toasts.length > 0 ? html`
           </div>
           <div class="rpanel" style="border-color: rgba(248,113,113,.4)"><span style="font-size: 16px; color: #FCA5A5; line-height: 1.5">${job.message || T('ошибка')}</span></div>
           <div class="rpanel" style="gap: 0">${steps.map(x => html`<div class="rrow" style=${'opacity: ' + (x.status === 'wait' ? '.55' : '1')}><span class=${'rdot ' + (x.status === 'ok' ? 'ok' : x.status === 'error' ? 'err' : x.status === 'run' ? 'run' : '')}>${x.status === 'ok' ? '✓' : x.status === 'error' ? '✕' : ''}</span>${stepNames[x.id] || x.id}</div>`)}</div>
-          <div data-nav-row style="display: flex; justify-content: flex-end; margin: auto 0 14px">${btn(T('Закрыть'), 'btn pri', close, false, true)}</div>`);
+          <div data-nav-row style="display: flex; justify-content: flex-end; margin: auto 0 14px">${btn(T('Закрыть'), 'btn', close, false, true)}</div>`);
       }
       // идёт выполнение
       return wrap(title, stepper(names, stIdx), html`
@@ -3449,12 +3536,12 @@ ${s.toasts.length > 0 ? html`
         </div>
         <div style="display: flex; flex-direction: column; gap: 8px">
           ${list.map(r => html`
-            <div key=${r.id} data-nav-row style=${'display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px ' + (r.ph ? 'dashed rgba(255,255,255,.22)' : 'solid rgba(255,255,255,.08)') + '; border-radius: 14px; background: #000'}>
+            <div key=${r.id} data-nav-row style=${'display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 14px; background: #000'}>
               <button class="rowbtn" aria-label=${T('Изменить ярлык «{name}»', { name: r.name })} onClick=${r.edit}>
                 <span style="display: flex; align-items: center; gap: 10px; min-width: 0">
                   <span style=${'flex: none; color: var(--acc-text); display: flex; opacity: ' + (r.ph ? '.55' : '1')}>${icon(r.icon, 20)}</span>
                   <span style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${r.name}</span>
-                  ${r.ph ? html`<span class="phmark">${T('Пример')}</span>` : null}
+                  ${r.ph ? html`<span class="ibadge">${T('Установить')}</span>` : null}
                 </span>
                 <span style="font-size: 12px; color: #8B98A7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${r.kindLabel}</span>
               </button>
@@ -3554,7 +3641,6 @@ ${s.toasts.length > 0 ? html`
               <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="font-weight: 600">${T(a[1])}</span><span style="font-size: 13px; color: #8B98A7">${T(a[2])}</span></div>
               <div style="display: flex; gap: 8px; flex: none">${keyBtn(a, 0)}${keyBtn(a, 1)}</div>
             </div>`;
-          const last = s.remoteLast, hit = last && K.ACTIONS.find(a => s.keys[a[0]].includes(last));
           return html`
         <section class="grp">${hd(T('Кнопка выключения'))}
           ${choice('pwr', T('При нажатии'), mk([['menu', T('Показывать меню питания')], ['off', T('Выключать сервер')], ['none', T('Ничего')]], s.powerKey, 'powerKey', x => ({ menu: T('Кнопка питания: меню'), off: T('Кнопка питания: выключение'), none: T('Кнопка питания отключена') })[x[0]]), { note: T('Выключение всегда просит подтверждение.') })}
@@ -3567,27 +3653,8 @@ ${s.toasts.length > 0 ? html`
           ${choice('rrate', T('Скорость повтора'), mk([[300, T('Медленно')], [150, T('Средне')], [80, T('Быстро')]], s.keyRepeatRate, 'keyRepeatRate', x => T('Скорость повтора: {x}', { x: x[1].toLowerCase() })))}
         </section>
         <section class="grp"><span class="gh">${T('Проверка кнопок')}</span>
-          <div role="status" style="display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 56px; padding: 8px 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,.1)">
-            <span style="color: #8B98A7">${last ? (hit ? T(hit[1]) : T('не назначена')) : T('Нажмите любую кнопку пульта')}</span>
-            <span style="font: 700 22px Manrope, sans-serif">${last ? K.name(last) : '—'}</span>
-          </div>
-          ${(() => {
-            const h = s.rcHelp, devs = (h && h.devs) || [];
-            const hint = d => d.hidraw && !d.keys ? T('кнопки есть только в hidraw — ядро не превращает их в клавиши') : d.hidraw && d.input ? T('часть кнопок может не превращаться в клавиши') : T('устройство ввода есть');
-            const verdict = !h ? null : h.phase === 'wait' ? T('Нажмите кнопку, которая не определяется… (10 с)')
-              : h.phase === 'ok' ? T('Кнопка дошла до лаунчера: {k}. Назначьте её действию выше.', { k: K.name(h.key) })
-              : !devs.length ? T('Лаунчер ничего не получил, USB-приёмника пульта в системе нет. Проверьте, что он вставлен (lsusb).')
-              : T('Лаунчер ничего не получил. Приёмник виден, но эта кнопка до системы не доходит или не превращается в клавишу. Инструкция: «Пульт не передаёт часть кнопок» в документации (slimhub-remote).');
-            return html`
-          <div style="display: flex; gap: 12px; flex-wrap: wrap; align-self: flex-start">
-            <button class="btn" onClick=${() => this.setState({ confirm: 'keysReset' })}>${T('Вернуть кнопки по умолчанию')}</button>
-            <button class="btn" aria-haspopup="dialog" onClick=${() => this.startRcHelp()}>${T('Кнопка не определяется')}</button>
-          </div>
-          ${h ? html`<div role="status" style="padding: 12px 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; gap: 6px">
-            <span>${verdict}</span>
-            ${h.phase === 'none' ? devs.map(d => html`<span style="font-size: 13px; color: #8B98A7">${d.id} · ${d.name || '?'} — ${hint(d)}</span>`) : null}
-          </div>` : null}`;
-          })()}
+          <button class="btn" aria-haspopup="dialog" onClick=${() => this.openKeyTest()} style="align-self: flex-start">${T('Проверить кнопки')}</button>
+          <button class="btn" onClick=${() => this.setState({ confirm: 'keysReset' })} style="align-self: flex-start">${T('Вернуть кнопки по умолчанию')}</button>
         </section>`;
         })()}` : null}
 
@@ -3595,12 +3662,12 @@ ${s.toasts.length > 0 ? html`
 
       ${s.tab === 'system' ? html`
         ${sys.attn.length ? html`
-        <section role="region" aria-label=${T('Требует внимания: {n}', { n: sys.attn.length })} style="border-radius: 16px; border: 1px solid rgba(244,162,97,.5); background: rgba(244,162,97,.08); padding: 16px 20px 6px; display: flex; flex-direction: column">
-          <span style="font: 700 16px Manrope, sans-serif; color: #F4A261; margin-bottom: 6px">${T('Требует внимания: {n}', { n: sys.attn.length })}</span>
+        <section role="region" aria-label=${T('Требует внимания: {n}', { n: sys.attn.length })} style="border-radius: 16px; border: 2px solid #FFE600; background: #000; padding: 16px 20px 6px; display: flex; flex-direction: column">
+          <span style="font: 700 16px Manrope, sans-serif; color: #FFE600; margin-bottom: 6px">${T('Требует внимания: {n}', { n: sys.attn.length })}</span>
           ${sys.attn.map((a, i) => html`
             <div data-nav-row style=${'display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0;' + (i ? ' border-top: 1px solid rgba(255,255,255,.08)' : '')}>
               <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600; font-size: 15px">${a.title}</span><span style="font-size: 13px; color: #8B98A7">${a.sub}</span></div>
-              ${a.btn ? html`<button class=${a.pri ? 'btn pri' : 'btn'} onClick=${() => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'ct' ? this.toggleCt() : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
+              ${a.btn ? html`<button class="btn" onClick=${() => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
             </div>`)}
         </section>` : null}
         <section class="grp"><span class="gh">${T('Ресурсы')}</span>
@@ -3627,18 +3694,13 @@ ${s.toasts.length > 0 ? html`
             });
           })()}
         </section>
-        <section class="grp" style=${sys.raidColor === RED ? 'border-color: rgba(248,113,113,.4)' : ''}><span class="gh">${T('Хранилище')}</span>
+        <section class="grp"><span class="gh">${T('Хранилище')}</span>
           ${mrow(sys.meters[3])}
-          <button class=${sys.raidAttn ? 'btn pri' : 'btn'} data-nav aria-haspopup="dialog" onClick=${() => this.openRaid()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Диски и RAID')}</span><span style=${'color: ' + sys.raidColor}>● ${sys.raidStatus} ›</span>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openRaid()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span style="white-space: nowrap">${T('Диски и RAID')}</span><span style=${'color: ' + sys.diskColor + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis'}>● ${sys.diskText}${sys.diskFree ? html`, <span style=${'color: ' + BLUE}>${sys.diskFree}</span>` : ''} ›</span>
           </button>
-          ${sys.smart ? html`
-          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openSmart()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Здоровье дисков')}</span><span style=${'color: ' + sys.smartColor}>● ${sys.smartText} ›</span>
-          </button>` : null}
-          ${sys.raidSub ? html`<span style=${'font-size: 13px; margin-top: -6px; color: ' + (sys.raidAttn ? '#F4A261' : '#8B98A7')}>${sys.raidSub}</span>` : null}
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => window.SlimhubBackup.open(this)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Резервные копии')}</span><span style=${'color: ' + (sys.bkHint.blocked || sys.bkHint.failed ? RED : sys.bkHint.configured ? GREEN : GREY)}>● ${sys.bkHint.busy ? T('идёт операция') : sys.bkHint.blocked ? T('интернет заблокирован') : sys.bkHint.failed ? T('ошибка') : sys.bkHint.configured ? T('настроено') : T('не настроено')} ›</span>
+            <span>${T('Резервные копии')}</span><span style=${'color: ' + (sys.bkHint.blocked || sys.bkHint.failed ? YELLOW : sys.bkHint.configured ? GREEN : GREY)}>● ${sys.bkHint.busy ? T('идёт операция') : sys.bkHint.blocked ? T('интернет заблокирован') : sys.bkHint.failed ? T('ошибка') : sys.bkHint.configured ? T('настроено') : T('не настроено')} ›</span>
           </button>
         </section>
         <section class="grp"><span class="gh">${T('Сеть и VPN')}</span>
@@ -3663,8 +3725,9 @@ ${s.toasts.length > 0 ? html`
             <span style="font-size: 13px; color: #8B98A7">${bt.sub}</span>
           </div>` : null}
           ${sys.vpnShow ? html`<div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
-            <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">AdGuard VPN · ${sys.vpnText}</span><span style=${'font-size: 13px; color: ' + (sys.vpnLogin ? '#F4A261' : '#8B98A7')}>${sys.vpnSub}</span></div>
-            <button class=${sw(sys.vpnOn)} aria-label="AdGuard VPN" onClick=${() => this.toggleVpn()} style=${sys.vpnLogin ? 'opacity: .5' : ''}></button>
+            <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">AdGuard VPN${sys.vpnLogin ? '' : ' · ' + sys.vpnText}</span><span style=${'font-size: 13px; color: ' + (sys.vpnLogin ? '#FFE600' : '#8B98A7')}>${sys.vpnSub}</span></div>
+            ${sys.vpnLogin ? html`<button class="btn" aria-haspopup="dialog" onClick=${() => this.openVpnHelp()} style="flex: none">${T('Войти')}</button>`
+              : html`<button class=${sw(sys.vpnOn)} aria-label="AdGuard VPN" onClick=${() => this.toggleVpn()}></button>`}
           </div>
           ${sys.vpnLogin ? null : html`
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openVpnPick()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
@@ -3685,12 +3748,12 @@ ${s.toasts.length > 0 ? html`
           <div data-nav-row style="display: flex; gap: 10px; flex-wrap: nowrap">
             <button class="btn" onClick=${askRelaunch} style="flex: 1 1 auto; padding: 0 12px; white-space: nowrap">${T('Перезапустить лаунчер')}</button>
             <button class="btn" onClick=${askReboot} style="flex: 1 1 auto; padding: 0 12px; white-space: nowrap">${T('Перезагрузка')}</button>
-            <button class="btn dng" onClick=${askOff} style="flex: 1 1 auto; padding: 0 12px; white-space: nowrap">${T('Выключение')}</button>
+            <button class="btn pwr" onClick=${askOff} style="flex: 1 1 auto; padding: 0 12px; white-space: nowrap">${T('Выключение')}</button>
           </div>
         </section>
         ${!S.native ? html`
         <section class="grp"><span class="gh">${T('Проверить оповещения (только в демо-режиме)')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['vpnlogin', T('VPN: нет входа')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
+          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
         </section>` : null}` : null}
     </div>
   </div>`;

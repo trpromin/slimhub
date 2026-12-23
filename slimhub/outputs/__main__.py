@@ -40,7 +40,7 @@ def main(argv=None) -> int:
             print("sway недоступен (нет SWAYSOCK): запускайте из сессии sway или с SWAYSOCK=/run/user/<uid>/sway-ipc.*.sock")
         for r in snap["rows"]:
             pic = "—" if r["picture"] is None else ("картинка" if r["picture"] else "чёрный экран")
-            snd = "ЗВУК" if r["audio"] else ("звук можно" if r["audioOk"] else "без звука")
+            snd = "не подключён" if r.get("absent") else "ЗВУК" if r["audio"] else ("звук можно" if r["audioOk"] else "без звука")
             print(f"{r['id']:<48} {r['label']:<36} {pic:<14} {snd}")
         return 0
     if cmd == "reset":

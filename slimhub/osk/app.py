@@ -244,8 +244,7 @@ class OskApp(Listener):
         .kk.fn {{ background: #050505; color: #B4C0CC; font-size: {px(16)}; }}
         .kk.fn.sel {{ background: #1C1C1C; }}
         .kk.on {{ background: {th['onBg']}; border-color: {th['onBd']}; color: {th['onInk']}; }}
-        .kk.go {{ background: {th['onBg']}; border-color: {th['onBd']}; color: {th['onInk']}; font-weight: 600; }}
-        .kk.go.sel {{ border-color: {th['acc']}; background: {th['onBd']}; }}
+        .kk.go {{ font-weight: 600; }}
         .hints {{ margin-top: {px(3)}; min-height: {px(30)}; }}
         .hints label {{ color: #8B98A7; font: 400 {px(14)} Inter, sans-serif; }}
         .hints label.cap {{ color: #C9D4DF; font-weight: 500; border: 1px solid #2A3644; border-radius: {px(6)};

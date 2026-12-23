@@ -38,26 +38,31 @@
     const dDisk = (name, port, model, serial, size, extra) => Object.assign({ name, path: '/dev/' + name, size, model, serial, tran: 'sata', port, rotational: true,
       partitions: [], eligible: true, reason: null, reason_text: '', has_data: [], smart: [], smart_text: '' }, extra || {});
     const mem = n => ({ name: n, disk: n, whole_disk: true, state: 'in_sync', in_sync: true, faulty: false, spare: false });
+    // «RAID заполнен» без созданного массива показывает условный RAID1, чтобы было что заполнять
+    const arraysNow = () => (st.fault === 'raidfull' && !raid.arrays.length ? [{ name: 'md0', level: 'raid1', size: 1000 * GB9, raid_disks: 2, active: 2, degraded: false,
+      recovering: false, progress: null, eta: null, mount: '/opt/runtipi/media', members: [mem('sdb'), mem('sdc')] }] : raid.arrays);
     const raidDisks = () => {
+      // Диск выпал из массива, заменить пока нечем: виден только оставшийся
+      if (st.fault === 'raidnodisk') return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') })];
       if (st.fault === 'raid') {
         return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }),
           dDisk('sdb', 2, 'TOSHIBA MQ01ABD1', '787GCPXKT7JE', 1000 * GB9, { smart: ['reallocated', 'pending'], smart_text: T('переназначенные сектора') + ', ' + T('нестабильные сектора') }),
           dDisk('sdc', 3, 'WDC WD10SPZX', 'WX21A5R4K7QN', 1000 * GB9, raid.added ? { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') } : {})];
       }
-      const members = raid.arrays.flatMap(a => a.members.map(m => m.disk));
-      return [dDisk('sda', 1, 'Samsung SSD 870', 'S5Y1NX0T', 256 * GB9, { eligible: false, reason: 'mounted', reason_text: T('используется системой (есть подключённые разделы)') }),
+      const members = arraysNow().flatMap(a => a.members.map(m => m.disk));
+      return [dDisk('sda', 1, 'Samsung SSD 870', 'S5Y1NX0T', 256 * GB9, { eligible: false, reason: 'mounted', reason_text: T('используется системой') }),
         dDisk('sdb', 2, 'TOSHIBA MQ01ABD1', 'DEMO-SDB', 1000 * GB9), dDisk('sdc', 3, 'WDC WD10SPZX', 'DEMO-SDC', 1000 * GB9),
         dDisk('sdd', 4, 'WDC WD20EZRZ', 'DEMO-SDD', 2000 * GB9, { has_data: ['ntfs'] })]
         .map(d => (members.includes(d.name) ? Object.assign(d, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }) : d));
     };
     const raidInfo = () => {
-      const disks = raidDisks(), faulty = st.fault === 'raid';
-      const arrays = raid.arrays.map(a => Object.assign({}, a));
-      if (faulty && !raid.arrays.length) arrays.push({ name: 'md0', level: 'raid1', size: 1000 * GB9, raid_disks: 2, active: raid.added ? 2 : 1, degraded: !raid.added,
-        recovering: raid.added, progress: raid.added ? 37 : null, eta: raid.added ? 4800 : null, mount: '/opt/runtipi/media', members: [mem('sda')] });
+      const disks = raidDisks(), faulty = st.fault === 'raid' || st.fault === 'raidnodisk', added = raid.added && st.fault === 'raid';
+      const arrays = faulty ? [] : arraysNow().map(a => Object.assign({}, a));
+      if (faulty) arrays.push({ name: 'md0', level: 'raid1', size: 1000 * GB9, raid_disks: 2, active: added ? 2 : 1, degraded: !added,
+        recovering: added, progress: added ? 37 : null, eta: added ? 4800 : null, mount: '/opt/runtipi/media', members: [mem('sda')] });
       const free = disks.filter(d => d.eligible).map(d => d.name);
       return { ok: true, mdadm: true, installed: true, mount: '/opt/runtipi/media', disks, arrays, free,
-        replace: faulty && !raid.added ? [{ array: 'md0', disk: 'sdc' }] : [], job: raid.job };
+        replace: st.fault === 'raid' && !added ? [{ array: 'md0', disk: 'sdc' }] : [], job: raid.job };
     };
     const raidHint = () => { const i = raidInfo(); return { arrays: i.arrays.length, degraded: i.arrays.some(a => a.degraded), replace: i.replace.length, free: i.free.length,
       rebuilding: (i.arrays.find(a => a.recovering) || {}).progress ?? null, busy: !!(raid.job && raid.job.state === 'running'), installed: true }; };
@@ -71,9 +76,9 @@
     // Резервные копии в демо: RAID и USB-диск, копия идёт «по шагам»; ничего не копируется
     const bk = { config: null, status: { dests: {} }, job: null, copy: false, clouds: [], keys: [], polls: 0, phone: null };
     const GBn = 1e9;
-    const bkDests = () => [
-      { id: 'fs-raid', kind: 'raid', name: 'md0', device: 'md0', fstype: 'ext4', size: 1000 * GBn, free: 614 * GBn, has_repo: bk.copy },
-      { id: 'fs-usb', kind: 'usb', name: 'Backup 2TB', device: 'sde1', fstype: 'ext4', size: 2000 * GBn, free: 1800 * GBn, has_repo: bk.copy }].concat(bk.clouds.map(c => Object.assign({ has_repo: bk.copy }, c)));
+    const bkDests = () => [].concat(arraysNow().length || st.fault === 'raid' || st.fault === 'raidnodisk' ? [
+      { id: 'fs-raid', kind: 'raid', name: 'md0', device: 'md0', fstype: 'ext4', size: 1000 * GBn, free: 614 * GBn, has_repo: bk.copy }] : [], [
+      { id: 'fs-usb', kind: 'usb', name: 'Backup 2TB', device: 'sde1', fstype: 'ext4', size: 2000 * GBn, free: 1800 * GBn, has_repo: bk.copy }], bk.clouds.map(c => Object.assign({ has_repo: bk.copy }, c)));
     const bkSizes = { slim: 0.4 * GBn, 'app:migrated/immich': 9 * GBn, 'app:migrated/jellyfin': 8 * GBn, 'app:migrated/adguard': 0.2 * GBn, photo: 420 * GBn, film: 610 * GBn, rest: 19 * GBn };
     const bkRun = (kind, ids, result) => {
       bk.job = { kind, state: 'running', steps: ids.map(id => ({ id, status: 'wait' })), result: null, error: null };
@@ -224,10 +229,10 @@
     function smartState() {
       const bad = st.fault === 'smart';
       const disk = (name, model, size, kind, role, extra) => Object.assign({ name, model, size, kind, role, level: 'ok', problems: [], temp: 34, wear: 3, hours: 2140, asleep: false }, extra || {});
-      return { level: bad ? 'crit' : 'ok', degraded: [], age: 240, stale: false, disks: [
-        disk('nvme0n1', 'Patriot M.2 P300', 128e9, 'nvme', 'system'),
-        disk('sda', 'Verbatim Vi550 S3', 1000e9, 'ssd', 'raid'),
-        disk('sdb', 'Verbatim Vi550 S3', 1000e9, 'ssd', 'raid', bad ? { level: 'crit', problems: [{ code: 'pending', value: 8 }, { code: 'reallocated', value: 24 }] } : null)] };
+      const info = raidInfo(), used = info.arrays.flatMap(a => a.members.map(m => m.disk));
+      return { level: bad ? 'crit' : 'ok', degraded: [], age: 240, stale: false, disks: info.disks.map(d => disk(d.name, d.model, d.size, 'ssd',
+        d.reason === 'mounted' ? 'system' : used.includes(d.name) ? 'raid' : 'other',
+        bad && d.name === 'sdb' ? { level: 'crit', problems: [{ code: 'pending', value: 8 }, { code: 'reallocated', value: 24 }] } : null)) };
     }
     function stats() {
       st.cpu = Math.max(4, Math.min(92, Math.round(st.cpu + (Math.random() - 0.5) * 14)));
@@ -239,8 +244,8 @@
         cpu: st.cpu, cpuTemp: f === 'crit' ? 87 : (f === 'hot' ? 78 : Math.round(38 + st.cpu * 0.32)),
         ram: { used: (f === 'ram' ? 14.4 : st.ram) * 2 ** 30, total: 16 * 2 ** 30 },
         sys: { used: (full ? 106 : 21) * 2 ** 30, total: 128 * 2 ** 30 },
-        storage: { kind: 'zfs', name: 'tank', used: (full ? 884 : 576) * 2 ** 30, total: 931 * 2 ** 30, ok: f !== 'raid', devices: f === 'raid' ? 1 : 2, devicesTotal: 2 },
-        lan: { up: lan, wireless: false, speed: 1000, ip: lan ? '192.168.1.20' : null },
+        storage: raidInfo().arrays.length ? { kind: 'mdadm', name: 'md0', used: (full || f === 'raidfull' ? 884 : 576) * 2 ** 30, total: 931 * 2 ** 30, ok: !raidInfo().arrays[0].degraded, devices: raidInfo().arrays[0].active, devicesTotal: raidInfo().arrays[0].raid_disks } : { kind: 'none' },
+        lan: { up: lan, wireless: f === 'wifi', speed: f === 'wifi' ? null : 1000, ip: lan ? '192.168.1.20' : null },
         inet,
         wifi: wifiState(),
         bt: btState(),
@@ -279,7 +284,11 @@
         { id: 'out:HDMI-A-1', connector: 'HDMI-A-1', kind: 'hdmi', label: 'HDMI 1 · LG TV', w: 3840, h: 2160, hz: 60, audioOk: true },
         { id: 'out:HDMI-A-2', connector: 'HDMI-A-2', kind: 'hdmi', label: 'HDMI 2 · Denon AVR', w: 1920, h: 1080, hz: 60, audioOk: true },
         { id: 'sink:bluez_output.demo', kind: 'bt', label: T('Наушники Bluetooth'), picture: null, audioOk: true },
-        { id: 'sink:spdif', kind: 'spdif', label: 'S/PDIF', picture: null, audioOk: true }
+        { id: 'sink:spdif', kind: 'spdif', label: 'S/PDIF', picture: null, audioOk: true },
+        { id: 'sink:analog', kind: 'analog', label: T('Линейный выход'), picture: null, audioOk: true },
+        // разъёмы, к которым ничего не подключено, — внизу списка, без переключателей
+        { id: 'out:HDMI-A-3', kind: 'hdmi', label: 'HDMI 3', picture: null, audioOk: false, absent: true },
+        { id: 'out:DP-1', kind: 'dp', label: 'DisplayPort 1', picture: null, audioOk: false, absent: true }
       ].map(r => Object.assign(r, { picture: r.connector ? out.picture.includes(r.connector) : null, audio: r.id === out.audio }));
       return { ok: true, sway: true, rows, picture: out.picture.slice(), main: rows.find(r => r.connector === out.picture[0]).label, pending: !!out.prev };
     };
@@ -432,7 +441,11 @@
     };
     return {
       saved, handlers, weather,
-      setFault(f) { st.fault = f; emit('stats', stats()); }
+      setFault(f) {
+        st.fault = f; emit('stats', stats());
+        const off = c => (f === 'ctstop' && c.name === 'immich-server') || (f === 'rtdown' && c.app === 'Runtipi');
+        emit('containers', { ok: true, runtipiDown: f === 'rtdown', list: containers.map(c => (off(c) ? { name: c.name, app: c.app, state: 'down', uptime: '' } : c)), runtipi });
+      }
     };
   })();
 

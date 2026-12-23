@@ -326,7 +326,7 @@
   const MENU = [
     { id: 'close', ico: I.x, l: 'Отмена', sub: '' },
     { id: 'refresh', ico: I.re, l: 'Обновить библиотеку', sub: 'загрузить списки заново' },
-    { id: 'logout', dng: true, ico: I.out, l: 'Выход из профиля', sub: 'из Immich на этом ТВ' }];
+    { id: 'logout', ico: I.out, l: 'Выход из профиля', sub: 'из Immich на этом ТВ' }];
   function renderMenu() {
     $('#shname').textContent = T('Профиль Immich');
     const acc = P.boot.account || {};
@@ -334,7 +334,7 @@
     const o = $('#opts'); o.innerHTML = '';
     MENU.forEach((m, i) => {
       const b = document.createElement('button');
-      b.className = 'opt' + (m.dng ? ' dng' : '') + (S.menu && i === S.opt ? ' f' : '');
+      b.className = 'opt' + (S.menu && i === S.opt ? ' f' : '');
       b.innerHTML = `<span class="ico">${m.ico}</span><span class="l"><b>${esc(T(m.l))}</b>${m.sub ? `<small>${esc(T(m.sub))}</small>` : ''}</span>`;
       b.onclick = () => menuAct(m.id); o.appendChild(b);
     });
