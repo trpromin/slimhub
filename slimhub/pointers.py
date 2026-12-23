@@ -22,7 +22,7 @@ POINTER_TYPES = ("pointer", "touchpad")
 def devices() -> list[dict]:
     """Указатели, которые можно отключить: [{id, name}]. Без устройств, у которых тот же идентификатор есть и у клавиатуры
     (приёмник пульта с общим именем): команда sway действует на идентификатор целиком и отключила бы клавиатуру."""
-    inputs = sway_json("inputs") if sway_ok() else None
+    inputs = sway_json("get_inputs") if sway_ok() else None
     if not isinstance(inputs, list):
         return []
     kbd = {i.get("identifier") for i in inputs if i.get("type") == "keyboard"}

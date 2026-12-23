@@ -25,6 +25,11 @@ class PointersTest(unittest.TestCase):
         # узел «Keyboard» с тем же идентификатором, что у клавиатуры, не предлагается: иначе отключилась бы клавиатура пульта
         self.assertEqual(ids, ["1d57:ad03:G20S_PRO_Mouse", "093a:2510:PixArt_Cherry_USB_Optical_Mouse"])
 
+    def test_query_type(self):
+        with mock.patch.object(pointers, "sway_ok", return_value=True), mock.patch.object(pointers, "sway_json", return_value=[]) as sj:
+            pointers.devices()
+        sj.assert_called_once_with("get_inputs")   # swaymsg не знает тип «inputs»: ответ был бы пустым
+
     def test_off_ids(self):
         self.assertEqual(pointers.off_ids({"pointerOff": ["a:b:c", "a:b:c", 5, "bad id; rm"]}), ["a:b:c"])
         self.assertEqual(pointers.off_ids({}), [])
