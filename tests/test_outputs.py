@@ -230,6 +230,44 @@ class MenuKeyTest(unittest.TestCase):
         h.up("XF86AudioMute")
         self.assertEqual((longs, shorts), ([1], [1]))  # после удержания звук не переключается
 
+    def test_delkeys(self):
+        self.assertEqual(menukey.delkeys({}), [])                                   # по умолчанию опция выключена
+        self.assertEqual(menukey.delkeys({"delHold": True}), [(0, "Delete")])
+        self.assertEqual(menukey.delkeys({"delHold": True, "keys": {"del": ["Delete", "Backspace"]}}), [(0, "Delete")])
+        self.assertEqual(menukey.delkeys({"delHold": True, "keys": {"del": ["MediaStop", "Delete"]}}),
+                         [(0, "XF86AudioStop"), (1, "Delete")])
+
+    def test_conf_del(self):
+        text = menukey.conf_text(["XF86AudioMute"], True, [(0, "Delete")])
+        self.assertIn("# delkeys: 0:Delete", text)
+        self.assertIn("bindsym --no-repeat Delete exec gdbus call", text)
+        self.assertIn("delDown0 [] {}", text)
+        self.assertIn("bindsym --release Delete exec gdbus call", text)
+        self.assertNotIn('"', text.split("# delkeys:")[1])
+
+    def test_hold_long_and_orphan_up(self):
+        timers, longs, shorts = {}, [], []
+
+        class FakeGLib:
+            @staticmethod
+            def timeout_add(ms, fn):
+                timers[1] = (ms, fn)
+                return 1
+
+            @staticmethod
+            def source_remove(t):
+                timers.pop(t, None)
+        h = menukey.Hold(FakeGLib, lambda: longs.append(1), lambda: shorts.append(1), ms=1500)
+        h.down()
+        self.assertEqual(timers[1][0], 1500)
+        timers[1][1]()
+        h.up()
+        self.assertEqual((longs, shorts), ([1], []))
+        h.up()                                        # «отпускание» пришло раньше «нажатия» (быстрое касание)
+        h.down()
+        self.assertEqual(shorts, [1])
+        self.assertFalse(h.timer)
+
 
 if __name__ == "__main__":
     unittest.main()

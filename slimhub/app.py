@@ -143,6 +143,9 @@ class SlimhubApp(Gtk.Application):
         # Удержание «Выкл. звук» в любой программе (sway → D-Bus muteDown/muteUp): окно выбора выхода звука,
         # короткое нажатие — включить/выключить звук
         self.menu_hold = menukey.Hold(GLib, menukey.Picker.toggle, lambda: volume.change_async("mute"))
+        # Удержание «Удалить» закрывает программу в фокусе; короткое нажатие возвращается программе (слот 0 — пульт, 1 — клавиатура)
+        self.del_holds = [menukey.Hold(GLib, menukey.close_focused_async, lambda i=i: self.del_short(i), ms=menukey.DEL_HOLD_MS)
+                          for i in (0, 1)]
         # Смена картинки в настройках ждёт подтверждения, иначе откат (защита от потери картинки)
         self.out_rollback = None        # id таймера GLib
         self.out_rollback_prev = None   # прежний список выходов с картинкой
@@ -404,6 +407,11 @@ class SlimhubApp(Gtk.Application):
         # Кнопка пульта «Закрыть приложение» — привязка sway (quitkey.py); ошибку покажет интерфейс.
         # Удержание «Выкл. звук» — привязки sway на эти кнопки (outputs/menukey.py).
         return {"ok": True, "quit": quitkey.sync(a.get("keys")), "menu": menukey.sync(a), "pointers": pointers.sync(a)}
+
+    def del_short(self, slot: int) -> None:
+        sym = dict(menukey.delkeys(config.load_settings())).get(slot)
+        if sym:
+            menukey.replay_async(sym)
 
     def cmd_pointers(self, a):
         """Список указателей (мышь, аэромышь пульта) для Настройки → Кнопки → «Аэромышь»."""
@@ -741,6 +749,11 @@ def main(argv=None) -> int:
         act = Gio.SimpleAction.new(nm, None)
         act.connect("activate", lambda a, _v: (app.menu_hold.down if a.get_name() == "muteDown" else app.menu_hold.up)())
         app.add_action(act)
+    for i in (0, 1):
+        for nm, fn in ((f"delDown{i}", app.del_holds[i].down), (f"delUp{i}", app.del_holds[i].up)):
+            act = Gio.SimpleAction.new(nm, None)
+            act.connect("activate", lambda _a, _v, fn=fn: fn())
+            app.add_action(act)
     toggle_act = Gio.SimpleAction.new("muteToggle", None)
     toggle_act.connect("activate", lambda *_: volume.change_async("mute"))
     app.add_action(toggle_act)

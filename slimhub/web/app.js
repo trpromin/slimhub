@@ -1430,8 +1430,8 @@
       if (s.powerKey === 'off') this.setState({ confirm: 'poweroff', confirmArg: null, confirmBack: null });
       else this.setState({ powerOpen: true, powerRemote: true });
     }
-    startLearn(act, slot) {
-      const l = { act, slot };
+    startLearn(act, slot, col = slot) {
+      const l = { act, slot, col };
       this.setState({ learn: l });
       clearTimeout(this.learnT);
       this.learnT = setTimeout(() => { if (this.state.learn === l) this.setState({ learn: null }); }, 15000);
@@ -2332,7 +2332,7 @@
     <div role="dialog" aria-label=${title} onClick=${e => e.stopPropagation()} style="width: 460px; max-height: 90%; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 22px; animation: zoom .25s both">
       <div style="display: flex; flex-direction: column; gap: 4px">
         <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${title}</span>
-        <span style="font-size: 14px; color: #8B98A7">${l.slot ? T('Клавиатура') : T('Пульт')}</span>
+        <span style="font-size: 14px; color: #8B98A7">${(l.col === undefined ? l.slot : l.col) ? T('Клавиатура') : T('Пульт')}</span>
       </div>
       <div role="status" style="display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 8px 0 4px">
         <span style="min-width: 112px; box-sizing: border-box; padding: 18px 24px; text-align: center; border-radius: 16px; border: 2px solid var(--acc); background: var(--acc-soft); font: 700 30px Manrope, sans-serif">${K.name(cur)}</span>
@@ -3656,11 +3656,14 @@ ${s.toasts.length > 0 ? html`
           // Две кнопки у каждого действия: пульт и клавиатура. Нажатие открывает окно назначения (renderLearn).
           const cols = html`<span style="display: flex; gap: 8px; font: 500 12px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #8B98A7"><span style="width: 128px; text-align: center">${T('Пульт')}</span><span style="width: 128px; text-align: center">${T('Клавиатура')}</span></span>`;
           const hd = (title) => html`<span class="gh" style="display: flex; justify-content: space-between; align-items: center">${title}${cols}</span>`;
-          const keyBtn = (a, slot) => html`<button class="btn" data-nav aria-haspopup=${K.locked(a[0], slot) ? null : 'dialog'} disabled=${K.locked(a[0], slot)} aria-label=${T(a[1]) + ': ' + (slot ? T('клавиша клавиатуры') : T('кнопка пульта'))} onClick=${() => this.startLearn(a[0], slot)} style="width: 128px; height: 56px; padding: 0 14px; display: flex; justify-content: center; align-items: center; gap: 6px; box-sizing: border-box"><span title=${K.name(s.keys[a[0]][slot])} style="font-weight: 600; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${K.name(s.keys[a[0]][slot])}</span>${K.locked(a[0], slot) ? null : html`<span style="color: #8B98A7; flex: none">›</span>`}</button>`;
+          const keyBtn = (a, slot, col) => html`<button class="btn" data-nav aria-haspopup=${K.locked(a[0], slot) ? null : 'dialog'} disabled=${K.locked(a[0], slot)} aria-label=${T(a[1]) + ': ' + (col ? T('клавиша клавиатуры') : T('кнопка пульта'))} onClick=${() => this.startLearn(a[0], slot, col)} style="width: 128px; height: 56px; padding: 0 14px; display: flex; justify-content: center; align-items: center; gap: 6px; box-sizing: border-box"><span title=${K.name(s.keys[a[0]][slot])} style="font-weight: 600; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${K.name(s.keys[a[0]][slot])}</span>${K.locked(a[0], slot) ? null : html`<span style="color: #8B98A7; flex: none">›</span>`}</button>`;
+          // У «Назад» и «Меню» значения в колонках показаны наоборот: на пульте — кнопка «Назад»/«Меню» пульта, на клавиатуре — Esc/F2
+          // (только вид: назначения и привязка к слотам не меняются)
+          const SWAP_COLS = ['back', 'menu'];
           const keyRow = a => html`
             <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px">
               <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="font-weight: 600">${T(a[1])}</span><span style="font-size: 13px; color: #8B98A7">${T(a[2])}</span></div>
-              <div style="display: flex; gap: 8px; flex: none">${keyBtn(a, 0)}${keyBtn(a, 1)}</div>
+              <div style="display: flex; gap: 8px; flex: none">${SWAP_COLS.includes(a[0]) ? html`${keyBtn(a, 1, 0)}${keyBtn(a, 0, 1)}` : html`${keyBtn(a, 0, 0)}${keyBtn(a, 1, 1)}`}</div>
             </div>`;
           return html`
         <section class="grp">${hd(T('Кнопка выключения'))}
@@ -3668,6 +3671,9 @@ ${s.toasts.length > 0 ? html`
           ${keyRow(K.POWER)}
         </section>
         ${K.GROUPS.map(g => html`<section class="grp">${hd(T(g[0]))}${g[1].map(keyRow)}</section>`)}
+        <section class="grp"><span class="gh">${T('Закрытие программ')}</span>
+          ${toggleRow(T('Удержание «Удалить»'), T('Удержание кнопки «Удалить» 1,5 с закрывает программу или киоск в фокусе. Лаунчер не закрывается. В полях ввода Delete работает как обычно, пока его не удерживают.'), s.delHold, () => { this.setState({ delHold: !s.delHold }); this.notify(s.delHold ? T('Удержание «Удалить» выключено') : T('Удержание «Удалить» включено')); })}
+        </section>
         <section class="grp"><span class="gh">${T('Удержание кнопки')}</span>
           ${toggleRow(T('Повтор при удержании'), T('Листать карусель при удержании.'), s.keyRepeat, flip('keyRepeat', T('Повтор при удержании выключен'), T('Повтор при удержании включен')))}
           ${choice('rdel', T('Задержка перед повтором'), mk([[300, T('0,3 с')], [500, T('0,5 с')], [800, T('0,8 с')]], s.keyRepeatDelay, 'keyRepeatDelay', x => T('Задержка перед повтором: {x}', { x: x[1] })), { note: T('Сколько держать до повтора.') })}
