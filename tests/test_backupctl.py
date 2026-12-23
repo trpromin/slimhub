@@ -45,6 +45,20 @@ class FakeRunner(b.Runner):
         return subprocess.CompletedProcess(cmd, rc, out, "")
 
 
+class TipiRunner(FakeRunner):
+    """Ещё и runtipi-cli с проверкой «служба работает»: ответы задаёт тест."""
+    running = True            # что ответит docker ps --filter name=^runtipi$
+    cli_rc = 0                # код возврата runtipi-cli restart
+
+    def run(self, cmd, check=True, timeout=600, input=None, env=None):
+        r = super().run(cmd, check=check, timeout=timeout, input=input, env=env)
+        if cmd[:2] == ["docker", "ps"] and "--filter" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, "runtipi\n" if self.running else "", "")
+        if cmd[-1:] == ["restart"]:
+            return subprocess.CompletedProcess(cmd, self.cli_rc, "", "")
+        return r
+
+
 def put(path: Path, text: str):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
@@ -255,6 +269,48 @@ class TestWithRestic(Case):
         self.assertTrue(b.cmd_vpn_retry({}, r)["connected"])
         self.assertFalse(b._stopped()["blocked"])
         self.assertEqual(self.job()["state"], "done")
+
+    def restore_settings(self, runner, vpn_drops=False):
+        """Копия и откат настроек (slim) при включённом VPN: интернет блокируется на время отката."""
+        self.fill()
+        put(self.tipi / "runtipi-cli", "#!/bin/sh\n")
+        key, r = self.configure({"sys": "daily"}, runner)
+        b.run_backup(b.load_config(), [("fs-aaaa-bbbb", "sys")], r)
+        run = b.cmd_open({"dest": "fs-aaaa-bbbb"}, r)["dates"][0]["run"]
+        self.vpn["state"] = "connected"
+        if vpn_drops:
+            orig = r.run
+
+            def run_(cmd, *a, **k):
+                if cmd[:2] == ["nft", "-f"]:
+                    self.vpn["state"] = "disconnected"       # VPN пропал сразу после блокировки
+                return orig(cmd, *a, **k)
+            r.run = run_
+        with self.foreground(r), mock.patch.dict(os.environ, {"SLIMHUB_BACKUP_VPN_WAIT": "0.1"}):
+            b.cmd_restore({"dest": "fs-aaaa-bbbb", "run": run, "mode": "pick", "items": ["slim"]}, r)
+        return r
+
+    def test_runtipi_restarts_only_after_internet_is_back(self):
+        r = self.restore_settings(TipiRunner(self.usb))
+        self.assertEqual(self.job()["state"], "done", self.job())
+        self.assertNotIn("runtipi", self.job()["result"])
+        restart = r.calls.index([str(self.tipi / "runtipi-cli"), "restart"])
+        unblock = r.calls.index(["nft", "delete", "table", "inet", b.NFT_TABLE])
+        self.assertLess(unblock, restart)                  # runtipi-cli скачивает образы: ему нужен интернет
+
+    def test_runtipi_that_did_not_start_is_a_warning_not_an_error(self):
+        runner = TipiRunner(self.usb)
+        runner.running, runner.cli_rc = False, 1
+        self.restore_settings(runner)
+        job = self.job()
+        self.assertEqual(job["state"], "done", job)
+        self.assertIsNone(job["error"])
+        self.assertEqual(job["result"]["runtipi"], "not_started")
+
+    def test_runtipi_is_not_restarted_while_internet_stays_blocked(self):
+        r = self.restore_settings(TipiRunner(self.usb), vpn_drops=True)
+        self.assertEqual(self.job()["error"]["error"], "vpn_failed")
+        self.assertNotIn([str(self.tipi / "runtipi-cli"), "restart"], r.calls)     # иначе контейнеры не создались бы заново
 
     def test_apps_start_again_when_copy_fails(self):
         self.fill()

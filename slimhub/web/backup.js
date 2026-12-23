@@ -527,8 +527,12 @@
       const restore = bk.flow === 'restore';
       const slim = restore && ((bk.job && bk.job.result && bk.job.result.items) || []).includes('slim');
       const failedApps = restore && bk.job && bk.job.result && bk.job.result.apps_failed;
-      return result(GREEN, '✓', restore ? T('Восстановление закончено') : T('Копия готова'),
-        failedApps ? T('Не все программы запустились снова. Проверьте их в списке контейнеров.')
+      // Runtipi не поднялся после перезапуска (нет интернета): откат при этом удался, нужен только ручной запуск
+      const noTipi = restore && bk.job && bk.job.result && bk.job.result.runtipi === 'not_started';
+      const warn = [failedApps ? T('Не все программы запустились снова. Проверьте их в списке контейнеров.') : null,
+        noTipi ? T('Runtipi не запустился. Запустите его вручную или перезагрузите сервер.') : null].filter(Boolean).join(' ');
+      return result(warn ? ORANGE : GREEN, warn ? '!' : '✓', restore ? T('Восстановление закончено') : T('Копия готова'),
+        warn ? warn
           : slim ? T('Настройки Slimhub восстановлены. Перезапустите лаунчер, чтобы они применились.')
           : restore ? T('Программы запущены.') : info && configured(info).every(d => d.kind === 'raid') ? T('Копия лежит на RAID. Внешнюю копию можно добавить позже.') : T('Данные скопированы.'),
         slim ? [btn(T('Перезапустить Slimhub'), 'btn pri', () => S.call('power', { action: 'relaunch' }), false, true)]

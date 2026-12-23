@@ -1143,6 +1143,22 @@ def swap_in(staging: Path, previous: Path, items: list[str], cfg: dict) -> None:
                     os.lchown(dst.parent, u.pw_uid, u.pw_gid)
 
 
+def restart_runtipi(runner: Runner) -> bool:
+    """Перезапускает Runtipi, чтобы он прочитал восстановленные настройки. True — служба после этого не работает.
+    runtipi-cli сначала убирает свои контейнеры, а затем скачивает образы и создаёт их заново: без интернета
+    служба остаётся выключенной, а приложения продолжают работать. Сбой не считается ошибкой отката."""
+    cli = TIPI / "runtipi-cli"
+    if not cli.is_file():
+        return False
+    try:
+        runner.run([str(cli), "restart"], check=False, timeout=900)
+        r = runner.run(["docker", "ps", "--filter", "name=^runtipi$", "--filter", "status=running",
+                        "--format", "{{.Names}}"], check=False, timeout=60)
+    except BackupError:
+        return True
+    return "runtipi" not in r.stdout.split()
+
+
 def run_restore(req: dict, runner: Runner) -> dict:
     """req: dest, run, mode, items, pw (файл с ключом), user_uid."""
     cfg = load_config() or {"dests": [], "keep": dict(DEFAULT_KEEP), "notify": {"url": None, "events": dict(DEFAULT_EVENTS)}}
@@ -1204,12 +1220,6 @@ def run_restore(req: dict, runner: Runner) -> dict:
         job.step("start")
         stopped = False
         failed = start_apps(runner)
-        cli = TIPI / "runtipi-cli"
-        if "slim" in sys_items and cli.is_file():
-            try:
-                runner.run([str(cli), "restart"], check=False, timeout=900)
-            except BackupError:
-                pass
         adopt(req, pw)
         result = {"items": items, "apps_failed": len(failed)}
         if will_block:
@@ -1219,6 +1229,9 @@ def run_restore(req: dict, runner: Runner) -> dict:
                 notify(cfg, "vpn", text(cfg, "vpn"), runner)
                 job.fail(BackupError("vpn_failed"), result)
                 return result
+        # Только теперь, когда интернет снова есть: runtipi-cli при перезапуске заново скачивает образы
+        if "slim" in sys_items and restart_runtipi(runner):
+            result["runtipi"] = "not_started"        # это не ошибка отката: окно предложит запустить Runtipi вручную
         job.finish(result)
         return result
     except BackupError as e:
