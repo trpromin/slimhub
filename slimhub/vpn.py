@@ -58,7 +58,7 @@ def status(cfg: dict) -> dict:
         return _state("error", i18n.t("vpn.service_no_response_hint"))
     if code != 200 or st.get("state") not in STATES:
         return _state("error", st.get("error") or i18n.t("vpn.service_status", code=code))
-    return {k: st.get(k) for k in ("state", "installed", "logged_in", "connected", "location", "error")}
+    return {k: st.get(k) for k in ("state", "installed", "logged_in", "connected", "location", "error", "tunnel")}
 
 
 def locations(cfg: dict) -> dict:

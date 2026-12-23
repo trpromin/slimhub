@@ -58,6 +58,7 @@
   "vpn.sudo_denied": "no sudo rights for slimhub-vpn-cli (check /etc/sudoers.d/slimhub-vpn)",
   "vpn.login_expired": "the sign-in time ran out, start again",
   "vpn.login_no_link": "the program gave no sign-in link within {timeout} s",
+  "vpn.tunnel_dead": "VPN is connected but no data passes through it",
   "vpn.login_failed": "sign-in failed: {reason}",
 
   "actions.no_target": "the shortcut has no command or address",

@@ -58,6 +58,7 @@
   "vpn.sudo_denied": "keine sudo-Rechte für slimhub-vpn-cli (prüfen Sie /etc/sudoers.d/slimhub-vpn)",
   "vpn.login_expired": "die Zeit für die Anmeldung ist abgelaufen, bitte neu starten",
   "vpn.login_no_link": "das Programm hat innerhalb von {timeout} s keinen Anmeldelink geliefert",
+  "vpn.tunnel_dead": "VPN ist verbunden, aber es fließen keine Daten",
   "vpn.login_failed": "Anmeldung fehlgeschlagen: {reason}",
 
   "actions.no_target": "Der Verknüpfung fehlt ein Befehl oder eine Adresse",

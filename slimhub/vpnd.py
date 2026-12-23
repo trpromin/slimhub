@@ -33,6 +33,7 @@ import logging
 import os
 import re
 import select
+import socket
 import struct
 import subprocess
 import sys
@@ -79,6 +80,25 @@ LOGIN_LINK_WAIT = 30.0     # столько ждём, пока программ�
 RE_URL = re.compile(r"https://[^\s<>\"'\x00-\x1f\x7f]+")
 RE_USER_CODE = re.compile(r"[?&]user_code=([A-Za-z0-9-]{4,32})")
 RE_CODE_PLAIN = re.compile(r"\b([A-Z0-9]{4}-[A-Z0-9]{4})\b")
+
+
+# Проверка, что туннель реально передаёт данные: «connected» от adguardvpn-cli этого не гарантирует
+# (бывает: tun0 поднят, но RX 0 байт, весь внешний трафик по правилу маршрутизации уходит в никуда).
+PROBE_HOSTS = (("1.1.1.1", 443), ("8.8.8.8", 443), ("9.9.9.9", 443))
+PROBE_TIMEOUT = 2.5
+TUNNEL_DEAD_AFTER = 2      # столько проверок подряд без связи — туннель считаем мёртвым и переподключаем
+RECONNECT_SETTLE = 4.0     # пауза после переподключения перед повторной проверкой
+
+
+def tunnel_alive(hosts=PROBE_HOSTS, timeout: float = PROBE_TIMEOUT) -> bool:
+    """TCP-соединение хотя бы с одним из адресов по основному маршруту (при включённом VPN — через туннель)."""
+    for host, port in hosts:
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def state(name: str, *, logged_in=None, location=None, error=None, mode=None) -> dict:
@@ -456,11 +476,13 @@ class Keeper:
     """
 
     def __init__(self, runner: "Runner", location: str | None, interval: float = 15.0,
-                 max_backoff: float = 120.0, sleep=time.sleep):
+                 max_backoff: float = 120.0, sleep=time.sleep, probe=tunnel_alive):
         self.runner, self.location = runner, location
-        self.interval, self.max_backoff, self.sleep = interval, max_backoff, sleep
+        self.interval, self.max_backoff, self.sleep, self.probe = interval, max_backoff, sleep, probe
         self.wanted = True
         self.fails = 0
+        self.dead = 0               # проверок подряд, когда «connected», но данные не идут
+        self.tunnel_dead = False    # туннель мёртв и переподключение не помогло: GET /api/vpn отдаёт ошибку
         self._last = None
 
     def _note(self, msg: str, *args, level=logging.INFO):
@@ -478,9 +500,17 @@ class Keeper:
             self._note("поддержание VPN: пропуск, AdGuard VPN не настроен (%s)", state)
             self.fails = 0
         elif state == "connected":
-            if self._last is not None:
-                self._note("поддержание VPN: подключён")
-            self.fails = 0
+            if self.wanted and not self.probe():
+                self.dead += 1
+                self._note("поддержание VPN: подключён, но данные не идут (проверка %d)", self.dead, level=logging.WARNING)
+                if self.dead >= TUNNEL_DEAD_AFTER:
+                    state = self._recover()
+            else:
+                if self.dead or self.tunnel_dead:
+                    log.info("поддержание VPN: связь через туннель восстановилась")
+                self.dead, self.tunnel_dead, self.fails = 0, False, 0
+                if self._last is not None:
+                    self._note("поддержание VPN: подключён")
         elif state == "disconnected" and self.wanted:
             code, res = self.runner.action("connect", self.location)
             state = self.runner.status()["state"]
@@ -493,6 +523,24 @@ class Keeper:
                 self._note("поддержание VPN: подключить не удалось (%s), попытка %d", "ok" if res.get("ok") else "ошибка",
                            self.fails, level=logging.WARNING)
         return state
+
+    def _recover(self) -> str:
+        """Туннель «подключён», но молчит: переподключаем. Не помогло — помечаем мёртвым (лаунчер скажет об этом
+        пользователю), следующая попытка через увеличенную паузу."""
+        log.warning("поддержание VPN: туннель не передаёт данные, переподключаю")
+        self.runner.action("disconnect", None)
+        self.runner.action("connect", self.location)
+        self.sleep(RECONNECT_SETTLE)
+        if self.probe():
+            log.info("поддержание VPN: переподключение помогло")
+            self.dead, self.tunnel_dead, self.fails = 0, False, 0
+            self._last = None
+            return "connected"
+        self.tunnel_dead = True
+        self.fails += 1
+        self._note("поддержание VPN: после переподключения данные по-прежнему не идут, попытка %d", self.fails,
+                   level=logging.ERROR)
+        return "error"
 
     def delay(self) -> float:
         return min(self.interval * (2 ** self.fails), self.max_backoff) if self.fails else self.interval
@@ -555,7 +603,10 @@ class Handler(BaseHTTPRequestHandler):
         if path != "/api/vpn":
             return self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": i18n.t("vpnd.not_found")})
         st = self.runner.status()
-        log.info("status: %s", st["state"])
+        if st["state"] == "connected" and self.keeper is not None and self.keeper.tunnel_dead:
+            # connected оставляем True: нажатие в лаунчере тогда выключает VPN — быстрый способ вернуть интернет
+            st = {**st, "state": "error", "tunnel": "dead", "error": i18n.t("vpn.tunnel_dead")}
+        log.info("status: %s%s", st["state"], " (туннель не передаёт данные)" if st.get("tunnel") else "")
         self.send_json(HTTPStatus.OK, st)
 
     def read_json(self) -> dict | None:

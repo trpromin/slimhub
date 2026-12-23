@@ -213,7 +213,7 @@ class TestService(unittest.TestCase):
 
     def test_keeper(self):
         runner = vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False, status_timeout=3, action_timeout=3)
-        k = vpnd.Keeper(runner, None, interval=10, max_backoff=40, sleep=lambda s: None)
+        k = vpnd.Keeper(runner, None, interval=10, max_backoff=40, sleep=lambda s: None, probe=lambda: True)
         self.set_state("nologin")
         self.assertEqual(k.step(), "not_logged_in")
         self.assertEqual((self.wrapper.parent / "state").read_text().strip(), "nologin")
@@ -232,13 +232,13 @@ class TestService(unittest.TestCase):
         k.wanted = True
         self.assertEqual(k.step(), "connected")
         runner = vpnd.Runner(str(self.wrapper), "/nonexistent/adguardvpn-cli", use_sudo=False)
-        self.assertEqual(vpnd.Keeper(runner, None).step(), "not_installed")
+        self.assertEqual(vpnd.Keeper(runner, None, probe=lambda: True).step(), "not_installed")
 
     def test_keeper_backoff(self):
         runner = vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False, status_timeout=3, action_timeout=3)
         runner.status = lambda: {"state": "disconnected"}
         runner.action = lambda a, l: (500, {"ok": False})
-        k = vpnd.Keeper(runner, None, interval=10, max_backoff=40, sleep=lambda s: None)
+        k = vpnd.Keeper(runner, None, interval=10, max_backoff=40, sleep=lambda s: None, probe=lambda: True)
         self.assertEqual(k.delay(), 10)
         delays = []
         for _ in range(4):
@@ -246,8 +246,50 @@ class TestService(unittest.TestCase):
             delays.append(k.delay())
         self.assertEqual(delays, [20, 40, 40, 40])
 
+    def test_keeper_dead_tunnel(self):
+        """«connected», но данные не идут: переподключение, а если не помогло — состояние error и сообщение."""
+        runner = vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False, status_timeout=3, action_timeout=3)
+        alive = [False]
+        k = vpnd.Keeper(runner, None, interval=10, max_backoff=40, sleep=lambda s: None, probe=lambda: alive[0])
+        self.set_state("connected")
+        self.assertEqual(k.step(), "connected")          # первая неудача — ещё не повод
+        self.assertFalse(k.tunnel_dead)
+        calls = lambda: (self.wrapper.parent / "calls").read_text().split()
+        self.assertEqual(k.step(), "error")              # вторая — переподключаем, не помогло
+        self.assertTrue(k.tunnel_dead)
+        self.assertIn("disconnect", calls())
+        self.assertEqual(k.delay(), 20)
+        self.srv.RequestHandlerClass.keeper = k
+        try:
+            code, st = self.req("GET")
+            self.assertEqual((st["state"], st["tunnel"], st["connected"]), ("error", "dead", True))
+            self.assertIn("VPN", st["error"])
+            alive[0] = True                              # связь вернулась
+            self.assertEqual(k.step(), "connected")
+            self.assertFalse(k.tunnel_dead)
+            self.assertEqual(self.req("GET")[1]["state"], "connected")
+        finally:
+            self.srv.RequestHandlerClass.keeper = None
+
+    def test_keeper_reconnect_fixes_tunnel(self):
+        runner = vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False, status_timeout=3, action_timeout=3)
+        results = iter([False, False, True])             # две неудачи, после переподключения — связь есть
+        k = vpnd.Keeper(runner, None, sleep=lambda s: None, probe=lambda: next(results))
+        self.set_state("connected")
+        k.step()
+        self.assertEqual(k.step(), "connected")
+        self.assertFalse(k.tunnel_dead)
+        self.assertEqual(k.fails, 0)
+
+    def test_keeper_user_off_skips_probe(self):
+        runner = vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False, status_timeout=3, action_timeout=3)
+        k = vpnd.Keeper(runner, None, sleep=lambda s: None, probe=lambda: self.fail("probe"))
+        k.wanted = False
+        self.set_state("connected")
+        self.assertEqual(k.step(), "connected")
+
     def test_post_sets_keeper_intent(self):
-        k = vpnd.Keeper(vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False), None)
+        k = vpnd.Keeper(vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False), None, probe=lambda: True)
         self.srv.RequestHandlerClass.keeper = k
         try:
             self.set_state("connected")
