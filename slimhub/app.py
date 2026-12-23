@@ -728,10 +728,14 @@ def main(argv=None) -> int:
     # Экранная клавиатура (slimhub-osk) сообщает свою высоту: доля высоты экрана, 0 — клавиатура скрыта. Окна с полями
     # ввода поднимаются над ней и опускаются обратно (web/app.js, liftModals).
     # Удержание «Выкл. звук»: sway сообщает о нажатии и отпускании кнопки (outputs/menukey.py, ~/.config/slimhub/sway-menu.conf)
+    # Без параметров: привязка, поставленная на лету через swaymsg, теряет кавычки вокруг параметра (menukey.bind_lines)
     for nm in ("muteDown", "muteUp"):
-        act = Gio.SimpleAction.new(nm, GLib.VariantType.new("s"))
-        act.connect("activate", lambda a, v: (app.menu_hold.down if a.get_name() == "muteDown" else app.menu_hold.up)(v.get_string()))
+        act = Gio.SimpleAction.new(nm, None)
+        act.connect("activate", lambda a, _v: (app.menu_hold.down if a.get_name() == "muteDown" else app.menu_hold.up)())
         app.add_action(act)
+    toggle_act = Gio.SimpleAction.new("muteToggle", None)
+    toggle_act.connect("activate", lambda *_: volume.change_async("mute"))
+    app.add_action(toggle_act)
     # Кнопки громкости (XF86Audio*): sway меняет громкость через лаунчер, чтобы показать плашку поверх любой программы
     vol_act = Gio.SimpleAction.new("volume", GLib.VariantType.new("s"))
     vol_act.connect("activate", lambda _a, v: volume.change_async(v.get_string()) if v.get_string() in ("up", "down", "mute") else None)

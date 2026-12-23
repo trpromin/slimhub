@@ -48,12 +48,14 @@ def keysyms(settings: dict | None) -> list[str]:
 
 
 def bind_lines(sym: str, long: bool = True) -> list[str]:
+    """Действия D-Bus без параметров (`[]`) и без кавычек: привязка, поставленная через `swaymsg` на лету, теряет
+    внутренние кавычки (`"[<'F2'>]"` превращалось в перенаправление ввода из файла F2 и кнопка переставала работать)."""
     if not long:    # удержание выключено: обычное переключение звука на нажатие
-        return [f"bindsym --no-repeat {sym} exec {DBUS} volume \"[<'mute'>]\" {{}} >/dev/null 2>&1 "
+        return [f"bindsym --no-repeat {sym} exec {DBUS} muteToggle [] {{}} >/dev/null 2>&1 "
                 "|| wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"]
-    return [f"bindsym --no-repeat {sym} exec {DBUS} muteDown \"[<'{sym}'>]\" {{}} >/dev/null 2>&1 "
+    return [f"bindsym --no-repeat {sym} exec {DBUS} muteDown [] {{}} >/dev/null 2>&1 "
             "|| wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
-            f"bindsym --release {sym} exec {DBUS} muteUp \"[<'{sym}'>]\" {{}} >/dev/null 2>&1"]
+            f"bindsym --release {sym} exec {DBUS} muteUp [] {{}} >/dev/null 2>&1"]
 
 
 def conf_text(syms: list[str], long: bool = True) -> str:
@@ -110,7 +112,7 @@ class Hold:
         self.sym = None
         self.long = False
 
-    def down(self, sym: str) -> None:
+    def down(self, sym: str | None = None) -> None:
         if self.timer:          # повтор нажатия без отпускания
             return
         self.sym, self.long = sym, False
@@ -122,7 +124,7 @@ class Hold:
         self.on_long()
         return False
 
-    def up(self, sym: str) -> None:
+    def up(self, sym: str | None = None) -> None:
         if self.timer:          # отпустили раньше срока — обычное нажатие
             self.GLib.source_remove(self.timer)
             self.timer = None
