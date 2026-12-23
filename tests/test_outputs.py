@@ -189,16 +189,20 @@ class PictureTest(unittest.TestCase):
 
 class MenuKeyTest(unittest.TestCase):
     def test_keysyms(self):
-        self.assertEqual(menukey.keysyms({}), ["F2", "Menu"])
-        self.assertEqual(menukey.keysyms({"outLongMenu": False}), [])
-        self.assertEqual(menukey.keysyms({"keys": {"menu": ["Escape", "a"]}}), [])   # такие кнопки не привязываются
+        self.assertEqual(menukey.keysyms({}), ["XF86AudioMute"])   # «m» клавиатуры sway не привязывает
+        self.assertEqual(menukey.keysyms({"keys": {"mute": ["Escape", "a"]}}), [])
 
     def test_conf(self):
-        text = menukey.conf_text(["Menu"])
-        self.assertIn("# keysyms: Menu", text)
-        self.assertIn("bindsym --no-repeat Menu exec gdbus call", text)
-        self.assertIn("bindsym --release Menu exec gdbus call", text)
-        self.assertIn("menuDown \"[<'Menu'>]\" {}", text)
+        text = menukey.conf_text(["XF86AudioMute"])
+        self.assertIn("# keysyms: XF86AudioMute", text)
+        self.assertIn("# long: 1", text)
+        self.assertIn("bindsym --no-repeat XF86AudioMute exec gdbus call", text)
+        self.assertIn("bindsym --release XF86AudioMute exec gdbus call", text)
+        self.assertIn("muteDown \"[<'XF86AudioMute'>]\" {}", text)
+        off = menukey.conf_text(["XF86AudioMute"], False)
+        self.assertIn("# long: 0", off)
+        self.assertNotIn("--release", off)
+        self.assertIn("volume \"[<'mute'>]\"", off)
 
     def test_hold(self):
         timers = {}
@@ -212,20 +216,16 @@ class MenuKeyTest(unittest.TestCase):
             @staticmethod
             def source_remove(t):
                 timers.pop(t, None)
-        longs = []
-        h = menukey.Hold(FakeGLib, lambda: longs.append(1))
-        with mock.patch.object(menukey, "replay") as rp, mock.patch.object(menukey.threading, "Thread") as th:
-            h.down("Menu")
-            self.assertEqual(timers[1][0], 650)
-            h.up("Menu")                              # отпустили раньше — обычное нажатие
-            th.assert_called_once()
-            self.assertEqual(longs, [])
-            h.down("Menu")
-            timers[1][1]()                            # прошло 650 мс
-            h.up("Menu")
-            self.assertEqual(longs, [1])
-            self.assertEqual(th.call_count, 1)        # после долгого нажатия клавиша программе не передаётся
-            rp.assert_not_called()
+        longs, shorts = [], []
+        h = menukey.Hold(FakeGLib, lambda: longs.append(1), lambda: shorts.append(1))
+        h.down("XF86AudioMute")
+        self.assertEqual(timers[1][0], 650)
+        h.up("XF86AudioMute")                         # отпустили раньше — обычное нажатие: звук переключается
+        self.assertEqual((longs, shorts), ([], [1]))
+        h.down("XF86AudioMute")
+        timers[1][1]()                                # прошло 650 мс
+        h.up("XF86AudioMute")
+        self.assertEqual((longs, shorts), ([1], [1]))  # после удержания звук не переключается
 
 
 if __name__ == "__main__":

@@ -1495,7 +1495,8 @@
       const stage = this.stageRef, dir = SlimNav.KEYS[key];
       if (!stage || !dir) return;
       const layout = this.state.layout, list = layout === 'list';
-      const cands = visibleFocusables(stage).filter(el => !el.dataset.zone && (!el.matches('[data-tile-index]') || el.getAttribute('tabindex') === '0'));
+      // Верхние кнопки (настройки, питание) достижимы стрелкой ↑ с ярлыков; «Контейнеры» внизу вне навигации.
+      const cands = visibleFocusables(stage).filter(el => el.dataset.zone !== 'bottom' && (this.state.navTop || el.dataset.zone !== 'top') && (!el.matches('[data-tile-index]') || el.getAttribute('tabindex') === '0'));
       const cur = stage.querySelector('[data-nav-index].sel, [data-tile-index][tabindex="0"]');
       let ae = document.activeElement;
       // Фокуса нет (клик мышью в пустое место, закрытое окно): ставим его на выбранный ярлык и сразу выполняем движение.
@@ -1505,15 +1506,19 @@
       }
       if (ae.matches('[data-tile-index]')) {
         const [prev, next] = list ? ['up', 'down'] : ['left', 'right'];
-        if (dir === prev) { this.go(-1); return; }
-        if (dir === next) { this.go(1); return; }
+        // В списке ↑ на первом ярлыке (без кольца) выходит к верхним кнопкам, а не упирается в край.
+        const atTop = list && this.state.navTop && dir === 'up' && !this.state.loop && (this.ciNow || 0) === 0;
+        if (!atTop) {
+          if (dir === prev) { this.go(-1); return; }
+          if (dir === next) { this.go(1); return; }
+        }
       }
-      // Стрелки ходят только по ярлыкам: кнопки вверху (настройки, питание) и «Контейнеры» внизу вне навигации —
-      // настройки открывает кнопка «меню», к контейнерам — мышь.
+      // Стрелки ходят по ярлыкам и верхним кнопкам (настройки, питание): ↑ с ярлыков — на кнопки, ↓ — обратно на
+      // выбранный ярлык. К «Контейнерам» внизу — мышь.
       const to = SlimNav.move(ae, cands, dir, {
         group: el => el.dataset.zone || 'content',
-        exits: {},
-        enter: g => (g === 'content' ? cur : null)
+        exits: this.state.navTop ? { content: { up: 'top' }, top: { down: 'content' } } : {},
+        enter: g => (g === 'content' ? cur : g === 'top' ? cands.find(el => el.dataset.zone === 'top') : null)
       });
       if (to) { focusEl(to); return; }
       // Край сетки: → в последнем столбце листает вперёд (на первый столбец того же ряда), ← в первом — назад.
@@ -1853,7 +1858,7 @@
           ${choice('off', T('Гасить экран через'), mk([[0, T('Никогда')], [900, T('15 мин')], [1800, T('30 мин')], [3600, T('1 ч')]], s.screenOff, 'screenOff', x => x[0] ? T('Экран выключится через {x}', { x: x[1] }) : T('Автовыключение экрана отключено')), { note: T('Во время видео экран не гаснет. Включить — любой клавишей.') })}
         </section>
         <section class="grp"><span class="gh">${T('Быстрое переключение звука')}</span>
-          ${toggleRow(T('Долгое нажатие «Меню»'), T('Работает в любом приложении'), s.outLongMenu, () => { this.setState({ outLongMenu: !s.outLongMenu }); this.notify(s.outLongMenu ? T('Долгое нажатие «Меню» выключено') : T('Долгое нажатие «Меню» включено')); })}
+          ${toggleRow(T('Удержание «Выкл. звук»'), T('Работает в любом приложении'), s.outLongMenu, () => { this.setState({ outLongMenu: !s.outLongMenu }); this.notify(s.outLongMenu ? T('Удержание «Выкл. звук» выключено') : T('Удержание «Выкл. звук» включено')); })}
           <button class="btn" data-nav aria-haspopup="dialog" disabled=${!sel.length} onClick=${() => this.setState({ cycleOpen: sel.filter(r => !Array.isArray(cyc) || !cyc.length || cyc.includes(r.id)).map(r => r.id) })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Выходы для переключения')}</span><span style="color: #8B98A7">${T('{n} из {m}', { n: inCycle, m: sel.length })} ›</span>
           </button>
@@ -3573,6 +3578,7 @@ ${s.toasts.length > 0 ? html`
         ${toggleRow(T('Рамка у ярлыков'), T('Обводка плиток на главном экране.'), s.tileBorder, flip('tileBorder', T('Рамка у ярлыков выключена'), T('Рамка у ярлыков включена')))}
         ${toggleRow(T('Подсказки навигации'), T('Клавиши управления внизу слева.'), s.showHints, flip('showHints', T('Подсказки навигации скрыты'), T('Подсказки навигации показаны')))}
         ${toggleRow(T('Строка состояния'), T('Сеть, VPN, RAID и контейнеры внизу справа.'), s.showStatus, flip('showStatus', T('Строка состояния скрыта'), T('Строка состояния показана')))}
+        ${toggleRow(T('Верхние кнопки с пульта'), T('Стрелка ↑ с ярлыков ведёт на настройки и питание.'), s.navTop, flip('navTop', T('Верхние кнопки с пульта недоступны'), T('Верхние кнопки с пульта доступны')))}
         ${toggleRow(T('Кнопка питания'), T('В правом верхнем углу главного экрана.'), s.showPower, flip('showPower', T('Кнопка питания скрыта'), T('Кнопка питания показана')))}
         </section>
         <section class="grp"><span class="gh">${T('Часы')}</span>

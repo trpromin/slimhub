@@ -67,7 +67,7 @@ class OsdWindow:
         self.css.load_from_data(f"""
         window {{ background: transparent; }}
         .card {{ background: rgba(0,0,0,.9); border: 1px solid rgba(255,255,255,.18); border-radius: {p(16)}px;
-                 padding: {p(14)}px {p(22)}px; }}
+                 padding: {p(10)}px {p(18)}px; }}
         label {{ color: #E6EDF3; font-family: Inter, sans-serif; font-weight: 600; font-size: {p(17)}px; }}
         .err {{ color: #FCA5A5; font-weight: 500; font-size: {p(15)}px; }}
         progressbar trough {{ min-height: {p(8)}px; background: rgba(255,255,255,.18); border-radius: {p(4)}px; border: none; }}
@@ -82,7 +82,7 @@ class OsdWindow:
         GtkLayerShell.set_namespace(w, "slimhub-osd")
         GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
         GtkLayerShell.set_anchor(w, GtkLayerShell.Edge.TOP, True)
-        GtkLayerShell.set_margin(w, GtkLayerShell.Edge.TOP, self.px(42))   # на уровне погоды главного экрана
+        GtkLayerShell.set_margin(w, GtkLayerShell.Edge.TOP, self.px(112))   # ниже верхних кнопок (до 96 px), выше сетки ярлыков (184 px)
         if hasattr(GtkLayerShell, "set_keyboard_mode"):
             GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.NONE)
         else:
@@ -99,10 +99,11 @@ class OsdWindow:
         card.pack_start(self.icon_box, False, False, 0)
         self.bar = Gtk.ProgressBar()
         self.bar.set_valign(Gtk.Align.CENTER)
-        self.bar.set_size_request(self.px(260), -1)
+        self.bar.set_size_request(self.px(180), -1)
         card.pack_start(self.bar, False, False, 0)
         self.label = Gtk.Label(xalign=1)
         self.label.set_width_chars(5)
+        self.label.set_max_width_chars(5)
         card.pack_start(self.label, False, False, 0)
         self.err = Gtk.Label(xalign=0)
         self.err.get_style_context().add_class("err")
@@ -133,7 +134,7 @@ class OsdWindow:
             self.bar.set_fraction(level / 100)
             ctx = self.bar.get_style_context()
             (ctx.add_class if muted else ctx.remove_class)("muted")
-            self.label.set_text(i18n.tr(self.lang, "outputs.muted") if muted else f"{level} %")
+            self.label.set_text(f"{level} %")   # без слова «Без звука»: подпись одной ширины, плашка не растягивается
             self.bar.show()
             self.label.show()
         self.win.show_all()

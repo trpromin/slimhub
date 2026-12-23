@@ -361,7 +361,7 @@
       ];
       if (((this.activeSrc() || {}).caps || {}).progress !== false) rows.push({ id: 'unplayed', label: T('Только непросмотренные'), value: p.unplayed ? T('да') : T('нет'), on: p.unplayed, turn: () => this.setPrefs({ unplayed: !p.unplayed }) });
       if (genres.length || p.genre) rows.push({ id: 'genre', label: T('Жанр'), value: p.genre || T('все'), on: !!p.genre, turn: d => this.setPrefs({ genre: cyc([''].concat(genres), p.genre, d) }) });
-      if (this.filtered(scr) || p.by !== 'name' || p.desc) rows.push({ id: 'reset', label: T('Сбросить'), act: () => this.setPrefs(Sort.DEFAULTS) });
+      if (this.filtered(scr) || p.by !== 'name' || p.desc) rows.push({ id: 'reset', label: T('Сбросить фильтры'), act: () => this.setPrefs(Sort.DEFAULTS) });
       return rows;
     }
 
@@ -820,7 +820,7 @@
     }
 
     pickerItems() {
-      return this.state.sources.map(src => ({ id: 'src', src })).concat([{ id: 'add' }, { id: 'settings' }]);
+      return this.state.sources.map(src => ({ id: 'src', src })).concat([{ id: 'settings' }]);
     }
 
     pickerAct(item) {
@@ -830,7 +830,6 @@
         return;
       }
       this.setState({ picker: null });
-      if (item.id === 'add') return this.openSettings({ kind: 'types', f: 1 });
       return this.openSettings();
     }
 
@@ -1065,10 +1064,9 @@
         ${s.picker ? html`<div class="picker" role="listbox" aria-label=${T('Источники')}>
           <div class="cap" style="padding:4px 6px 10px">${T('Источники')}</div>
           ${items.map((it, i) => it.id === 'src' ? this.renderPickRow(it.src, i === pf)
-            : html`${it.id === 'add' ? html`<div class="sep"></div>` : null}
-              <button class=${'prow2' + (i === pf ? ' f' : '')} onClick=${() => this.pickerAct(it)}>
-                <span class="pi">${it.id === 'add' ? I.plus(20) : I.gear(20)}</span>
-                <span class="pt">${it.id === 'add' ? T('Добавить источник') : T('Настройки источников')}</span></button>`)}
+            : html`<button class=${'prow2' + (i === pf ? ' f' : '')} onClick=${() => this.pickerAct(it)}>
+                <span class="pi">${I.gear(20)}</span>
+                <span class="pt">${T('Настройки источников')}</span></button>`)}
         </div>` : null}
       </span>`;
     }

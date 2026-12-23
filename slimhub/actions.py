@@ -255,6 +255,8 @@ def volume(action: str) -> dict:
     if not shutil.which("wpctl"):
         return {"ok": False, "error": i18n.t("actions.wpctl_missing")}
     try:
+        if action in ("up", "down"):   # звук был выключен, а его начали регулировать — включаем
+            subprocess.run(["wpctl", "set-mute", SINK, "0"], capture_output=True, text=True, timeout=3, stdin=subprocess.DEVNULL)
         if cmds[action]:
             subprocess.run(["wpctl", *cmds[action]], capture_output=True, text=True, timeout=3, stdin=subprocess.DEVNULL, check=True)
         r = subprocess.run(["wpctl", "get-volume", SINK], capture_output=True, text=True, timeout=3, stdin=subprocess.DEVNULL, check=True)

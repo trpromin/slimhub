@@ -189,10 +189,10 @@ Python выполняет команду в пуле потоков и отве�
   откат в Python через 15 с; нет подключённого выхода с картинкой — первый подключённый; `slimhub-outputs reset`.
 - **Простой.** swayidle вызывает `slimhub-outputs idle-off` / `idle-on`: при «Не гасить выходы без картинки» гаснут
   только выходы с картинкой.
-- **Долгое «Меню».** Лаунчер пишет `~/.config/slimhub/sway-menu.conf`: на каждую кнопку «Меню» (обе из «Управление»)
-  `bindsym --no-repeat` и `bindsym --release`, которые вызывают действия D-Bus `menuDown` и `menuUp` лаунчера.
-  Отпустили раньше 650 мс — лаунчер возвращает клавишу программе в фокусе (`swaymsg mode slimhub-pass`, `wtype -k`,
-  `swaymsg mode default`). Удержали — процесс `python3 -m slimhub.outputs picker`: окно GTK3 + gtk-layer-shell в слое
+- **Удержание «Выкл. звук».** Лаунчер пишет `~/.config/slimhub/sway-menu.conf`: на каждую медиаклавишу «Выкл. звук»
+  (XF86…, обе из «Кнопки»; букву `m` sway не привязывает) `bindsym --no-repeat` и `bindsym --release`, которые вызывают
+  действия D-Bus `muteDown` и `muteUp` лаунчера. Отпустили раньше 650 мс — лаунчер переключает звук (`volume mute`).
+  Удержали — процесс `python3 -m slimhub.outputs picker`: окно GTK3 + gtk-layer-shell в слое
   overlay с клавиатурой только для себя; повторное долгое нажатие его закрывает.
 
 ## Мост Фильмотеки

@@ -140,8 +140,9 @@ class SlimhubApp(Gtk.Application):
         self.ready = False
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="slimhub-cmd")
         self.idle = actions.IdleManager(self.cfg["idle"])
-        # Долгое «Меню» в любой программе (sway → D-Bus menuDown/menuUp): окно выбора выхода звука
-        self.menu_hold = menukey.Hold(GLib, menukey.Picker.toggle)
+        # Удержание «Выкл. звук» в любой программе (sway → D-Bus muteDown/muteUp): окно выбора выхода звука,
+        # короткое нажатие — включить/выключить звук
+        self.menu_hold = menukey.Hold(GLib, menukey.Picker.toggle, lambda: volume.change_async("mute"))
         # Смена картинки в настройках ждёт подтверждения, иначе откат (защита от потери картинки)
         self.out_rollback = None        # id таймера GLib
         self.out_rollback_prev = None   # прежний список выходов с картинкой
@@ -401,7 +402,7 @@ class SlimhubApp(Gtk.Application):
     def cmd_saveSettings(self, a):
         config.save_settings(a)
         # Кнопка пульта «Закрыть приложение» — привязка sway (quitkey.py); ошибку покажет интерфейс.
-        # Долгое «Меню» — привязки sway на кнопки «Меню» (outputs/menukey.py).
+        # Удержание «Выкл. звук» — привязки sway на эти кнопки (outputs/menukey.py).
         return {"ok": True, "quit": quitkey.sync(a.get("keys")), "menu": menukey.sync(a)}
 
     # ---------- выходы (Настройки → Выходы) ----------
@@ -726,10 +727,10 @@ def main(argv=None) -> int:
     app.add_action(power_act)
     # Экранная клавиатура (slimhub-osk) сообщает свою высоту: доля высоты экрана, 0 — клавиатура скрыта. Окна с полями
     # ввода поднимаются над ней и опускаются обратно (web/app.js, liftModals).
-    # Долгое «Меню»: sway сообщает о нажатии и отпускании кнопок «Меню» (outputs/menukey.py, ~/.config/slimhub/sway-menu.conf)
-    for nm in ("menuDown", "menuUp"):
+    # Удержание «Выкл. звук»: sway сообщает о нажатии и отпускании кнопки (outputs/menukey.py, ~/.config/slimhub/sway-menu.conf)
+    for nm in ("muteDown", "muteUp"):
         act = Gio.SimpleAction.new(nm, GLib.VariantType.new("s"))
-        act.connect("activate", lambda a, v: (app.menu_hold.down if a.get_name() == "menuDown" else app.menu_hold.up)(v.get_string()))
+        act.connect("activate", lambda a, v: (app.menu_hold.down if a.get_name() == "muteDown" else app.menu_hold.up)(v.get_string()))
         app.add_action(act)
     # Кнопки громкости (XF86Audio*): sway меняет громкость через лаунчер, чтобы показать плашку поверх любой программы
     vol_act = Gio.SimpleAction.new("volume", GLib.VariantType.new("s"))

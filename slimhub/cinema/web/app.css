@@ -192,6 +192,7 @@ input{font:inherit}
 .prow2 .pv.on{color:#fff;font-weight:700}
 .prow2 .pv svg{flex:none;opacity:.7}
 .tb.act,.tb[aria-expanded="true"],.chip[aria-expanded="true"]{background:#000;color:var(--ink)}
+.tb.act{color:var(--acc)}   /* фильтры включены — значок цвета темы */
 
 /* источник недоступен */
 .dscrim{position:absolute;inset:0;background:rgba(4,6,10,.72);z-index:7}

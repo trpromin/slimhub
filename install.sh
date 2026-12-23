@@ -229,8 +229,8 @@ if [ "$APT" -eq 1 ]; then
   fi
   # Экранная клавиатура: окно на GTK3 с gtk-layer-shell (gtk4-layer-shell в Ubuntu 24.04 нет)
   [ "$OSK" -eq 1 ] && PKGS+=(gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 python3-gi-cairo)
-  # Выходы (Настройки → Выходы): окно «Звук» по долгому «Меню» — GTK3 с gtk-layer-shell и значками SVG,
-  # короткое «Меню» возвращается программе через wtype, второй выход с картинкой — копия через wl-mirror
+  # Выходы (Настройки → Выходы): окно «Звук» по удержанию «Выкл. звук» — GTK3 с gtk-layer-shell и значками SVG,
+  # второй выход с картинкой — копия через wl-mirror
   PKGS+=(gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 librsvg2-common wtype)
   apt-get install -y --no-install-recommends "${PKGS[@]}"
   apt-get install -y --no-install-recommends wl-mirror >/dev/null 2>&1 \
@@ -856,10 +856,10 @@ if [ ! -e "$KEYS_CONF" ]; then
 ' > "$KEYS_CONF"
   chown "$USER_NAME:$USER_GROUP" "$KEYS_CONF"
 fi
-# Долгое нажатие «Меню» (Настройки → Выходы): привязки пишет лаунчер, sway подключает файл так же (include).
+# Удержание «Выкл. звук» (Настройки → Выходы): привязки пишет лаунчер, sway подключает файл так же (include).
 MENU_CONF="$USER_HOME/.config/slimhub/sway-menu.conf"
 if [ ! -e "$MENU_CONF" ]; then
-  printf '# Долгое нажатие «Меню»: привязки пишет лаунчер (Настройки → Выходы).
+  printf '# Удержание «Выкл. звук»: привязки пишет лаунчер (Настройки → Выходы).
 ' > "$MENU_CONF"
   chown "$USER_NAME:$USER_GROUP" "$MENU_CONF"
 fi
