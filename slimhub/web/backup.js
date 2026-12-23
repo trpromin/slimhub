@@ -116,8 +116,7 @@
         const j = r && r.job;
         if (!app.state.bkOpen || app.state.bk.step !== 'run' || !j) return;
         if (j.state === 'running') return set(app, { job: j });
-        const code = j.error && j.error.error;
-        set(app, { job: j, step: j.state === 'done' ? 'done' : code === 'vpn_failed' ? 'vpnfail' : 'fail', err: '' }, () => refresh(app));
+        set(app, { job: j, step: j.state === 'done' ? 'done' : 'fail', err: '' }, () => refresh(app));
       });
     } else if ((bk.info && bk.info.sizing && app.bkTicks % 2 === 0) || (bk.step === 'dest' && app.bkTicks % 4 === 0)) {
       refresh(app);   // размеры ещё считаются; на выборе диска ждём, пока его подключат
@@ -267,7 +266,7 @@
     const stepper = () => {
       const names = STEPS[bk.flow];
       if (!names || ['home', 'keep', 'noti', 'edit', 'keyview'].includes(step)) return null;
-      const at = { nokopy: 'dest', done: 'run', fail: 'run', vpnfail: 'run' }[step] || step;
+      const at = { nokopy: 'dest', done: 'run', fail: 'run' }[step] || step;
       let cur = names.findIndex(n => n[0] === at);
       if (step === 'done') cur = names.length;
       return html`<div class="rsteps" style=${'--w: ' + (140 * names.length) + 'px'}>${names.map((n, i) => html`<span class=${'rst' + (i < cur ? ' dn' : i === cur ? ' cur' : '')}><b>${i < cur ? '✓' : i + 1}</b>${n[1]}</span>`)}</div>`;
@@ -526,24 +525,27 @@
     if (step === 'done') {
       const restore = bk.flow === 'restore';
       const slim = restore && ((bk.job && bk.job.result && bk.job.result.items) || []).includes('slim');
-      const failedApps = restore && bk.job && bk.job.result && bk.job.result.apps_failed;
-      // Runtipi не поднялся после перезапуска (нет интернета): откат при этом удался, нужен только ручной запуск
-      const noTipi = restore && bk.job && bk.job.result && bk.job.result.runtipi === 'not_started';
-      const warn = [failedApps ? T('Не все программы запустились снова. Проверьте их в списке контейнеров.') : null,
-        noTipi ? T('Runtipi не запустился. Запустите его вручную или перезагрузите сервер.') : null].filter(Boolean).join(' ');
+      const res = (bk.job && bk.job.result) || {};
+      // Данные записаны, поэтому всё, что не получилось после этого (VPN, Runtipi, запуск программ), — предупреждение, а не ошибка
+      const vpnDown = res.vpn === 'failed';
+      const told = info && info.config && info.config.notify && info.config.notify.url;
+      const warn = [
+        vpnDown ? T('VPN не подключился') + '. ' + T('Интернет на сервере остаётся заблокированным. Домашняя сеть и пульт работают.')
+          + (told ? ' ' + T('Уведомление ntfy отправлено без VPN: это единственное исключение, сервис ntfy видит ваш IP-адрес.') : '') : null,
+        restore && res.runtipi === 'not_started' ? T('Runtipi не запустился. Запустите его вручную или перезагрузите сервер.') : null,
+        restore && res.runtipi === 'skipped' ? T('Runtipi не перезапущен. Перезагрузите сервер, чтобы он применил восстановленные настройки.') : null,
+        restore && res.apps_failed ? T('Не все программы запустились снова. Проверьте их в списке контейнеров.') : null].filter(Boolean).join(' ');
+      const retry = btn(T('Подключить снова'), 'btn pri', () => act(app, 'vpn-retry', {}, r => {
+        if (r.connected) call('job').then(j => set(app, { job: (j && j.job) || bk.job, err: '' }, () => refresh(app)));
+        else set(app, { err: T('VPN всё ещё не подключается') });
+      }), bk.busy, true);
+      const relaunch = btn(T('Перезапустить Slimhub'), vpnDown ? 'btn' : 'btn pri', () => S.call('power', { action: 'relaunch' }), false, !vpnDown);
       return result(warn ? ORANGE : GREEN, warn ? '!' : '✓', restore ? T('Восстановление закончено') : T('Копия готова'),
         warn ? warn
           : slim ? T('Настройки Slimhub восстановлены. Перезапустите лаунчер, чтобы они применились.')
           : restore ? T('Программы запущены.') : info && configured(info).every(d => d.kind === 'raid') ? T('Копия лежит на RAID. Внешнюю копию можно добавить позже.') : T('Данные скопированы.'),
-        slim ? [btn(T('Перезапустить Slimhub'), 'btn pri', () => S.call('power', { action: 'relaunch' }), false, true)]
-          : btn(T('Готово'), 'btn pri', () => close(app), false, true));
-    }
-    if (step === 'vpnfail') {
-      const told = info && info.config && info.config.notify && info.config.notify.url;
-      return result(RED, '✕', T('VPN не подключился'),
-        T('Интернет на сервере остаётся заблокированным. Домашняя сеть и пульт работают.') + (told ? ' ' + T('Уведомление ntfy отправлено без VPN: это единственное исключение, сервис ntfy видит ваш IP-адрес.') : ''),
-        [btn(T('Закрыть'), 'btn', () => close(app)),
-          btn(T('Подключить снова'), 'btn pri', () => act(app, 'vpn-retry', {}, r => { if (r.connected) go('done'); else set(app, { err: T('VPN всё ещё не подключается') }); }), bk.busy, true)]);
+        vpnDown ? [slim ? relaunch : btn(T('Закрыть'), 'btn', () => close(app)), retry]
+          : slim ? [relaunch] : btn(T('Готово'), 'btn pri', () => close(app), false, true));
     }
     if (step === 'fail') {
       return result(RED, '✕', bk.flow === 'restore' ? T('Восстановить не удалось') : T('Копия не удалась'), (bk.job && bk.job.message) || T('ошибка'),

@@ -938,10 +938,11 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner) -> dict:
                 if failed:
                     errors["apps"] = "apps_not_started"
                     notify(cfg, "error", text(cfg, "error", "docker start"), runner)
+        vpn_down = False
         if will_block:
             job.step("vpn")
             if not reconnect_vpn(runner):
-                errors["vpn"] = "vpn_failed"
+                vpn_down = True              # данные скопированы: это предупреждение в конце, а не ошибка копии
                 job.step("vpn", "error")
                 notify(cfg, "vpn", text(cfg, "vpn"), runner)
         if big:
@@ -966,10 +967,10 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner) -> dict:
         st["last_run"] = time.time()
         save_status(st)
         result = {"done": [list(x) for x in done], "errors": errors, "names": name}
-        dest_errors = [v for k, v in errors.items() if k not in ("vpn", "apps")]
-        if "vpn" in errors:
-            job.fail(BackupError("vpn_failed"), result)
-        elif dest_errors:
+        if vpn_down:
+            result["vpn"] = "failed"                 # интернет остаётся заблокированным: окно предложит подключить VPN
+        dest_errors = [v for k, v in errors.items() if k != "apps"]
+        if dest_errors:
             job.fail(BackupError(dest_errors[0]), result)
         else:
             job.finish(result)
@@ -1222,16 +1223,20 @@ def run_restore(req: dict, runner: Runner) -> dict:
         failed = start_apps(runner)
         adopt(req, pw)
         result = {"items": items, "apps_failed": len(failed)}
+        internet = True
         if will_block:
             job.step("vpn")
             if not reconnect_vpn(runner):
+                internet = False
                 job.step("vpn", "error")
                 notify(cfg, "vpn", text(cfg, "vpn"), runner)
-                job.fail(BackupError("vpn_failed"), result)
-                return result
-        # Только теперь, когда интернет снова есть: runtipi-cli при перезапуске заново скачивает образы
-        if "slim" in sys_items and restart_runtipi(runner):
-            result["runtipi"] = "not_started"        # это не ошибка отката: окно предложит запустить Runtipi вручную
+                result["vpn"] = "failed"             # данные восстановлены: это предупреждение в конце, а не ошибка отката
+        # Runtipi перезапускаем только когда интернет есть: runtipi-cli при перезапуске заново скачивает образы
+        if "slim" in sys_items:
+            if not internet:
+                result["runtipi"] = "skipped"
+            elif restart_runtipi(runner):
+                result["runtipi"] = "not_started"    # тоже не ошибка: окно предложит запустить Runtipi вручную
         job.finish(result)
         return result
     except BackupError as e:
@@ -1548,10 +1553,11 @@ def cmd_vpn_retry(req: dict, runner: Runner) -> dict:
     if not reconnect_vpn(runner, float(os.environ.get("SLIMHUB_BACKUP_VPN_WAIT") or 20)):
         return {"ok": True, "connected": False}
     j = read_json(RUN / "job.json")
-    if j and (j.get("error") or {}).get("error") == "vpn_failed":
-        j.update(state="done", error=None)
+    if j and (j.get("result") or {}).get("vpn") == "failed":
+        j["result"].pop("vpn")                        # предупреждение снято
         for s in j["steps"]:
-            s["status"] = "ok"
+            if s["id"] == "vpn":
+                s["status"] = "ok"
         write_json(RUN / "job.json", j, 0o644)
     return {"ok": True, "connected": True}
 

@@ -261,7 +261,11 @@ class TestWithRestic(Case):
         with mock.patch.object(b, "vpn_request", lambda body=None: {"state": next(answers, "disconnected")}), \
                 mock.patch.dict(os.environ, {"SLIMHUB_BACKUP_VPN_WAIT": "0.1"}):
             b.run_backup(b.load_config(), [("fs-aaaa-bbbb", "sys")], r)
-        self.assertEqual(self.job()["error"]["error"], "vpn_failed")
+        job = self.job()
+        self.assertEqual(job["state"], "done", job)                       # данные скопированы: не ошибка, а предупреждение
+        self.assertIsNone(job["error"])
+        self.assertEqual(job["result"]["vpn"], "failed")
+        self.assertEqual(job["result"]["errors"], {})
         self.assertTrue(b._stopped()["blocked"])
         self.assertTrue(json.loads((b.RUN / "public.json").read_text())["blocked"])
         self.assertIn(["docker", "start", "app1"], r.calls)              # программы всё равно запущены
@@ -269,6 +273,7 @@ class TestWithRestic(Case):
         self.assertTrue(b.cmd_vpn_retry({}, r)["connected"])
         self.assertFalse(b._stopped()["blocked"])
         self.assertEqual(self.job()["state"], "done")
+        self.assertNotIn("vpn", self.job()["result"])                    # предупреждение снято
 
     def restore_settings(self, runner, vpn_drops=False):
         """Копия и откат настроек (slim) при включённом VPN: интернет блокируется на время отката."""
@@ -278,14 +283,14 @@ class TestWithRestic(Case):
         b.run_backup(b.load_config(), [("fs-aaaa-bbbb", "sys")], r)
         run = b.cmd_open({"dest": "fs-aaaa-bbbb"}, r)["dates"][0]["run"]
         self.vpn["state"] = "connected"
-        if vpn_drops:
-            orig = r.run
+        self.vpn_drops = vpn_drops
+        orig = r.run
 
-            def run_(cmd, *a, **k):
-                if cmd[:2] == ["nft", "-f"]:
-                    self.vpn["state"] = "disconnected"       # VPN пропал сразу после блокировки
-                return orig(cmd, *a, **k)
-            r.run = run_
+        def run_(cmd, *a, **k):
+            if self.vpn_drops and cmd[:2] == ["nft", "-f"]:
+                self.vpn["state"] = "disconnected"           # VPN пропал сразу после блокировки
+            return orig(cmd, *a, **k)
+        r.run = run_
         with self.foreground(r), mock.patch.dict(os.environ, {"SLIMHUB_BACKUP_VPN_WAIT": "0.1"}):
             b.cmd_restore({"dest": "fs-aaaa-bbbb", "run": run, "mode": "pick", "items": ["slim"]}, r)
         return r
@@ -307,10 +312,21 @@ class TestWithRestic(Case):
         self.assertIsNone(job["error"])
         self.assertEqual(job["result"]["runtipi"], "not_started")
 
-    def test_runtipi_is_not_restarted_while_internet_stays_blocked(self):
+    def test_vpn_that_did_not_connect_after_restore_is_a_warning_not_an_error(self):
         r = self.restore_settings(TipiRunner(self.usb), vpn_drops=True)
-        self.assertEqual(self.job()["error"]["error"], "vpn_failed")
+        job = self.job()
+        self.assertEqual(job["state"], "done", job)                       # данные восстановлены
+        self.assertIsNone(job["error"])
+        self.assertEqual(job["result"]["vpn"], "failed")
+        self.assertEqual(job["result"]["runtipi"], "skipped")
         self.assertNotIn([str(self.tipi / "runtipi-cli"), "restart"], r.calls)     # иначе контейнеры не создались бы заново
+        self.assertTrue(b._stopped()["blocked"])                          # интернет остаётся закрытым
+        self.vpn_drops = False                                            # VPN теперь подключается
+        self.vpn["state"] = "connected"
+        self.assertTrue(b.cmd_vpn_retry({}, r)["connected"])
+        self.assertFalse(b._stopped()["blocked"])
+        self.assertNotIn("vpn", self.job()["result"])
+        self.assertEqual(self.job()["result"]["runtipi"], "skipped")
 
     def test_apps_start_again_when_copy_fails(self):
         self.fill()
