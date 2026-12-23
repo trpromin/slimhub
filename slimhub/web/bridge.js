@@ -85,7 +85,9 @@
     const bkWords = ['lake', 'orbit', 'maple', 'violin', 'copper', 'harbor'];
     const backup = (action, d) => {
       if (action === 'scan') return { ok: true, restic: true, dests: bkDests(), sizes: bkSizes, sizing: false, apps: Object.keys(bkSizes).filter(k => k.startsWith('app:')),
-        has_key: !!bk.config, vpn: true, playing: false, config: bk.config,
+        has_key: !!bk.config, vpn: true, playing: false, config: bk.config && Object.assign({ schedule: { time: '03:00', wday: 6, mday: 1 } }, bk.config),
+        next: (() => { const t = ((bk.config || {}).schedule || { time: '03:00' }).time.split(':'), n = new Date(); n.setHours(+t[0], +t[1], 0, 0); if (n <= new Date()) n.setDate(n.getDate() + 1); return n / 1000; })(),
+        missed: st.fault === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null,
         cloud: { rclone: true, kinds: ['google', 'onedrive', 'yandex', 'webdav', 'sftp', 's3', 'b2', 'other'], keys: bk.keys }, status: bk.status, blocked: false, job: bk.job };
       // Облака в демо: телефон «отвечает» сам через несколько секунд
       const cloudOk = (kind, id) => {
@@ -145,6 +147,7 @@
           Object.assign(bk.config.notify.events, n.events || {});
         }
         if (d.limit != null) bk.config.limit = d.limit;
+        if (d.schedule) bk.config.schedule = d.schedule;
         return { ok: true, notify: bk.config.notify, keep: bk.config.keep, limit: bk.config.limit || 0 };
       }
       return { ok: true };
@@ -243,6 +246,7 @@
         bt: btState(),
         raid: raidHint(),
         smart: smartState(),
+        backup: { configured: !!bk.config, blocked: false, failed: false, missed: f === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null, busy: null },
         energy: en,
         vpn: f === 'vpnlogin' || !st.logged
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }

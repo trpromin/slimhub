@@ -2179,6 +2179,48 @@
     "Подтвердите вход в аккаунте AdGuard.": "Bestätigen Sie die Anmeldung in Ihrem AdGuard-Konto."
   });
 
+  // Расписание резервных копий и пропущенная копия
+  Object.assign(D.en, {
+    "Копия не сделана": "Backup not made",
+    "Сервер был выключен в назначенное время: {x}.": "The server was off at the scheduled time: {x}.",
+    "Копия не сделана: сервер был выключен ({x}). Сделайте её сейчас или дождитесь следующей.": "Backup not made: the server was off ({x}). Make it now or wait for the next one.",
+    "Следующая копия: {x}": "Next backup: {x}",
+    "Расписание": "Schedule",
+    "Время начала": "Start time",
+    "Одно на все копии": "The same for all backups",
+    "−1 ч": "−1 h",
+    "+1 ч": "+1 h",
+    "−30 мин": "−30 min",
+    "+30 мин": "+30 min",
+    "День недели": "Day of the week",
+    "Для еженедельных копий": "For weekly backups",
+    "День месяца": "Day of the month",
+    "Для ежемесячных копий": "For monthly backups",
+    "Во время копии настроек программы останавливаются на несколько минут. Если идёт фильм, копия начнётся после него.": "Apps stop for a few minutes while settings are backed up. If a film is playing, the backup starts afterwards.",
+    "Если сервер в это время выключен, копия не делается: в «Система» появится предупреждение, следующая копия пойдёт в свой срок.": "If the server is off at that time, no backup is made: a warning appears under “System” and the next backup runs as scheduled.",
+    "Сервер был выключен": "Server was off"
+  });
+  Object.assign(D.de, {
+    "Копия не сделана": "Sicherung nicht erstellt",
+    "Сервер был выключен в назначенное время: {x}.": "Der Server war zur geplanten Zeit ausgeschaltet: {x}.",
+    "Копия не сделана: сервер был выключен ({x}). Сделайте её сейчас или дождитесь следующей.": "Sicherung nicht erstellt: Der Server war aus ({x}). Jetzt sichern oder auf die nächste warten.",
+    "Следующая копия: {x}": "Nächste Sicherung: {x}",
+    "Расписание": "Zeitplan",
+    "Время начала": "Startzeit",
+    "Одно на все копии": "Gilt für alle Sicherungen",
+    "−1 ч": "−1 Std.",
+    "+1 ч": "+1 Std.",
+    "−30 мин": "−30 Min.",
+    "+30 мин": "+30 Min.",
+    "День недели": "Wochentag",
+    "Для еженедельных копий": "Für wöchentliche Sicherungen",
+    "День месяца": "Tag im Monat",
+    "Для ежемесячных копий": "Für monatliche Sicherungen",
+    "Во время копии настроек программы останавливаются на несколько минут. Если идёт фильм, копия начнётся после него.": "Während der Sicherung der Einstellungen werden Programme einige Minuten angehalten. Läuft ein Film, startet die Sicherung danach.",
+    "Если сервер в это время выключен, копия не делается: в «Система» появится предупреждение, следующая копия пойдёт в свой срок.": "Ist der Server dann ausgeschaltet, wird nicht gesichert: Unter „System“ erscheint ein Hinweis, die nächste Sicherung läuft planmäßig.",
+    "Сервер был выключен": "Server war aus"
+  });
+
   const boot = window.SLIMHUB_BOOT || {};
   let current = (boot.settings && boot.settings.language) || boot.language || 'en';   // по умолчанию английский
   if (!D[current] && current !== 'ru') current = 'en';

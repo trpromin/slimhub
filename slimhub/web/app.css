@@ -38,6 +38,9 @@ body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparen
 .tab::after{content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--acc);transform:scaleX(0);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
 .tab:focus-visible{color:#E6EDF3;background:rgba(255,255,255,.08);outline:none}.tab.on{color:#E6EDF3}.tab.on::after{transform:scaleX(1)}
 .tb{width:56px;height:56px;border-radius:16px;border:1px solid transparent;background:rgba(0,0,0,.32);color:#E6EDF3;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:background .25s,border-color .25s,transform .25s}
+.tb{position:relative}
+/* Число предупреждений («Требует внимания») на шестерёнке */
+.tbn{position:absolute;top:-7px;right:-7px;min-width:24px;height:24px;box-sizing:border-box;padding:0 6px;border-radius:12px;background:#FACC15;color:#0A0B0F;font:800 14px/24px Manrope,sans-serif;text-align:center}
 .tb:focus-visible{background:rgba(0,0,0,.9);border-color:var(--acc);outline:none}
 .ctb{min-height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:transparent;color:#8B98A7;font:400 14px Inter,sans-serif;cursor:pointer;transition:color .2s,border-color .2s,background .2s}
 .ctb:focus-visible{color:#E6EDF3;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);outline:none}

@@ -94,7 +94,7 @@
       raid: 'home', dest: flow === 'add' ? 'home' : 'raid', nokopy: 'dest', data: 'dest',
       login: { restore: 'src', relogin: 'home' }[flow] || 'dest', typed: 'login', rkeytv: 'rkey',
       key: bk.extId ? 'data' : 'nokopy', confirm: { setup: 'key', add: 'data' }[flow] || 'home',
-      keep: 'home', noti: 'home', edit: 'home', keyview: 'home', src: 'home',
+      keep: 'home', plan: 'home', noti: 'home', edit: 'home', keyview: 'home', src: 'home',
       rkey: 'src', what: bk.typed ? 'rkey' : 'src', rconfirm: 'what'
     })[bk.step];
   }
@@ -416,6 +416,7 @@
         : failed ? strip(RED, kindName(failed.kind) + ': ' + st[failed.id].message)
         : (info.status || {}).deferred ? strip(ORANGE, T('Копия отложена: начнётся, когда закончится фильм или загрузка.'))
         : (info.status || {}).pending ? strip(ORANGE, T('Копия начнётся в ближайшие минуты.'))
+        : info.missed ? strip(ORANGE, T('Копия не сделана: сервер был выключен ({x}). Сделайте её сейчас или дождитесь следующей.', { x: when(info.missed) }))
         : !external ? strip(ORANGE, T('Внешней копии нет. Фото и видео не защищены от кражи, пожара и отказа всего массива.'))
         : strip(GREEN, T('Все копии в порядке.'));
       const missing = !info.restic ? strip(RED, T('Не установлена программа restic: sudo ./install.sh')) : null;
@@ -436,6 +437,7 @@
       };
       return wrap(html`
         ${line}${missing}
+        ${set_ ? strip(GREY, T('Следующая копия: {x}', { x: when(info.next) }), btn(T('Расписание'), 'btn', () => go('plan', { flow: '', plan: Object.assign({}, info.config.schedule) }))) : null}
         ${cards(!set_ ? [
           card({ title: T('Настроить копирование'), badge: true, af: !info.blocked, dis: !info.restic, text: T('Что, куда и как часто копировать'), note: raidDest(info) ? T('RAID найден.') : T('RAID не найден, этот шаг можно пропустить.'), fn: () => startSetup(app) }),
           card({ title: T('Восстановить из копии'), dis: !info.restic, text: T('Новая установка или замена системного диска'), note: T('Понадобятся диск с копией или вход в облако и ключ восстановления.'), fn: () => startRestore(app) })
@@ -800,11 +802,31 @@
         ${err}${nav(null, [prev, btn(T('Сохранить'), 'btn pri', () => act(app, 'settings', { keep, limit: keep.limit }, () => { go('home'); refresh(app); }), bk.busy, true)])}`);
     }
 
+    // ---------- расписание ----------
+    if (step === 'plan') {
+      const p = bk.plan || {}, up = patch => set(app, { plan: Object.assign({}, p, patch) });
+      const uses = f => configured(info).some(d => Object.values(d.freq).includes(f));
+      const shift = m => { const [h, n] = p.time.split(':').map(Number), t = (h * 60 + n + m + 1440) % 1440; up({ time: String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0') }); };
+      const big = x => html`<span role="status" style="min-width: 96px; text-align: center; font: 800 26px Manrope, sans-serif">${x}</span>`;
+      const row = (name, note, body) => html`<div class="rtr" data-nav-row style="grid-template-columns: 190px 270px minmax(0,1fr); min-height: 80px">
+        <span style="font-weight: 600">${name}</span><span style="color: #8B98A7">${note}</span><span style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">${body}</span></div>`;
+      const day = i => new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: 'short' });   // 1 января 2024 — понедельник
+      return wrap(html`
+        <div class="rtbl">
+          ${row(T('Время начала'), T('Одно на все копии'), [btn(T('−1 ч'), 'btn', () => shift(-60)), btn(T('−30 мин'), 'btn', () => shift(-30), false, true), big(p.time), btn(T('+30 мин'), 'btn', () => shift(30)), btn(T('+1 ч'), 'btn', () => shift(60))])}
+          ${uses('weekly') ? row(T('День недели'), T('Для еженедельных копий'), [0, 1, 2, 3, 4, 5, 6].map(i => pill(day(i), p.wday === i, () => up({ wday: i })))) : null}
+          ${uses('monthly') ? row(T('День месяца'), T('Для ежемесячных копий'), [btn('−', 'btn', () => up({ mday: p.mday > 1 ? p.mday - 1 : 28 })), big(p.mday), btn('+', 'btn', () => up({ mday: p.mday < 28 ? p.mday + 1 : 1 }))]) : null}
+        </div>
+        ${sub(T('Во время копии настроек программы останавливаются на несколько минут. Если идёт фильм, копия начнётся после него.'))}
+        ${sub(T('Если сервер в это время выключен, копия не делается: в «Система» появится предупреждение, следующая копия пойдёт в свой срок.'))}
+        ${err}${nav(null, [prev, btn(T('Сохранить'), 'btn pri', () => act(app, 'settings', { schedule: p }, () => { go('home'); refresh(app); }), bk.busy)])}`);
+    }
+
     // ---------- уведомления ----------
     if (step === 'noti') {
       const n = (info.config && info.config.notify) || { events: {} };
       const change = (patch) => act(app, 'settings', { notify: patch }, r => set(app, { info: Object.assign({}, info, { config: Object.assign({}, info.config, { notify: r.notify }) }) }));
-      const EVENTS = [['error', T('Ошибка копирования')], ['nospace', T('Не хватает места')], ['vpn', T('VPN не подключился')], ['stale', T('Копии давно не было')], ['success', T('Успешная копия')]];
+      const EVENTS = [['error', T('Ошибка копирования')], ['nospace', T('Не хватает места')], ['vpn', T('VPN не подключился')], ['missed', T('Сервер был выключен')], ['stale', T('Копии давно не было')], ['success', T('Успешная копия')]];
       if (!n.url) return wrap(html`
         ${sub(T('Сообщения на телефон через приложение ntfy. Они идут через сервер ntfy.sh: в них только название диска и что случилось.'))}
         ${err}${nav(null, [prev, btn(T('Включить уведомления'), 'btn pri', () => change({ enable: true }), bk.busy, true)])}`);

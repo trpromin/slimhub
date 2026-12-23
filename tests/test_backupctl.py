@@ -114,14 +114,41 @@ class TestRules(Case):
         self.assertEqual(len(k.split("-")), 6)
         self.assertEqual(b.normalize_key("  Lake  ORBIT,cat "), "lake-orbit-cat")
 
-    def test_schedule_starts_at_three(self):
-        last = dt.datetime(2026, 12, 21, 3, 5).timestamp()
-        self.assertFalse(b.is_due(last, "daily", dt.datetime(2026, 12, 22, 2, 59)))
-        self.assertTrue(b.is_due(last, "daily", dt.datetime(2026, 12, 22, 3, 0)))
-        self.assertFalse(b.is_due(last, "weekly", dt.datetime(2026, 12, 27, 4, 0)))
-        self.assertTrue(b.is_due(last, "weekly", dt.datetime(2026, 12, 28, 3, 0)))
-        self.assertFalse(b.is_due(last, "off", dt.datetime(2027, 1, 1)))
-        self.assertTrue(b.is_due(None, "monthly", dt.datetime(2026, 1, 1)))
+    SCH = {"time": "21:30", "wday": 0, "mday": 15}
+
+    def at(self, *a):
+        return dt.datetime(*a)
+
+    def test_slots(self):
+        now = self.at(2026, 12, 23, 21, 29)                         # среда
+        self.assertEqual(b.last_slot("daily", now, self.SCH), self.at(2026, 12, 22, 21, 30))
+        self.assertEqual(b.last_slot("daily", self.at(2026, 12, 23, 21, 30), self.SCH), self.at(2026, 12, 23, 21, 30))
+        self.assertEqual(b.last_slot("weekly", now, self.SCH), self.at(2026, 12, 21, 21, 30))
+        self.assertEqual(b.last_slot("monthly", self.at(2027, 1, 3), self.SCH), self.at(2026, 12, 15, 21, 30))
+        cfg = {"dests": [{"id": "x", "freq": {"sys": "weekly", "photo": "monthly", "film": "off"}}], "schedule": self.SCH}
+        self.assertEqual(b.next_slot(cfg, now), self.at(2026, 12, 28, 21, 30).timestamp())
+
+    def plan(self, now, last, boot, freq="daily", **dest):
+        cfg = {"dests": [{"id": "x", "freq": {"sys": freq}}], "schedule": self.SCH}
+        st = {"dests": {"x": {"last": {"sys": last.timestamp()} if last else {}, **dest}}, "since": 1}
+        with mock.patch.object(b, "boot_time", lambda: boot.timestamp()):
+            due, missed = b.plan(cfg, st, now)
+        return bool(due), bool(missed)
+
+    def test_plan(self):
+        at, yesterday, long_ago = self.at, self.at(2026, 12, 22, 21, 40), self.at(2026, 12, 1)
+        self.assertEqual(self.plan(at(2026, 12, 23, 21, 0), yesterday, long_ago), (False, False))
+        self.assertEqual(self.plan(at(2026, 12, 23, 21, 31), yesterday, long_ago), (True, False))
+        self.assertEqual(self.plan(at(2026, 12, 24, 3, 0), yesterday, long_ago), (True, False))              # отложена фильмом
+        self.assertEqual(self.plan(at(2026, 12, 23, 21, 55), yesterday, at(2026, 12, 23, 21, 50)), (True, False))   # включён чуть позже
+        self.assertEqual(self.plan(at(2026, 12, 24, 9, 0), yesterday, at(2026, 12, 24, 8, 0)), (False, True))      # был выключен
+        self.assertEqual(self.plan(at(2026, 12, 24, 21, 30), yesterday, at(2026, 12, 24, 8, 0)), (True, False))    # следующий срок
+        self.assertEqual(self.plan(at(2026, 12, 24, 9, 0), None, at(2026, 12, 24, 8, 0)), (True, False))           # самая первая
+        err = {"error": {"code": "cloud_offline"}}
+        self.assertEqual(self.plan(at(2026, 12, 23, 23, 0), yesterday, long_ago, **err), (True, False))
+        self.assertEqual(self.plan(at(2026, 12, 24, 9, 0), yesterday, long_ago, **err), (False, False))            # днём не повторяем
+        self.assertEqual(self.plan(at(2026, 12, 23, 22, 0), at(2026, 12, 20), long_ago, "weekly", **err), (True, False))
+        self.assertEqual(self.plan(at(2026, 12, 23, 22, 0), yesterday, long_ago, "off"), (False, False))
 
     def test_one_monthly_keeps_previous_month(self):
         args = b.forget_args({"daily": 3, "weekly": 4, "monthly": 1})
@@ -340,16 +367,43 @@ class TestWithRestic(Case):
     def test_tick_defers_while_a_film_is_playing(self):
         self.fill()
         key, r = self.configure()
-        # 03:30 того «дня расписания», в который идёт реальное время: день расписания начинается в SCHEDULE_HOUR,
-        # поэтому в час ночи сегодняшние 03:30 были бы «завтра» и вторая проверка снова нашла бы копию просроченной
-        night = (dt.datetime.now() - dt.timedelta(hours=b.SCHEDULE_HOUR)).replace(hour=b.SCHEDULE_HOUR, minute=30,
-                                                                                  second=0, microsecond=0)
+        night = dt.datetime.now()                        # самая первая копия срока не ждёт
         with mock.patch.object(b, "busy", lambda runner: "playback"):
             self.assertEqual(b.cmd_tick({}, r, night)["skipped"], "playback")
         self.assertEqual(b.load_status()["deferred"], "playback")
         with mock.patch.object(b, "busy", lambda runner: None):
             self.assertIn("ran", b.cmd_tick({}, r, night))
             self.assertEqual(b.cmd_tick({}, r, night)["skipped"], "not_due")
+
+    def test_missed_copy_warns_once_and_a_new_time_is_not_missed(self):
+        self.fill()
+        key, r = self.configure({"sys": "daily"})
+        did, now = "fs-aaaa-bbbb", dt.datetime.now().replace(microsecond=0)
+        st = b.load_status()
+        st["dests"][did] = {"last": {"sys": time.time() - 3 * 86400}}
+        st["since"] = 1
+        b.save_status(st)
+        cfg = b.load_config()
+        cfg["schedule"]["time"] = (now - dt.timedelta(hours=2)).strftime("%H:%M")
+        b.save_config(cfg)
+        told = []
+        with mock.patch.object(b, "boot_time", lambda: time.time() - 600), mock.patch.object(b, "notify", lambda c, e, *a: told.append(e)):
+            for _ in range(2):
+                self.assertEqual(b.cmd_tick({}, r)["skipped"], "not_due")
+            self.assertEqual(told.count("missed"), 1)
+            self.assertTrue(json.loads((b.RUN / "public.json").read_text())["missed"])
+            self.assertTrue(b.cmd_scan({}, r)["missed"])
+            b.run_backup(b.load_config(), [(did, "sys")], r)                       # сделали вручную — предупреждение ушло
+            self.assertIsNone(json.loads((b.RUN / "public.json").read_text())["missed"])
+            st = b.load_status()
+            st["dests"][did]["last"]["sys"] = time.time() - 3 * 86400
+            b.save_status(st)
+            new = {"time": (now - dt.timedelta(hours=1)).strftime("%H:%M"), "wday": 2, "mday": 5}
+            self.assertEqual(b.cmd_settings({"schedule": new}, r)["schedule"], new)
+            self.assertIsNone(b.cmd_scan({}, r)["missed"])
+        for bad in ({"time": "25:00", "wday": 1, "mday": 1}, {"time": "03:00", "wday": 7, "mday": 1}, {"time": "03:00", "wday": 1, "mday": 31}, "x"):
+            with self.assertRaises(b.BackupError):
+                b.cmd_settings({"schedule": bad}, r)
 
     def test_key_of_another_installation_is_not_overwritten(self):
         self.fill()

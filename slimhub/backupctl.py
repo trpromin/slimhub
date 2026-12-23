@@ -68,12 +68,14 @@ FREQ = ("daily", "weekly", "monthly", "off")
 PERIOD_DAYS = {"daily": 1, "weekly": 7, "monthly": 30}
 KEEP_CHOICES = {"daily": (0, 3, 7, 14), "weekly": (0, 2, 4, 8, 12), "monthly": (0, 1, 3, 6, 12)}
 DEFAULT_KEEP = {"daily": 3, "weekly": 4, "monthly": 1, "test": True}
-EVENTS = ("error", "nospace", "vpn", "stale", "success")
-DEFAULT_EVENTS = {"error": True, "nospace": True, "vpn": True, "stale": True, "success": False}
+EVENTS = ("error", "nospace", "vpn", "missed", "stale", "success")
+DEFAULT_EVENTS = {"error": True, "nospace": True, "vpn": True, "missed": True, "stale": True, "success": False}
 MEDIA_GROUPS = {"photo": ("data/images",), "film": ("data/movies", "data/shows", "data/tv")}
 FILESYSTEMS = ("ext2", "ext3", "ext4", "xfs", "btrfs", "ntfs", "exfat", "vfat", "f2fs")
 BUSY_BYTES_PER_SEC = 1024 * 1024            # сеть занята сильнее — идёт просмотр с другого устройства или загрузка
-SCHEDULE_HOUR = 3
+DEFAULT_SCHEDULE = {"time": "03:00", "wday": 6, "mday": 1}   # wday: 0 — понедельник; mday: 1…28, чтобы был в каждом месяце
+LATE_START = 30 * 60                         # сервер включился не позже чем через столько после срока — копия идёт
+RETRY_WINDOW = 4 * 3600                      # после ошибки повторяем только в эти часы после срока: каждый повтор останавливает программы
 STAGE = "stage"                              # своё хранилище на системном диске: из него программы уходят в облако
 CLOUD_LIMITS = (0, 1024, 2048, 4096)         # КиБ/с для отправки в облако, 0 — без ограничения
 CLOUD_HOURS = 20                             # дольше одна отправка не идёт: ночная копия программ не должна ждать неделю
@@ -126,6 +128,7 @@ def load_config() -> dict | None:
     cfg["notify"] = {"url": None, **(cfg.get("notify") or {})}
     cfg["notify"]["events"] = {**DEFAULT_EVENTS, **(cfg["notify"].get("events") or {})}
     cfg["limit"] = cfg.get("limit") if cfg.get("limit") in CLOUD_LIMITS else 0
+    cfg["schedule"] = {**DEFAULT_SCHEDULE, **(cfg.get("schedule") or {})}
     return cfg
 
 
@@ -145,11 +148,12 @@ def save_status(st: dict) -> None:
     publish(load_config(), st)
 
 
-def publish(cfg: dict | None, st: dict | None = None) -> None:
+def publish(cfg: dict | None, st: dict | None = None, now: dt.datetime | None = None) -> None:
     """Сводка без секретов — лаунчер читает её без sudo (строка состояния, главный экран копирования)."""
     st = st if st is not None else load_status()
     pub = {"configured": bool(cfg and cfg["dests"]), "dests": [], "blocked": bool(_stopped().get("blocked")),
-           "deferred": st.get("deferred"), "pending": bool(st.get("pending"))}
+           "deferred": st.get("deferred"), "pending": bool(st.get("pending")),
+           "missed": missed_at(cfg, st, now) if cfg else None}
     for d in (cfg or {}).get("dests", []):
         s = st["dests"].get(d["id"], {})
         pub["dests"].append({"id": d["id"], "name": d.get("name"), "kind": d.get("kind"), "freq": d.get("freq", {}),
@@ -859,12 +863,15 @@ def notify(cfg: dict | None, event: str, text: str, runner: Runner) -> None:
 TEXTS = {
     "ru": {"error": "Копия не удалась: {x}", "nospace": "Не хватает места для копии: {x}",
            "vpn": "VPN не подключился после копии. Интернет на сервере заблокирован.",
+           "missed": "Копия не сделана: сервер был выключен.",
            "stale": "Копии давно не было: {x}", "success": "Копия готова: {x}"},
     "de": {"error": "Sicherung fehlgeschlagen: {x}", "nospace": "Nicht genug Platz für die Sicherung: {x}",
            "vpn": "VPN wurde nach der Sicherung nicht verbunden. Das Internet des Servers ist gesperrt.",
+           "missed": "Sicherung nicht erstellt: Der Server war ausgeschaltet.",
            "stale": "Seit längerem keine Sicherung: {x}", "success": "Sicherung fertig: {x}"},
     "en": {"error": "Backup failed: {x}", "nospace": "Not enough space for the backup: {x}",
            "vpn": "VPN did not reconnect after the backup. The server's internet access is blocked.",
+           "missed": "Backup not made: the server was switched off.",
            "stale": "No backup for a while: {x}", "success": "Backup finished: {x}"},
 }
 
@@ -925,37 +932,71 @@ def busy(runner: Runner, seconds: float = 3.0) -> str | None:
     return None
 
 
-def is_due(last: float | None, freq: str, now: dt.datetime) -> bool:
-    """Копия за период нужна с 03:00 того дня, когда период прошёл."""
-    if freq not in PERIOD_DAYS:
-        return False
-    if not last:
-        return True
-    then = dt.datetime.fromtimestamp(last) - dt.timedelta(hours=SCHEDULE_HOUR)
-    today = (now - dt.timedelta(hours=SCHEDULE_HOUR)).date()
-    return (today - then.date()).days >= PERIOD_DAYS[freq]
+def boot_time() -> float:
+    try:
+        for line in Path("/proc/stat").read_text().splitlines():
+            if line.startswith("btime "):
+                return float(line.split()[1])
+    except (OSError, ValueError):
+        pass
+    return 0.0
 
 
-def due_pairs(cfg: dict, st: dict, now: dt.datetime) -> list[tuple[str, str]]:
-    out = []
+def _fits(freq: str, day: dt.datetime, sch: dict) -> bool:
+    return freq == "daily" or (freq == "weekly" and day.weekday() == sch["wday"]) or (freq == "monthly" and day.day == sch["mday"])
+
+
+def _slot(freq: str, now: dt.datetime, sch: dict, step: int) -> dt.datetime:
+    hour, minute = map(int, sch["time"].split(":"))
+    day = now.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
+    if step < 0 and day > now or step > 0 and day <= now:
+        day += dt.timedelta(days=step)
+    while not _fits(freq, day, sch):
+        day += dt.timedelta(days=step)
+    return day
+
+
+def last_slot(freq: str, now: dt.datetime, sch: dict) -> dt.datetime:
+    """Последний срок копии, который уже наступил."""
+    return _slot(freq, now, sch, -1)
+
+
+def next_slot(cfg: dict, now: dt.datetime | None = None) -> float | None:
+    """Ближайший будущий срок по всем назначениям."""
+    now = now or dt.datetime.now()
+    used = {f for d in cfg["dests"] for f in d.get("freq", {}).values() if f in PERIOD_DAYS}
+    return min((_slot(f, now, cfg["schedule"], 1).timestamp() for f in used), default=None)
+
+
+def plan(cfg: dict, st: dict, now: dt.datetime) -> tuple[list[tuple[str, str]], dict[tuple[str, str], float]]:
+    """(что копировать сейчас, что пропущено: пара → срок).
+
+    Копия идёт, если к сроку сервер был включён, даже когда её отложил фильм. Если он был выключен, сам он копию не
+    догоняет: программы не должны остановиться посреди дня. Лаунчер показывает предупреждение, следующая — в свой срок."""
+    due, missed = [], {}
+    boot, t, sch = boot_time(), now.timestamp(), cfg["schedule"]
+    today = last_slot("daily", now, sch).timestamp()
     for d in cfg["dests"]:
-        last = st["dests"].get(d["id"], {}).get("last") or {}
+        s = st["dests"].get(d["id"], {})
         for g in GROUPS:
-            if is_due(last.get(g), d.get("freq", {}).get(g, "off"), now):
-                out.append((d["id"], g))
-    return out
+            freq = d.get("freq", {}).get(g, "off")
+            if freq not in PERIOD_DAYS:
+                continue
+            last, at = (s.get("last") or {}).get(g), last_slot(freq, now, sch).timestamp()
+            if last and (last >= at or at <= st.get("since", 0)):
+                continue                                 # сделана, или срок относится к прежнему расписанию
+            if s.get("error"):
+                if boot <= today + LATE_START and t < today + RETRY_WINDOW:
+                    due.append((d["id"], g))
+            elif not last or s.get("resume") or boot <= at + LATE_START:
+                due.append((d["id"], g))                 # самая первая копия срока не ждёт
+            else:
+                missed[(d["id"], g)] = at
+    return due, missed
 
 
-def in_window(cfg: dict, st: dict, pairs: list[tuple[str, str]], now: dt.datetime) -> bool:
-    """Ночью (03–07) копируем сразу; днём — только пропущенную больше чем на сутки или ни разу не сделанную."""
-    if SCHEDULE_HOUR <= now.hour < SCHEDULE_HOUR + 4:
-        return True
-    for did, g in pairs:
-        last = (st["dests"].get(did, {}).get("last") or {}).get(g)
-        freq = next(d for d in cfg["dests"] if d["id"] == did)["freq"][g]
-        if not last or time.time() - last > (PERIOD_DAYS[freq] + 1) * 86400:
-            return True
-    return False
+def missed_at(cfg: dict, st: dict, now: dt.datetime | None = None) -> float | None:
+    return max(plan(cfg, st, now or dt.datetime.now())[1].values(), default=None)
 
 
 # ---------------------------------------------------------------- ход операции
@@ -1427,7 +1468,7 @@ def restart_runtipi(runner: Runner) -> bool:
 
 def run_restore(req: dict, runner: Runner) -> dict:
     """req: dest, run, mode, items, pw (файл с ключом), user_uid."""
-    cfg = load_config() or {"dests": [], "keep": dict(DEFAULT_KEEP), "notify": {"url": None, "events": dict(DEFAULT_EVENTS)}}
+    cfg = load_config() or {"dests": [], "keep": dict(DEFAULT_KEEP), "schedule": dict(DEFAULT_SCHEDULE), "notify": {"url": None, "events": dict(DEFAULT_EVENTS)}}
     cfg.setdefault("user_uid", req.get("user_uid"))
     pw = Path(req["pw"])
     will_block = vpn_connected()
@@ -1599,8 +1640,9 @@ def cmd_scan(req: dict, runner: Runner) -> dict:
             "apps": [i for i, _ in list_apps()], "has_key": key_file().is_file(), "vpn": vpn_connected(),
             "playing": playing(runner), "raid_present": any(c["kind"] == "raid" for c in cands),
             "cloud": cloud_state(runner),
-            "config": None if not cfg else {"dests": cfg["dests"], "keep": cfg["keep"], "notify": cfg["notify"], "limit": cfg["limit"],
+            "config": None if not cfg else {"dests": cfg["dests"], "keep": cfg["keep"], "notify": cfg["notify"], "limit": cfg["limit"], "schedule": cfg["schedule"],
                                             "show_key": cfg.get("show_key", True)},
+            "next": next_slot(cfg) if cfg else None, "missed": missed_at(cfg, st) if cfg else None,
             "status": st, "blocked": bool(_stopped().get("blocked"))}
 
 
@@ -1642,7 +1684,7 @@ def cmd_setup(req: dict, runner: Runner) -> dict:
         pending = ETC / "key.pending"
         if not pending.is_file():
             raise BackupError("no_key")
-        cfg = {"version": 1, "user_uid": req.get("user_uid"), "dests": [], "keep": dict(DEFAULT_KEEP),
+        cfg = {"version": 1, "user_uid": req.get("user_uid"), "dests": [], "keep": dict(DEFAULT_KEEP), "schedule": dict(DEFAULT_SCHEDULE),
                "notify": {"url": None, "events": dict(DEFAULT_EVENTS)}, "show_key": bool(req.get("show_key", True))}
         pw = pending
     else:
@@ -1660,11 +1702,20 @@ def cmd_setup(req: dict, runner: Runner) -> dict:
     return {"ok": True}
 
 
+def new_schedule() -> None:
+    """Расписание изменилось: сроки до этой минуты не считаются пропущенными."""
+    st = load_status()
+    st["since"] = time.time()
+    save_status(st)
+
+
 def cmd_edit(req: dict, runner: Runner) -> dict:
     cfg = load_config()
     if not cfg or not any(d["id"] == req.get("id") for d in cfg["dests"]):
         raise BackupError("not_configured")
     entry = _dest_entry(req, all_dests(runner))
+    if entry["freq"] != next(d for d in cfg["dests"] if d["id"] == entry["id"]).get("freq"):
+        new_schedule()
     cfg["dests"] = [entry if d["id"] == entry["id"] else d for d in cfg["dests"]]
     save_config(cfg)
     return {"ok": True}
@@ -1698,6 +1749,15 @@ def cmd_settings(req: dict, runner: Runner) -> dict:
         if req["limit"] not in CLOUD_LIMITS:
             raise BackupError("bad_request")
         cfg["limit"] = req["limit"]
+    sch = req.get("schedule")
+    if sch is not None:
+        if not (isinstance(sch, dict) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(sch.get("time")))
+                and type(sch.get("wday")) is int and 0 <= sch["wday"] <= 6 and type(sch.get("mday")) is int and 1 <= sch["mday"] <= 28):
+            raise BackupError("bad_request")
+        sch = {k: sch[k] for k in DEFAULT_SCHEDULE}
+        if sch != cfg["schedule"]:
+            cfg["schedule"] = sch
+            new_schedule()
     n = req.get("notify")
     if n is not None:
         if n.get("enable") and not cfg["notify"]["url"]:
@@ -1708,7 +1768,7 @@ def cmd_settings(req: dict, runner: Runner) -> dict:
             if k in (n.get("events") or {}):
                 cfg["notify"]["events"][k] = bool(n["events"][k])
     save_config(cfg)
-    return {"ok": True, "notify": cfg["notify"], "keep": cfg["keep"], "limit": cfg["limit"]}
+    return {"ok": True, "notify": cfg["notify"], "keep": cfg["keep"], "limit": cfg["limit"], "schedule": cfg["schedule"]}
 
 
 def cmd_key(req: dict, runner: Runner) -> dict:
@@ -2051,17 +2111,18 @@ def cmd_tick(req: dict, runner: Runner, now: dt.datetime | None = None) -> dict:
             return {"ok": True, "skipped": "not_configured"}
         now = now or dt.datetime.now()
         st = load_status()
+        if not st.get("since"):                          # первое расписание: прежние сроки не пропущены
+            st["since"] = now.timestamp()
+            save_status(st)
         manual = bool(st.get("pending"))
-        pairs = all_pairs(cfg) if manual else due_pairs(cfg, st, now)
+        due, missed = plan(cfg, st, now)
+        pairs = all_pairs(cfg) if manual else due
         if not manual and _stopped().get("blocked"):
             pairs = [p for p in pairs if not is_cloud(p[0])]          # интернет закрыт до подключения VPN
-        # прерванная отправка в облако продолжается сразу, не дожидаясь ночи
-        resume = [p for p in pairs if (st["dests"].get(p[0]) or {}).get("resume")]
-        if not manual and resume and not in_window(cfg, st, pairs, now):
-            pairs = resume
+        _missed(cfg, st, missed, runner)
         _stale(cfg, st, runner)
-        if not pairs or not (manual or resume or in_window(cfg, st, pairs, now)):
-            publish(cfg, st)
+        if not pairs:
+            publish(cfg, st, now)
             return {"ok": True, "skipped": "not_due"}
         why = busy(runner)
         if why:
@@ -2086,6 +2147,15 @@ def cmd_tick(req: dict, runner: Runner, now: dt.datetime | None = None) -> dict:
         return {"ok": True, "ran": [list(p) for p in pairs]}
     finally:
         lock.release()
+
+
+def _missed(cfg: dict, st: dict, missed: dict, runner: Runner) -> None:
+    """Сообщение о пропущенной копии: одно на срок."""
+    at = max(missed.values(), default=0)
+    if at > st.get("missed_told", 0):
+        notify(cfg, "missed", text(cfg, "missed"), runner)
+        st["missed_told"] = at
+        save_status(st)
 
 
 def _stale(cfg: dict, st: dict, runner: Runner) -> None:
