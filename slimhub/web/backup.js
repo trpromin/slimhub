@@ -363,7 +363,7 @@
     const nav = (left, right) => html`<div data-nav-row style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: auto 0 14px; flex: none">
       <div style="display: flex; gap: 12px; flex-wrap: wrap">${left}</div><div style="display: flex; gap: 12px">${right}</div></div>`;
     const cancel = btn(T('Отмена'), 'btn', () => close(app)), prev = btn(T('Назад'), 'btn', () => back(app));
-    const err = bk.err ? html`<span role="alert" style="font-size: 15px; color: #FCA5A5">${bk.err}</span>` : null;
+    const err = bk.err ? html`<span role="alert" style=${'font-size: 15px; color: ' + YELLOW}>${bk.err}</span>` : null;
     const strip = (c, text, action) => html`<div data-nav-row style=${'display: flex; align-items: center; gap: 14px; padding: 12px 20px; border-radius: 14px; font-size: 16px; flex: none; border: 1px solid ' + c + '66; background: ' + c + '14'}>
       <span class="rled" style=${'background: ' + c + '; width: 12px; height: 12px'}></span><span style="flex: 1">${text}</span>${action || null}</div>`;
     const card = (o) => html`<button class=${'rcard' + (o.sel ? ' sel' : '')} disabled=${!!o.dis} data-autofocus=${o.af ? 'true' : null} aria-pressed=${o.check ? (o.sel ? 'true' : 'false') : null} onClick=${o.fn} style=${'min-height: ' + (o.h || 170) + 'px'}>
@@ -708,7 +708,7 @@
             ${kv(T('Хранить версий'), T('{d} дневных · {w} недельных · {m} месячных', { d: keep.daily, w: keep.weekly, m: keep.monthly }))}
             ${toCloud ? sub(T('Первая отправка в облако может идти несколько дней и продолжится сама, если прервётся. Скорость: «Параметры хранения».')) : null}
           </div>
-          <div class="rpanel" style="width: 470px; flex: none; border-color: rgba(244,162,97,.4); gap: 16px">
+          <div class="rpanel" style="width: 470px; flex: none; border-color: rgba(255,230,0,.4); gap: 16px">
             ${panelHead(T('Процесс копирования'), YELLOW)}
             ${phases(hasSys ? [
               info.vpn ? [T('Интернет блокируется'), T('VPN включён: пока он не подключится снова, ничего не уйдёт в сеть. Домашняя сеть и пульт работают.')] : null,
@@ -924,7 +924,7 @@
             ${kv(T('Размер'), size(bytes(bk, chosen)))}
             ${fresh ? sub(T('Это новая установка: программы будут установлены заново.')) : null}
           </div>
-          <div class="rpanel" style=${'width: 470px; flex: none; gap: 16px; border-color: ' + (fresh ? 'rgba(244,162,97,.4)' : 'rgba(248,113,113,.4)')}>
+          <div class="rpanel" style=${'width: 470px; flex: none; gap: 16px; border-color: ' + 'rgba(255,230,0,.4)'}>
             ${panelHead(fresh ? T('Обратите внимание') : T('Будет заменено'), YELLOW)}
             ${phases([
               [info.vpn ? T('Программы остановятся, интернет заблокирован') : T('Программы остановятся'), info.vpn ? T('Пока VPN не подключится снова. Домашняя сеть и пульт работают.') : T('На всё время замены данных.')],

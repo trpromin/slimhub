@@ -2212,7 +2212,7 @@
       ${lays.length > 1 ? html`<button class="btn" data-nav aria-haspopup="dialog" disabled=${!cat} onClick=${() => this.hwGo('switch')} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
         <span>${T('Переключение раскладок')}</span><span style="color: #8B98A7; text-align: right">${swName} ›</span>
       </button>` : null}
-      ${h.noLatin ? html`<span style="font-size: 13px; color: #FFE600; line-height: 1.5">${T('Нет латинской раскладки: адреса сайтов и пароли с физической клавиатуры не набрать. Экранная клавиатура работает как прежде.')}</span>` : null}
+      ${h.noLatin ? html`<span style="font-size: 14px; color: #FFE600; line-height: 1.4">${T('Нет латинской раскладки: адреса сайтов и пароли с физической клавиатуры не набрать. Экранная клавиатура работает как прежде.')}</span>` : null}
       <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${h.live === false ? T('Sway не найден: раскладки сохранятся и начнут действовать после перезапуска экрана.') : T('Не больше {n} раскладок, первая — основная.', { n: max })}</span>` : null}
       <div data-nav-row style=${row}><button class="btn" data-autofocus onClick=${close}>${T('Готово')}</button></div>`;
       }
@@ -2377,7 +2377,7 @@
         <input id="en-price" class="in" inputmode="decimal" maxlength="8" value=${en.priceText} onInput=${e => this.setEnergyPrice(e.target.value)} onKeyDown=${enter} style=${'width: 130px; flex: none' + (en.priceBad ? '; border-color: ' + YELLOW : '')}/>
         <span style="font-size: 18px; font-weight: 600; color: #B4C0CC">${T('{x} за 1 кВт·ч', { x: s.energyCurrency })}</span>
       </div>
-      ${en.priceBad ? html`<span style=${'font-size: 13px; color: ' + YELLOW}>${T('Введите число, например 0,35')}</span>` : (en.ok && en.hint ? html`<span style="font-size: 13px; color: #8B98A7">${en.hint}</span>` : null)}
+      ${en.priceBad ? html`<span style=${'font-size: 14px; line-height: 1.4; color: ' + YELLOW}>${T('Введите число, например 0,35')}</span>` : (en.ok && en.hint ? html`<span style="font-size: 13px; color: #8B98A7">${en.hint}</span>` : null)}
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
         <button class="btn" onClick=${() => this.cancelEnPrice()}>${T('Отмена')}</button>
         <button class="btn" data-autofocus onClick=${() => this.closeEnPrice()}>${T('Готово')}</button>
@@ -3297,7 +3297,7 @@ ${s.toasts.length > 0 ? html`
             <button class="rcard" disabled=${!canCreate} data-autofocus=${!repl && canCreate && !arrays.length ? 'true' : null} onClick=${() => this.setState({ raidStep: 'pick', raidSel: [], raidErr: '' })} style="min-height: 190px">
               <span style="font: 800 24px Manrope, sans-serif">${T('Создать новый массив')}</span>
               <span style="font-size: 16px">${T('RAID 1, 5, 6 или 10 на свободных дисках')}</span>
-              ${canCreate ? sub(T('Свободных дисков: {n}', { n: free.length }), BLUE) : html`<span style="font-size: 15px; color: #FFE600">${T('Нужно минимум 2 свободных диска, сейчас свободно: {n}', { n: free.length })}</span>`}
+              ${canCreate ? sub(T('Свободных дисков: {n}', { n: free.length }), BLUE) : html`<span style="font-size: 14px; line-height: 1.4; color: #FFE600">${T('Нужно минимум 2 свободных диска, сейчас свободно: {n}', { n: free.length })}</span>`}
               ${sub(T('Вставьте ещё диск (без горячей замены сначала выключите сервер).'))}
             </button>
             ${sm ? html`
@@ -3371,7 +3371,7 @@ ${s.toasts.length > 0 ? html`
                 ${sub(DESC[l.level])}
                 ${diag(l.level)}
                 <span style="font: 800 32px Manrope, sans-serif">${l.ok ? hdd(l.capacity) : '—'}</span>
-                ${l.ok ? html`<span style="font-size: 15px">${T('можно потерять дисков: {n}', { n: l.tolerance })}</span>${sub(NOTE[l.level])}` : html`<span style="font-size: 15px; color: #FFE600">${why(l)}</span>`}
+                ${l.ok ? html`<span style="font-size: 15px">${T('можно потерять дисков: {n}', { n: l.tolerance })}</span>${sub(NOTE[l.level])}` : html`<span style="font-size: 14px; line-height: 1.4; color: #FFE600">${why(l)}</span>`}
               </button>`)}
           </div>
           ${plan.uneven ? sub(T('Диски разного размера: лишнее место на больших дисках не используется ({x}).', { x: hdd(plan.wasted) }), YELLOW) : null}
@@ -3507,7 +3507,7 @@ ${s.toasts.length > 0 ? html`
       const mrow = m => html`
             <div style="display: flex; flex-direction: column; gap: 8px">
               <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px"><span style="font-weight: 600">${m.label}</span><span style=${'color: ' + m.col}>${m.val}</span></div>
-              <div style="height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden"><div style=${'height: 100%; border-radius: 4px; background: linear-gradient(90deg, #4ADE80 0%, #FACC15 50%, #F87171 100%) no-repeat; background-size: ' + m.bs + ' 100%; width: ' + m.w + '; transition: width .6s, background-size .6s'}></div></div>
+              <div style="height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden"><div style=${'height: 100%; border-radius: 4px; background: linear-gradient(90deg, #4ADE80 0%, #FFE600 50%, #F87171 100%) no-repeat; background-size: ' + m.bs + ' 100%; width: ' + m.w + '; transition: width .6s, background-size .6s'}></div></div>
             </div>`;
       const en = this.energyVals();
       // Строка «название — значение ›» и окно выбора из нескольких вариантов (chOpen), как «Язык интерфейса».
