@@ -110,6 +110,16 @@ class Phone:
             if not r.get("ok"):
                 raise phonepage.PageError(r["error"])
             self.result = r
+            if what != "keys":
+                return
+            # Ключи приняты: код входа сразу на этой же странице, без второго QR-кода. Не получилось —
+            # телевизор запросит код сам и покажет его со своим QR-кодом.
+            c = call(cfg, "cloud-start", {"kind": kind, **({"id": cid} if cid else {})})
+            if not c.get("ok"):
+                return
+            self.result = {**r, "login": {k: c[k] for k in ("id", "code", "url")}}
+            return {"title": t("code.title", name=name), "hint": t("code.hint"), "open": t("code.open", name=name),
+                    "done": t("code.done"), "code": c["code"], "url": c["url"]}
 
         steps = []
         for n in range(1, STEPS + 1) if what == "keys" else ():

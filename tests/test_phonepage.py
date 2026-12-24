@@ -68,6 +68,16 @@ class TestPage(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual([pp.unseal(self.p.key, pp.unb64(x)).decode() for x in out.stdout.split()], texts)
 
+    @unittest.skipUnless(shutil.which("node"), "нужен node")
+    def test_script_opens_what_python_seals(self):
+        js = ("const crypto=require('crypto').webcrypto;const window={};const document={querySelector:()=>null,getElementById:()=>null};"
+              + pp.SCRIPT + "for(const s of JSON.parse(process.argv[1]))console.log(JSON.stringify(window.slimOpen('" + pb64(self.p.key) + "',s)));")
+        texts = ["", "a", "пароль ü €", "x" * 31, "y" * 32, "z" * 1000]
+        sealed = [pp.b64(pp.seal(self.p.key, t.encode())) for t in texts]
+        out = subprocess.run(["node", "-e", js, json.dumps(sealed)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual([json.loads(x) for x in out.stdout.splitlines()], texts)
+
     def test_localhost_becomes_reachable(self):
         with mock.patch.object(pp, "local_ip", lambda: "192.168.1.20"):
             self.assertEqual(pp.lan_url("http://localhost:8096/jf"), "http://192.168.1.20:8096/jf")
@@ -100,6 +110,39 @@ class TestBackupPhone(unittest.TestCase):
         self.assertTrue(send("Lake orbit MAPLE violin copper harbor")["ok"])
         self.assertEqual(ph.poll(), {"ok": True, "state": "ok", "result": {"key": "lake-orbit-maple-violin-copper-harbor"}})
         self.assertIsNone(ph.page)
+
+    def keys_round(self, start_answer):
+        calls = []
+
+        def call(cfg, action, data=None, timeout=0):
+            calls.append((action, data))
+            return {"ok": True} if action == "cloud-keys" else start_answer
+        ph = backup.Phone()
+        with mock.patch.object(pp, "PORT", 18440), mock.patch.object(backup, "call", call):
+            ph.start({}, "keys", "yandex", "Yandex Disk", "cloud-0123abcd")
+            self.addCleanup(ph.stop)
+            key = ph.page.key
+            base = f"http://127.0.0.1:{ph.page.bound}/pair?t={ph.page.token}"
+            body = pp.b64(pp.seal(key, json.dumps({"client_id": "abcdefgh", "client_secret": "s"}).encode())).encode()
+            raw = urlopen(Request(base, data=body), timeout=5).read().decode()
+            done = ph.poll()
+        self.assertEqual(calls[1], ("cloud-start", {"kind": "yandex", "id": "cloud-0123abcd"}))
+        return key, raw, done
+
+    def test_keys_then_code_on_the_same_page(self):
+        start = {"ok": True, "id": "cloud-0123abcd", "code": "h5nbcr6c", "url": "https://oauth.yandex.ru/device"}
+        key, raw, done = self.keys_round(start)
+        self.assertNotIn("h5nbcr6c", raw)                    # код идёт на телефон только зашифрованным
+        step = json.loads(pp.unseal(key, pp.unb64(json.loads(raw)["next"])))
+        self.assertEqual((step["code"], step["url"]), ("h5nbcr6c", "https://oauth.yandex.ru/device"))
+        self.assertEqual(done["result"]["login"], {k: start[k] for k in ("id", "code", "url")})
+
+    def test_keys_saved_even_if_code_fails(self):
+        _, raw, done = self.keys_round({"ok": False, "error": "нет связи"})
+        r = json.loads(raw)
+        self.assertTrue(r["done"])
+        self.assertNotIn("next", r)
+        self.assertEqual(done["result"], {"ok": True})
 
     def test_cloud_error_is_shown_on_the_phone(self):
         ph = backup.Phone()

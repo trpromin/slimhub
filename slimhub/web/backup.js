@@ -254,7 +254,7 @@
   }
   function askCode(app) {
     const l = app.state.bk.login, seq = app.bkSeq = (app.bkSeq || 0) + 1;
-    login(app, { what: 'code', state: 'busy', status: '', url: '', address: '', code: '' });
+    login(app, { what: 'code', state: 'busy', status: '', url: '', address: '', code: '', phone: false });
     call('cloud-start', { kind: l.kind, id: l.id || undefined }).then(r => {
       if (same(app, seq)) login(app, r && r.ok ? { state: 'wait', url: r.url, code: r.code, pid: r.id } : { state: 'error', status: (r && r.error) || T('ошибка') });
     });
@@ -275,7 +275,11 @@
   // Данные получены: ключи приложения → код; вход → дальше; ключ восстановления → открыть копию.
   function got(app, res) {
     const l = app.state.bk.login;
-    if (l.what === 'keys') { refresh(app); return askCode(app); }
+    if (l.what === 'keys') {
+      refresh(app);
+      const c = res.login;                       // код уже показан на телефоне: только ждём подтверждения
+      return c ? login(app, { what: 'code', state: 'wait', status: '', url: c.url, code: c.code, pid: c.id, address: '', phone: true }) : askCode(app);
+    }
     if (l.what === 'key') {
       login(app, { state: 'busy' });
       return set(app, { typed: res.key }, () => openCopy(app, undefined, () => set(app, { step: 'what', date: 0 }), (r, err) => { login(app, { state: 'error', status: err }); return true; }));
@@ -550,7 +554,8 @@
       const l = bk.login || {}, k = l.kind, ok = l.state === 'ok', w = l.what, key = step === 'rkey', busy = l.state === 'busy' || (key && bk.busy);
       const src = found(info).find(d => d.id === bk.src) || {};
       const point = T('Наведите камеру телефона на QR-код.');
-      const steps = ok ? [] : w === 'code' ? [point, T('Войдите в аккаунт и введите код с экрана.'), T('Разрешите доступ.')]
+      const steps = ok ? [] : w === 'code' && l.phone ? [T('Код уже на телефоне: нажмите там кнопку входа.'), T('Войдите в аккаунт и введите код.'), T('Разрешите доступ.')]
+        : w === 'code' ? [point, T('Войдите в аккаунт и введите код с экрана.'), T('Разрешите доступ.')]
         : w === 'keys' ? [point, T('Создайте приложение у провайдера по инструкции на телефоне.'), T('Вставьте его ID и секрет на телефоне.')]
         : w === 'form' ? [point, T('Введите на телефоне: {x}.', { x: cloudNote(k).toLocaleLowerCase() })] : [point, T('Введите шесть слов ключа.')];
       const note = ok ? (w === 'form' ? T('Эти данные сохраняются на вашем сервере Slimhub, чтобы копии шли по расписанию.') : (k === 'google' ? T('Slimhub видит только те файлы, которые создал сам.') + ' ' : '') + T('Ваш сервер Slimhub не сохраняет ваш пароль.'))

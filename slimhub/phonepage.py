@@ -113,14 +113,28 @@ function un(s){s=atob(s.replace(/-/g,'+').replace(/_/g,'/'));var r=new Uint8Arra
 function seal(key,data){var ke=mac(key,T.encode('enc')),km=mac(key,T.encode('mac')),n=crypto.getRandomValues(new Uint8Array(16)),r=new Uint8Array(data.length);
 for(var i=0;i<data.length;i+=32){var c=new Uint8Array(4);new DataView(c.buffer).setUint32(0,i/32);var p=mac(ke,cat(n,c));for(var j=0;j<32&&i+j<data.length;j++)r[i+j]=data[i+j]^p[j]}
 var b=cat(n,r);return cat(b,mac(km,b))}
+function open(key,b){var ke=mac(key,T.encode('enc')),km=mac(key,T.encode('mac')),body=b.subarray(0,b.length-32),t=mac(km,body),bad=b.length<48?1:0;
+for(var i=0;i<32;i++)bad|=t[i]^b[b.length-32+i];if(bad)throw new Error('seal');var n=body.subarray(0,16),d=body.subarray(16),r=new Uint8Array(d.length);
+for(i=0;i<d.length;i+=32){var c=new Uint8Array(4);new DataView(c.buffer).setUint32(0,i/32);var p=mac(ke,cat(n,c));for(var j=0;j<32&&i+j<d.length;j++)r[i+j]=d[i+j]^p[j]}
+return new TextDecoder().decode(r)}
 window.slimSeal=function(k,s){return b64(seal(un(k),T.encode(s)))};
+window.slimOpen=function(k,s){return open(un(k),un(s))};
 var f=document.querySelector('form'),m=document.getElementById('m');if(!f)return;var key=location.hash.slice(1),btn=f.querySelector('button'),L=f.dataset;
 function say(t,c){m.textContent=t;m.className='m '+c;m.hidden=!t;if(t)m.scrollIntoView({block:'center'})}
 if(!key){say(L.nokey,'err');btn.disabled=true}
+// Следующий шаг на этой же странице: код входа и кнопка на страницу провайдера. Без HTTPS буфер обмена
+// доступен только через execCommand.
+function el(tag,cls,text){var x=document.createElement(tag);x.className=cls;x.textContent=text;return x}
+function copy(s){var a=el('textarea','',s);a.readOnly=true;document.body.appendChild(a);a.select();a.setSelectionRange(0,s.length);
+try{document.execCommand('copy')}catch(e){}a.remove()}
+function next(n){if(!/^https:\/\//.test(n.url))return;document.querySelector('h1').textContent=n.title;
+var a=el('a','go',n.open);a.href=n.url;a.target='_blank';a.rel='noreferrer noopener';a.addEventListener('click',function(){copy(n.code)});
+m.after(el('p','n',n.hint),el('p','code',n.code),a)}
 f.addEventListener('submit',function(e){e.preventDefault();var d={};f.querySelectorAll('input,textarea').forEach(function(x){d[x.name]=x.value});
 var s=JSON.stringify(d);while(T.encode(s).length%256)s+=' ';
 btn.disabled=true;say(L.wait,'');fetch(location.pathname+location.search,{method:'POST',headers:{'Content-Type':'text/plain'},body:window.slimSeal(key,s)})
-.then(function(r){return r.json()}).then(function(r){btn.disabled=false;say(r.msg,r.ok?'ok':'err');if(r.done){f.remove();document.querySelectorAll('.s,.st,.n').forEach(function(x){x.remove()})}})
+.then(function(r){return r.json()}).then(function(r){btn.disabled=false;say(r.msg,r.ok?'ok':'err');if(r.done){f.remove();document.querySelectorAll('.s,.st,.n').forEach(function(x){x.remove()});
+if(r.next)next(JSON.parse(window.slimOpen(key,r.next)))}})
 .catch(function(){btn.disabled=false;say(L.net,'err')})});
 })();
 """
@@ -133,13 +147,17 @@ STYLE = ("body{margin:0;background:#0B0F14;color:#E6EDF3;font:16px/1.45 system-u
          "button{font:inherit;font-weight:600;padding:14px;border:0;border-radius:12px;background:#C91D28;color:#fff}button:disabled{opacity:.5}"
          ".m{margin:0 0 16px;padding:12px 14px;border-radius:12px;background:#111821;color:#C9D4DF;overflow-wrap:anywhere}.err{color:#FCA5A5}.ok{color:#86EFAC}"
          ".n{color:#8B98A7;font-size:13px;margin-top:18px}.st{margin:0 0 22px;padding:16px 16px 16px 34px;border-radius:12px;background:#111821;color:#C9D4DF;"
-         "font-size:14px}.st li{margin:0 0 8px}.st a{color:#FF6B73;overflow-wrap:anywhere}")
+         "font-size:14px}.st li{margin:0 0 8px}.st a{color:#FF6B73;overflow-wrap:anywhere}"
+         ".code{font:700 34px/1.2 ui-monospace,monospace;letter-spacing:.12em;text-align:center;margin:18px 0;user-select:all;overflow-wrap:anywhere}"
+         ".go{display:block;text-align:center;font-weight:600;padding:14px;border-radius:12px;background:#C91D28;color:#fff;text-decoration:none}")
 
 
 class PhonePage:
     """Одноразовая страница.
 
     fields: [{name, label, secret, hint, type, multiline, value, optional}]; on_submit(значения) → None или PageError.
+    on_submit может вернуть следующий шаг {title, hint, code, url, open, done}: страница покажет код и кнопку.
+    Шаг уходит на телефон зашифрованным тем же одноразовым ключом.
     steps: пункты инструкции — строки или (текст, ссылка).
     """
 
@@ -229,15 +247,18 @@ class PhonePage:
                     if not owner.alive():
                         return self._answer(410, owner.tr("expired"))
                     try:
-                        owner.on_submit(values)
+                        step = owner.on_submit(values)
                     except PageError as e:
                         owner.tries += 1
                         return self._answer(200, str(e))
                     owner.done = True
-                self._answer(200, owner.done_text, ok=True)
+                if not step:
+                    return self._answer(200, owner.done_text, ok=True)
+                sealed = b64(seal(owner.key, json.dumps(step, ensure_ascii=False).encode()))
+                self._answer(200, step["done"], ok=True, next=sealed)
 
-            def _answer(self, code: int, msg: str, ok: bool = False):
-                self._send(code, json.dumps({"ok": ok, "done": ok, "msg": msg}, ensure_ascii=False), "application/json")
+            def _answer(self, code: int, msg: str, ok: bool = False, **extra):
+                self._send(code, json.dumps({"ok": ok, "done": ok, "msg": msg, **extra}, ensure_ascii=False), "application/json")
 
         ports = [self.port] if self.port is not None else range(PORT, PORT + PORTS)
         err: OSError | None = None

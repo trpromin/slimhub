@@ -128,7 +128,7 @@
       if (action === 'phone-start') { bk.phone = d; bk.polls = 0; return { ok: true, url: 'http://192.168.1.110:8420/pair?t=demo0demo0de#AAAAAAAAAAAAAAAAAAAAAA', address: '192.168.1.110:8420' }; }
       if (action === 'phone-poll') {
         if (++bk.polls < 3) return { ok: true, state: 'wait' };
-        if (bk.phone.what === 'keys') { bk.keys.push(bk.phone.kind); return { ok: true, state: 'ok', result: { ok: true } }; }
+        if (bk.phone.what === 'keys') { bk.keys.push(bk.phone.kind); const login = backup('cloud-start', bk.phone); return { ok: true, state: 'ok', result: { ok: true, login } }; }
         return { ok: true, state: 'ok', result: bk.phone.what === 'key' ? { key: bkWords.join('-') } : cloudOk(bk.phone.kind, bk.phone.id) };
       }
       if (action === 'fields') return { ok: true, fields: { keys: [['client_id', 'Client ID'], ['client_secret', 'Client secret', 1]], form: [['url', 'WebDAV URL'], ['user', 'User'], ['pass', 'Password', 1], ['folder', 'Folder']] }[d.what]
