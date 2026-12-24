@@ -440,12 +440,12 @@
       ${foot([['OK', T('открыть')], [T('Удерж. OK'), T('выбрать')], ['Menu', T('действия')], ['Back', T('назад')]])}</div>`;
   }
 
-  // Строка в «Настройки → Система → Хранилище»: только пока подключён USB-диск
+  // Строка в «Настройки → Система → Хранилище»: видна всегда (без диска открывает «Загрузки» и «Медиатеку»);
+  // пока подключён USB-диск, показывает его имя
   function settingsRow(app) {
     const ds = disks(app);
-    if (!ds.length) return null;
     return html`<button class="btn" data-nav aria-haspopup="dialog" onClick=${() => open(app)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-      <span>${T('Файлы')}</span><span style=${'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ' + GREEN}>● USB: ${ds.map(d => d.name).join(', ')} ›</span></button>`;
+      <span>${T('Файлы')}</span><span style=${'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ' + (ds.length ? GREEN : GREY)}>● ${ds.length ? 'USB: ' + ds.map(d => d.name).join(', ') : T('USB-диск не подключён')} ›</span></button>`;
   }
 
   window.SlimhubFiles = { open, close, back, menu, stop, stats, played, render, renderAsk, renderUsb, settingsRow };

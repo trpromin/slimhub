@@ -327,10 +327,15 @@
   }
 
   // ================= меню шестерёнки =================
-  const MENU = [
+  const MENU_MAIN = [
     { id: 'close', ico: I.x, l: 'Отмена', sub: '' },
     { id: 'refresh', ico: I.re, l: 'Обновить библиотеку', sub: 'загрузить списки заново' },
     { id: 'logout', ico: I.out, l: 'Выход из профиля', sub: 'из Immich на этом ТВ' }];
+  // Подтверждение выхода: та же шторка с двумя кнопками, «Отмена» первая.
+  const MENU_CONFIRM = [
+    { id: 'close', ico: I.x, l: 'Отмена', sub: 'остаться в профиле' },
+    { id: 'logoutYes', ico: I.out, l: 'Выйти', sub: 'выйти из Immich на этом ТВ?' }];
+  let MENU = MENU_MAIN;
   function renderMenu() {
     $('#shname').textContent = T('Профиль Immich');
     const acc = P.boot.account || {};
@@ -343,12 +348,13 @@
       b.onclick = () => menuAct(m.id); o.appendChild(b);
     });
   }
-  function openMenu() { S.menu = true; S.opt = 0; S.gear = false; gearFocus(); renderMenu(); $('#scrim').classList.add('on'); $('#sheet').classList.add('on'); if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); }
+  function openMenu() { MENU = MENU_MAIN; S.menu = true; S.opt = 0; S.gear = false; gearFocus(); renderMenu(); $('#scrim').classList.add('on'); $('#sheet').classList.add('on'); if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); }
   function closeMenu() { const was = S.menu; S.menu = false; $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); if (was) { if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); } }
   async function menuAct(id) {
+    if (id === 'logout') { MENU = MENU_CONFIRM; S.opt = 0; renderMenu(); return; }
     closeMenu();
     if (id === 'refresh') loadLibrary(true);
-    else if (id === 'logout') {
+    else if (id === 'logoutYes') {
       loading(true); const r = await P.call('logout'); loading(false);
       PH = []; ALB = []; CUR = []; S.sel = 0; S.albSel = 0;
       S.account = r && r.account; startLogin();

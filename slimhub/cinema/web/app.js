@@ -509,6 +509,10 @@
       const sh = this.state.sheet;
       if (!sh) return [];
       const caps = (this.activeSrc() || {}).caps || {};
+      if (sh.kind === 'account' && sh.confirm) {
+        return [{ id: 'close', icon: I.x, label: T('Отмена'), sub: T('остаться в профиле') },
+          { id: 'logoutYes', icon: I.logout, label: T('Выйти'), sub: T('выйти из Jellyfin на этом ТВ?') }];
+      }
       if (sh.kind === 'account') {
         const o = [{ id: 'close', icon: I.x, label: T('Отмена'), sub: '' }];
         o.push({ id: 'refresh', icon: I.restart, label: T('Обновить медиатеку'), sub: T('загрузить списки заново') });
@@ -539,7 +543,8 @@
       if (id === 'close') return this.closeSheet();
       if (id === 'refresh') return this.refreshLibrary();
       if (id === 'sources') { this.closeSheet(); return this.openSettings(); }
-      if (id === 'logout') {
+      if (id === 'logout') return this.setState({ sheet: { kind: 'account', confirm: true }, opt: 0 });   // сначала подтверждение
+      if (id === 'logoutYes') {
         const r = await C.call('logout');
         this.cache = {};
         this.setState({ sheet: null, zone: 'list' });
