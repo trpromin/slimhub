@@ -34,14 +34,37 @@ class PointersTest(unittest.TestCase):
         self.assertEqual(pointers.off_ids({"pointerOff": ["a:b:c", "a:b:c", 5, "bad id; rm"]}), ["a:b:c"])
         self.assertEqual(pointers.off_ids({}), [])
 
+    def test_remote_ids(self):
+        # G20S: у Mouse есть «брат» Keyboard с тем же vid:pid — это пульт; обычная USB-мышь — нет
+        self.assertEqual(pointers.remote_ids(INPUTS), {"1d57:ad03:G20S_PRO_Mouse", "1d57:ad03:G20S_PRO_Keyboard"})
+
     def test_sync(self):
         calls = []
-        with mock.patch.object(pointers, "sway_ok", return_value=True), mock.patch.object(pointers, "sway_json", return_value=INPUTS), \
-                mock.patch.object(pointers, "swaymsg", side_effect=lambda c: calls.append(c) or (0, "")):
+        with mock.patch.object(pointers, "sway_ok", return_value=True), mock.patch.object(pointers, "sway_json", return_value=INPUTS),                 mock.patch.object(pointers, "swaymsg", side_effect=lambda c: calls.append(c) or (0, "")):
+            res = pointers.sync({"pointerOff": ["093a:2510:PixArt_Cherry_USB_Optical_Mouse"]})
+        self.assertEqual(res["applied"], 1)
+        # обычная мышь отключается целиком, указатель пульта остаётся включённым
+        self.assertIn("input 093a:2510:PixArt_Cherry_USB_Optical_Mouse events disabled", calls)
+        self.assertIn("input 1d57:ad03:G20S_PRO_Mouse events enabled", calls)
+        self.assertFalse([c for c in calls if "G20S_PRO_Mouse events disabled" in c])
+
+    def test_sync_remote_pointer_off(self):
+        # аэромышь пульта: OK и «Назад» приходят кнопками мыши — отключать устройство нельзя, кнопки отдаём клавишам
+        calls = []
+        with mock.patch.object(pointers, "sway_ok", return_value=True), mock.patch.object(pointers, "sway_json", return_value=INPUTS),                 mock.patch.object(pointers, "swaymsg", side_effect=lambda c: calls.append(c) or (0, "")):
             res = pointers.sync({"pointerOff": ["1d57:ad03:G20S_PRO_Mouse"]})
         self.assertEqual(res["applied"], 1)
-        self.assertIn("input 093a:2510:PixArt_Cherry_USB_Optical_Mouse events enabled", calls)
-        self.assertIn("input 1d57:ad03:G20S_PRO_Mouse events disabled", calls)
+        self.assertNotIn("input 1d57:ad03:G20S_PRO_Mouse events disabled", calls)
+        self.assertIn("input 1d57:ad03:G20S_PRO_Mouse events enabled", calls)
+        self.assertIn("bindsym --whole-window --input-device=1d57:ad03:G20S_PRO_Mouse BTN_LEFT exec wtype -k Return", calls)
+        self.assertIn("bindsym --whole-window --input-device=1d57:ad03:G20S_PRO_Mouse BTN_RIGHT exec wtype -k Escape", calls)
+
+    def test_sync_remote_pointer_back_on(self):
+        calls = []
+        with mock.patch.object(pointers, "sway_ok", return_value=True), mock.patch.object(pointers, "sway_json", return_value=INPUTS),                 mock.patch.object(pointers, "swaymsg", side_effect=lambda c: calls.append(c) or (0, "")):
+            pointers.sync({"pointerOff": []})
+        self.assertIn("unbindsym --whole-window --input-device=1d57:ad03:G20S_PRO_Mouse BTN_LEFT", calls)
+        self.assertFalse([c for c in calls if c.startswith("bindsym")])
 
 
 if __name__ == "__main__":

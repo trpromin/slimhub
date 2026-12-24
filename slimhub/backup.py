@@ -81,7 +81,7 @@ def hint() -> dict:
     j = backupctl.read_json(backupctl.RUN / "job.json") or {}
     return {"configured": bool(pub.get("configured")), "blocked": bool(pub.get("blocked")),
             "failed": any(d.get("error") for d in pub.get("dests") or []), "deferred": pub.get("deferred"), "missed": pub.get("missed"),
-            "busy": j.get("kind") if j.get("state") == "running" else None}
+            "notify": pub.get("notify") or "none", "busy": j.get("kind") if j.get("state") == "running" else None}
 
 
 # ---------- ввод с телефона ----------

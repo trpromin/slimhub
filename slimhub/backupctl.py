@@ -222,6 +222,7 @@ def publish(cfg: dict | None, st: dict | None = None, now: dt.datetime | None = 
     """Сводка без секретов — лаунчер читает её без sudo (строка состояния, главный экран копирования)."""
     st = st if st is not None else load_status()
     pub = {"configured": bool(cfg and cfg["dests"]), "dests": [], "blocked": bool(_stopped().get("blocked")),
+           "notify": notify_state(cfg),
            "deferred": st.get("deferred"), "pending": bool(st.get("pending")),
            "missed": missed_at(cfg, st, now) if cfg else None}
     for d in (cfg or {}).get("dests", []):
@@ -1019,17 +1020,41 @@ def reconnect_vpn(runner: Runner, wait: float | None = None) -> bool:
 
 # ---------------------------------------------------------------- уведомления
 
+NOTIFY_LOG_KEEP = 20
+
+
+def notify_state(cfg: dict | None) -> str:
+    """Для строки «Уведомления» в настройках: on — включены, off — были включены и выключены, none — не настроены."""
+    n = (cfg or {}).get("notify") or {}
+    return "on" if n.get("url") else "off" if n.get("ever") else "none"
+
+
+def notify_log() -> list[dict]:
+    log = read_json(STATE / "notify.json") or []
+    return [x for x in log if isinstance(x, dict)][-NOTIFY_LOG_KEEP:]
+
+
+def _log_notify(event: str, text: str, sent: bool) -> None:
+    """Последние отправленные уведомления: их показывает окно «Уведомления»."""
+    try:
+        write_json(STATE / "notify.json", (notify_log() + [{"ts": int(time.time()), "event": event, "text": text, "sent": sent}])[-NOTIFY_LOG_KEEP:])
+    except OSError:
+        pass
+
+
 def notify(cfg: dict | None, event: str, text: str, runner: Runner) -> None:
     n = (cfg or {}).get("notify") or {}
     url = n.get("url")
     if not url or not NTFY_RE.match(url) or not (n.get("events") or {}).get(event):
         return
     blocked = _stopped().get("blocked")
+    sent = False
     try:
         if blocked:
             block_internet(runner, also_self=True)
         req = urllib.request.Request(url, data=text.encode("utf-8"), method="POST", headers={"Title": "Slimhub"})
         urllib.request.urlopen(req, timeout=20).close()
+        sent = True
     except (OSError, ValueError, BackupError):
         pass
     finally:
@@ -1038,6 +1063,7 @@ def notify(cfg: dict | None, event: str, text: str, runner: Runner) -> None:
                 block_internet(runner)
             except BackupError:
                 pass
+        _log_notify(event, text, sent)
 
 
 # Тексты уведомлений: помощник ставится отдельно от лаунчера, поэтому свои, на языке из настроек.
@@ -2063,7 +2089,7 @@ def cmd_scan(req: dict, runner: Runner) -> dict:
             "config": None if not cfg else {"dests": cfg["dests"], "keep": cfg["keep"], "notify": cfg["notify"], "limit": cfg["limit"], "schedule": cfg["schedule"],
                                             "show_key": cfg.get("show_key", True)},
             "next": next_slot(cfg) if cfg else None, "missed": missed_at(cfg, st) if cfg else None,
-            "status": st, "blocked": bool(_stopped().get("blocked"))}
+            "status": st, "blocked": bool(_stopped().get("blocked")), "notify_log": notify_log()}
 
 
 def cmd_keygen(req: dict, runner: Runner) -> dict:
@@ -2181,6 +2207,7 @@ def cmd_settings(req: dict, runner: Runner) -> dict:
     if n is not None:
         if n.get("enable") and not cfg["notify"]["url"]:
             cfg["notify"]["url"] = "https://ntfy.sh/slimhub-" + secrets.token_urlsafe(12)
+            cfg["notify"]["ever"] = True
         if n.get("enable") is False:
             cfg["notify"]["url"] = None
         for k in EVENTS:

@@ -117,7 +117,8 @@
         has_key: !!bk.config, vpn: true, playing: false, config: bk.config && Object.assign({ schedule: { time: '03:00', wday: 6, mday: 1 } }, bk.config, { limit: bk.limit }),
         next: (() => { const t = ((bk.config || {}).schedule || { time: '03:00' }).time.split(':'), n = new Date(); n.setHours(+t[0], +t[1], 0, 0); if (n <= new Date()) n.setDate(n.getDate() + 1); return n / 1000; })(),
         missed: st.fault === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null,
-        cloud: { rclone: true, kinds: ['google', 'onedrive', 'yandex', 'webdav', 'sftp', 's3', 'b2', 'other'], keys: bk.keys }, status: bk.status, blocked: false, job: bk.job };
+        cloud: { rclone: true, kinds: ['google', 'onedrive', 'yandex', 'webdav', 'sftp', 's3', 'b2', 'other'], keys: bk.keys }, status: bk.status, blocked: false, job: bk.job,
+        notify_log: bk.config && bk.config.notify.ever ? [{ ts: Math.floor(Date.now() / 1000) - 86400 * 2, event: 'success', text: 'Копия готова: Slimhub', sent: true }, { ts: Math.floor(Date.now() / 1000) - 3600 * 5, event: 'error', text: 'Копия не удалась: USB-диск не подключён', sent: false }] : [] };
       // Облака в демо: телефон «отвечает» сам через несколько секунд
       const cloudOk = (kind, id) => {
         const c = { id: id || 'cloud-' + ('0000000' + Math.floor(Math.random() * 1e8).toString(16)).slice(-8), kind, name: { google: 'Google Drive', onedrive: 'OneDrive', yandex: 'Yandex Disk', webdav: 'cloud.example.org' }[kind] || kind,
@@ -197,7 +198,7 @@
         if (d.keep) Object.assign(bk.config.keep, d.keep);
         const n = d.notify;
         if (n) {
-          if (n.enable === true) bk.config.notify.url = 'https://ntfy.sh/slimhub-demo0000';
+          if (n.enable === true) { bk.config.notify.url = 'https://ntfy.sh/slimhub-demo0000'; bk.config.notify.ever = true; }
           if (n.enable === false) bk.config.notify.url = null;
           Object.assign(bk.config.notify.events, n.events || {});
         }
@@ -301,7 +302,7 @@
         bt: btState(),
         raid: raidHint(),
         smart: smartState(),
-        backup: { configured: !!bk.config, blocked: false, failed: false, missed: f === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null, busy: null },
+        backup: { configured: !!bk.config, notify: !bk.config ? 'none' : bk.config.notify.url ? 'on' : bk.config.notify.ever ? 'off' : 'none', blocked: false, failed: false, missed: f === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null, busy: null },
         energy: en,
         vpn: f === 'vpnlogin' || !st.logged
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }

@@ -2366,3 +2366,15 @@ Object.assign(window.SlimhubI18n.dict.de || {}, {
   'Фото и файлы догружаются в фоне': 'Fotos und Dateien werden im Hintergrund nachgeladen',
   'Сообщения о копиях на телефон': 'Sicherungsmeldungen aufs Handy'
 });
+
+// Уведомления: статус в настройках и последние отправленные
+Object.assign(window.SlimhubI18n.dict.en || {}, {
+  'включено': 'on', 'выключено': 'off', 'не настроено': 'not set up', 'Последние уведомления': 'Recent notifications',
+  'отправлено': 'sent', 'не доставлено': 'not delivered', 'Пока ничего не отправлялось.': 'Nothing has been sent yet.',
+  'Уведомления настраиваются вместе с резервным копированием. Сначала настройте копирование.': 'Notifications are set up together with backups. Set up backups first.'
+});
+Object.assign(window.SlimhubI18n.dict.de || {}, {
+  'включено': 'an', 'выключено': 'aus', 'не настроено': 'nicht eingerichtet', 'Последние уведомления': 'Letzte Benachrichtigungen',
+  'отправлено': 'gesendet', 'не доставлено': 'nicht zugestellt', 'Пока ничего не отправлялось.': 'Bisher wurde nichts gesendet.',
+  'Уведомления настраиваются вместе с резервным копированием. Сначала настройте копирование.': 'Benachrichtigungen werden zusammen mit den Sicherungen eingerichtet. Richten Sie zuerst die Sicherung ein.'
+});

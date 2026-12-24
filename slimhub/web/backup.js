@@ -995,15 +995,28 @@
       const n = (info.config && info.config.notify) || { events: {} };
       const change = (patch) => act(app, 'settings', { notify: patch }, r => set(app, { info: Object.assign({}, info, { config: Object.assign({}, info.config, { notify: r.notify }) }) }));
       const EVENTS = [['error', T('Ошибка копирования')], ['nospace', T('Не хватает места')], ['vpn', T('VPN не подключился')], ['missed', T('Сервер был выключен')], ['stale', T('Копии давно не было')], ['success', T('Успешная копия')]];
+      // последние отправленные уведомления (новые сверху)
+      const sent = (info.notify_log || []).slice(-3).reverse();
+      const history = html`<div class="rpanel" style="gap: 6px; flex: none; padding: 16px 24px">
+        ${panelHead(T('Последние уведомления'))}
+        ${sent.length ? sent.map(x => html`<div style="display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 14px; font-size: 15px; line-height: 26px">
+          <span style="color: #8B98A7">${when(x.ts)}</span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${x.text}</span>
+          <span style=${'color: ' + (x.sent ? GREEN : YELLOW)}>${x.sent ? T('отправлено') : T('не доставлено')}</span></div>`) : sub(T('Пока ничего не отправлялось.'))}</div>`;
+      if (!info.config) return wrap(html`
+        ${sub(T('Уведомления настраиваются вместе с резервным копированием. Сначала настройте копирование.'))}
+        ${nav(null, [prev])}`);
       if (!n.url) return wrap(html`
         ${sub(T('Сообщения на телефон через приложение ntfy. Они идут через сервер ntfy.sh: в них только название диска и что случилось.'))}
+        ${sent.length ? history : null}
         ${err}${nav(null, [prev, btn(T('Включить уведомления'), 'btn go', () => change({ enable: true }), bk.busy, true)])}`);
       return wrap(html`
         ${ui.qr({ cap: T('Приложение ntfy'), title: T('Подключите телефон'), steps: [T('Установите приложение ntfy.'), T('Наведите камеру телефона на QR-код.'), T('Подпишитесь на тему.')],
           note: T('В сообщениях только название диска и что случилось. Они идут через сервер ntfy.sh.'), state: 'idle', url: n.url, address: n.url.replace('https://', ''), status: T('Тема для подписки') })}
-        <div data-nav-row style="display: flex; gap: 12px; flex-wrap: wrap; flex: none">
-          ${EVENTS.map(e => radio(e[1], !!n.events[e[0]], () => change({ events: { [e[0]]: !n.events[e[0]] } }), 'checkbox'))}
+        <div data-nav-row style="display: flex; gap: 8px; flex: none">
+          ${EVENTS.map(e => html`<button class="btn" role="checkbox" aria-checked=${n.events[e[0]] ? 'true' : 'false'} onClick=${() => change({ events: { [e[0]]: !n.events[e[0]] } })}
+            style="flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; font-size: 14px; white-space: nowrap">${e[1]}</button>`)}
         </div>
+        ${history}
         ${err}${nav(btn(T('Выключить уведомления'), 'btn', () => change({ enable: false })), btn(T('Готово'), 'btn go', () => (bk.direct ? close(app) : go('home')), false, true))}`);
     }
     return wrap(nav(null, btn(T('Закрыть'), 'btn', () => close(app), false, true)));

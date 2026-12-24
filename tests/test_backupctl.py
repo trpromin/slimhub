@@ -289,6 +289,34 @@ class TestRules(Case):
             b.cmd_restore({"dest": "x", "run": 1, "mode": "pick", "items": ["../etc"]}, FakeRunner(self.usb))
 
 
+class TestNotifyState(Case):
+    """Статус «Уведомления» в настройках и журнал отправленных."""
+
+    def test_state(self):
+        self.assertEqual(b.notify_state(None), "none")
+        self.assertEqual(b.notify_state({"notify": {"url": None}}), "none")
+        self.assertEqual(b.notify_state({"notify": {"url": None, "ever": True}}), "off")
+        self.assertEqual(b.notify_state({"notify": {"url": "https://ntfy.sh/slimhub-x", "ever": True}}), "on")
+
+    def test_log_records_sent_and_failed(self):
+        cfg = {"notify": {"url": "https://ntfy.sh/slimhub-abc123", "events": {"error": True}}}
+        r = FakeRunner(self.usb)
+        with mock.patch.object(b.urllib.request, "urlopen", lambda *a, **k: mock.MagicMock()):
+            b.notify(cfg, "error", "Копия не удалась: x", r)
+        with mock.patch.object(b.urllib.request, "urlopen", side_effect=OSError("offline")):
+            b.notify(cfg, "error", "Копия не удалась: y", r)
+        b.notify(cfg, "success", "не включено — в журнал не попадает", r)
+        log = b.notify_log()
+        self.assertEqual([(x["text"], x["sent"]) for x in log], [("Копия не удалась: x", True), ("Копия не удалась: y", False)])
+
+    def test_log_is_trimmed(self):
+        for i in range(b.NOTIFY_LOG_KEEP + 5):
+            b._log_notify("error", str(i), True)
+        log = b.notify_log()
+        self.assertEqual(len(log), b.NOTIFY_LOG_KEEP)
+        self.assertEqual(log[-1]["text"], str(b.NOTIFY_LOG_KEEP + 4))
+
+
 @unittest.skipUnless(shutil.which("restic"), "нет restic")
 class TestWithRestic(Case):
     def test_backup_change_and_restore(self):
