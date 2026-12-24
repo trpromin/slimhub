@@ -45,9 +45,9 @@ class QuitKeys(unittest.TestCase):
 
     def test_hold_bindings(self):
         down, up = quitkey.bind_lines("XF86Back")
-        self.assertTrue(down.startswith("bindsym --no-repeat XF86Back exec gdbus call"))
+        self.assertTrue(down.startswith("bindsym --no-repeat --no-warn XF86Back exec gdbus call"))
         self.assertIn("quitDown [] {}", down)
-        self.assertTrue(up.startswith("bindsym --release XF86Back exec gdbus call"))
+        self.assertTrue(up.startswith("bindsym --release --no-warn XF86Back exec gdbus call"))
         self.assertIn("quitUp [] {}", up)
         # лаунчер не отвечает — кнопка сразу уходит программе, без режима sway с привязками (иначе поймали бы её снова)
         self.assertIn("|| (swaymsg mode slimhub-pass >/dev/null && (wtype -k XF86Back || true) && swaymsg mode default", down)
@@ -100,7 +100,7 @@ class Sync(unittest.TestCase):
         self.assertEqual(self.sway.cmds, quitkey.bind_lines("XF86AudioStop"))
         self.assertIn("# keysym: XF86AudioStop", self.text())
         self.assertIn("# hold: 1", self.text())
-        self.assertIn("bindsym --release XF86AudioStop", self.text())
+        self.assertIn("bindsym --release --no-warn XF86AudioStop", self.text())
         self.sway.cmds.clear()
         self.assertTrue(quitkey.sync({"keys": {"quit": ["MediaStop", None]}})["ok"])    # без изменений — sway не трогаем
         self.assertEqual(self.sway.cmds, [])

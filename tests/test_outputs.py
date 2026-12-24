@@ -196,8 +196,8 @@ class MenuKeyTest(unittest.TestCase):
         text = menukey.conf_text(["XF86AudioMute"])
         self.assertIn("# keysyms: XF86AudioMute", text)
         self.assertIn("# long: 1", text)
-        self.assertIn("bindsym --no-repeat XF86AudioMute exec gdbus call", text)
-        self.assertIn("bindsym --release XF86AudioMute exec gdbus call", text)
+        self.assertIn("bindsym --no-repeat --no-warn XF86AudioMute exec gdbus call", text)
+        self.assertIn("bindsym --release --no-warn XF86AudioMute exec gdbus call", text)
         self.assertIn("muteDown [] {}", text)
         self.assertIn("muteUp [] {}", text)
         self.assertNotIn('"', text.split("# long: 1")[1])   # кавычки теряются при swaymsg на лету

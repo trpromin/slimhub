@@ -89,8 +89,8 @@ def pass_key(sym: str) -> str:
 def bind_lines(sym: str) -> list[str]:
     """Действия D-Bus без параметров (`[]`) и без кавычек: привязка, поставленная на лету через `swaymsg`, теряет
     внутренние кавычки (см. outputs/menukey.bind_lines)."""
-    return [f"bindsym --no-repeat {sym} exec {DBUS} quitDown [] {{}} >/dev/null 2>&1 || ({pass_key(sym)})",
-            f"bindsym --release {sym} exec {DBUS} quitUp [] {{}} >/dev/null 2>&1"]
+    return [f"bindsym --no-repeat --no-warn {sym} exec {DBUS} quitDown [] {{}} >/dev/null 2>&1 || ({pass_key(sym)})",
+            f"bindsym --release --no-warn {sym} exec {DBUS} quitUp [] {{}} >/dev/null 2>&1"]
 
 
 def conf_text(sym: str | None) -> str:
