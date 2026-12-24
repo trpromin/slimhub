@@ -31,7 +31,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, config, docker, i18n, outputs, pointers, power, preload, quitkey, raid, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, config, docker, i18n, outputs, pointers, power, preload, quitkey, raid, shares, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -116,6 +116,7 @@ class Collector(threading.Thread):
                         "raid": self.cache["raid"],
                         "smart": self.cache["smart"],
                         "backup": backup.hint(),
+                        "shares": shares.hint(),
                         "energy": energy if self.energy_on else None,
                         # Часовой пояс сервера: часы лаунчера считают время в нём (смена пояса — без перезапуска)
                         "tz": sysclock.current_tz(),
@@ -688,6 +689,16 @@ class SlimhubApp(Gtk.Application):
         res = backup.call(self.cfg.get("backup") or {}, action, data)
         if action in ("run", "restore", "vpn-retry"):
             self.collector.kick("stats", "containers", "vpn")
+        return res
+
+    # ---- сетевые папки (SMB): всё, что требует прав, делает помощник slimhub-shares (slimhub/sharesctl.py) ----
+    def cmd_shares(self, a):
+        action, data = a.get("action"), a.get("data")
+        if not isinstance(action, str) or (data is not None and not isinstance(data, dict)):
+            return {"ok": False, "error": i18n.t("error.bad_args")}
+        res = shares.call(self.cfg.get("shares") or {}, action, data)
+        if action in ("setup", "share-save", "share-del", "power"):
+            self.collector.kick("stats")
         return res
 
     def cmd_weather(self, a):

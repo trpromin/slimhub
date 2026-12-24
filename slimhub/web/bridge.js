@@ -207,6 +207,60 @@
       }
       return { ok: true };
     };
+    // Сетевые папки (SMB) в демо: Samba не нужна, папки и пользователи живут до перезагрузки страницы
+    const SHR = '/opt/runtipi/media', shr = { on: false, configured: false, shares: [], users: [], opts: { discover: true, smb2: false, encrypt: false }, job: null, polls: 0, scans: 0, made: {} };
+    const shrPresets = () => [['share', '/share'], ['movies', '/data/movies'], ['tv', '/data/tv'], ['music', '/data/music'], ['photo', '/data/images/immich'], ['down', '/torrents/complete']]
+      .map(p => ({ id: p[0], path: SHR + p[1], ro: p[0] === 'photo' }));
+    const shrTree = { [SHR]: ['data', 'torrents', 'usenet'], [SHR + '/data']: ['books', 'images', 'movies', 'music', 'podcasts', 'tv'], [SHR + '/data/images']: ['immich'], [SHR + '/torrents']: ['complete', 'watch'], '/media/usb-backup': ['Archiv', 'Video 2019'] };
+    const shrRun = () => {
+      const ids = ['samba', 'folders', 'config', 'user', 'services'];
+      shr.job = { state: 'running', steps: ids.map(id => ({ id, status: 'wait' })) };
+      ids.forEach((id, i) => setTimeout(() => {
+        shr.job.steps.forEach((x, j) => { x.status = j < i ? 'ok' : j === i ? 'run' : 'wait'; });
+        if (i === ids.length - 1) setTimeout(() => { shr.job.steps.forEach(x => { x.status = 'ok'; }); shr.job.state = 'done'; shr.on = shr.configured = true; emit('stats', stats()); }, 900);
+      }, 100 + i * 900));
+    };
+    const shrHint = () => ({ on: shr.on, configured: shr.configured, count: shr.shares.length });
+    const shares = (action, d) => {
+      if (action === 'scan') {
+        const raidOk = raidInfo().arrays.length > 0;
+        return { ok: true, installed: true, on: shr.on, configured: shr.configured, name: 'SLIMHUB', ip: '192.168.1.20', root: SHR, systemDisk: !raidOk, free: raidOk ? 614e9 : 107e9, presets: shrPresets(),
+          shares: shr.shares.map(x => Object.assign({}, x)), users: shr.users.slice(), opts: Object.assign({}, shr.opts), foreign: false, job: shr.job,
+          clients: shr.on && shr.shares.length && shr.scans++ > 1 ? [{ host: 'PC-Wohnzimmer', user: shr.users[0], share: shr.shares[0].id }] : [] };
+      }
+      if (action === 'setup') {
+        const paths = Object.fromEntries(shrPresets().map(p => [p.id, p]));
+        shr.users = [d.user];
+        shr.shares = d.presets.map((x, i) => ({ id: 's' + (i + 1), name: x.name, path: paths[x.id].path, ro: paths[x.id].ro, trash: !paths[x.id].ro, access: { [d.user]: paths[x.id].ro ? 'ro' : 'rw' } }));
+        shrRun();
+        return { ok: true };
+      }
+      if (action === 'job') return { ok: true, job: JSON.parse(JSON.stringify(shr.job)) };
+      if (action === 'phone-start') { shr.polls = 0; shr.phoneUser = d.user; return { ok: true, url: 'http://192.168.1.20:8420/pair?t=demo0demo0de#AAAAAAAAAAAAAAAAAAAAAA', address: '192.168.1.20:8420' }; }
+      if (action === 'phone-poll') return ++shr.polls < 5 ? { ok: true, state: 'wait' } : { ok: true, state: 'ok', user: shr.phoneUser || (shr.users.includes('anna') ? 'max' : 'anna'), pass: 'demo-password' };
+      if (action === 'phone-stop') return { ok: true };
+      if (action === 'ls') {
+        const raidOk = raidInfo().arrays.length > 0;
+        if (!d.path) return { ok: true, path: '', up: '', reason: null, dirs: [{ path: SHR, name: T('Медиатека'), kind: 'media' }, { path: '/media/usb-backup', name: 'Backup 2TB', kind: 'disk' }] };
+        const top = d.path === SHR || d.path === '/media/usb-backup';
+        const reason = d.path === SHR ? 'root' : d.path === SHR + '/data' || d.path === SHR + '/data/images' ? 'immich' : null;
+        return { ok: true, path: d.path, up: top ? '' : d.path.replace(/\/[^/]+$/, ''), reason, ro: d.path.startsWith(SHR + '/data/images/immich'), systemDisk: !raidOk, dirs: (shrTree[d.path] || []).concat(shr.made[d.path] || []).map(n => ({ path: d.path + '/' + n, name: n })) };
+      }
+      if (action === 'mkdir') {
+        if ((shrTree[d.path] || []).concat(shr.made[d.path] || []).includes(d.name)) return { ok: false, error: T('Такая папка уже есть.') };
+        (shr.made[d.path] = shr.made[d.path] || []).push(d.name); return { ok: true, path: d.path + '/' + d.name };
+      }
+      if (action === 'share-save') {
+        const x = { id: d.id || 's' + Date.now(), name: d.name, path: d.path, ro: d.path.startsWith(SHR + '/data/images/immich'), trash: d.trash, access: d.access }, i = shr.shares.findIndex(y => y.id === x.id);
+        if (i < 0) shr.shares.push(x); else shr.shares[i] = x;
+      } else if (action === 'share-del') shr.shares = shr.shares.filter(x => x.id !== d.id);
+      else if (action === 'user-save') { if (!shr.users.includes(d.name)) { shr.users.push(d.name); shr.shares.forEach(x => { x.access[d.name] = 'no'; }); } }
+      else if (action === 'user-del') { shr.users = shr.users.filter(x => x !== d.name); shr.shares.forEach(x => { delete x.access[d.name]; }); }
+      else if (action === 'opts') Object.assign(shr.opts, d, d.smb2 ? { encrypt: false } : {});
+      else if (action === 'power') shr.on = d.on;
+      emit('stats', stats());
+      return { ok: true };
+    };
     // Дата, время и раскладки в демо
     const clock = { tz: (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'), offset: '', ntp: true, canNtp: true, synced: true };
     const kbLayouts = [['us', 'English (US)', [['intl', 'English (US, intl., with dead keys)']]], ['de', 'German', [['nodeadkeys', 'German (no dead keys)']]],
@@ -302,6 +356,7 @@
         raid: raidHint(),
         smart: smartState(),
         backup: { configured: !!bk.config, blocked: false, failed: false, missed: f === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null, busy: null },
+        shares: shrHint(),
         energy: en,
         vpn: f === 'vpnlogin' || !st.logged
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }
@@ -435,6 +490,7 @@
       },
       btPower: a => { bt.powered = !!a.on; if (!bt.powered) { bt.cur = []; bt.seen = false; } setTimeout(() => emit('stats', stats()), 100); return { ok: true }; },
       backup: a => backup(a.action, a.data || {}),
+      shares: a => shares(a.action, a.data || {}),
       raidInfo: () => raidInfo(),
       raidPlan: a => {
         const ds = raidDisks().filter(d => (a.disks || []).includes(d.name)), n = ds.length, m = Math.min(...ds.map(d => d.size));

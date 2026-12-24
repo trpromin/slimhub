@@ -53,6 +53,15 @@ if [ "$PURGE" -eq 1 ]; then
 elif [ -d /etc/slimhub-backup ]; then
   echo "Ключ и настройки резервных копий оставлены в /etc/slimhub-backup."
 fi
+# Сетевые папки: доступ по сети выключается, возвращается прежний smb.conf. Файлы в папках не трогаются никогда;
+# пользователи сетевых папок и настройки (/var/lib/slimhub-shares) удаляются только с --purge.
+if [ -x /usr/local/sbin/slimhub-shares ]; then
+  /usr/local/sbin/slimhub-shares teardown $([ "$PURGE" -eq 1 ] && echo --purge) >/dev/null || echo "Сетевые папки: не всё выключено, проверьте systemctl status smbd" >&2
+fi
+systemctl disable --now slimhub-shares-clean.timer >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/slimhub-shares-clean.timer /etc/systemd/system/slimhub-shares-clean.service \
+      /usr/local/sbin/slimhub-shares /etc/sudoers.d/slimhub-shares
+rm -rf /usr/local/lib/slimhub-shares /run/slimhub-shares
 # Мастер RAID: удаляются только помощник и правило sudo. Созданные массивы, fstab и mdadm.conf не трогаются.
 rm -f /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid /usr/local/sbin/slimhub-dmi /etc/sudoers.d/slimhub-dmi
 rm -rf /usr/local/lib/slimhub-raid

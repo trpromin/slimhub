@@ -149,6 +149,7 @@ Python выполняет команду в пуле потоков и отве�
 | `btVisible` | `{on: bool}` | Сервер виден другим устройствам и принимает сопряжение (пока открыто окно «Bluetooth», не дольше 10 мин): `{ok, visible, alias}` |
 | `btAnswer` | `{id, accept: bool}` | Ответ на запрос устройства из события `btReq`: разрешить (устройство станет доверенным) или отклонить |
 | `backup` | `{action, data?}` | Окно «Резервные копии»: `scan`, `job`, `setup`, `run`, `open`, `restore` и др.; помощник `slimhub-backup` через sudo ([Резервные копии](13-backup.md)) |
+| `shares` | `{action, data?}` | Окно «Сетевые папки»: `scan`, `job`, `ls`, `setup`, `share-save`, `share-del`, `user-save`, `user-del`, `opts`, `power`, `mkdir`, `phone-start`, `phone-poll`, `phone-stop`; помощник `slimhub-shares` через sudo ([Сетевые папки](14-shares.md)) |
 | `raidInfo` | — | Диски, массивы и состояние мастера «Диски и RAID» (читается без прав root) |
 | `raidPlan` | `{disks: [имя, …]}` | Какие уровни RAID доступны для выбранных дисков |
 | `raidCreate` | `{level, disks}` | Создать массив: помощник `slimhub-raid create` через sudo |
@@ -286,6 +287,7 @@ slimhub/
 │   ├── smart/                    контроль здоровья дисков: slimhub-smart (служба и таймер), код — slimhub/smart.py
 │   ├── raid/                     помощник slimhub-raid и правило sudo
 │   ├── backup/                   помощник slimhub-backup, правило sudo, служба и таймер расписания
+│   ├── shares/                   помощник slimhub-shares, правило sudo, служба и таймер очистки корзин
 │   ├── wifi/, networkmanager-wifi-only.conf   USB Wi-Fi: переключение режима, NetworkManager только для Wi-Fi
 │   ├── resolved-no-stub.conf, software-render.conf   порт 53 (с Runtipi; `--keep-dns-stub` — не трогать), программная отрисовка
 │   ├── runtipi/                  user-config Runtipi с /dev/dri, порядок запуска Docker после медиатеки
@@ -318,6 +320,8 @@ slimhub/
 │   ├── backupcloud.py            облака для копий: вход по коду, настройка rclone, проверка ввода
 │   ├── phonepage.py              страница для телефона (QR): Immich, ключи и пароли облаков, ключ восстановления
 │   ├── backup_words.txt          слова ключа восстановления (список BIP39)
+│   ├── shares.py                 сетевые папки: клиент помощника slimhub-shares, ввод имени и пароля с телефона
+│   ├── sharesctl.py              slimhub-shares (от root): smb.conf, пользователи Samba, службы, корзины
 │   ├── raid.py                   мастер RAID: клиент помощника slimhub-raid, состояние дисков и операций
 │   ├── raidctl.py                slimhub-raid: сканирование дисков и (от root) создание массива, замена диска
 │   ├── remotes.py                slimhub-remote: радиопульты, привязка кодов кнопок к клавишам (udev hwdb)
@@ -341,6 +345,7 @@ slimhub/
 │       ├── splash.js             экраны приветствия и завершения
 │       ├── bridge.js             мост и демо-режим
 │       ├── backup.js             окно «Резервные копии»
+│       ├── shares.js             окно «Сетевые папки»
 │       ├── qrlogin.js, qrlogin.css   единый экран «QR-код и телефон» для лаунчера, Фотографий и Фильмотеки
 │       ├── defaults.js           заводские настройки и ярлыки
 │       ├── icons.js              SVG-иконки

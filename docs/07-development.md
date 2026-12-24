@@ -55,6 +55,15 @@ sudo bash tests/integration/raid-loop.sh          # все уровни
 sudo bash tests/integration/raid-loop.sh 5 10     # только указанные
 ```
 
+**Сетевые папки на настоящей Samba**: `tests/integration/shares-samba.sh` запускает отдельный `smbd` на порту 10445
+с настройкой и папками во временном каталоге и проверяет вход, права, корзину и запреты клиентом `smbclient`.
+Нужны root и пакеты `samba`, `samba-vfs-modules`, `smbclient`; `/etc/samba` и службы не меняются. Службы, `ufw`,
+`avahi` и `wsdd2` этим сценарием не проверяются.
+
+```bash
+sudo bash tests/integration/shares-samba.sh
+```
+
 ## Как устроен интерфейс
 
 - `app.js` — один компонент `App` (Preact). Методы повторяют логику прототипа: `openTile`, `addInstalled`,
