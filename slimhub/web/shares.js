@@ -48,6 +48,13 @@
       const el = root.querySelector('[data-autofocus]:not([disabled])') || root.querySelector('button:not([disabled]), input');
       if (el) el.focus();
     }, 40);
+    // итоговый экран «Как подключиться»: фокус на «Готово», даже если окно успело перерисоваться после первой попытки
+    setTimeout(() => {
+      const root = document.querySelector('[data-modal="shOpen"]'), sh = app.state.sh || {};
+      if (!root || !app.state.shOpen || !['done', 'howto'].includes(sh.step)) return;
+      const el = root.querySelector('[data-autofocus]:not([disabled])');
+      if (el && !root.contains(document.activeElement)) el.focus();
+    }, 450);
   }
   function refresh(app, patch) {
     return call('scan').then(r => {
@@ -352,13 +359,13 @@
       return wrap(html`
         ${step === 'done' ? html`<div style="display: flex; align-items: center; gap: 18px; flex: none"><span style="flex: none; width: 52px; height: 52px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 800 26px Manrope, sans-serif; background: #4ADE80; color: #06210F">✓</span>
           <div><div style="font: 800 26px Manrope, sans-serif">${T('Сетевые папки включены')}</div>${sub(T('Осталось подключиться с компьютера или телефона.'))}</div></div>` : null}
-        <div data-nav-row style="display: flex; gap: 10px; flex: none">${Object.keys(HOW).map(k => html`<button class=${'pill' + (k === os ? ' on' : '')} data-autofocus=${step === 'howto' && k === os ? 'true' : null} aria-pressed=${k === os ? 'true' : 'false'} onClick=${() => set(app, { os: k })}>${HOW[k][0]}</button>`)}</div>
+        <div data-nav-row style="display: flex; gap: 10px; flex: none">${Object.keys(HOW).map(k => html`<button class=${'pill' + (k === os ? ' on' : '')} aria-pressed=${k === os ? 'true' : 'false'} onClick=${() => set(app, { os: k })}>${HOW[k][0]}</button>`)}</div>
         <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; flex: none">
           <div class="rpanel" style="gap: 16px">${h[1].map((t, i) => html`<div style="display: flex; gap: 14px; align-items: center; font-size: 18px; line-height: 1.4"><span class="rdot">${i + 1}</span><span style="overflow-wrap: anywhere">${t}</span></div>`)}${h[2] ? sub(h[2]) : null}</div>
           <div class="rpanel">${kv(T('Адрес'), os === 'win' ? win : url)}${kv(T('По номеру'), os === 'win' ? '\\\\' + info.ip : info.ip)}${kv(T('Имя пользователя'), info.users.join(', '))}${first ? kv(T('Папки'), info.shares.map(s => s.name).join(', ')) : null}</div>
         </div>
         ${sub(T('Из интернета папки недоступны. Вне дома подключайтесь через VPN к домашней сети.'))}
-        ${nav(null, step === 'done' ? btn(T('Готово'), () => go('home', { flow: '' }), false, true) : prev)}`);
+        ${nav(null, btn(T('Готово'), () => go('home', { flow: '' }), false, true))}`);
     }
 
     // ---------- пользователи ----------
