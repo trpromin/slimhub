@@ -3791,6 +3791,9 @@ ${s.toasts.length > 0 ? html`
             <span style="color: #8B98A7">Slimhub</span><span>${S.boot.version || '—'}</span>
             <span style="color: #8B98A7">Cockpit</span><span>${'https://' + ((s.stats ? s.stats.lan && s.stats.lan.ip : info.ip) || 'localhost') + ':9090'}</span>
           </div>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => window.SlimhubBackup.open(this, 'noti')} style="display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 56px">
+            <span>${T('Уведомления')}</span><span style="color: #8B98A7">${T('Сообщения о копиях на телефон')} ›</span>
+          </button>
         </section>
         ${energySection()}
         <section class="grp"><span class="gh">${T('Питание')}</span>

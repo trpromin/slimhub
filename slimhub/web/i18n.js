@@ -2320,3 +2320,49 @@ Object.assign(window.SlimhubI18n.dict.en || {}, { 'только изменени
 Object.assign(window.SlimhubI18n.dict.de || {}, { 'только изменения': 'nur Änderungen', 'первая копия {x}, свободно {y}': 'erste Kopie {x}, {y} frei', 'первая копия {x}': 'erste Kopie {x}' });
 Object.assign(window.SlimhubI18n.dict.en || {}, {"Удержание или Win+Q": "Hold it, or Win+Q", "Для закрытия приложения не подходят буквы, цифры, Backspace, Tab, стрелки, Home, громкость и питание": "Letters, digits, Backspace, Tab, arrows, Home, volume and power keys cannot close apps"});
 Object.assign(window.SlimhubI18n.dict.de || {}, {"Удержание или Win+Q": "Gedrückt halten oder Win+Q", "Для закрытия приложения не подходят буквы, цифры, Backspace, Tab, стрелки, Home, громкость и питание": "Buchstaben, Ziffern, Backspace, Tab, Pfeile, Home, Lautstärke und Ein/Aus können keine Apps schließen"});
+
+// Резервные копии: параметры хранения, подключение хранилища, процесс копирования; уведомления в «Система → Сервер»
+Object.assign(window.SlimhubI18n.dict.en || {}, {
+  'Нет': 'None', 'Ограничение скорости': 'Speed limit', 'Параметры хранения': 'Storage settings', 'Подключить хранилище': 'Connect storage',
+  'Ключ доступа': 'Access key', 'Проверить источники': 'Check sources', 'Подключить хранилище можно позже.': 'You can connect storage later.',
+  'Защищены только настройки и программы. Подключить хранилище можно позже.': 'Only settings and apps are protected. You can connect storage later.',
+  'Ограничение скорости, МБ/с. Касается только облаков. Время пересчитается само.': 'Speed limit, MB/s. Clouds only. The time will recalculate itself.',
+  'Ограничение задаётся в МБ/с и касается только облаков. Копии на RAID и USB-диск идут на полной скорости. Остальную сеть оно освобождает для фильмов и звонков.': 'The limit is in MB/s and applies to clouds only. Copies to RAID and USB drives run at full speed. It leaves the rest of the network free for movies and calls.',
+  'Скорость можно ограничить в «Параметры хранения».': 'You can limit the speed in “Storage settings”.',
+  'Первая отправка в облако может идти несколько дней и продолжится сама, если прервётся. Скорость: «Параметры хранения».': 'The first upload to the cloud can take several days and resumes by itself if interrupted. Speed: “Storage settings”.',
+  'Куда': 'Where to', 'Первая копия': 'First copy', 'Хранить версий': 'Versions kept',
+  '{d} дневных · {w} недельных · {m} месячных': '{d} daily · {w} weekly · {m} monthly',
+  'Процесс копирования': 'Copy process', 'Интернет блокируется': 'Internet is blocked',
+  'VPN включён: пока он не подключится снова, ничего не уйдёт в сеть. Домашняя сеть и пульт работают.': 'VPN is on: nothing leaves the network until it reconnects. The home network and remote keep working.',
+  'Программы останавливаются': 'Apps are stopped', 'Так базы копируются целыми. Займёт несколько минут, в первый раз дольше.': 'This way databases are copied intact. It takes a few minutes, longer the first time.',
+  'Копируются настройки и базы': 'Settings and databases are copied', 'Данные программ и настройки Slimhub попадают в копию.': 'App data and Slimhub settings go into the copy.',
+  'Программы запускаются': 'Apps are started', 'Сервер снова работает как обычно.': 'The server works as usual again.',
+  'Большие файлы копируются в фоне': 'Large files are copied in the background', 'Фото, фильмы, музыка и файлы идут уже после запуска, сервером можно пользоваться.': 'Photos, movies, music and files follow after the start; you can use the server meanwhile.',
+  'Программы не останавливаются': 'Apps are not stopped', 'Настройки и программы в эту копию не входят.': 'Settings and apps are not part of this copy.',
+  'Файлы копируются в фоне': 'Files are copied in the background', 'Сервером можно пользоваться как обычно.': 'You can use the server as usual.',
+  'Прежние данные откладываются': 'Previous data is set aside', 'Настройки и программы переносятся в папку .slimhub-previous.': 'Settings and apps are moved to the .slimhub-previous folder.',
+  'Фото и файлы догружаются в фоне': 'Photos and files load in the background',
+  'Сообщения о копиях на телефон': 'Backup messages to your phone'
+});
+Object.assign(window.SlimhubI18n.dict.de || {}, {
+  'Нет': 'Keine', 'Ограничение скорости': 'Geschwindigkeitslimit', 'Параметры хранения': 'Speichereinstellungen', 'Подключить хранилище': 'Speicher verbinden',
+  'Ключ доступа': 'Zugriffsschlüssel', 'Проверить источники': 'Quellen prüfen', 'Подключить хранилище можно позже.': 'Speicher lässt sich später verbinden.',
+  'Защищены только настройки и программы. Подключить хранилище можно позже.': 'Geschützt sind nur Einstellungen und Programme. Speicher lässt sich später verbinden.',
+  'Ограничение скорости, МБ/с. Касается только облаков. Время пересчитается само.': 'Geschwindigkeitslimit in MB/s. Nur für Clouds. Die Zeit wird automatisch neu berechnet.',
+  'Ограничение задаётся в МБ/с и касается только облаков. Копии на RAID и USB-диск идут на полной скорости. Остальную сеть оно освобождает для фильмов и звонков.': 'Das Limit gilt in MB/s und nur für Clouds. Kopien auf RAID und USB-Laufwerke laufen mit voller Geschwindigkeit. Das übrige Netz bleibt für Filme und Anrufe frei.',
+  'Скорость можно ограничить в «Параметры хранения».': 'Die Geschwindigkeit lässt sich unter „Speichereinstellungen“ begrenzen.',
+  'Первая отправка в облако может идти несколько дней и продолжится сама, если прервётся. Скорость: «Параметры хранения».': 'Das erste Hochladen in die Cloud kann mehrere Tage dauern und setzt sich nach einer Unterbrechung selbst fort. Geschwindigkeit: „Speichereinstellungen“.',
+  'Куда': 'Ziel', 'Первая копия': 'Erste Kopie', 'Хранить версий': 'Versionen behalten',
+  '{d} дневных · {w} недельных · {m} месячных': '{d} täglich · {w} wöchentlich · {m} monatlich',
+  'Процесс копирования': 'Ablauf der Sicherung', 'Интернет блокируется': 'Internet wird gesperrt',
+  'VPN включён: пока он не подключится снова, ничего не уйдёт в сеть. Домашняя сеть и пульт работают.': 'VPN ist an: bis es sich wieder verbindet, geht nichts ins Netz. Heimnetz und Fernbedienung funktionieren.',
+  'Программы останавливаются': 'Programme werden angehalten', 'Так базы копируются целыми. Займёт несколько минут, в первый раз дольше.': 'So werden Datenbanken vollständig kopiert. Dauert einige Minuten, beim ersten Mal länger.',
+  'Копируются настройки и базы': 'Einstellungen und Datenbanken werden kopiert', 'Данные программ и настройки Slimhub попадают в копию.': 'Programmdaten und Slimhub-Einstellungen kommen in die Kopie.',
+  'Программы запускаются': 'Programme werden gestartet', 'Сервер снова работает как обычно.': 'Der Server läuft wieder wie gewohnt.',
+  'Большие файлы копируются в фоне': 'Große Dateien werden im Hintergrund kopiert', 'Фото, фильмы, музыка и файлы идут уже после запуска, сервером можно пользоваться.': 'Fotos, Filme, Musik und Dateien folgen nach dem Start; der Server bleibt nutzbar.',
+  'Программы не останавливаются': 'Programme werden nicht angehalten', 'Настройки и программы в эту копию не входят.': 'Einstellungen und Programme gehören nicht zu dieser Kopie.',
+  'Файлы копируются в фоне': 'Dateien werden im Hintergrund kopiert', 'Сервером можно пользоваться как обычно.': 'Der Server lässt sich wie gewohnt nutzen.',
+  'Прежние данные откладываются': 'Bisherige Daten werden beiseitegelegt', 'Настройки и программы переносятся в папку .slimhub-previous.': 'Einstellungen und Programme werden in den Ordner .slimhub-previous verschoben.',
+  'Фото и файлы догружаются в фоне': 'Fotos und Dateien werden im Hintergrund nachgeladen',
+  'Сообщения о копиях на телефон': 'Sicherungsmeldungen aufs Handy'
+});

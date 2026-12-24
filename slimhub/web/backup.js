@@ -24,6 +24,8 @@
   const BY_CODE = ['google', 'onedrive', 'yandex'];
   const CLOUDS = BY_CODE.concat(['webdav', 'sftp', 's3', 'b2', 'mega', 'other']);
   const isCloud = k => CLOUDS.includes(k);
+  // MEGA в выборе хранилища не показываем; уже подключённое назначение MEGA продолжает работать
+  const PICK = CLOUDS.filter(k => k !== 'mega');
   const cloudNote = k => ({ webdav: T('Адрес, логин, пароль'), sftp: T('Сервер по SSH'), s3: T('Ключи доступа'), b2: T('Ключи доступа'), mega: T('Почта и пароль'),
     other: T('Настройка rclone, в т. ч. Dropbox') })[k] || T('Вход с телефона');
   const DEFAULT_FREQ = { sys: 'daily', photo: 'weekly', film: 'off', music: 'off', rest: 'monthly' };
@@ -61,10 +63,11 @@
     }, 40);
   }
 
-  function open(app) {
+  // step 'noti' — окно уведомлений открывают прямо из «Настройки → Система → Сервер»: «Назад» и «Готово» закрывают окно целиком
+  function open(app, first) {
     clearInterval(app.bkTimer);
     app.bkTicks = 0; app.bkScanning = false;
-    app.setState({ bkOpen: true, bkAsk: false, bk: { step: 'home', flow: '' } }, () => refresh(app));
+    app.setState({ bkOpen: true, bkAsk: false, bk: first === 'noti' ? { step: 'noti', flow: '', direct: true } : { step: 'home', flow: '' } }, () => refresh(app));
     app.bkTimer = setInterval(() => tick(app), 2000);
   }
 
@@ -118,7 +121,7 @@
       raid: 'home', dest: flow === 'add' ? 'home' : 'raid', nokopy: 'dest', data: 'dest',
       login: { restore: 'src', relogin: 'home' }[flow] || 'dest', typed: 'login', rkeytv: 'rkey',
       key: bk.extId ? 'data' : 'nokopy', confirm: { setup: 'key', add: 'data' }[flow] || 'home',
-      keep: 'home', plan: 'home', noti: 'home', edit: 'home', keyview: 'home', src: 'home',
+      keep: 'home', plan: 'home', noti: bk.direct ? null : 'home', edit: 'home', keyview: 'home', src: 'home',
       rkey: 'src', what: bk.typed ? 'rkey' : 'src', rconfirm: 'what'
     })[bk.step];
   }
@@ -371,6 +374,10 @@
       ${o.note ? sub(o.note, o.noteColor) : null}</button>`;
     const cards = (list, cols) => html`<div data-nav-row style=${'display: grid; grid-template-columns: repeat(' + (cols || 2) + ', minmax(0, 1fr)); gap: 18px; flex: none; margin-top: 8px'}>${list}</div>`;
     const kv = (k, v) => html`<div class="rkv"><span style="color: #8B98A7">${k}</span><span style="font-weight: 600; text-align: right">${v}</span></div>`;
+    // Этапы процесса: номер, заголовок и короткое пояснение (окна «Копия» и «Восстановление»)
+    const phases = list => html`<div style="display: flex; flex-direction: column; gap: 14px">${list.filter(Boolean).map((x, i) => html`<div style="display: flex; gap: 14px; align-items: flex-start">
+      <span style=${'flex: none; width: 26px; height: 26px; border-radius: 50%; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font: 700 13px Manrope, sans-serif; color: #E6EDF3; border: 1px solid ' + (x[2] ? x[2] + '99' : 'rgba(255,255,255,.3)')}>${i + 1}</span>
+      <div style="display: flex; flex-direction: column; gap: 3px; min-width: 0"><span style="font-weight: 600">${x[0]}</span>${x[1] ? sub(x[1]) : null}${x[3] ? sub(x[3], YELLOW) : null}</div></div>`)}</div>`;
     const panelHead = (t, c) => html`<span style=${'font-size: 14px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; color: ' + (c || GREY)}>${t}</span>`;
 
     const STEPS = {
@@ -388,7 +395,7 @@
       return html`<div class="rsteps" style=${'--w: ' + (140 * names.length) + 'px'}>${names.map((n, i) => html`<span class=${'rst' + (i < cur ? ' dn' : i === cur ? ' cur' : '')}><b>${i < cur ? '✓' : i + 1}</b>${n[1]}</span>`)}</div>`;
     };
     const title = () => bk.flow === 'restore' && step !== 'home' ? T('Восстановление')
-      : step === 'keep' ? T('Хранение и проверка') : step === 'noti' ? T('Уведомления') : step === 'keyview' ? T('Ключ восстановления')
+      : step === 'keep' ? T('Параметры хранения') : step === 'noti' ? T('Уведомления') : step === 'keyview' ? T('Ключ восстановления')
       : step === 'edit' ? kindName((configured(info).find(d => d.id === bk.editId) || {}).kind)
       : bk.flow === 'relogin' ? kindName(bk.login.kind) : T('Резервные копии');
 
@@ -404,7 +411,7 @@
   ${app.state.bkAsk === 'net' ? netModal() : app.state.bkAsk ? askModal() : null}`;
 
     // ---------- скорость сети на ходу ----------
-    const SPEEDS = [[0, T('Без ограничения')]].concat([50, 20, 10, 5, 2, 1].map(n => [n, String(n)]));
+    const SPEEDS = [[0, T('Нет')]].concat([20, 10, 5, 2, 1].map(n => [n, String(n)]));
     const curLim = () => Object.assign({ up: 0, down: 0 }, (bk.job && bk.job.limit) || (info && info.config && info.config.limit), bk.netLim);
     const hasNet = j => !!(j && (j.steps || []).concat(j.bg || []).some(x => x.net && x.status !== 'ok'));
     const limWord = v => (v ? v + ' ' + T('МБ/с') : T('без ограничения'));
@@ -418,7 +425,7 @@
   <div data-modal="bkAsk" role="dialog" aria-modal="true" aria-label=${T('Скорость сети')} style="position: absolute; inset: 0; background: rgba(0,0,0,.72); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div class="rpanel" style="width: 760px; gap: 18px">
       <span style="font: 800 26px Manrope, sans-serif">${T('Скорость сети')}</span>
-      <span style="font-size: 15px; color: #8B98A7; line-height: 1.5">${T('Не больше, МБ/с. Касается только облаков. Время пересчитается само.')}</span>
+      <span style="font-size: 15px; color: #8B98A7; line-height: 1.5">${T('Ограничение скорости, МБ/с. Касается только облаков. Время пересчитается само.')}</span>
       ${row('up', T('Отправка в облако'), true)}${row('down', T('Загрузка из облака'))}
       <div data-nav-row style="display: flex; justify-content: flex-end">${btn(T('Готово'), 'btn', () => app.setState({ bkAsk: false }))}</div>
     </div>
@@ -458,7 +465,7 @@
     const askHide = () => { set(app, { word: '' }, () => app.setState({ bkAsk: true })); };
 
     if (bk.fatal) return wrap(html`${strip(YELLOW, bk.fatal)}${nav(null, btn(T('Закрыть'), 'btn', () => close(app), false, true))}`);
-    if (!info && step === 'home') return wrap(html`${sub(T('Читаю состояние копий…'))}`);
+    if (!info && (step === 'home' || step === 'noti')) return wrap(html`${sub(T('Читаю состояние копий…'))}`);
 
     // ---------- главный экран ----------
     if (step === 'home') {
@@ -511,10 +518,9 @@
           ${cfg.map(row)}</div>` : null}
         ${err}
         ${nav(set_ ? [
-          btn(T('Добавить назначение'), 'btn', () => go('dest', { flow: 'add', extId: null, cloudKind: null, freq: Object.assign({}, DEFAULT_FREQ) })),
-          btn(T('Хранение и проверка'), 'btn', () => go('keep', { flow: '', keep: Object.assign({ limit: Object.assign({ up: 0, down: 0 }, info.config.limit) }, info.config.keep) })),
-          info.config.show_key ? btn(T('Ключ'), 'btn', () => act(app, 'key', {}, r => go('keyview', { flow: '', words: r.key.split('-') }))) : null,
-          btn(T('Уведомления'), 'btn', () => go('noti', { flow: '' }))
+          btn(T('Подключить хранилище'), 'btn', () => go('dest', { flow: 'add', extId: null, cloudKind: null, freq: Object.assign({}, DEFAULT_FREQ) })),
+          btn(T('Параметры хранения'), 'btn', () => go('keep', { flow: '', keep: Object.assign({ limit: Object.assign({ up: 0, down: 0 }, info.config.limit) }, info.config.keep) })),
+          info.config.show_key ? btn(T('Ключ доступа'), 'btn', () => act(app, 'key', {}, r => go('keyview', { flow: '', words: r.key.split('-') }))) : null
         ] : null, btn(T('Закрыть'), 'btn', () => close(app)))}`);
     }
 
@@ -540,13 +546,13 @@
       <span class="rchk" style="top: 50%; margin-top: -12px"></span>
       <span style="font: 700 18px Manrope, sans-serif">${o.title}</span>${o.note ? sub(o.note) : null}</button>`;
     const group = (head, list, empty) => html`<div style="display: flex; flex-direction: column; gap: 9px; flex: none">${panelHead(head)}
-      ${list && list.length ? html`<div data-nav-row style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">${list}</div>` : sub(empty)}</div>`;
+      ${list && list.length ? html`<div data-nav-row style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">${list}</div>` : sub(empty)}</div>`;
     const clouds = (sel, pick, af) => {
       const c = info.cloud || {}, have = c.kinds || [], keys = c.keys || [];
       if (!c.rclone) return strip(GREY, T('Для облаков нужна программа rclone: sudo ./install.sh'));
       const one = (k, i) => mini({ title: kindName(k), sel: sel === k, dis: !have.includes(k), af: af && !i,
         note: !have.includes(k) ? T('Нет в установленном rclone') : BY_CODE.includes(k) && !keys.includes(k) ? T('Вход с телефона, свои ключи') : cloudNote(k), fn: () => pick(k) });
-      return html`${group(T('Вход по QR-коду'), BY_CODE.map(one))}${group(T('Адрес и пароль или ключ'), CLOUDS.slice(3).map(k => one(k, 1)))}`;
+      return html`${group(T('Вход по QR-коду'), BY_CODE.map(one))}${group(T('Адрес и пароль или ключ'), PICK.slice(3).map(k => one(k, 1)))}`;
     };
 
     // ---------- вход: облако, ключи приложения, ключ восстановления ----------
@@ -612,7 +618,7 @@
         ${strip(YELLOW, T('Без внешней копии фото и видео останутся в одном месте.'))}
         ${cards([
           card({ title: T('Выбрать внешнюю копию'), badge: true, af: true, text: T('Облако, сервер или USB-диск'), note: T('Поможет при краже, пожаре, ошибке в системе и отказе всего массива.'), fn: () => go('dest') }),
-          card({ title: T('Продолжить без неё'), text: T('Копия только на RAID'), note: T('Защищены только настройки и программы. Добавить назначение можно позже.'), fn: () => { set(app, { extId: null }, () => toKey(app)); } })
+          card({ title: T('Продолжить без неё'), text: T('Копия только на RAID'), note: T('Защищены только настройки и программы. Подключить хранилище можно позже.'), fn: () => { set(app, { extId: null }, () => toKey(app)); } })
         ])}
         ${err}${nav(null, [cancel, prev])}`);
     }
@@ -678,39 +684,43 @@
         const ext = found(info).find(d => d.id === bk.extId);
         if (ext) { plans.push({ id: ext.id, kind: ext.kind, name: ext.name, freq: bk.freq }); if (bk.freq.sys !== 'off') hasSys = true; }
       }
-      // Один блок на назначение: что копируется, сколько это, как часто; внизу сколько места понадобится
+      // Один блок на назначение: куда, что и как часто, размер первой копии и свободное место
       const planBlock = p => {
         const last = ((((info.status || {}).dests || {})[p.id]) || {}).last || {}, dest = found(info).find(d => d.id === p.id);
         const n = need(info, p.id, p.freq), free = dest ? dest.free : null, groups = GROUPS.filter(g => p.freq[g] && p.freq[g] !== 'off');
-        return html`<div style="display: flex; flex-direction: column; gap: 10px">
-          <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px">
-            <span style="font: 700 22px Manrope, sans-serif">${kindName(p.kind)}<span style="font: 400 15px Inter, sans-serif; color: #8B98A7; margin-left: 12px">${p.name === kindName(p.kind) ? T('облако') : p.name}</span></span>
-            <span style="font-size: 14px; color: #8B98A7">${n == null ? '' : n === 0 ? T('только изменения') : free != null ? T('первая копия {x}, свободно {y}', { x: size(n), y: size(free) }) : T('первая копия {x}', { x: size(n) })}</span></div>
-          ${groups.map(g => html`<div class="rkv"><span>${groupName(g)}<span style="color: #8B98A7"> · ${last[g] ? T('только изменения') : size(groupSize(info, g))}</span></span><span style="font-weight: 600">${freqName(p.freq[g])}</span></div>`)}
+        return html`<div style="display: flex; flex-direction: column">
+          ${kv(T('Куда'), kindName(p.kind) + (p.name === kindName(p.kind) ? ' · ' + T('облако') : ' · ' + p.name))}
+          ${groups.map(g => kv(groupName(g), freqName(p.freq[g]) + ' · ' + (last[g] ? T('только изменения') : size(groupSize(info, g)))))}
+          ${n == null ? null : kv(T('Первая копия'), n === 0 ? T('только изменения') : size(n) + (free != null ? ' · ' + T('свободно {x}', { x: size(free) }) : ''))}
         </div>`;
       };
       const keep = (info.config && info.config.keep) || { daily: 7, weekly: 4, monthly: 2 };
       const apps = (info.apps || []).map(itemName).join(', ');
       const toCloud = (bk.flow === 'now' ? configured(info).map(d => d.kind) : [(found(info).find(d => d.id === bk.extId) || {}).kind]).some(isCloud);
+      const hasBig = plans.some(p => GROUPS.some(g => g !== 'sys' && p.freq[g] && p.freq[g] !== 'off'));
+      const adguard = (info.apps || []).some(a => /adguard/i.test(a));
       return wrap(html`
         ${info.playing ? strip(YELLOW, T('Сейчас идёт фильм. Копия начнётся сама, когда просмотр закончится.')) : null}
         <div style="display: flex; gap: 32px; flex: 1; min-height: 0">
-          <div class="rpanel" style="flex: 1">
+          <div class="rpanel" style="flex: 1; gap: 10px">
             ${panelHead(T('Что получится'))}
-            ${plans.map(planBlock)}
-            <div style="margin-top: 6px; display: flex; flex-direction: column; gap: 8px">${sub(T('Большие файлы копируются в фоне, сервером можно пользоваться.'))}
-            ${toCloud ? sub(T('Первая отправка в облако может идти несколько дней. Если она прервётся, то продолжится сама. Скорость можно ограничить в «Хранение и проверка».')) : null}</div>
-            <div class="rkv" style="margin-top: auto; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.12); border-bottom: none"><span style="color: #8B98A7">${T('Хранить')}</span><span style="font-weight: 600">${T('Дневных: {d}, недельных: {w}, месячных: {m}', { d: keep.daily, w: keep.weekly, m: keep.monthly })}</span></div>
+            ${plans.map((p, i) => html`${i ? html`<div style="height: 1px; background: rgba(255,255,255,.12); margin: 4px 0"></div>` : null}${planBlock(p)}`)}
+            ${kv(T('Хранить версий'), T('{d} дневных · {w} недельных · {m} месячных', { d: keep.daily, w: keep.weekly, m: keep.monthly }))}
+            ${toCloud ? sub(T('Первая отправка в облако может идти несколько дней и продолжится сама, если прервётся. Скорость: «Параметры хранения».')) : null}
           </div>
-          <div class="rpanel" style="width: 470px; flex: none; border-color: rgba(244,162,97,.4)">
-            ${panelHead(T('На время копирования баз'), YELLOW)}
-            ${hasSys ? html`
-              <span style="font-weight: 600">${T('Программы остановятся на несколько минут')}</span>
-              ${sub(apps ? T('{apps}. Первый раз это может быть дольше.', { apps }) : T('Первый раз это может быть дольше.'))}
-              ${(info.apps || []).some(a => /adguard/i.test(a)) ? sub(T('Без AdGuard Home сайты на других устройствах могут не открываться.'), YELLOW) : null}
-              ${info.vpn ? html`<span style="font-weight: 600">${T('Интернет на сервере будет заблокирован')}</span>
-                ${sub(T('VPN включён: до его подключения ничего не уйдёт в сеть. Домашняя сеть и пульт работают.'))}` : null}`
-              : sub(T('Настройки и программы в эту копию не входят: программы не останавливаются.'))}
+          <div class="rpanel" style="width: 470px; flex: none; border-color: rgba(244,162,97,.4); gap: 16px">
+            ${panelHead(T('Процесс копирования'), YELLOW)}
+            ${phases(hasSys ? [
+              info.vpn ? [T('Интернет блокируется'), T('VPN включён: пока он не подключится снова, ничего не уйдёт в сеть. Домашняя сеть и пульт работают.')] : null,
+              [T('Программы останавливаются'), (apps ? apps + '. ' : '') + T('Так базы копируются целыми. Займёт несколько минут, в первый раз дольше.'), null,
+                adguard ? T('Без AdGuard Home сайты на других устройствах могут не открываться.') : null],
+              [T('Копируются настройки и базы'), T('Данные программ и настройки Slimhub попадают в копию.')],
+              [T('Программы запускаются'), T('Сервер снова работает как обычно.')],
+              hasBig ? [T('Большие файлы копируются в фоне'), T('Фото, фильмы, музыка и файлы идут уже после запуска, сервером можно пользоваться.')] : null
+            ] : [
+              [T('Программы не останавливаются'), T('Настройки и программы в эту копию не входят.')],
+              hasBig ? [T('Файлы копируются в фоне'), T('Сервером можно пользоваться как обычно.')] : null
+            ])}
             ${err}
           </div>
         </div>
@@ -859,7 +869,7 @@
           info.sizing ? T('Ищу копии на дисках…') : T('Копий на дисках не найдено. Подключите диск с копией или войдите в облако.'))}
         ${all ? clouds(bk.cloudKind, k => set(app, { cloudKind: k, src: null, err: '' }), !list.length) : null}
         ${bk.busy ? sub(T('Открываю копию…')) : null}${err}
-        ${nav([btn(T('Проверить ещё раз'), 'btn', () => refresh(app)), all ? null : btn(T('Другое облако'), 'btn', () => set(app, { anyCloud: true }))],
+        ${nav([btn(T('Проверить источники'), 'btn', () => refresh(app)), all ? null : btn(T('Подключить хранилище'), 'btn', () => set(app, { anyCloud: true }))],
           [cancel, prev, btn(T('Далее'), 'btn', () => (bk.cloudKind ? startLogin(app, bk.cloudKind) : fromSource(app)), !(bk.src || bk.cloudKind) || bk.busy)])}`);
     }
     if (step === 'rkeytv') {
@@ -900,27 +910,31 @@
     if (step === 'rconfirm') {
       const chosen = chosenItems(bk), src = found(info).find(d => d.id === bk.src) || {}, fresh = !configured(info).length;
       const modeName = { full: T('Полный комплект'), apps: T('Slimhub и все программы'), slim: T('Только Slimhub'), pick: T('Выбрано из списка') }[bk.mode];
-      const warn = (head, text) => html`<span style="font-weight: 600">${head}</span>${sub(text)}`;
       const immich = chosen.some(i => /(^|\/)immich$/.test(i.slice(4))) && !chosen.includes('photo');
+      const media = chosen.some(i => !itemIsSys(i));
       return wrap(html`
         ${info.playing ? strip(YELLOW, T('Сейчас идёт фильм. Восстановление можно начать после просмотра.'), btn(T('Проверить ещё раз'), 'btn', () => refresh(app))) : null}
         <div style="display: flex; gap: 32px; flex: 1; min-height: 0">
-          <div class="rpanel" style="flex: 1">
+          <div class="rpanel" style="flex: 1; gap: 10px">
             ${panelHead(T('Что получится'))}
             ${kv(T('Откуда'), kindName(src.kind) + (src.name ? ' · ' + src.name : ''))}
             ${kv(T('Копия от'), when(bk.copy.dates[bk.date].run))}
             ${kv(T('Что'), modeName)}
             ${kv(T('Состав'), chosen.map(itemName).join(', '))}
             ${kv(T('Размер'), size(bytes(bk, chosen)))}
-            ${chosen.some(i => !itemIsSys(i)) ? sub(T('Сначала вернутся настройки и программы, они заработают через несколько минут. Фото, фильмы и музыка загрузятся потом, в фоне: смотреть их можно по мере появления.')) : null}
-            ${sub(fresh ? T('Это новая установка: программы будут установлены заново.') : T('Прежние настройки и программы сначала откладываются в папку .slimhub-previous.'))}
+            ${fresh ? sub(T('Это новая установка: программы будут установлены заново.')) : null}
           </div>
-          <div class="rpanel" style=${'width: 470px; flex: none; border-color: ' + (fresh ? 'rgba(244,162,97,.4)' : 'rgba(248,113,113,.4)')}>
+          <div class="rpanel" style=${'width: 470px; flex: none; gap: 16px; border-color: ' + (fresh ? 'rgba(244,162,97,.4)' : 'rgba(248,113,113,.4)')}>
             ${panelHead(fresh ? T('Обратите внимание') : T('Будет заменено'), YELLOW)}
-            ${fresh ? warn(T('Это может занять много часов'), T('Время зависит от размера копии. Сервер не выключайте.'))
-              : warn(T('Изменения после этой даты исчезнут'), T('Только в выбранных программах и данных. Остальное не меняется.'))}
-            ${immich ? warn(T('Immich без фото'), T('Новые фото останутся на диске, но могут не отображаться в Immich.')) : null}
-            ${warn(info.vpn ? T('Программы остановятся, интернет заблокирован') : T('Программы остановятся'), info.vpn ? T('Пока VPN не подключится снова. Домашняя сеть и пульт работают.') : T('На всё время замены данных.'))}
+            ${phases([
+              [info.vpn ? T('Программы остановятся, интернет заблокирован') : T('Программы остановятся'), info.vpn ? T('Пока VPN не подключится снова. Домашняя сеть и пульт работают.') : T('На всё время замены данных.')],
+              fresh ? null : [T('Прежние данные откладываются'), T('Настройки и программы переносятся в папку .slimhub-previous.')],
+              fresh ? [T('Это может занять много часов'), T('Время зависит от размера копии. Сервер не выключайте.')]
+                : [T('Изменения после этой даты исчезнут'), T('Только в выбранных программах и данных. Остальное не меняется.')],
+              media ? [T('Фото и файлы догружаются в фоне'), T('Сначала вернутся настройки и программы, они заработают через несколько минут. Фото, фильмы и музыка загрузятся потом, в фоне: смотреть их можно по мере появления.')]
+                : [T('Программы запускаются'), T('Сервер снова работает как обычно.')],
+              immich ? [T('Immich без фото'), T('Новые фото останутся на диске, но могут не отображаться в Immich.'), YELLOW] : null
+            ])}
             ${err}
           </div>
         </div>
@@ -934,7 +948,7 @@
         <span style="font-weight: 600">${name}</span><span style="color: #8B98A7">${note}</span>
         <span style="display: flex; gap: 8px">${choices.map(c => pill(c[1], keep[k] === c[0], () => set(app, { keep: Object.assign({}, keep, { [k]: c[0] }) })))}</span></div>`;
       const nums = list => list.map(n => [n, String(n)]);
-      const L = keep.limit || {}, speeds = [[0, T('Без ограничения')]].concat([50, 20, 10, 5, 2, 1].map(n => [n, String(n)]));
+      const L = keep.limit || {}, speeds = [[0, T('Нет')]].concat([20, 10, 5, 2, 1].map(n => [n, String(n)]));
       const lim = (dir, name, note) => html`<div class="rtr" data-nav-row style="grid-template-columns: 250px 360px minmax(0,1fr); min-height: 50px">
         <span style="font-weight: 600">${name}</span><span style="color: #8B98A7">${note}</span>
         <span style="display: flex; gap: 8px; flex-wrap: wrap">${speeds.map(c => pill(c[1], (L[dir] || 0) === c[0], () => set(app, { keep: Object.assign({}, keep, { limit: Object.assign({}, L, { [dir]: c[0] }) }) })))}</span></div>`;
@@ -948,11 +962,11 @@
           ${row('test', T('Пробное восстановление'), [[true, T('Включено')], [false, T('Выключено')]], T('Рекомендуем. Раз в месяц несколько маленьких файлов'))}
         </div>
         <div class="rtbl">
-          <div class="rtr th" style="grid-template-columns: 250px 360px minmax(0,1fr)"><span>${T('Скорость сети')}</span><span></span><span>${T('Не больше, МБ/с')}</span></div>
+          <div class="rtr th" style="grid-template-columns: 250px 360px minmax(0,1fr)"><span>${T('Скорость сети')}</span><span></span><span>${T('Ограничение скорости')}</span></div>
           ${lim('up', T('Отправка в облако'), T('Для копирования в облако'))}
           ${lim('down', T('Загрузка из облака'), T('Для восстановления из облака'))}
         </div>
-        ${sub(T('Ограничение касается только облаков. Копии на RAID и USB-диск идут на полной скорости. Остальную сеть оно освобождает для фильмов и звонков.'))}
+        ${sub(T('Ограничение задаётся в МБ/с и касается только облаков. Копии на RAID и USB-диск идут на полной скорости. Остальную сеть оно освобождает для фильмов и звонков.'))}
         ${err}${nav(null, [prev, btn(T('Сохранить'), 'btn', () => act(app, 'settings', { keep, limit: keep.limit }, () => { go('home'); refresh(app); }), bk.busy, true)])}`);
     }
 
@@ -967,7 +981,7 @@
       const day = i => new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: 'short' });   // 1 января 2024 — понедельник
       return wrap(html`
         <div class="rtbl">
-          ${row(T('Время начала'), T('Одно на все копии'), [btn(T('−1 ч'), 'btn', () => shift(-60)), btn(T('−30 мин'), 'btn', () => shift(-30), false, true), big(p.time), btn(T('+30 мин'), 'btn', () => shift(30)), btn(T('+1 ч'), 'btn', () => shift(60))])}
+          ${row(T('Время начала'), T('Одно на все копии'), [btn(T('−30 мин'), 'btn', () => shift(-30), false, true), big(p.time), btn(T('+30 мин'), 'btn', () => shift(30))])}
           ${uses('weekly') ? row(T('День недели'), T('Для еженедельных копий'), [0, 1, 2, 3, 4, 5, 6].map(i => pill(day(i), p.wday === i, () => up({ wday: i })))) : null}
           ${uses('monthly') ? row(T('День месяца'), T('Для ежемесячных копий'), [btn('−', 'btn', () => up({ mday: p.mday > 1 ? p.mday - 1 : 28 })), big(p.mday), btn('+', 'btn', () => up({ mday: p.mday < 28 ? p.mday + 1 : 1 }))]) : null}
         </div>
@@ -990,7 +1004,7 @@
         <div data-nav-row style="display: flex; gap: 12px; flex-wrap: wrap; flex: none">
           ${EVENTS.map(e => radio(e[1], !!n.events[e[0]], () => change({ events: { [e[0]]: !n.events[e[0]] } }), 'checkbox'))}
         </div>
-        ${err}${nav(btn(T('Выключить уведомления'), 'btn', () => change({ enable: false })), btn(T('Готово'), 'btn go', () => go('home'), false, true))}`);
+        ${err}${nav(btn(T('Выключить уведомления'), 'btn', () => change({ enable: false })), btn(T('Готово'), 'btn go', () => (bk.direct ? close(app) : go('home')), false, true))}`);
     }
     return wrap(nav(null, btn(T('Закрыть'), 'btn', () => close(app), false, true)));
   }
