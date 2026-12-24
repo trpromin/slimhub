@@ -565,16 +565,16 @@
       const again = () => (key ? askKey(app) : w === 'code' ? askCode(app) : startLogin(app, k, l.id, w === 'keys'));
       return wrap(html`
         ${ui.qr({ cap: key ? T('Копия найдена: {x}', { x: kindName(src.kind) }) : kindName(k),
-          title: ok ? T('Вход выполнен') : { keys: T('Ключи приложения'), form: T('Введите данные с телефона'), key: T('Введите ключ восстановления') }[w] || T('Войдите с телефона'),
+          title: ok ? T('Вход выполнен') : l.state === 'error' ? T('Вход не выполнен') : { keys: T('Ключи приложения'), form: T('Введите данные с телефона'), key: T('Введите ключ восстановления') }[w] || T('Войдите с телефона'),
           steps, note, state: busy ? 'busy' : l.state, url: l.url, code: w === 'code' && l.state === 'wait' ? l.code : '',
           address: busy || ok || l.state === 'error' ? '' : l.address || window.SlimhubQr.shortUrl(l.url),
           status: ok ? (l.res && l.res.free != null ? T('свободно {x}', { x: size(l.res.free) }) : T('Подключено')) : key && bk.busy ? T('Открываю копию…')
             : busy ? T('Запрашиваю код…') : l.state === 'error' ? l.status : w === 'code' ? T('Жду подтверждения на телефоне') : T('Жду данные с телефона') })}
         ${err}
-        ${nav([ok || busy ? null : btn(T('Новый код'), 'btn', again),
+        ${nav([ok || busy ? null : btn(T('Новый код'), l.state === 'error' ? 'btn go' : 'btn', again),
             ok || w === 'code' || k === 'other' ? null : btn(T('Ввести на телевизоре'), 'btn', () => typeOnTv(app), bk.busy),
             !ok && w === 'code' ? btn(T('Другие ключи'), 'btn', () => startLogin(app, k, l.id, true)) : null],
-          [cancel, prev, key ? null : btn(bk.flow === 'relogin' ? T('Готово') : T('Далее'), 'btn', () => afterLogin(app), !ok || bk.busy, ok)])}`);
+          [cancel, prev, key ? null : btn(bk.flow === 'relogin' ? T('Готово') : T('Далее'), ok ? 'btn go' : 'btn', () => afterLogin(app), !ok || bk.busy, ok)])}`);
     }
     if (step === 'typed') {
       const v = bk.values || {}, F = bk.fields || [];
@@ -983,14 +983,14 @@
       const EVENTS = [['error', T('Ошибка копирования')], ['nospace', T('Не хватает места')], ['vpn', T('VPN не подключился')], ['missed', T('Сервер был выключен')], ['stale', T('Копии давно не было')], ['success', T('Успешная копия')]];
       if (!n.url) return wrap(html`
         ${sub(T('Сообщения на телефон через приложение ntfy. Они идут через сервер ntfy.sh: в них только название диска и что случилось.'))}
-        ${err}${nav(null, [prev, btn(T('Включить уведомления'), 'btn', () => change({ enable: true }), bk.busy, true)])}`);
+        ${err}${nav(null, [prev, btn(T('Включить уведомления'), 'btn go', () => change({ enable: true }), bk.busy, true)])}`);
       return wrap(html`
         ${ui.qr({ cap: T('Приложение ntfy'), title: T('Подключите телефон'), steps: [T('Установите приложение ntfy.'), T('Наведите камеру телефона на QR-код.'), T('Подпишитесь на тему.')],
           note: T('В сообщениях только название диска и что случилось. Они идут через сервер ntfy.sh.'), state: 'idle', url: n.url, address: n.url.replace('https://', ''), status: T('Тема для подписки') })}
         <div data-nav-row style="display: flex; gap: 12px; flex-wrap: wrap; flex: none">
           ${EVENTS.map(e => radio(e[1], !!n.events[e[0]], () => change({ events: { [e[0]]: !n.events[e[0]] } }), 'checkbox'))}
         </div>
-        ${err}${nav(btn(T('Выключить уведомления'), 'btn', () => change({ enable: false })), btn(T('Готово'), 'btn', () => go('home'), false, true))}`);
+        ${err}${nav(btn(T('Выключить уведомления'), 'btn', () => change({ enable: false })), btn(T('Готово'), 'btn go', () => go('home'), false, true))}`);
     }
     return wrap(nav(null, btn(T('Закрыть'), 'btn', () => close(app), false, true)));
   }

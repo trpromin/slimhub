@@ -27,9 +27,14 @@
 .qrl-code.long{font-size:22px;letter-spacing:.02em}
 .qrl-addr{font-size:15px;color:#C9D4DF;overflow-wrap:anywhere}
 .qrl-st{display:flex;align-items:center;justify-content:center;gap:10px;font-size:14px;line-height:1.4;color:#B4C0CC;overflow-wrap:anywhere}
-.qrl-c.bad .qrl-st{color:#FCA5A5}
-.qrl-ok,.qrl-bad{width:84px;height:84px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:800 44px Manrope,sans-serif;background:#4ADE80;color:#06210F}
-.qrl-bad{background:#F87171;color:#2A0707}
+.qrl.qrl-res{flex-direction:column;justify-content:center;gap:14px;text-align:center}
+.qrl-res .qrl-ico{flex:none;width:150px;height:150px;margin-bottom:10px}
+.qrl-res .qrl-st{font-size:18px}
+.qrl-res.error .qrl-st{color:#FCA5A5}
+.qrl-res .qrl-st,.qrl-res .qrl-note{max-width:720px}
 .qrl-spin{flex:none;width:16px;height:16px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(255,255,255,.2);border-top-color:var(--acc);animation:qrlSpin .8s linear infinite}
 .qrl-spin.big{width:44px;height:44px;border-width:4px}
 @keyframes qrlSpin{to{transform:rotate(360deg)}}
+/* Главная кнопка в окнах подтверждения с телефоном (цвет ntfy). Фокус — обычная рамка цвета темы. */
+.btn.go,.btn.go.f,.btn.go:focus-visible{background:#317F6F!important;color:#fff}
+.btn.go:not(.f):not(:focus-visible){border-color:#317F6F}

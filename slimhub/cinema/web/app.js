@@ -183,11 +183,16 @@
 
     onQc(d) {
       if (d.state === 'ok') {
-        this.refreshSources();
-        this.stack = [];
-        this.setState({ account: d, phase: 'lib', qc: { state: 'idle' }, stack: [], views: [] });
-        this.cache = {};
-        this.loadViews();
+        const enter = () => {
+          this.refreshSources();
+          this.stack = [];
+          this.setState({ account: d, phase: 'lib', qc: { state: 'idle' }, stack: [], views: [] });
+          this.cache = {};
+          this.loadViews();
+        };
+        if (this.state.phase !== 'login') return enter();
+        this.setState({ qc: { state: 'ok' } });                 // экран успеха на две секунды
+        setTimeout(() => { if (this.state.phase === 'login' && this.state.qc.state === 'ok') enter(); }, 2000);
       } else if (d.state === 'expired') this.setState({ qc: { state: 'expired' }, lf: 0 });
       else this.setState({ qc: { state: 'error', err: errText(d) } });
     }
@@ -212,6 +217,7 @@
     }
 
     loginAct(id) {
+      if (this.state.qc.state === 'ok') return;
       const s = this.state;
       if (id === 'input') return this.focusInput();
       if (id === 'close') { C.call('qcCancel'); return C.call('home'); }
@@ -1329,11 +1335,11 @@
       // Экран — общий для всех входов по QR (web/qrlogin.js). QR ведёт на страницу Quick Connect, код там уже подставлен.
       const block = window.SlimhubQr.block({
         cap: ['Jellyfin', where && where !== 'Jellyfin' ? where : null, window.SlimhubQr.shortUrl(s.server)].filter(Boolean).join(' · '),
-        title: T('Войдите с телефона'),
+        title: q.state === 'ok' ? T('Вход выполнен') : ['expired', 'disabled', 'error', 'noserver'].includes(q.state) ? T('Вход не выполнен') : T('Войдите с телефона'),
         steps: [T('Наведите камеру телефона на QR-код.'), T('Войдите в Jellyfin, если он попросит.'), T('Сверьте код с экраном и подтвердите.')],
-        note: T('Или в Jellyfin на телефоне или компьютере: Профиль → Quick Connect.') + ' ' + T('Ваш сервер Slimhub не сохраняет ваш пароль.'),
-        state: q.state === 'wait' ? 'wait' : ['expired', 'disabled', 'error', 'noserver'].includes(q.state) ? 'error' : 'busy',
-        url: q.url, label: 'Quick Connect', status, address: q.state === 'wait' ? window.SlimhubQr.shortUrl(q.url) : '',
+        note: (q.state === 'ok' ? '' : T('Или в Jellyfin на телефоне или компьютере: Профиль → Quick Connect.') + ' ') + T('Ваш сервер Slimhub не сохраняет ваш пароль.'),
+        state: q.state === 'wait' ? 'wait' : q.state === 'ok' ? 'ok' : ['expired', 'disabled', 'error', 'noserver'].includes(q.state) ? 'error' : 'busy',
+        url: q.url, label: 'Quick Connect', status: q.state === 'ok' ? '' : status, address: q.state === 'wait' ? window.SlimhubQr.shortUrl(q.url) : '',
         code: q.state !== 'wait' ? '' : q.code.length === 6 ? q.code.slice(0, 3) + ' ' + q.code.slice(3) : q.code
       });
       const btn = (id, label, cls) => html`<button class=${'btn' + (cls || '') + (f(id) ? ' f' : '')} onClick=${() => this.loginAct(id)}>${label}</button>`;
@@ -1349,9 +1355,9 @@
               </label></div></div>`
             : html`<div dangerouslySetInnerHTML=${{ __html: block }}></div>`}
         </div>
-        <div class="qrw-nav">${s.editServer
+        <div class="qrw-nav" style=${q.state === 'ok' ? 'visibility: hidden' : ''}>${s.editServer
           ? html`<div></div><div>${btn('cancel', T('Отмена'))}${btn('connect', T('Подключиться'))}</div>`
-          : html`<div>${btn('code', T('Новый код'))}${btn('server', T('Другой сервер'))}${btns.includes('sources') ? btn('sources', T('Другой источник')) : null}</div><div>${btn('close', T('Закрыть'))}</div>`}</div>
+          : html`<div>${btn('code', T('Новый код'), ['expired', 'error'].includes(q.state) ? ' go' : '')}${btn('server', T('Другой сервер'))}${btns.includes('sources') ? btn('sources', T('Другой источник')) : null}</div><div>${btn('close', T('Закрыть'))}</div>`}</div>
         <div class="qrw-foot"><span><kbd>← →</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('нажать')}</span><span><kbd>Back</kbd>${s.editServer ? T('назад') : many ? T('источники') : T('в лаунчер')}</span></div>
       </div>`;
     }

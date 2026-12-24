@@ -51,6 +51,18 @@ class TestPage(unittest.TestCase):
         self.assertEqual(self.got, [{"user": "a", "pass": " x ", "folder": ""}])      # пароль не обрезаем
         self.assertEqual(self.post({"user": "a", "pass": "x"})[0], 410)
 
+    def test_final_screens(self):
+        self.assertNotIn("title", self.post({"user": "a", "pass": "bad"})[1])          # ошибку ввода можно исправить
+        self.assertEqual(self.post({"user": "a", "pass": "x"}, key=b"0" * 16)[1]["title"], "Нет ключа шифрования")
+        r = self.post({"user": "a", "pass": "x"})[1]
+        self.assertEqual((r["ok"], r["title"]), (True, "Готово"))
+        self.assertEqual(self.post({"user": "a", "pass": "x"})[1]["title"], "Ссылка устарела")
+        with self.assertRaises(HTTPError) as e:
+            urlopen(self.base, timeout=5)
+        page = e.exception.read().decode()
+        self.assertIn("<h2>Ссылка устарела</h2>", page)
+        self.assertNotIn("<form", page)
+
     def test_wrong_key_and_link(self):
         self.assertEqual(self.post({"user": "a", "pass": "x"}, key=b"0" * 16)[0], 400)
         self.assertEqual(self.post({"user": "a", "pass": "x"}, url=self.base + "x")[0], 404)

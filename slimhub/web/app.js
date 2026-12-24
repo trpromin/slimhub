@@ -2822,7 +2822,7 @@ ${s.toasts.length > 0 ? html`
     </div>
     <div class="qrw-nav" data-nav-row>
       <div style="display: flex; gap: 12px">${wait ? btn(T('Новый код'), () => this.restartVpnLogin()) : fail ? btn(T('Терминал в Cockpit'), () => this.openVpnTerm()) : null}${ok || this.state.vpnNoRemind ? null : btn(T('Не напоминать'), () => { this.setState({ vpnNoRemind: true }); close(); })}</div>
-      <div>${ok ? btn(T('Готово'), close, '', true) : btn(T('Закрыть'), close, '', !fail)}${fail ? btn(T('Повторить'), () => this.restartVpnLogin(), '', true) : null}</div>
+      <div>${ok ? btn(T('Готово'), close, ' go', true) : btn(T('Закрыть'), close, '', !fail)}${fail ? btn(T('Повторить'), () => this.restartVpnLogin(), ' go', true) : null}</div>
     </div>
     <div class="qrw-foot"><span><kbd>← → ↑ ↓</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('подтвердить')}</span><span><kbd>Back</kbd>${T('назад')}</span></div>
   </div>`;
@@ -3089,8 +3089,8 @@ ${s.toasts.length > 0 ? html`
       ${r.type === 'auth' || r.type === 'service' ? html`<span style="font-size: 14px; color: #B4C0CC">${T('Разрешайте, только если подключаете это устройство сами.')}</span>` : null}
       <div data-nav-row style="display: flex; gap: 10px; justify-content: center; margin-top: 6px">
         ${ask ? html`<button class="btn" onClick=${() => this.btAnswer(false)}>${T('Отклонить')}</button>
-        <button class="btn" data-autofocus onClick=${() => this.btAnswer(true)}>${T('Разрешить')}</button>`
-          : html`<button class="btn" data-autofocus onClick=${() => this.btAnswer(false)}>${T('Скрыть')}</button>`}
+        <button class="btn go" data-autofocus onClick=${() => this.btAnswer(true)}>${T('Разрешить')}</button>`
+          : html`<button class="btn go" data-autofocus onClick=${() => this.btAnswer(false)}>${T('Скрыть')}</button>`}
       </div>
     </div>
   </div>`;

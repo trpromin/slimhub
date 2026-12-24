@@ -121,7 +121,13 @@ window.slimSeal=function(k,s){return b64(seal(un(k),T.encode(s)))};
 window.slimOpen=function(k,s){return open(un(k),un(s))};
 var f=document.querySelector('form'),m=document.getElementById('m');if(!f)return;var key=location.hash.slice(1),btn=f.querySelector('button'),L=f.dataset;
 function say(t,c){m.textContent=t;m.className='m '+c;m.hidden=!t;if(t)m.scrollIntoView({block:'center'})}
-if(!key){say(L.nokey,'err');btn.disabled=true}
+var R=document.getElementById('r');
+// Финальный экран вместо формы: значок по центру, заголовок, пояснение; retry — кнопка «Повторить».
+function show(on){document.querySelectorAll('main>:not(#r):not(#m):not(noscript)').forEach(function(x){x.hidden=!on})}
+function result(ok,title,text,retry){show(false);say('','');R.hidden=false;R.querySelector('.i-ok').toggleAttribute('hidden',!ok);
+R.querySelector('.i-bad').toggleAttribute('hidden',ok);R.querySelector('h2').textContent=title;R.querySelector('p').textContent=text;R.querySelector('button').hidden=!retry}
+R.querySelector('button').addEventListener('click',function(){R.hidden=true;show(true);btn.click()});
+if(!key)result(false,L.nokeyTitle,L.nokey)
 // Следующий шаг на этой же странице: код входа и кнопка на страницу провайдера. Без HTTPS буфер обмена
 // доступен только через execCommand.
 function el(tag,cls,text){var x=document.createElement(tag);x.className=cls;x.textContent=text;return x}
@@ -133,9 +139,11 @@ m.after(el('p','n',n.hint),el('p','code',n.code),a)}
 f.addEventListener('submit',function(e){e.preventDefault();var d={};f.querySelectorAll('input,textarea').forEach(function(x){d[x.name]=x.value});
 var s=JSON.stringify(d);while(T.encode(s).length%256)s+=' ';
 btn.disabled=true;say(L.wait,'');fetch(location.pathname+location.search,{method:'POST',headers:{'Content-Type':'text/plain'},body:window.slimSeal(key,s)})
-.then(function(r){return r.json()}).then(function(r){btn.disabled=false;say(r.msg,r.ok?'ok':'err');if(r.done){f.remove();document.querySelectorAll('.s,.st,.n').forEach(function(x){x.remove()});
+.then(function(r){return r.json()}).then(function(r){btn.disabled=false;
+if(r.title){f.remove();return result(r.ok,r.title,r.msg)}
+say(r.msg,r.ok?'ok':'err');if(r.done){f.remove();document.querySelectorAll('.s,.st,.n').forEach(function(x){x.remove()});
 if(r.next)next(JSON.parse(window.slimOpen(key,r.next)))}})
-.catch(function(){btn.disabled=false;say(L.net,'err')})});
+.catch(function(){btn.disabled=false;result(false,L.netTitle,L.net,true)})});
 })();
 """
 
@@ -144,12 +152,24 @@ STYLE = ("body{margin:0;background:#0B0F14;color:#E6EDF3;font:16px/1.45 system-u
          "form{display:flex;flex-direction:column;gap:16px}label{display:flex;flex-direction:column;gap:6px;color:#C9D4DF;font-size:14px}"
          "input,textarea{font:inherit;font-size:16px;padding:13px 14px;border-radius:12px;border:1px solid #2A3644;background:#06080C;color:#E6EDF3;"
          "width:100%;box-sizing:border-box}textarea{min-height:150px;font-family:ui-monospace,monospace;font-size:13px}small{color:#8B98A7}"
-         "button{font:inherit;font-weight:600;padding:14px;border:0;border-radius:12px;background:#C91D28;color:#fff}button:disabled{opacity:.5}"
+         "button{font:inherit;font-weight:600;padding:14px;border:0;border-radius:12px;background:#317F6F;color:#fff}button:disabled{opacity:.5}"
          ".m{margin:0 0 16px;padding:12px 14px;border-radius:12px;background:#111821;color:#C9D4DF;overflow-wrap:anywhere}.err{color:#FCA5A5}.ok{color:#86EFAC}"
          ".n{color:#8B98A7;font-size:13px;margin-top:18px}.st{margin:0 0 22px;padding:16px 16px 16px 34px;border-radius:12px;background:#111821;color:#C9D4DF;"
-         "font-size:14px}.st li{margin:0 0 8px}.st a{color:#FF6B73;overflow-wrap:anywhere}"
+         "font-size:14px}.st li{margin:0 0 8px}.st a{color:#7FD1BF;overflow-wrap:anywhere}"
          ".code{font:700 34px/1.2 ui-monospace,monospace;letter-spacing:.12em;text-align:center;margin:18px 0;user-select:all;overflow-wrap:anywhere}"
-         ".go{display:block;text-align:center;font-weight:600;padding:14px;border-radius:12px;background:#C91D28;color:#fff;text-decoration:none}")
+         ".go{display:block;text-align:center;font-weight:600;padding:14px;border-radius:12px;background:#317F6F;color:#fff;text-decoration:none}"
+         "[hidden]{display:none!important}.r{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:70vh;text-align:center}"
+         ".r svg{width:128px;height:128px}.r h2{font-size:26px;line-height:1.25;margin:10px 0 0}.r p{margin:0;color:#C9D4DF;overflow-wrap:anywhere}"
+         ".r button{align-self:stretch;margin-top:14px}")
+
+
+def _icon(cls: str, fill: str, stroke: str, path: str) -> str:
+    return (f'<svg class="{cls}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="{fill}"/>'
+            f'<path d="{path}" fill="none" stroke="{stroke}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+
+
+ICON_OK = _icon("i-ok", "#12302A", "#4FC3AB", "M5 12.5l4.5 4.5L19 7.5")
+ICON_BAD = _icon("i-bad", "#35181B", "#F87171", "M7 7l10 10M17 7L7 17")
 
 
 class PhonePage:
@@ -224,13 +244,13 @@ class PhonePage:
             def do_GET(self):
                 why = self._why_not()
                 if why:
-                    return self._send(404 if why == "bad_link" else 410, owner.page(msg=owner.tr(why), form=False))
+                    return self._send(404 if why == "bad_link" else 410, owner.page(error=why))
                 self._send(200, owner.page())
 
             def do_POST(self):
                 why = self._why_not()
                 if why:
-                    return self._answer(404 if why == "bad_link" else 410, owner.tr(why))
+                    return self._final(404 if why == "bad_link" else 410, why)
                 try:
                     n = int(self.headers.get("Content-Length") or 0)
                     if not 0 < n <= MAX_BODY:
@@ -240,12 +260,12 @@ class PhonePage:
                     values = {f["name"]: values[f["name"]] if f.get("secret") else values[f["name"]].strip() for f in owner.fields}
                 except (ValueError, OSError, AttributeError):
                     owner.tries += 1
-                    return self._answer(400, owner.tr("bad_key"))
+                    return self._final(400, "bad_key")
                 if any(not values[f["name"]] for f in owner.fields if not f.get("optional")):
                     return self._answer(200, owner.tr("empty"))
                 with owner._lock:                # вторая отправка ждёт ответа на первую
                     if not owner.alive():
-                        return self._answer(410, owner.tr("expired"))
+                        return self._final(410, "expired")
                     try:
                         step = owner.on_submit(values)
                     except PageError as e:
@@ -253,9 +273,13 @@ class PhonePage:
                         return self._answer(200, str(e))
                     owner.done = True
                 if not step:
-                    return self._answer(200, owner.done_text, ok=True)
+                    return self._answer(200, owner.done_text, ok=True, title=owner.tr("ok"))
                 sealed = b64(seal(owner.key, json.dumps(step, ensure_ascii=False).encode()))
                 self._answer(200, step["done"], ok=True, next=sealed)
+
+            def _final(self, code: int, why: str):
+                """Исправить на этой странице нечего: телефон показывает финальный экран."""
+                self._answer(code, owner.tr(why), title=owner.tr(why + "_title"))
 
             def _answer(self, code: int, msg: str, ok: bool = False, **extra):
                 self._send(code, json.dumps({"ok": ok, "done": ok, "msg": msg, **extra}, ensure_ascii=False), "application/json")
@@ -284,23 +308,33 @@ class PhonePage:
             threading.Thread(target=close, daemon=True).start()
 
     # ---------- страница ----------
-    def page(self, msg: str = "", form: bool = True) -> str:
+    def page(self, error: str = "") -> str:
+        """Форма или, если задана ошибка ссылки (ключ phone.*), сразу финальный экран."""
         e = html.escape
-        body = f'<p class="m err">{e(msg)}</p>' if msg else '<p class="m" id="m" role="status" hidden></p>'
-        if form:
+
+        def result(title: str = "", text: str = "", hidden: bool = False) -> str:
+            attrs = ' id="r" hidden' if hidden else ""
+            return (f'<section class="r" role="status"{attrs}>{ICON_OK if hidden else ""}{ICON_BAD}'
+                    f'<h2>{e(title)}</h2><p>{e(text)}</p>' + (f'<button type="button">{e(self.tr("retry"))}</button>' if hidden else "") + "</section>")
+
+        if error:
+            body = result(self.tr(error + "_title"), self.tr(error))
+        else:
+            body = f'<h1>{e(self.title)}</h1><p class="s">{e(self.sub)}</p><p class="m" id="m" role="status" hidden></p>'
             if self.steps:
                 items = "".join(f"<li>{e(s)}</li>" if isinstance(s, str) else
                                 f'<li>{e(s[0])} <a href="{e(s[1])}" target="_blank" rel="noreferrer">{e(s[1].split("//", 1)[-1])}</a></li>'
                                 for s in self.steps)
                 body += f'<ol class="st">{items}</ol>'
-            body += (f'<form data-wait="{e(self.tr("wait"))}" data-net="{e(self.tr("net"))}" data-nokey="{e(self.tr("bad_key"))}">'
+            data = {"wait": "wait", "net": "net", "net-title": "net_title", "nokey": "bad_key", "nokey-title": "bad_key_title"}
+            body += ("<form " + " ".join(f'data-{k}="{e(self.tr(v))}"' for k, v in data.items()) + ">"
                      + "".join(self._field(f) for f in self.fields) + f"<button>{e(self.submit)}</button></form>"
-                     f'<noscript><p class="m err">{e(self.tr("noscript"))}</p></noscript>'
-                     f'<p class="n">{e(self.note)} {e(self.tr("sealed"))}</p>')
+                     f'<p class="n">{e(self.note)} {e(self.tr("sealed"))}</p>' + result(hidden=True)
+                     + "<noscript><style>main>:not(noscript){display:none!important}</style>"
+                     + result(self.tr("noscript_title"), self.tr("noscript")) + "</noscript>")
         return (f'<!doctype html><html lang="{e(self.lang or i18n.get_language())}"><head><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Slimhub</title>'
-                f"<style>{STYLE}</style></head><body><main><h1>{e(self.title)}</h1>"
-                f'<p class="s">{e(self.sub)}</p>{body}</main>' + (f"<script>{SCRIPT}</script>" if form else "") + "</body></html>")
+                f"<style>{STYLE}</style></head><body><main>{body}</main>" + ("" if error else f"<script>{SCRIPT}</script>") + "</body></html>")
 
     @staticmethod
     def _field(f: dict) -> str:

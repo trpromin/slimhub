@@ -101,25 +101,29 @@
   }
   // Экран — общий для всех входов по QR (web/qrlogin.js); кнопки: «Новый код» и «Закрыть».
   function renderLogin() {
-    const L = S.login, wait = L.state === 'wait', busy = L.state === 'search';
+    const L = S.login, wait = L.state === 'wait', busy = L.state === 'search', ok = L.state === 'ok';
     $('#ltitle').textContent = T('Фотографии');
     $('#lblock').innerHTML = window.SlimhubQr.block({
       cap: L.server ? T('Immich · сервер {s}', { s: window.SlimhubQr.shortUrl(L.server) }) : 'Immich',
-      title: T('Войдите с телефона'),
+      title: ok ? T('Вход выполнен') : wait || busy ? T('Войдите с телефона') : T('Вход не выполнен'),
       steps: [T('Наведите камеру телефона на QR-код.'), T('Введите логин и пароль Immich.')],
       note: T('Ваш сервер Slimhub не сохраняет ваш пароль.'),
-      state: wait ? 'wait' : busy ? 'busy' : 'error', url: L.url, address: wait ? L.address : '',
-      status: wait ? T('Жду подтверждения на телефоне') : busy ? '' : L.state === 'expired' ? T('Ссылка устарела. Нажмите «Новый код».') : L.err
+      state: wait ? 'wait' : busy ? 'busy' : ok ? 'ok' : 'error', url: L.url, address: wait ? L.address : '',
+      status: wait ? T('Жду подтверждения на телефоне') : busy || ok ? '' : L.state === 'expired' ? T('Ссылка устарела. Нажмите «Новый код».') : L.err
     });
     $('#lfoot').innerHTML = `<span><kbd>← →</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('нажать')}</span><span><kbd>Back</kbd>${T('главная')}</span>`;
     $('#lbtn').textContent = T('Новый код'); $('#lclose').textContent = T('Закрыть');
-    $('#lbtn').hidden = busy;
+    $('#lbtn').hidden = busy || ok; $('#lclose').hidden = ok;
+    $('#lbtn').classList.toggle('go', !wait);
     const f = busy ? 1 : S.lf;
     $('#lbtn').classList.toggle('f', f === 0); $('#lclose').classList.toggle('f', f === 1);
   }
   P.on('pair', d => {
     if (S.phase !== 'login') return;
-    if (d.state === 'ok') { toast(T('Вход выполнен')); S.phase = 'lib'; loadLibrary(); }
+    if (d.state === 'ok') {
+      S.login = { state: 'ok' }; renderLogin();
+      setTimeout(() => { if (S.phase === 'login' && S.login.state === 'ok') { S.phase = 'lib'; loadLibrary(); } }, 2000);
+    }
     else if (d.state === 'expired') { S.login = { state: 'expired' }; renderLogin(); }
   });
   P.on('auth', () => { if (S.phase === 'lib') { toast(T('Сеанс истёк, войдите снова.'), true); startLogin(); } });

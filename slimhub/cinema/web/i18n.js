@@ -10,6 +10,8 @@
 
   const D = {
     en: {
+      'Вход не выполнен': 'Sign-in failed',
+      'Вход выполнен': 'Signed in',
       'Сортировка и фильтр': 'Sort and filter',
       'Сортировка': 'Sort',
       'Порядок': 'Order',
@@ -129,6 +131,8 @@
       'Если адрес не указан, Фильмотека найдёт сервер Jellyfin на этом устройстве автоматически.': 'If no address is given, Cinema looks for a Jellyfin server on this device automatically.'
     },
     de: {
+      'Вход не выполнен': 'Anmeldung fehlgeschlagen',
+      'Вход выполнен': 'Angemeldet',
       'Сортировка и фильтр': 'Sortieren und filtern',
       'Сортировка': 'Sortierung',
       'Порядок': 'Reihenfolge',

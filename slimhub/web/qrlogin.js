@@ -18,19 +18,25 @@
     } catch (e) { return ''; }
   }
 
+  const mark = ok => `<svg class="qrl-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="${ok ? '#12302A' : '#35181B'}"/>`
+    + `<path d="${ok ? 'M5 12.5l4.5 4.5L19 7.5' : 'M7 7l10 10M17 7L7 17'}" fill="none" stroke="${ok ? '#4FC3AB' : '#F87171'}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+  // Состояния 'ok' и 'error' — финальный экран: крупный значок по центру, заголовок, состояние и примечание.
   // o: { cap, title, steps: [текст], note, url (что в QR), label, code, address, status, state: 'busy' | 'wait' | 'ok' | 'error' | 'idle' }
   function block(o) {
     const st = o.state || 'wait', code = o.code ? String(o.code) : '';
-    const pic = st === 'ok' ? '<span class="qrl-ok" aria-hidden="true">✓</span>'
-      : st === 'error' ? '<span class="qrl-bad" aria-hidden="true">!</span>'
-      : st === 'busy' ? '<span class="qrl-spin big" aria-hidden="true"></span>'
+    if (st === 'ok' || st === 'error') {
+      return `<div class="qrl qrl-res ${st}">${mark(st === 'ok')}${o.cap ? `<span class="qrl-cap">${esc(o.cap)}</span>` : ''}<span class="qrl-t">${esc(o.title)}</span>
+        ${o.status ? `<span class="qrl-st" role="status">${esc(o.status)}</span>` : ''}${o.note ? `<span class="qrl-note">${esc(o.note)}</span>` : ''}</div>`;
+    }
+    const pic = st === 'busy' ? '<span class="qrl-spin big" aria-hidden="true"></span>'
       : o.url ? `<div class="qrl-box">${svg(o.url, o.label)}</div>` : '';
     const steps = (o.steps || []).filter(Boolean);
     return `<div class="qrl">
       <div class="qrl-l">${o.cap ? `<span class="qrl-cap">${esc(o.cap)}</span>` : ''}<span class="qrl-t">${esc(o.title)}</span>
         ${steps.length ? `<ol class="qrl-steps">${steps.map(s => `<li><span>${esc(s)}</span></li>`).join('')}</ol>` : ''}
         ${o.note ? `<span class="qrl-note">${esc(o.note)}</span>` : ''}</div>
-      <div class="qrl-c${st === 'error' ? ' bad' : ''}"><div class="qrl-pic">${pic}</div>
+      <div class="qrl-c"><div class="qrl-pic">${pic}</div>
         ${code ? `<span class="qrl-code${code.length > 12 ? ' long' : ''}" data-qr-code>${esc(code)}</span>` : ''}
         ${o.address ? `<span class="qrl-addr">${esc(o.address)}</span>` : ''}
         <span class="qrl-st" role="status">${st === 'wait' ? '<span class="qrl-spin" aria-hidden="true"></span>' : ''}<span>${esc(o.status)}</span></span></div>
