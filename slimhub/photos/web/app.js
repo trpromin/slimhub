@@ -344,7 +344,7 @@
     });
   }
   function openMenu() { S.menu = true; S.opt = 0; S.gear = false; gearFocus(); renderMenu(); $('#scrim').classList.add('on'); $('#sheet').classList.add('on'); if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); }
-  function closeMenu() { const was = S.menu; S.menu = false; $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); if (was) { if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); } }
+  function closeMenu() { const was = S.menu; S.menu = false; $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); if (was) { gearFocus(); if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); } }
   async function menuAct(id) {
     closeMenu();
     if (id === 'refresh') loadLibrary(true);
@@ -365,8 +365,9 @@
     // вторую рамку: «Все фото» оставалась выделенной, когда фокус уже ушёл в сетку. Снимаем его.
     const ae = document.activeElement;
     if (ae && ae.blur && ae.closest && ae.closest('.top')) ae.blur();
-    $$('.top button').forEach(b => b.classList.remove('f'));
+    $$('.top button, #gearP').forEach(b => b.classList.remove('f'));
     if (S.gear) { const el = topEls()[S.topIdx]; if (el) el.classList.add('f'); }
+    else if (S.menu) { const g = $('#gearP') || $('#atop [data-gear]'); if (g) g.classList.add('f'); }   // меню открыто — шестерёнка окрашена как в фокусе
   }
   function gearOn(idx) {
     const els = topEls(); S.gear = true;
