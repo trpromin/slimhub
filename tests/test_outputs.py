@@ -230,20 +230,18 @@ class MenuKeyTest(unittest.TestCase):
         h.up("XF86AudioMute")
         self.assertEqual((longs, shorts), ([1], [1]))  # после удержания звук не переключается
 
-    def test_delkeys(self):
-        self.assertEqual(menukey.delkeys({}), [])                                   # по умолчанию опция выключена
-        self.assertEqual(menukey.delkeys({"delHold": True}), [(0, "Delete")])
-        self.assertEqual(menukey.delkeys({"delHold": True, "keys": {"del": ["Delete", "Backspace"]}}), [(0, "Delete")])
-        self.assertEqual(menukey.delkeys({"delHold": True, "keys": {"del": ["MediaStop", "Delete"]}}),
-                         [(0, "XF86AudioStop"), (1, "Delete")])
-
-    def test_conf_del(self):
-        text = menukey.conf_text(["XF86AudioMute"], True, [(0, "Delete")])
-        self.assertIn("# delkeys: 0:Delete", text)
-        self.assertIn("bindsym --no-repeat Delete exec gdbus call", text)
-        self.assertIn("delDown0 [] {}", text)
-        self.assertIn("bindsym --release Delete exec gdbus call", text)
-        self.assertNotIn('"', text.split("# delkeys:")[1])
+    def test_old_delete_bindings_are_removed(self):
+        """Прежняя опция «Удержание «Удалить»» жила в sway-menu.conf; теперь это кнопка «Закрыть приложение» (quitkey.py)."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}):
+            cmds = []
+            old = menukey.conf_text(["XF86AudioMute"]) + "# delkeys: 0:Delete\n"
+            menukey.conf_path().parent.mkdir(parents=True, exist_ok=True)
+            menukey.conf_path().write_text(old, encoding="utf-8")
+            with mock.patch.object(menukey, "sway_ok", lambda: True),                     mock.patch.object(menukey, "swaymsg", lambda c: (cmds.append(c), (0, ""))[1]):
+                self.assertTrue(menukey.sync({})["ok"])
+            self.assertIn("unbindsym Delete", cmds)
+            self.assertIn("unbindsym --release Delete", cmds)
+            self.assertNotIn("delkeys", menukey.conf_path().read_text(encoding="utf-8"))
 
     def test_hold_long_and_orphan_up(self):
         timers, longs, shorts = {}, [], []

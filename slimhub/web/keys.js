@@ -14,7 +14,7 @@
     ['Навигация', [
       ['back', 'Назад', 'Закрыть окно'],
       ['home', 'Домой', 'На главный экран'],
-      ['quit', 'Закрыть приложение', 'Как Win+Q'],
+      ['quit', 'Закрыть приложение', 'Удержание или Win+Q'],
       ['menu', 'Меню', 'Настройки'],
       ['containers', 'Контейнеры', 'Список контейнеров']
     ]],
@@ -49,13 +49,13 @@
     power: ['PowerOff', null], quit: [null, 'Super+q']
   };
 
-  // «Закрыть приложение»: кнопка клавиатуры всегда Win+Q (её держит sway, system/sway.conf), её не меняют. Кнопку пульта
-  // sway тоже перехватывает (slimhub/quitkey.py), поэтому буква или клавиша, нужная всем программам (Esc, Tab, Delete,
-  // Home, громкость, «Назад»), не годится: она перестала бы работать везде.
+  // «Закрыть приложение»: кнопка клавиатуры всегда Win+Q (её держит sway, system/sway.conf), её не меняют. Кнопка пульта —
+  // почти любая (slimhub/quitkey.py): программа закрывается её удержанием, а короткое нажатие доходит до программы,
+  // поэтому она может быть и кнопкой другого действия («Назад», «Удалить»…). Не годятся буквы и цифры, Backspace, Tab
+  // и стрелки (их держат, чтобы стирать, набирать и листать), Home, громкость, «Выкл. звук» и питание (их держит sway).
   const LOCKED = { quit: [1] };
-  const QUIT_BLOCKED = ['Escape', 'Backspace', 'Tab', 'Delete', 'Home', 'End', 'PageUp', 'PageDown', 'Insert', ' ',
-    'Power', 'PowerOff', 'XF86PowerOff', 'AudioVolumeUp', 'AudioVolumeDown', 'AudioVolumeMute',
-    'BrowserBack', 'GoBack', 'Back', 'Exit', 'Super+q'];
+  const QUIT_BLOCKED = ['Backspace', 'Tab', 'Home', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    'Power', 'PowerOff', 'XF86PowerOff', 'AudioVolumeUp', 'AudioVolumeDown', 'AudioVolumeMute', 'Super+q'];
   const locked = (act, slot) => !!(LOCKED[act] && LOCKED[act].includes(slot));
   const quitKeyOk = k => !k || (k.length > 1 && !QUIT_BLOCKED.includes(k));
 
@@ -115,9 +115,12 @@
     return null;
   }
 
-  // Кнопка занята другим действием? Возвращает [действие, номер] или null.
+  // Кнопка занята другим действием? Возвращает [действие, номер] или null. Кнопка пульта «Закрыть приложение» работает
+  // удержанием и никому не мешает: её с другими действиями не сравниваем.
   function holder(map, key, act, slot) {
+    if (act === 'quit' && slot === 0) return null;
     for (const a of Object.keys(map)) {
+      if (a === 'quit' && act !== 'quit') continue;
       for (let i = 0; i < 2; i++) if (map[a][i] === key && !(a === act && i === slot)) return [a, i];
     }
     return null;
@@ -127,12 +130,12 @@
   // Стрелки и OK не переназначаются, а их кнопки не назначаются другим действиям: { map, rejected: true }.
   function assign(map, act, slot, key) {
     if (FIXED.includes(act) || (key && RESERVED.includes(key))) return { map, other: null, old: null, rejected: true };
-    // Win+Q не меняется; кнопка пульта для «Закрыть приложение» — не буква и не клавиша, нужная всем программам
+    // Win+Q не меняется; кнопка пульта для «Закрыть приложение» — не буква и не клавиша, которую держат (quitKeyOk)
     if (locked(act, slot) || (key && key === DEFAULT_KEYS.quit[1])) return { map, other: null, old: null, rejected: true, reason: 'locked' };
     if (act === 'quit' && key && !quitKeyOk(key)) return { map, other: null, old: null, rejected: true, reason: 'quitKey' };
     const m = JSON.parse(JSON.stringify(map)), old = m[act][slot];
     const other = key ? holder(m, key, act, slot) : null;
-    if (other) m[other[0]][other[1]] = other[0] === 'quit' && !quitKeyOk(old) ? null : old;   // «Закрыть приложение» буквы не берёт
+    if (other) m[other[0]][other[1]] = old;
     m[act][slot] = key;
     return { map: m, other, old };
   }

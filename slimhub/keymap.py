@@ -18,12 +18,13 @@ DEFAULT_KEYS: dict[str, list[str | None]] = {
     "power": ["PowerOff", None], "quit": [None, "Super+q"],
 }
 
-# «Закрыть приложение»: кнопка клавиатуры всегда Win+Q (её держит sway), кнопка пульта — не буква и не клавиша,
-# нужная всем программам (как QUIT_BLOCKED в keys.js; sway перехватывает её для всех окон, см. quitkey.py)
+# «Закрыть приложение»: кнопка клавиатуры всегда Win+Q (её держит sway), кнопка пульта — почти любая: она закрывает
+# удержанием, а короткое нажатие доходит до программы (quitkey.py). Не годятся (как QUIT_BLOCKED в keys.js): буквы и
+# цифры, Backspace, Tab и стрелки — их держат, чтобы стирать, набирать и листать (удержание закрыло бы программу), Home,
+# громкость, «Выкл. звук» и питание — их уже привязал sway.
 WIN_Q = DEFAULT_KEYS["quit"][1]
-QUIT_BLOCKED = ("Escape", "Backspace", "Tab", "Delete", "Home", "End", "PageUp", "PageDown", "Insert", " ",
-                "Power", "PowerOff", "XF86PowerOff", "AudioVolumeUp", "AudioVolumeDown", "AudioVolumeMute",
-                "BrowserBack", "GoBack", "Back", "Exit", WIN_Q)
+QUIT_BLOCKED = ("Backspace", "Tab", "Home", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+                "Power", "PowerOff", "XF86PowerOff", "AudioVolumeUp", "AudioVolumeDown", "AudioVolumeMute", WIN_Q)
 
 
 def quit_key_ok(k: str | None) -> bool:

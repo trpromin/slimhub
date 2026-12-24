@@ -195,9 +195,11 @@ Python выполняет команду в пуле потоков и отве�
   Удержали — процесс `python3 -m slimhub.outputs picker`: окно GTK3 + gtk-layer-shell в слое
   overlay с клавиатурой только для себя; повторное долгое нажатие его закрывает.
 
-- **Удержание «Удалить».** При `delHold` лаунчер дописывает в `sway-menu.conf` привязки на кнопки «Удалить» (действия D-Bus
-  `delDown0/delUp0`, `delDown1/delUp1` — слот пульта и клавиатуры). Отпустили раньше 1,5 с — клавиша возвращается программе
-  (`swaymsg mode slimhub-pass`, `wtype -k`, `swaymsg mode default`); удержали — `swaymsg '[con_id=__focused__ app_id="^(?!лаунчер$).*"] kill'`.
+- **Кнопка пульта «Закрыть приложение».** Лаунчер пишет `~/.config/slimhub/sway-keys.conf` (`slimhub/quitkey.py`):
+  на выбранную кнопку `bindsym --no-repeat` и `bindsym --release`, которые вызывают действия D-Bus `quitDown` и `quitUp`.
+  Отпустили раньше 1,5 с — клавиша возвращается программе (`swaymsg mode slimhub-pass`, `wtype -k`, `swaymsg mode default`);
+  удержали — `swaymsg '[con_id=__focused__ app_id="^(?!лаунчер$).*"] kill'`. Если лаунчер не отвечает, привязка сама
+  возвращает клавишу программе. Win+Q закрывает сразу (`system/sway.conf`).
 
 ## Мост Фильмотеки
 

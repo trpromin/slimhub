@@ -1,16 +1,22 @@
 """Кнопка «Закрыть приложение» (Настройки → Кнопки): пульт и клавиатура.
 
-Клавиатура — всегда Win+Q (`bindsym $mod+q kill` в system/sway.conf). Кнопку пульта выбирает пользователь; закрывать
-окна умеет только sway, а лаунчер клавиши чужих программ не видит, поэтому здесь для неё делается привязка sway:
+Клавиатура — всегда Win+Q (`bindsym $mod+q kill` в system/sway.conf): закрывает сразу. Кнопку пульта выбирает
+пользователь, почти любую (keymap.quit_key_ok): «Назад», «Удалить», Esc, «Меню», медиа- и цветные кнопки, F1–F24…
+Она закрывает программу **удержанием** (QUIT_HOLD_MS), а короткое нажатие программа получает как обычно, поэтому
+та же кнопка может работать и для своего действия (короткое «Назад» — назад, удержание — закрыть).
 
-  ~/.config/slimhub/sway-keys.conf   — одна строка bindsym; её подключает /etc/slimhub/sway.conf (include),
-                                       так что привязка действует и после перезагрузки, ещё до лаунчера.
+Лаунчер клавиш чужих программ не видит, поэтому кнопку привязывает sway — на нажатие и на отпускание; обе привязки
+сообщают о себе лаунчеру действием D-Bus (quitDown / quitUp), время считает лаунчер (outputs/menukey.Hold):
 
-Привязка применяется сразу (`swaymsg unbindsym … ; bindsym …`). Окно лаунчера не закрывается: критерий
-`app_id` исключает его, нажатие на главном экране ничего не делает.
+  ~/.config/slimhub/sway-keys.conf — строки bindsym; его подключает /etc/slimhub/sway.conf (include), так что
+                                     привязка действует и после перезагрузки, ещё до лаунчера.
+
+Отпустили раньше срока — лаунчер возвращает клавишу программе в фокусе (menukey.replay: sway на это время в режиме
+slimhub-pass без привязок, клавишу печатает wtype). Удержали — закрывается окно в фокусе, кроме лаунчера (CRITERIA).
+Если лаунчер не запущен, D-Bus не отвечает и кнопка сразу передаётся программе (та же замена через wtype).
 
   keysym(web_key) — имя клавиши sway для браузерного e.key или None
-  sync(keys)      — привести привязку в соответствие с настройкой keys из settings.json
+  sync(settings)  — привести привязку в соответствие с settings.json (keys; прежняя опция delHold переносится сюда)
 """
 from __future__ import annotations
 
@@ -25,8 +31,15 @@ from slimhub import APP_ID, config, i18n, keymap
 
 log = logging.getLogger(__name__)
 
-# Браузерное имя кнопки → keysym (xkbcommon). Буквы и цифры не привязываются: такая привязка сломала бы набор текста.
+QUIT_HOLD_MS = 1500          # сколько держать, чтобы закрыть: дольше, чем долгое нажатие «Выкл. звук» (650 мс)
+PASS_MODE = "slimhub-pass"   # режим sway без привязок (system/sway.conf): в нём wtype печатает клавишу программе
+DBUS = ("gdbus call --session --dest io.github.trpromin.slimhub --object-path /io/github/trpromin/slimhub "
+        "--method org.freedesktop.Application.ActivateAction")
+
+# Браузерное имя кнопки → keysym (xkbcommon). Буквы и цифры не привязываются (keymap.quit_key_ok).
 KEYSYMS = {
+    "Escape": "Escape", "Delete": "Delete", "Insert": "Insert", "End": "End", "PageUp": "Prior", "PageDown": "Next",
+    "BrowserBack": "XF86Back", "GoBack": "XF86Back", "BrowserForward": "XF86Forward", "BrowserRefresh": "XF86Reload",
     "ContextMenu": "Menu",
     "MediaStop": "XF86AudioStop", "MediaPlayPause": "XF86AudioPlay", "MediaPlay": "XF86AudioPlay",
     "MediaPause": "XF86AudioPause", "MediaTrackNext": "XF86AudioNext", "MediaTrackPrevious": "XF86AudioPrev",
@@ -40,6 +53,7 @@ KEYSYMS = {
 FKEY_RE = re.compile(r"^F([1-9]|1\d|2[0-4])$")
 KEYSYM_RE = re.compile(r"^[A-Za-z0-9_]{1,40}$")
 KEY_LINE_RE = re.compile(r"^# keysym: (\S+)$", re.M)
+MODE_LINE = "# hold: 1"      # файл нового вида: привязка на удержание (старый закрывал по нажатию)
 
 # Закрывает только окна не лаунчера (критерий с отрицанием); `kill` без критерия закрыл бы и лаунчер
 CRITERIA = '[con_id=__focused__ app_id="^(?!%s$).*"]' % re.escape(APP_ID)
@@ -52,12 +66,31 @@ def keysym(web_key) -> str | None:
     return sym if sym and KEYSYM_RE.match(sym) else None
 
 
+def remote_key(settings: dict | None) -> str | None:
+    """Кнопка пульта для «Закрыть приложение». Прежняя опция «Удержание «Удалить»» (delHold) — та же кнопка «Удалить»."""
+    s = settings or {}
+    keys = keymap.normalize(s.get("keys"))
+    k = keys["quit"][0]
+    if not k and s.get("delHold"):
+        k = next((x for x in keys["del"] if x and keymap.quit_key_ok(x)), None)
+    return k
+
+
 def conf_path() -> Path:
     return config.config_dir() / "sway-keys.conf"
 
 
-def bind_command(sym: str) -> str:
-    return f"bindsym --no-repeat {sym} {CRITERIA} kill"
+def pass_key(sym: str) -> str:
+    """Отдать клавишу программе: sway без привязок, пока wtype её печатает (иначе привязка поймала бы её снова).
+    Без «;» и «,»: sway делит по ним строку привязки на отдельные команды."""
+    return f"swaymsg mode {PASS_MODE} >/dev/null && (wtype -k {sym} || true) && swaymsg mode default >/dev/null"
+
+
+def bind_lines(sym: str) -> list[str]:
+    """Действия D-Bus без параметров (`[]`) и без кавычек: привязка, поставленная на лету через `swaymsg`, теряет
+    внутренние кавычки (см. outputs/menukey.bind_lines)."""
+    return [f"bindsym --no-repeat {sym} exec {DBUS} quitDown [] {{}} >/dev/null 2>&1 || ({pass_key(sym)})",
+            f"bindsym --release {sym} exec {DBUS} quitUp [] {{}} >/dev/null 2>&1"]
 
 
 def conf_text(sym: str | None) -> str:
@@ -65,15 +98,22 @@ def conf_text(sym: str | None) -> str:
             "# Не правьте вручную: файл перезаписывается при смене кнопки в лаунчере.\n")
     if not sym:
         return head
-    return head + f"# keysym: {sym}\n{bind_command(sym)}\n"
+    return head + f"# keysym: {sym}\n{MODE_LINE}\n" + "".join(line + "\n" for line in bind_lines(sym))
+
+
+def saved() -> tuple[str | None, bool]:
+    """(кнопка, файл нового вида). Старый файл (закрытие по нажатию) нужно переписать, даже если кнопка та же."""
+    try:
+        text = conf_path().read_text(encoding="utf-8")
+    except OSError:
+        return None, False
+    m = KEY_LINE_RE.search(text)
+    sym = m.group(1) if m and KEYSYM_RE.match(m.group(1)) else None
+    return sym, MODE_LINE in text.splitlines()
 
 
 def saved_keysym() -> str | None:
-    try:
-        m = KEY_LINE_RE.search(conf_path().read_text(encoding="utf-8"))
-    except OSError:
-        return None
-    return m.group(1) if m and KEYSYM_RE.match(m.group(1)) else None
+    return saved()[0]
 
 
 def _sway_ok() -> bool:
@@ -96,26 +136,27 @@ def _write(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
-def sync(keys_setting) -> dict:
+def sync(settings: dict | None) -> dict:
     """Привязка кнопки пульта «Закрыть приложение» → sway и файл. Возвращает {ok, key?, error?}; ничего не меняет,
     если кнопка не изменилась."""
-    web = keymap.normalize(keys_setting)["quit"][0]
+    web = remote_key(settings)
     sym = keysym(web) if web else None
-    if web and not sym:
-        err = i18n.t("quitkey.err_unsupported")
-    else:
-        err = None
-    old = saved_keysym()
-    if sym == old and err is None:
+    err = i18n.t("quitkey.err_unsupported") if web and not sym else None
+    old, fresh = saved()
+    if sym == old and (fresh or not sym) and err is None:
         return {"ok": True, "key": sym}
     if _sway_ok():
         if old:
             _swaymsg(f"unbindsym {old}")
-        if sym:
-            rc, msg = _swaymsg(bind_command(sym))
+            _swaymsg(f"unbindsym --release {old}")
+        for line in bind_lines(sym) if sym else []:
+            rc, msg = _swaymsg(line)
             if rc != 0:
-                log.warning("swaymsg bindsym %s: %s", sym, msg.strip())
+                log.warning("swaymsg %s: %s", line, msg.strip()[:200])
+                _swaymsg(f"unbindsym {sym}")
+                _swaymsg(f"unbindsym --release {sym}")
                 sym, err = None, i18n.t("quitkey.err_sway", reason=msg.strip()[:160] or "?")
+                break
     try:
         _write(conf_path(), conf_text(sym))
     except OSError as e:

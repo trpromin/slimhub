@@ -97,26 +97,31 @@ class WebKeys(unittest.TestCase):
         self.assertEqual(js("K.normalize(%s)" % json.dumps(raw)), keymap.normalize(raw))
 
     def test_quit_keys(self):
-        # «Закрыть приложение»: Win+Q неизменна, кнопка пульта — не буква и не общая клавиша
+        # «Закрыть приложение»: Win+Q неизменна, кнопка пульта — почти любая (закрывает удержание)
         self.assertEqual(js("K.DEFAULT_KEYS.quit"), [None, "Super+q"])
         self.assertTrue(js("K.locked('quit', 1)"))
         self.assertFalse(js("K.locked('quit', 0)"))
         r = js("K.assign(K.defaults(), 'quit', 1, 'F9')")
         self.assertEqual(r["reason"], "locked")
-        for key in ("q", "Escape", "Tab", "Delete", "AudioVolumeUp"):
+        for key in ("q", "Backspace", "Tab", "Home", "AudioVolumeUp"):     # их держат или их уже держит sway
             r = js("K.assign(K.defaults(), 'quit', 0, %s)" % json.dumps(key))
             self.assertEqual(r["reason"], "quitKey", key)
+        for key in ("Escape", "Delete", "BrowserBack"):
+            self.assertEqual(js("K.assign(K.defaults(), 'quit', 0, %s).map.quit[0]" % json.dumps(key)), key)
         r = js("K.assign(K.defaults(), 'quit', 0, 'MediaStop')")
         self.assertEqual(r["map"]["quit"], ["MediaStop", "Super+q"])
         self.assertEqual(js("K.name('Super+q')"), "Win + Q")
         self.assertEqual(js("K.assign(K.defaults(), 'mute', 0, 'Super+q').reason"), "locked")
 
-    def test_quit_swap_keeps_quit_valid(self):
-        # кнопка пульта «Закрыть приложение» занята другим действием: обмен не должен отдать ей букву
+    def test_quit_key_is_shared_with_other_actions(self):
+        # кнопка пульта «Закрыть приложение» работает удержанием: она может быть и кнопкой «Назад», ничего не меняется местами
+        r = js("K.assign(K.defaults(), 'quit', 0, 'Escape')")
+        self.assertEqual((r["map"]["quit"][0], r["map"]["back"][0], r["other"]), ("Escape", "Escape", None))
         m = "K.assign(K.defaults(), 'quit', 0, 'MediaStop').map"
-        r = js("K.assign(%s, 'mute', 1, 'MediaStop')" % m)    # у «Без звука» теперь MediaStop, у quit — его прежняя кнопка (нет)
-        self.assertEqual(r["map"]["quit"][0], None)
-        self.assertEqual(r["map"]["mute"][1], "MediaStop")
+        r = js("K.assign(%s, 'mute', 1, 'MediaStop')" % m)    # и наоборот: другое действие её у quit не забирает
+        self.assertEqual((r["map"]["quit"][0], r["map"]["mute"][1]), ("MediaStop", "MediaStop"))
+        # короткое нажатие в лаунчере — своё действие кнопки («Назад»)
+        self.assertEqual(js("K.actionOf(K.assign(K.defaults(), 'quit', 0, 'Escape').map, {key: 'Escape'})"), "back")
 
     def test_normalize_quit_matches_python(self):
         for raw in ({"quit": ["q", "x"]}, {"quit": ["F9", None]}, {"mute": ["Super+q", "Super+q"]}, {"quit": ["Escape", "Super+q"]}):

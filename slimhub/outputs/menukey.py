@@ -11,10 +11,8 @@
 удержали — окно выбора звука (звук при этом не переключается).
 Настройка «Долгое нажатие «Выкл. звук»» выключена — привязка только на нажатие, кнопка работает как раньше.
 
-Так же устроено удержание кнопки «Удалить» (Настройки → Кнопки → «Закрытие программ», по умолчанию выключено): привязки
-delDown0/delUp0 и delDown1/delUp1 (по слоту кнопки — пульт и клавиатура). Отпустили раньше 1,5 с — клавишу получает
-программа в фокусе (sway на это время в режиме slimhub-pass без привязок, клавишу печатает wtype); удержали — закрывается
-окно в фокусе, кроме лаунчера (как «Закрыть приложение», quitkey.CRITERIA).
+Тем же отсчётом (Hold) и функциями replay / close_focused пользуется кнопка пульта «Закрыть приложение» (quitkey.py):
+отпустили раньше срока — клавишу получает программа, удержали — окно в фокусе закрывается.
 """
 from __future__ import annotations
 
@@ -36,33 +34,9 @@ log = logging.getLogger(__name__)
 DBUS = ("gdbus call --session --dest io.github.trpromin.slimhub --object-path /io/github/trpromin/slimhub "
         "--method org.freedesktop.Application.ActivateAction")
 MUTE_KEYSYMS = {"AudioVolumeMute": "XF86AudioMute"}   # имя в настройках → клавиша sway; остальные не привязываем
-PASS_MODE = "slimhub-pass"
-DEL_HOLD_MS = 1500                                   # закрыть программу удержанием «Удалить»: дольше, чем выбор звука
+PASS_MODE = quitkey.PASS_MODE
 KEY_LINE_RE = re.compile(r"^# keysyms: ?(.*)$", re.M)
-DEL_LINE_RE = re.compile(r"^# delkeys: ?(.*)$", re.M)
 LONG_LINE_RE = re.compile(r"^# long: ?([01])$", re.M)
-
-
-def del_on(settings: dict | None) -> bool:
-    return bool((settings or {}).get("delHold"))
-
-
-def delkeys(settings: dict | None) -> list[tuple[int, str]]:
-    """Кнопки «Удалить» (слот 0 — пульт, слот 1 — клавиатура) → [(слот, клавиша sway)]. Пусто, пока опция выключена.
-    Backspace не привязывается: удержание в поле ввода стирает текст, а не закрывает программу."""
-    if not del_on(settings):
-        return []
-    out = []
-    for slot, k in enumerate(keymap.normalize((settings or {}).get("keys"))["del"]):
-        sym = "Delete" if k == "Delete" else quitkey.keysym(k) if k else None
-        if sym and all(sym != x[1] for x in out):
-            out.append((slot, sym))
-    return out
-
-
-def del_lines(slot: int, sym: str) -> list[str]:
-    return [f"bindsym --no-repeat {sym} exec {DBUS} delDown{slot} [] {{}} >/dev/null 2>&1",
-            f"bindsym --release {sym} exec {DBUS} delUp{slot} [] {{}} >/dev/null 2>&1"]
 
 
 def long_on(settings: dict | None) -> bool:
@@ -91,62 +65,58 @@ def bind_lines(sym: str, long: bool = True) -> list[str]:
             f"bindsym --release {sym} exec {DBUS} muteUp [] {{}} >/dev/null 2>&1"]
 
 
-def conf_text(syms: list[str], long: bool = True, dels: list[tuple[int, str]] | None = None) -> str:
-    dels = dels or []
-    head = ("# Создано лаунчером Slimhub (Настройки → Выходы → «Долгое нажатие «Выкл. звук»», Кнопки → «Закрытие программ»).\n"
+def conf_text(syms: list[str], long: bool = True) -> str:
+    head = ("# Создано лаунчером Slimhub (Настройки → Выходы → «Долгое нажатие «Выкл. звук»»).\n"
             "# Не правьте вручную: файл перезаписывается лаунчером.\n"
             f"# keysyms: {' '.join(syms)}\n"
-            f"# long: {1 if long else 0}\n"
-            f"# delkeys: {' '.join(f'{i}:{s}' for i, s in dels)}\n")
-    return (head + "".join(line + "\n" for s in syms for line in bind_lines(s, long))
-            + "".join(line + "\n" for i, s in dels for line in del_lines(i, s)))
+            f"# long: {1 if long else 0}\n")
+    return head + "".join(line + "\n" for s in syms for line in bind_lines(s, long))
 
 
 def conf_path() -> Path:
     return config.config_dir() / "sway-menu.conf"
 
 
-def saved() -> tuple[list[str], bool | None, list[tuple[int, str]]]:
-    """Кнопки, режим и кнопки «Удалить» из записанного файла. Файл старого вида (без строки long) даёт режим None."""
+DEL_LINE_RE = re.compile(r"^# delkeys: ?(.*)$", re.M)     # прежние привязки «Удалить» (теперь это quitkey.py)
+
+
+def saved() -> tuple[list[str], bool | None, list[str]]:
+    """Кнопки, режим и прежние кнопки «Удалить» из записанного файла. Файл старого вида (без строки long) — режим None."""
     try:
         text = conf_path().read_text(encoding="utf-8")
     except OSError:
         return [], None, []
     m, ml, md = KEY_LINE_RE.search(text), LONG_LINE_RE.search(text), DEL_LINE_RE.search(text)
-    dels = []
-    for part in (md.group(1).split() if md else []):
-        slot, _, sym = part.partition(":")
-        if slot in ("0", "1") and quitkey.KEYSYM_RE.match(sym):
-            dels.append((int(slot), sym))
+    dels = [p.partition(":")[2] for p in (md.group(1).split() if md else [])]
     return ([s for s in (m.group(1).split() if m else []) if quitkey.KEYSYM_RE.match(s)],
-            (ml.group(1) == "1" if ml else None), dels)
+            (ml.group(1) == "1" if ml else None), [s for s in dels if quitkey.KEYSYM_RE.match(s)])
 
 
 def sync(settings: dict | None) -> dict:
-    syms, long, dels = keysyms(settings), long_on(settings), delkeys(settings)
+    syms, long = keysyms(settings), long_on(settings)
     old, old_long, old_dels = saved()
-    if syms == old and long == old_long and dels == old_dels and conf_path().exists():
+    if syms == old and long == old_long and not old_dels and conf_path().exists():
         return {"ok": True, "keys": syms}
     if sway_ok():
-        for s in old + [x[1] for x in old_dels]:
+        for s in old + old_dels:
             swaymsg(f"unbindsym {s}")
             swaymsg(f"unbindsym --release {s}")
-        lines = [ln for s in syms for ln in bind_lines(s, long)] + [ln for i, s in dels for ln in del_lines(i, s)]
-        for line in lines:
+        for line in [ln for s in syms for ln in bind_lines(s, long)]:
             rc, msg = swaymsg(line)
             if rc != 0:
                 log.warning("swaymsg %s: %s", line, msg.strip()[:200])
     try:
-        quitkey._write(conf_path(), conf_text(syms, long, dels))
+        quitkey._write(conf_path(), conf_text(syms, long))
     except OSError as e:
         return {"ok": False, "error": str(e)[:160]}
-    return {"ok": True, "keys": syms, "del": [x[1] for x in dels]}
+    return {"ok": True, "keys": syms}
 
 
 def replay(sym: str) -> None:
-    """Короткое нажатие «Удалить»: вернуть клавишу программе в фокусе. Пока wtype печатает, sway в режиме без привязок."""
+    """Короткое нажатие кнопки «Закрыть приложение»: вернуть клавишу программе в фокусе. Пока wtype печатает, sway в
+    режиме без привязок."""
     if not sway_ok() or not shutil.which("wtype"):
-        log.warning("wtype не найден: короткое нажатие «Удалить» не передано программе")
+        log.warning("wtype не найден: короткое нажатие не передано программе")
         return
     swaymsg(f"mode {PASS_MODE}")
     try:
@@ -158,7 +128,7 @@ def replay(sym: str) -> None:
 
 
 def close_focused() -> None:
-    """Удержали «Удалить»: закрыть окно в фокусе (программу или киоск). Лаунчер критерий не затрагивает."""
+    """Удержали «Закрыть приложение»: закрыть окно в фокусе (программу или киоск). Лаунчер критерий не затрагивает."""
     if sway_ok():
         rc, msg = swaymsg(f"{quitkey.CRITERIA} kill")
         if rc != 0:
@@ -174,7 +144,7 @@ def replay_async(sym: str) -> None:
 
 
 class Hold:
-    """Отсчёт удержания кнопки в лаунчере (звук, «Удалить»). Методы вызываются в главном цикле GLib."""
+    """Отсчёт удержания кнопки в лаунчере («Выкл. звук», «Закрыть приложение»). Методы вызываются в главном цикле GLib."""
     LATE_S = 0.25      # «отпускание», пришедшее раньше своего «нажатия» (sway запускает два gdbus без порядка)
 
     def __init__(self, glib, on_long, on_short, ms: int = HOLD_MS):

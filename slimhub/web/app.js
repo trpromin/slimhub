@@ -254,6 +254,8 @@
       if (!window.SlimStage.MODES.includes(base.scaleMode)) base.scaleMode = DEFAULTS.scaleMode;
       if (!['auto', 'always', 'off'].includes(base.osk)) base.osk = DEFAULTS.osk;
       base.keys = K.normalize(base.keys);
+      // Прежняя опция «Удержание «Удалить»»: теперь удержание любой выбранной кнопки пульта «Закрыть приложение»
+      if (saved.delHold && !base.keys.quit[0] && K.quitKeyOk(base.keys.del[0])) base.keys.quit[0] = base.keys.del[0] || null;
       if (!['menu', 'off', 'none'].includes(base.powerKey)) base.powerKey = DEFAULTS.powerKey;
       base.pointerOff = Array.isArray(base.pointerOff) ? base.pointerOff.filter(x => typeof x === 'string') : [];
       base.keyRepeat = base.keyRepeat !== false;
@@ -1335,7 +1337,8 @@
       const act = K.actionOf(s.keys, e);
       // Кнопка питания никогда не выключает сразу: окно «Питание», вопрос или ничего (настройка).
       if (act === 'power') { e.preventDefault(); if (!e.repeat) this.remotePower(); return; }
-      // «Закрыть приложение» закрывает sway (quitkey.py): лаунчер не закрывается, до сюда кнопка доходит редко
+      // «Закрыть приложение»: удержание закрывает программу (sway, quitkey.py), лаунчер не закрывается. Короткое нажатие
+      // доходит и сюда; если у кнопки нет другого действия, оно ничего не делает
       if (act === 'quit') { e.preventDefault(); return; }
       // Esc и кнопки пульта работают как «Назад» везде, и из поля ввода тоже.
       // Backspace стирает символ, а не закрывает окно, пока фокус в поле.
@@ -1441,7 +1444,7 @@
       const r = K.assign(this.state.keys, l.act, l.slot, key);
       if (r.rejected) {   // стрелки и OK сюда не доходят (они ходят по кнопкам окна)
         if (r.reason === 'locked') this.notify(T('Win+Q менять нельзя'));
-        else if (r.reason === 'quitKey') this.notify(T('Для закрытия приложения не подходят буквы и клавиши, нужные всем программам: Esc, Tab, Delete, Home, громкость, «Назад»'));
+        else if (r.reason === 'quitKey') this.notify(T('Для закрытия приложения не подходят буквы, цифры, Backspace, Tab, стрелки, Home, громкость и питание'));
         return;
       }
       const lab = a => T((K.ACTIONS.find(x => x[0] === a) || [a, a])[1]);
@@ -3671,9 +3674,6 @@ ${s.toasts.length > 0 ? html`
           ${keyRow(K.POWER)}
         </section>
         ${K.GROUPS.map(g => html`<section class="grp">${hd(T(g[0]))}${g[1].map(keyRow)}</section>`)}
-        <section class="grp"><span class="gh">${T('Закрытие программ')}</span>
-          ${toggleRow(T('Удержание «Удалить»'), T('Удержание кнопки «Удалить» 1,5 с закрывает программу или киоск в фокусе. Лаунчер не закрывается. В полях ввода Delete работает как обычно, пока его не удерживают.'), s.delHold, () => { this.setState({ delHold: !s.delHold }); this.notify(s.delHold ? T('Удержание «Удалить» выключено') : T('Удержание «Удалить» включено')); })}
-        </section>
         <section class="grp"><span class="gh">${T('Удержание кнопки')}</span>
           ${toggleRow(T('Повтор при удержании'), T('Листать карусель при удержании.'), s.keyRepeat, flip('keyRepeat', T('Повтор при удержании выключен'), T('Повтор при удержании включен')))}
           ${choice('rdel', T('Задержка перед повтором'), mk([[300, T('0,3 с')], [500, T('0,5 с')], [800, T('0,8 с')]], s.keyRepeatDelay, 'keyRepeatDelay', x => T('Задержка перед повтором: {x}', { x: x[1] })), { note: T('Сколько держать до повтора.') })}
