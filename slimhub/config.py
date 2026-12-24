@@ -89,6 +89,10 @@ DEFAULT_CONFIG: dict = {
         # Куда подключается новый массив: общая папка медиатеки Runtipi.
         "mount": "/opt/runtipi/media",
     },
+    "shares": {
+        # Помощник сетевых папок (install.sh, system/shares): Samba, папки и пользователи.
+        "helper": "/usr/local/sbin/slimhub-shares",
+    },
     "docker": {
         "socket": "/var/run/docker.sock",
     },

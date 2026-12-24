@@ -215,7 +215,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['keyTest', 'btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'bkAsk', 'bkOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['keyTest', 'btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'bkAsk', 'bkOpen', 'shOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -407,6 +407,7 @@
       this.wake();
       clearInterval(this.raidTimer); this.raidTimer = null;
       window.SlimhubBackup.stop(this);   // копирование идёт в помощнике и не прерывается
+      window.SlimhubShares.stop(this);
       this.stopVpnLogin();
       if (this.state.wifiOpen) this.closeWifi();
       if (this.state.btOpen) this.closeBt();
@@ -415,7 +416,7 @@
         openId: null,   // демо: заглушка приложения
         learn: null, powerRemote: false,
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
-        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
+        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, shOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
         tzOpen: false, timeOpen: false, hwOpen: false,
         ctOpen: false, ctClosing: false, settings: false, setClosing: false
       }, () => this.focusTiles());
@@ -453,6 +454,7 @@
       if (s.wifiOpen) { this.wifiBack(); return true; }   // с пароля и ошибки — к списку, со списка — закрыть
       if (s.btOpen) { this.btBack(); return true; }       // с кода, подключения и ошибки — к списку, со списка — закрыть
       if (s.bkOpen) { window.SlimhubBackup.back(this); return true; }
+      if (s.shOpen) { window.SlimhubShares.back(this); return true; }
       if (s.smartOpen) { this.setState({ smartOpen: false }); return true; }
       if (s.raidOpen) { this.raidBack(); return true; }
       if (s.langOpen) { this.setState({ langOpen: false }); return true; }
@@ -2746,6 +2748,7 @@ ${s.raidOpen ? this.renderRaid() : null}
 ${s.smartOpen ? this.renderSmart() : null}
 ${s.keyTest ? this.renderKeyTest() : null}
 ${s.bkOpen ? window.SlimhubBackup.render(this, { qr: qrBlock }) : null}
+${s.shOpen ? window.SlimhubShares.render(this, { qr: qrBlock }) : null}
 
 ${s.addOpen ? this.renderAdd() : null}
 
@@ -3751,6 +3754,9 @@ ${s.toasts.length > 0 ? html`
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => window.SlimhubBackup.open(this)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Резервные копии')}</span><span style=${'color: ' + (sys.bkHint.blocked || sys.bkHint.failed ? YELLOW : sys.bkHint.configured ? GREEN : GREY)}>● ${sys.bkHint.busy ? T('идёт операция') : sys.bkHint.blocked ? T('интернет заблокирован') : sys.bkHint.failed ? T('ошибка') : sys.bkHint.configured ? T('настроено') : T('не настроено')} ›</span>
           </button>
+          ${(() => { const h = (s.stats && s.stats.shares) || {}; return html`<button class="btn" data-nav aria-haspopup="dialog" onClick=${() => window.SlimhubShares.open(this)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Сетевые папки')}</span><span style=${'color: ' + (h.on ? GREEN : GREY)}>● ${h.on ? T('открыто: {n}', { n: h.count }) : h.configured ? T('выключено') : T('не настроено')} ›</span>
+          </button>`; })()}
         </section>
         <section class="grp"><span class="gh">${T('Сеть и VPN')}</span>
           ${sys.statuses.map(r => html`

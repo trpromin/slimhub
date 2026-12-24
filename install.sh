@@ -36,6 +36,7 @@ RAID=1
 SMART=1
 NOTIFY_URL=""
 BACKUP=1
+SHARES=1
 OSK=1
 RAPL=1
 DMI=1
@@ -61,6 +62,7 @@ usage() {
   --no-bluetooth      не ставить BlueZ (подключение пультов, клавиатур и наушников по Bluetooth из лаунчера)
   --no-raid           не ставить мастер RAID (создание массива и замена диска в настройках лаунчера, помощник slimhub-raid)
   --no-backup         не ставить резервное копирование (restic, rclone, помощник slimhub-backup, расписание)
+  --no-shares         не ставить сетевые папки (Samba, wsdd2, avahi, помощник slimhub-shares)
   --no-osk            не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
   --no-dmi            не ставить помощника slimhub-dmi (число планок памяти для энергопотребления: без него считается 2)
   --no-rapl           не открывать пользователю датчик энергии процессора (RAPL): потребление процессора будет оценкой
@@ -107,6 +109,7 @@ while [ $# -gt 0 ]; do
     --no-smart) SMART=0 ;;
     --notify-url) NOTIFY_URL="${2:-}"; shift ;;
     --no-backup) BACKUP=0 ;;
+    --no-shares) SHARES=0 ;;
     --no-osk) OSK=0 ;;
     --no-rapl) RAPL=0 ;;
     --no-dmi) DMI=0 ;;
@@ -232,7 +235,19 @@ if [ "$APT" -eq 1 ]; then
   # Выходы (Настройки → Выходы): окно «Звук» по удержанию «Выкл. звук» — GTK3 с gtk-layer-shell и значками SVG,
   # второй выход с картинкой — копия через wl-mirror
   PKGS+=(gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 librsvg2-common wtype)
+  # Samba из пакета запускается сразу с настройкой по умолчанию. Если до этого её не было, ниже службы
+  # выключаются: сеть открывает только пользователь в «Сетевые папки».
+  SAMBA_NEW=0
+  if [ "$SHARES" -eq 1 ] && ! command -v smbd >/dev/null 2>&1; then SAMBA_NEW=1; fi
+  [ "$SHARES" -eq 1 ] && PKGS+=(samba samba-vfs-modules avahi-daemon)   # vfs-modules: корзина
   apt-get install -y --no-install-recommends "${PKGS[@]}"
+  if [ "$SHARES" -eq 1 ]; then
+    # wsdd2 — сервер виден в «Сети» Windows (universe: без него всё работает по имени или адресу)
+    apt-get install -y --no-install-recommends wsdd2 >/dev/null 2>&1 || warn "wsdd2 не установлен — в «Сети» Windows сервер не появится сам"
+    if [ "$SAMBA_NEW" -eq 1 ] && [ -d /run/systemd/system ]; then
+      systemctl disable --now smbd nmbd wsdd2 samba-ad-dc >/dev/null 2>&1 || true
+    fi
+  fi
   apt-get install -y --no-install-recommends wl-mirror >/dev/null 2>&1 \
     || warn "wl-mirror не установлен — второй выход с картинкой покажет пустой экран, а не копию"
   if [ "$FIREFOX" -eq 1 ] && ! command -v firefox >/dev/null 2>&1; then
@@ -739,6 +754,39 @@ else
   rm -f /etc/systemd/system/slimhub-backup.timer /etc/systemd/system/slimhub-backup.service \
         /usr/local/sbin/slimhub-backup /etc/sudoers.d/slimhub-backup
   rm -rf /usr/local/lib/slimhub-backup
+fi
+
+# ---------- сетевые папки (SMB) ----------
+# Samba настраивает помощник slimhub-shares от root: лаунчер вызывает его через sudo (правило — только эти действия),
+# параметры и пароль идут через stdin. Состояние без паролей: /var/lib/slimhub-shares. Корзины чистит таймер.
+if [ "$SHARES" -eq 1 ]; then
+  say "Сетевые папки: помощник slimhub-shares и правило sudo для $USER_NAME"
+  [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
+  install -D -m 0644 -o root -g root "$REPO/slimhub/sharesctl.py" /usr/local/lib/slimhub-shares/sharesctl.py
+  install -D -m 0755 -o root -g root "$REPO/system/shares/slimhub-shares" /usr/local/sbin/slimhub-shares
+  SHARES_SUDO="$(mktemp)"
+  sed "s/@USER@/$USER_NAME/" "$REPO/system/shares/sudoers" > "$SHARES_SUDO"
+  if visudo -cf "$SHARES_SUDO" >/dev/null 2>&1; then
+    install -m 0440 -o root -g root "$SHARES_SUDO" /etc/sudoers.d/slimhub-shares
+  else
+    warn "visudo отклонил правило sudo для сетевых папок — окно «Сетевые папки» не заработает"
+  fi
+  rm -f "$SHARES_SUDO"
+  install -Dm644 "$REPO/system/shares/slimhub-shares-clean.service" /etc/systemd/system/slimhub-shares-clean.service
+  install -Dm644 "$REPO/system/shares/slimhub-shares-clean.timer" /etc/systemd/system/slimhub-shares-clean.timer
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl enable --now slimhub-shares-clean.timer >/dev/null 2>&1 || warn "не удалось включить slimhub-shares-clean.timer"
+  fi
+  # уже настроенные папки — пересоздать конфигурацию новой версией помощника
+  /usr/local/sbin/slimhub-shares apply >/dev/null || warn "настройка сетевых папок не обновлена: sudo slimhub-shares apply"
+  command -v smbd >/dev/null 2>&1 || warn "samba не установлена — сетевые папки не заработают (sudo apt install samba)"
+else
+  [ -x /usr/local/sbin/slimhub-shares ] && /usr/local/sbin/slimhub-shares teardown >/dev/null 2>&1 || true
+  systemctl disable --now slimhub-shares-clean.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/slimhub-shares-clean.timer /etc/systemd/system/slimhub-shares-clean.service \
+        /usr/local/sbin/slimhub-shares /etc/sudoers.d/slimhub-shares
+  rm -rf /usr/local/lib/slimhub-shares
 fi
 
 # ---------- sway для пользователя ----------

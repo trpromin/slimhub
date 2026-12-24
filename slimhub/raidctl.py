@@ -40,6 +40,7 @@ MAX_DISKS = {"1": 4}                      # зеркало из пяти и бо
 MIN_DISK_BYTES = int(os.environ.get("SLIMHUB_RAID_MIN_BYTES") or 8 * 10 ** 9)     # переменная — только для проверки на малых loop-файлах; sudo сбрасывает окружение
 MOUNT_PREFIXES = ("/opt/", "/mnt/", "/srv/", "/media/")
 DEFAULT_MOUNT = "/opt/runtipi/media"
+SHARES_HELPER = "/usr/local/sbin/slimhub-shares"
 FS_LABEL = "media"
 DISK_RE = re.compile(r"^(sd[a-z]+|vd[a-z]+|hd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcblk\d+|loop\d+)$")
 MD_RE = re.compile(r"^md\d+$")
@@ -510,6 +511,7 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
     dev = "/dev/" + md
     job = job or Job("create", CREATE_STEPS)
     cur = None
+    samba = False
 
     def step(sid):
         nonlocal cur
@@ -533,6 +535,10 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
         if not uuid:
             raise RaidError("no_uuid")
         step("copy")
+        # Сетевые папки: пока файлы переносятся, по сети в них не пишут (служба вернётся после подключения массива).
+        samba = mount == DEFAULT_MOUNT and runner.run(["systemctl", "is-active", "smbd"], check=False).stdout.strip() == "active"
+        if samba:
+            runner.run(["systemctl", "stop", "smbd"], check=False, timeout=60)
         _copy_existing(runner, dev, mount, owner_uid)
         step("config")
         _append_once(FSTAB, f"UUID={uuid} {mount} ext4 defaults,nofail,x-systemd.device-timeout=120s 0 2", f"UUID={uuid}")
@@ -562,6 +568,12 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
     except RaidError as e:
         job.fail(e)
         raise
+    finally:
+        if samba:
+            runner.run(["systemctl", "start", "smbd"], check=False, timeout=60)
+    if os.path.exists(SHARES_HELPER):
+        # массив появился в fstab: настройка сетевых папок должна проверять, что он подключён
+        runner.run([SHARES_HELPER, "apply"], check=False, timeout=60)
     result = {"array": md, "level": level, "mount": mount, "capacity": capacity(level, [d["size"] for d in disks]),
               "disks": [d["name"] for d in disks], "docker_restarted": restarted}
     job.done(result)

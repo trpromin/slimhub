@@ -27,6 +27,8 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
 - **Backups** — Settings → System → Backups: encrypted, versioned restic backups of Slimhub settings, Runtipi apps and
   their databases, photos and files to the RAID, a USB drive or the cloud (Google Drive, OneDrive, WebDAV, SFTP, S3 and more), on a schedule, with a recovery key and restore of
   everything or selected apps.
+- **Network folders (SMB)** — Settings → System → Network folders: share the media library or any folder with computers
+  and phones in the home network; users, per-folder rights and a 30-day recycle bin, all set up with the remote.
 - **Faster app start** — Settings → System → Resources, five levels from Off to Maximum: caches Cinema posters and
   Photos thumbnails in advance and keeps the most used kiosks, Cinema and Photos loaded in hidden windows, so they
   appear instantly; guarded by free-memory limits.
@@ -79,6 +81,7 @@ Full documentation (Russian): [docs/README.md](docs/README.md)
 | [Cinema](docs/11-cinema.md) | Jellyfin on the TV: Quick Connect, library, search, mpv player |
 | [Photos](docs/12-photos.md) | Immich on the TV: QR sign-in from the phone, photos by month, shared and hideable albums, full-screen viewer, slideshow |
 | [Backups](docs/13-backup.md) | Scheduled copies to RAID, a USB drive or the cloud, recovery key, restore |
+| [Network folders](docs/14-shares.md) | SMB shares set up from the TV: users and rights, recycle bin, connecting from computers and phones |
 | [Roadmap](docs/10-roadmap.md) | Planned work |
 
 ## License

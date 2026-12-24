@@ -1,0 +1,10 @@
+# Slimhub: очистка корзин сетевых папок (файлы, удалённые по сети больше 30 дней назад).
+[Unit]
+Description=Slimhub: очистка корзин сетевых папок
+ConditionPathExists=/var/lib/slimhub-shares/state.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/slimhub-shares clean
+Nice=19
+IOSchedulingClass=idle
