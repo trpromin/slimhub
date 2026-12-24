@@ -191,6 +191,7 @@ input{font:inherit}
 .prow2 .pv.on{color:#fff;font-weight:700}
 .prow2 .pv svg{flex:none;opacity:.7}
 .tb.act,.tb[aria-expanded="true"],.chip[aria-expanded="true"]{background:#000;color:var(--ink)}
+.tb.act{color:var(--acc)}   /* фильтры включены — значок цвета темы */
 
 /* источник недоступен */
 .dscrim{position:absolute;inset:0;background:rgba(4,6,10,.72);z-index:7}
@@ -249,6 +250,7 @@ input{font:inherit}
 
 /* Фокус — одинаковый везде: рамка цвета темы 3px (1 + 2 внутри), без заливки; как :focus-visible в лаунчере */
 .btn.f,.opt.f,.opt.act.f,.prow2.f,.srow2.f,.tcard2.f,.xb.f,.top .pill.f,.top .fld.f,.top .tb.f,.top .chip.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.top .pill.f,.top .fld.f,.top .tb.f,.top .chip.f{background:#000}   /* верхняя панель: фокус — обводка и заливка */
 .opt.act:not(.f){border-color:rgba(255,255,255,.22)}
 
 /* меню снизу: вместо чёрной заливки — серая */

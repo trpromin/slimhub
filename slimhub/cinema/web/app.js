@@ -1252,12 +1252,6 @@
       if (inInput) {
         if (k === 'ArrowDown' || k === 'Enter') { e.preventDefault(); document.activeElement.blur(); this.setState({ zone: 'list' }); }
         else if (isBack(e)) { e.preventDefault(); document.activeElement.blur(); this.setQuery('', { zone: 'list' }, () => this.setScreen({ sel: 0 })); }
-        else if ((k === 'ArrowLeft' || k === 'ArrowRight') && !e.shiftKey) {
-          // курсор у края текста — стрелка уводит на соседний элемент шапки, иначе поле «залипает»
-          const el = document.activeElement, atStart = el.selectionStart === 0 && el.selectionEnd === 0, atEnd = el.selectionStart === el.value.length && el.selectionEnd === el.value.length;
-          const n = this.topItems().length, i = Math.min(s.topIdx, n - 1);
-          if (k === 'ArrowLeft' ? atStart && i > 0 : atEnd && i < n - 1) { e.preventDefault(); el.blur(); this.setState({ zone: 'top', topIdx: i + (k === 'ArrowLeft' ? -1 : 1) }); }
-        }
         return;
       }
       const nav = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'PageUp', 'PageDown', ' '];
@@ -1399,7 +1393,7 @@
           ${top.map((t, i) => t.id === 'view' ? html`<button class=${'pill' + (t.v.id === s.viewId ? ' on' : '') + (tf === i ? ' f' : '')} onClick=${() => this.topAct(t)}>${t.v.name}</button>`
             : t.id === 'season' ? html`<button class=${'pill' + (t.se.id === scr.season ? ' on' : '') + (tf === i ? ' f' : '')} onClick=${() => this.topAct(t)}>${t.se.season != null ? T('Сезон {n}', { n: t.se.season }) : t.se.name}</button>`
             : t.id === 'sort' ? this.renderFilt(tf === i)
-            : t.id === 'user' ? html`<button class=${'tb' + (tf === i || (s.zone === 'sheet' && s.sheet && s.sheet.kind === 'account') ? ' f' : '')} title=${T('Настройки') + (account.userName ? ' · ' + account.userName : '')} aria-label=${T('Настройки')} onClick=${() => this.topAct(t)}>${I.gear(24)}</button>` : null)}
+            : t.id === 'user' ? html`<button class=${'tb' + (tf === i ? ' f' : '')} title=${T('Настройки') + (account.userName ? ' · ' + account.userName : '')} aria-label=${T('Настройки')} onClick=${() => this.topAct(t)}>${I.gear(24)}</button>` : null)}
         </div>
 
         ${scr && n ? html`<div class="sbar" aria-hidden="true"><i style=${'top:' + thumb + 'px'}></i></div>` : null}

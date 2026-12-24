@@ -166,7 +166,7 @@ input{font:inherit}
 /* верхняя панель как в Фильмотеке: полупрозрачные мутные кнопки, активная просто чёрная */
 .top>.pill,.top>.tb{background:rgba(255,255,255,.1);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .top>.pill.on{background:#000}
-.top>.pill.f,.top>.tb.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.top>.pill.f,.top>.tb.f{background:#000;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
 
 /* меню снизу: вместо чёрной заливки — серая */
 .sheet .opt,.sheet .btn,.sheet .xb,.sheet .cb{background:#343E4B}
