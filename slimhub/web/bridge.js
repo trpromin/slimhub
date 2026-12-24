@@ -79,18 +79,42 @@
     const bkDests = () => [].concat(arraysNow().length || st.fault === 'raid' || st.fault === 'raidnodisk' ? [
       { id: 'fs-raid', kind: 'raid', name: 'md0', device: 'md0', fstype: 'ext4', size: 1000 * GBn, free: 614 * GBn, has_repo: bk.copy }] : [], [
       { id: 'fs-usb', kind: 'usb', name: 'Backup 2TB', device: 'sde1', fstype: 'ext4', size: 2000 * GBn, free: 1800 * GBn, has_repo: bk.copy }], bk.clouds.map(c => Object.assign({ has_repo: bk.copy }, c)));
-    const bkSizes = { slim: 0.4 * GBn, 'app:migrated/immich': 9 * GBn, 'app:migrated/jellyfin': 8 * GBn, 'app:migrated/adguard': 0.2 * GBn, photo: 420 * GBn, film: 610 * GBn, rest: 19 * GBn };
-    const bkRun = (kind, ids, result) => {
-      bk.job = { kind, state: 'running', steps: ids.map(id => ({ id, status: 'wait' })), result: null, error: null };
-      ids.forEach((id, i) => setTimeout(() => {
-        bk.job.steps.forEach((x, j) => { x.status = j < i ? 'ok' : j === i ? 'run' : 'wait'; });
-        if (i === ids.length - 1) setTimeout(() => { bk.job.steps.forEach(x => { x.status = 'ok'; }); bk.job.state = 'done'; bk.job.result = result(); }, 900);
-      }, 400 + i * 900));
+    const bkSizes = { slim: 0.4 * GBn, 'app:migrated/immich': 9 * GBn, 'app:migrated/jellyfin': 8 * GBn, 'app:migrated/adguard': 0.2 * GBn, photo: 420 * GBn, film: 610 * GBn, music: 85 * GBn, rest: 19 * GBn };
+    // Ход операции в демо. Время «виртуальное»: job.clock идёт в десятки раз быстрее настоящего, чтобы за минуту показать часы работы.
+    // Скорость каждого этапа немного плавает, а у облачных этапов её режет заданное ограничение (МБ/с, отдельно на отправку и на загрузку).
+    const MBs = 1e6;
+    bk.limit = { up: 0, down: 0 };
+    const bkRun = (kind, fg, bgList, result) => {
+      clearInterval(bk.timer);
+      const mk = t => Object.assign({ status: 'wait', done: 0, speed: 0, cap: 0, text: '' }, t, { est: Math.round(t.unit === 's' ? t.total : t.total / Math.min(t.nat, t.net && bk.limit[t.net] ? bk.limit[t.net] * MBs : Infinity)) });
+      const job = bk.job = { id: Date.now(), kind, state: 'running', clock: 0, steps: fg.map(mk), bg: bgList.map(mk), bgActive: bgList.length > 0, result: null, error: null };
+      let noise = 1;
+      bk.timer = setInterval(() => {
+        const inBg = job.state !== 'running', list = inBg ? job.bg : job.steps, dt = 0.5 * (inBg ? 300 : 40);
+        job.clock += dt;
+        job.limit = { up: bk.limit.up, down: bk.limit.down };
+        job.steps.concat(job.bg).forEach(t => { if (t.status === 'wait' && t.unit === 'B') t.est = Math.round(t.total / Math.min(t.nat, t.net && bk.limit[t.net] ? bk.limit[t.net] * MBs : Infinity)); });
+        noise = Math.max(0.7, Math.min(1.25, noise + (Math.random() - 0.5) * 0.3));
+        const cur = list.find(t => t.status !== 'ok');
+        if (cur) {
+          cur.status = 'run';
+          const cap = cur.net && bk.limit[cur.net] ? bk.limit[cur.net] * MBs : 0;
+          if (cur.unit === 's') cur.done += dt * (0.9 + 0.2 * Math.random());
+          else { cur.speed = Math.min(cur.nat * noise, cap || Infinity); cur.cap = cap; cur.done += cur.speed * dt; }
+          cur.text = cur.note ? cur.note(Math.min(1, cur.done / cur.total)) : '';
+          if (cur.done >= cur.total) { cur.done = cur.total; cur.status = 'ok'; cur.speed = 0; }
+        }
+        if (!inBg && job.steps.every(t => t.status === 'ok')) { job.state = 'done'; job.result = result(); }
+        if (job.state === 'done' && job.bg.every(t => t.status === 'ok')) { job.bgActive = false; clearInterval(bk.timer); }
+      }, 500);
     };
+    const nAppsOf = ids => ids.filter(k => k.startsWith('app:')).length;
+    const appStep = (word, n) => f => T(word, { a: Math.min(n, Math.floor(f * n) + 1), b: n });
+    const bgOf = (groups, net, nat) => groups.map(g => ({ id: g, unit: 'B', total: bkSizes[g], net, nat }));
     const bkWords = ['lake', 'orbit', 'maple', 'violin', 'copper', 'harbor'];
     const backup = (action, d) => {
       if (action === 'scan') return { ok: true, restic: true, dests: bkDests(), sizes: bkSizes, sizing: false, apps: Object.keys(bkSizes).filter(k => k.startsWith('app:')),
-        has_key: !!bk.config, vpn: true, playing: false, config: bk.config && Object.assign({ schedule: { time: '03:00', wday: 6, mday: 1 } }, bk.config),
+        has_key: !!bk.config, vpn: true, playing: false, config: bk.config && Object.assign({ schedule: { time: '03:00', wday: 6, mday: 1 } }, bk.config, { limit: bk.limit }),
         next: (() => { const t = ((bk.config || {}).schedule || { time: '03:00' }).time.split(':'), n = new Date(); n.setHours(+t[0], +t[1], 0, 0); if (n <= new Date()) n.setDate(n.getDate() + 1); return n / 1000; })(),
         missed: st.fault === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null,
         cloud: { rclone: true, kinds: ['google', 'onedrive', 'yandex', 'webdav', 'sftp', 's3', 'b2', 'other'], keys: bk.keys }, status: bk.status, blocked: false, job: bk.job };
@@ -115,17 +139,28 @@
       if (action === 'cloud-poll') return ++bk.polls < 2 ? { ok: true, state: 'pending' } : cloudOk(bk.phone.kind, bk.phone.id);
       if (action === 'keygen') return { ok: true, key: bkWords.join('-') };
       if (action === 'setup') {
-        const kinds = { 'fs-raid': 'raid', 'fs-usb': 'usb' }, full = f => Object.assign({ sys: 'off', photo: 'off', film: 'off', rest: 'off' }, f);
+        const kinds = { 'fs-raid': 'raid', 'fs-usb': 'usb' }, full = f => Object.assign({ sys: 'off', photo: 'off', film: 'off', music: 'off', rest: 'off' }, f);
         const old = bk.config ? bk.config.dests : [];
         bk.config = { show_key: bk.config ? bk.config.show_key : !!d.show_key,
-          keep: bk.config ? bk.config.keep : { daily: 3, weekly: 4, monthly: 1, test: true },
+          keep: bk.config ? bk.config.keep : { daily: 7, weekly: 4, monthly: 2, test: true },
           notify: bk.config ? bk.config.notify : { url: null, events: { error: true, nospace: true, vpn: true, stale: true, success: false } },
           dests: old.filter(o => !d.dests.some(n => n.id === o.id)).concat(d.dests.map(n => ({ id: n.id, kind: kinds[n.id] || bkDests().find(x => x.id === n.id).kind, name: bkDests().find(x => x.id === n.id).name, freq: full(n.freq) }))) };
         return { ok: true };
       }
       if (action === 'run') {
         if (d.later) return { ok: true, later: true };
-        bkRun('backup', ['check', 'block', 'stop', 'copy', 'start', 'vpn'].concat(bk.config.dests.some(x => x.id.startsWith('cloud-')) ? ['upload'] : [], ['files', 'keep']), () => {
+        const cloud = bk.config.dests.some(x => x.id.startsWith('cloud-')), sysIds = Object.keys(bkSizes).filter(k => k === 'slim' || k.startsWith('app:'));
+        const sysBytes = sysIds.reduce((x, k) => x + bkSizes[k], 0), n = nAppsOf(sysIds);
+        const groups = ['photo', 'film', 'music', 'rest'].filter(g => bk.config.dests.some(x => x.freq[g] && x.freq[g] !== 'off'));
+        bkRun('backup', [
+          { id: 'check', unit: 's', total: 25, note: () => T('Проверяю, хватит ли места на дисках и отвечают ли облака') },
+          { id: 'block', unit: 's', total: 10, note: () => T('Закрываю выход в интернет: пока копируются базы, ничего не должно уйти в сеть') },
+          { id: 'stop', unit: 's', total: 70, note: appStep('Останавливаю программы: {a} из {b}', n) },
+          { id: 'copy', unit: 'B', total: sysBytes, nat: 70 * MBs, note: () => T('Копирую базы и настройки программ') },
+          { id: 'start', unit: 's', total: 80, note: appStep('Запускаю программы: {a} из {b}', n) },
+          { id: 'vpn', unit: 's', total: 30, note: () => T('Подключаю VPN и открываю интернет') }],
+          [].concat(cloud ? [{ id: 'upload', unit: 'B', total: sysBytes, net: 'up', nat: 30 * MBs }] : [], bgOf(groups, cloud ? 'up' : null, cloud ? 22 * MBs : 150 * MBs),
+            [{ id: 'keep', unit: 's', total: 240, note: () => T('Удаляю старые версии и проверяю, что копию можно открыть') }]), () => {
           const now = Date.now() / 1000;
           bk.copy = true; bk.status.last_run = now;
           bk.config.dests.forEach(x => { bk.status.dests[x.id] = { last: { sys: now } }; });
@@ -133,12 +168,27 @@
         });
         return { ok: true, started: true };
       }
+      if (action === 'limit') { bk.limit = { up: +d.up || 0, down: +d.down || 0 }; if (bk.job) bk.job.limit = Object.assign({}, bk.limit); return { ok: true, limit: bk.limit }; }
       if (action === 'job') return { ok: true, job: bk.job };
       if (action === 'open') {
-        const now = Math.floor(Date.now() / 1000), items = Object.keys(bkSizes).filter(k => k !== 'film');
-        return { ok: true, dates: [0, 7, 14, 21].map(n => ({ run: now - n * 86400, items })), sizes: bkSizes, need: bkSizes, free: 190 * GBn, free_media: 614 * GBn, same_fs: false };
+        const now = Math.floor(Date.now() / 1000), items = Object.keys(bkSizes);
+        return { ok: true, dates: [0, 7, 14, 21].map(n => ({ run: now - n * 86400, items: n < 14 ? items : items.filter(k => k !== 'film') })), sizes: bkSizes, need: bkSizes, free: 190 * GBn, free_media: 1500 * GBn, same_fs: false };
       }
-      if (action === 'restore') { bkRun('restore', ['check', 'download', 'block', 'stop', 'replace', 'start', 'vpn'], () => ({ items: d.mode === 'slim' || d.mode === 'full' || d.mode === 'apps' ? ['slim'] : d.items })); return { ok: true }; }
+      if (action === 'restore') {
+        const items = d.mode === 'slim' || d.mode === 'full' || d.mode === 'apps' ? ['slim'] : d.items, all = d.items || [], cloud = String(d.dest || '').startsWith('cloud-');
+        const sysIds = all.filter(k => k === 'slim' || k.startsWith('app:')), media = all.filter(k => !(k === 'slim' || k.startsWith('app:')));
+        const sysBytes = sysIds.reduce((x, k) => x + (bkSizes[k] || 0), 0) || 0.4 * GBn, n = Math.max(1, nAppsOf(sysIds));
+        bkRun('restore', [
+          { id: 'check', unit: 's', total: 40, note: () => T('Читаю список снимков и проверяю ключ') },
+          { id: 'download', unit: 'B', total: sysBytes, net: cloud ? 'down' : null, nat: (cloud ? 45 : 180) * MBs, note: () => cloud ? T('Скачиваю настройки и базы из облака') : T('Читаю настройки и базы из копии') },
+          { id: 'block', unit: 's', total: 10, note: () => T('Закрываю выход в интернет, пока заменяются данные') },
+          { id: 'stop', unit: 's', total: 70, note: appStep('Останавливаю программы: {a} из {b}', n) },
+          { id: 'replace', unit: 'B', total: sysBytes, nat: 90 * MBs, note: () => T('Заменяю данные программ. Прежние откладываются в отдельную папку') },
+          { id: 'start', unit: 's', total: 120, note: appStep('Запускаю программы: {a} из {b}', n) },
+          { id: 'vpn', unit: 's', total: 30, note: () => T('Подключаю VPN и открываю интернет') }],
+          bgOf(media, cloud ? 'down' : null, cloud ? 45 * MBs : 160 * MBs), () => ({ items }));
+        return { ok: true };
+      }
       if (action === 'key') return { ok: true, key: bkWords.join('-') };
       if (action === 'hide-key') { bk.config.show_key = false; return { ok: true }; }
       if (action === 'edit') { bk.config.dests.forEach(x => { if (x.id === d.id) x.freq = d.freq; }); return { ok: true }; }
@@ -151,9 +201,9 @@
           if (n.enable === false) bk.config.notify.url = null;
           Object.assign(bk.config.notify.events, n.events || {});
         }
-        if (d.limit != null) bk.config.limit = d.limit;
+        if (d.limit != null) bk.limit = { up: +d.limit.up || 0, down: +d.limit.down || 0 };
         if (d.schedule) bk.config.schedule = d.schedule;
-        return { ok: true, notify: bk.config.notify, keep: bk.config.keep, limit: bk.config.limit || 0 };
+        return { ok: true, notify: bk.config.notify, keep: bk.config.keep, limit: bk.limit };
       }
       return { ok: true };
     };

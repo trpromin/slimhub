@@ -18,5 +18,6 @@ Cmnd_Alias SLIMHUB_BACKUP = /usr/local/sbin/slimhub-backup scan, \
                             /usr/local/sbin/slimhub-backup cloud-keys, \
                             /usr/local/sbin/slimhub-backup cloud-start, \
                             /usr/local/sbin/slimhub-backup cloud-poll, \
-                            /usr/local/sbin/slimhub-backup cloud-form
+                            /usr/local/sbin/slimhub-backup cloud-form, \
+                            /usr/local/sbin/slimhub-backup limit
 @USER@ ALL=(root) NOPASSWD: SLIMHUB_BACKUP

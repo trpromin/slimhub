@@ -3468,7 +3468,7 @@ ${s.toasts.length > 0 ? html`
                 <circle cx="130" cy="130" r="112" fill="none" stroke="#4ADE80" stroke-width="16" stroke-linecap="round" stroke-dasharray="704" stroke-dashoffset=${704 * (1 - done / total)} transform="rotate(-90 130 130)" style="transition: stroke-dashoffset .6s"/></svg>
               <div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center"><span style="font: 800 50px Manrope, sans-serif">${T('{a} из {b}', { a: done, b: total })}</span><span style="color: #8B98A7; font-size: 15px">${T('шагов')}</span></div>
             </div>
-            <span style="font-size: 17px; text-align: center; line-height: 1.4">${cur ? (stepNames[cur.id] || cur.id) + '…' : T('Запускаю…')}</span>
+            ${cur ? null : html`<span style="font-size: 17px; text-align: center; line-height: 1.4">${T('Запускаю…')}</span>`}
           </div>
           <div style="flex: 1; display: flex; flex-direction: column">
             ${steps.map(x => html`<div class="rrow" style=${'font-weight: ' + (x.status === 'run' ? 600 : 400) + '; opacity: ' + (x.status === 'wait' ? '.55' : '1')}><span class=${'rdot ' + (x.status === 'ok' ? 'ok' : x.status === 'run' ? 'run' : '')}>${x.status === 'ok' ? '✓' : ''}</span>${stepNames[x.id] || x.id}</div>`)}

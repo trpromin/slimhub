@@ -15,7 +15,7 @@ from slimhub import backupctl, i18n, phonepage
 DEFAULT_HELPER = "/usr/local/sbin/slimhub-backup"
 TIMEOUT = 27.0          # интерфейс ждёт ответа 30 секунд; долгие операции помощник запускает отдельно
 ACTIONS = ("scan", "keygen", "setup", "edit", "remove", "settings", "key", "hide-key", "open", "run", "restore",
-           "vpn-retry", "cloud-keys", "cloud-start", "cloud-poll", "cloud-form")
+           "vpn-retry", "cloud-keys", "cloud-start", "cloud-poll", "cloud-form", "limit")
 
 # Поля для ввода с телефона или с телевизора: имя → свойства; подписи — phone.f.<имя>, подсказки — phone.h.<…>.
 OPT = {"optional": True, "hint": "optional"}

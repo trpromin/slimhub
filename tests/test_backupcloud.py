@@ -1,5 +1,6 @@
 """Облака в slimhub-backup: проверка ввода, вход по коду (ответы провайдеров подменены) и копия → восстановление
 через настоящие restic и rclone в WebDAV-сервер, который поднимает сам тест (rclone serve webdav)."""
+import base64
 import json
 import os
 import shutil
@@ -225,7 +226,9 @@ class TestWithWebdav(Case):
         self.assertEqual(res["errors"], {}, self.job())
         self.assertTrue((self.remote / "Backups" / "tv" / "config").is_file())
         self.assertEqual({s["item"] for s in self.snaps(cid)}, {"slim", "app:migrated/immich", "app:migrated/jellyfin", "photo", "rest"})
-        self.assertEqual([s["id"] for s in self.job()["steps"]], ["check", "stop", "copy", "start", "upload", "files", "keep"])
+        self.assertEqual([s["id"] for s in self.job()["steps"]], ["check", "stop", "copy", "start"])
+        self.assertEqual([s["id"] for s in self.job()["bg"]], ["upload", f"files:photo:{cid}", f"files:rest:{cid}", "keep"])   # фоном
+        self.assertEqual({s["net"] for s in self.job()["bg"][:3]}, {"up"})
         self.assertTrue((b.STATE / b.STAGE / "config").is_file())
         info = next(x for x in b.cmd_scan({}, self.r)["dests"] if x["id"] == cid)
         self.assertTrue(info["has_repo"])
@@ -306,12 +309,45 @@ class TestWithWebdav(Case):
                 return subprocess.CompletedProcess(cmd, 124, "", "")
             return orig(cmd, *a, **k)
         self.r.run = slow
+        self.r.watch = lambda cmd, **k: slow(cmd)                    # большие файлы идут с наблюдением за ходом
         cfg = b.load_config()
         res = b.run_backup(cfg, b.all_pairs(cfg), self.r)
         self.assertEqual((res["waiting"], res["errors"]), ({cid: "partial"}, {}))
+        self.assertEqual(self.job()["bg"][0]["status"], "skip")     # не ошибка: продолжится сама
         self.r.run = orig
+        del self.r.watch
         with mock.patch.object(b, "busy", lambda r: None):
             self.assertEqual(b.cmd_tick({}, self.r)["ran"], [[cid, "photo"]])
+
+    def test_speed_limit_changes_on_the_fly(self):
+        env = b.rc_start()
+        rc = json.loads((b.RUN / "rc.json").read_text())
+        p = subprocess.Popen(["rclone", "serve", "webdav", "--addr", "127.0.0.1:0", str(self.remote)],
+                             env={**os.environ, **env, "RCLONE_BWLIMIT": b.bwlimit({"up": 5, "down": 0})},
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(100):
+                try:
+                    socket.create_connection(("127.0.0.1", rc["port"]), 0.2).close()
+                    break
+                except OSError:
+                    time.sleep(0.1)
+
+            def rate():
+                req = urllib.request.Request(f"http://127.0.0.1:{rc['port']}/core/bwlimit", data=b"{}", method="POST",
+                                             headers={"Content-Type": "application/json", "Authorization": "Basic " + base64.b64encode(
+                                                 f"slimhub:{rc['pass']}".encode()).decode()})
+                return json.loads(urllib.request.urlopen(req, timeout=5).read())["rate"]
+            self.assertTrue(rate().startswith("5"))                             # rclone взял ограничение из окружения
+            self.assertTrue(b.rc_bwlimit({"up": 0, "down": 20}))
+            self.assertTrue(rate().startswith("off:20"), rate())
+            with self.assertRaises(urllib.error.HTTPError):                     # без пароля пульт не отвечает
+                urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{rc['port']}/core/bwlimit", data=b"{}"), timeout=5)
+        finally:
+            p.terminate()
+            p.wait()
+            b.rc_stop()
+        self.assertFalse(b.rc_bwlimit({"up": 1, "down": 0}))                    # отправки больше нет
 
     def test_removing_the_destination_forgets_the_login(self):
         cid, key = self.cloud_only()

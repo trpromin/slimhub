@@ -188,6 +188,88 @@ class TestRules(Case):
         with self.assertRaises(b.BackupError):
             b._dest_entry({"id": "fs-1", "freq": {"photo": "daily"}}, c)
 
+    def test_cloud_limits_up_and_down(self):
+        self.assertEqual(b.norm_limit(4096), {"up": 5, "down": 0})              # прежний формат: КиБ/с на отправку
+        self.assertEqual(b.norm_limit(0), {"up": 0, "down": 0})
+        self.assertEqual(b.norm_limit({"up": 10, "down": 3}), {"up": 10, "down": 0})   # 3 МБ/с нет среди вариантов
+        self.assertEqual(b.bwlimit({"up": 10, "down": 0}), "10M:off")
+        self.assertEqual(b.bwlimit({"up": 0, "down": 50}), "off:50M")
+        with self.assertRaises(b.BackupError):
+            b.cmd_limit({"up": 7}, FakeRunner(self.usb))
+        with self.assertRaises(b.BackupError):
+            b.cmd_limit({"up": True}, FakeRunner(self.usb))
+        # без настроенных копий тоже: оно нужно восстановлению на новой установке
+        out = b.cmd_limit({"up": 2, "down": 20}, FakeRunner(self.usb))
+        self.assertEqual((out["limit"], out["applied"]), ({"up": 2, "down": 20}, False))    # отправки сейчас нет
+        self.assertEqual(b.load_limit(), {"up": 2, "down": 20})
+
+    def test_limit_reaches_a_running_job(self):
+        b.Job("restore", ["check"])
+        b.cmd_limit({"up": 0, "down": 5}, FakeRunner(self.usb))
+        self.assertEqual(self.job()["limit"], {"up": 0, "down": 5})
+
+    def test_keep_of_older_versions_moves_to_the_nearest_choice(self):
+        b.write_json(b.ETC / "config.json", {"dests": [], "keep": {"daily": 14, "weekly": 12, "monthly": 12}})
+        keep = b.load_config()["keep"]
+        self.assertEqual((keep["daily"], keep["weekly"], keep["monthly"]), (16, 8, 6))
+        b.write_json(b.ETC / "config.json", {"dests": []})
+        self.assertEqual(b.load_config()["keep"], {"daily": 7, "weekly": 4, "monthly": 2, "test": True})
+
+    def test_music_is_its_own_group(self):
+        media = b.media_dir()
+        self.assertEqual(b.item_paths("music", None)[0], [media / "data" / "music"])
+        self.assertIn(media / "data" / "music", b.item_paths("rest", None)[1])
+        self.assertIn(media / b.RESTORE_DIR, b.item_paths("rest", None)[1])
+
+    def test_job_has_a_foreground_and_a_background(self):
+        job = b.Job("backup", ["check", {"id": "copy", "unit": "B", "total": 100, "est": 5}],
+                    [{"id": "files:photo:x", "group": "photo", "unit": "B", "total": 1000}, "keep"])
+        job.step("check")
+        job.step("copy")
+        job.progress("copy", 40)
+        self.assertEqual(job.find("copy")["done"], 40)
+        job.background()
+        j = self.job()
+        self.assertEqual((j["state"], j["bgActive"]), ("done", True))       # окно можно закрыть, фон идёт
+        self.assertEqual([s["status"] for s in j["steps"]], ["ok", "ok"])
+        job.step("files:photo:x")
+        job.step("keep")
+        self.assertEqual([s["status"] for s in self.job()["bg"]], ["ok", "run"])
+        self.assertEqual(self.job()["steps"][1]["status"], "ok")            # шаги первой части не трогаются
+        job.finish({})
+        self.assertFalse(self.job()["bgActive"])
+
+    def test_merge_replaces_files_and_keeps_others(self):
+        media = b.media_dir()
+        put(media / "data" / "images" / "old.jpg", "old")
+        put(media / "data" / "images" / "a.jpg", "damaged")
+        src = self.tmp / "stage" / "images"
+        put(src / "a.jpg", "photo-a")
+        put(src / "new" / "b.jpg", "photo-b")
+        b.merge_into(src, media / "data" / "images", media)
+        self.assertEqual((media / "data" / "images" / "a.jpg").read_text(), "photo-a")
+        self.assertEqual((media / "data" / "images" / "new" / "b.jpg").read_text(), "photo-b")
+        self.assertEqual((media / "data" / "images" / "old.jpg").read_text(), "old")     # чего нет в копии — остаётся
+
+    def test_merge_does_not_follow_a_planted_link(self):
+        media, outside = b.media_dir(), self.tmp / "outside"
+        outside.mkdir()
+        (media / "data").mkdir(parents=True)
+        (media / "data" / "images").symlink_to(outside)              # программа подложила ссылку наружу
+        src = self.tmp / "stage" / "images"
+        put(src / "a.jpg", "photo-a")
+        with self.assertRaises(b.BackupError) as e:
+            b.merge_into(src, media / "data" / "images", media)
+        self.assertEqual(e.exception.code, "unsafe_link")
+        self.assertEqual(list(outside.iterdir()), [])
+        put(media / "data" / "movies" / "x" / "keep", "k")
+        (media / "data" / "movies" / "y").symlink_to(outside)
+        src2 = self.tmp / "stage" / "movies"
+        put(src2 / "y" / "m.mkv", "movie")                            # каталог в копии, на его месте ссылка
+        b.merge_into(src2, media / "data" / "movies", media)
+        self.assertTrue((media / "data" / "movies" / "y").is_dir() and not (media / "data" / "movies" / "y").is_symlink())
+        self.assertEqual(list(outside.iterdir()), [])
+
     def test_block_allows_lan_and_vpn_only(self):
         rules = b.block_rules(["system.slice/slimhub-vpn.service"], ["100.64.1.0/24"], [])
         self.assertIn('socket cgroupv2 level 2 "system.slice/slimhub-vpn.service" accept', rules)
@@ -244,6 +326,38 @@ class TestWithRestic(Case):
         kept = list((self.tipi / ".slimhub-previous").rglob("base"))
         self.assertEqual([p.read_text() for p in kept], ["broken"])      # прежнее отложено
         self.assertFalse((self.tipi / ".slimhub-restore").exists())
+
+    def test_big_files_are_copied_in_the_background(self):
+        self.fill()
+        put(self.tipi / "media" / "data" / "music" / "s.flac", "song")
+        key, r = self.configure({"sys": "daily", "photo": "weekly", "music": "weekly"})
+        b.run_backup(b.load_config(), b.all_pairs(b.load_config()), r)
+        j = self.job()
+        self.assertEqual(j["state"], "done", j)
+        self.assertEqual([s["id"] for s in j["steps"]], ["check", "stop", "copy", "start"])      # без VPN — без блокировки
+        self.assertEqual([(s["id"], s["status"]) for s in j["bg"]],
+                         [("files:photo:fs-aaaa-bbbb", "ok"), ("files:music:fs-aaaa-bbbb", "ok"), ("keep", "ok")])
+        self.assertEqual(j["bg"][0]["group"], "photo")
+        self.assertFalse(j["bgActive"])
+        self.assertTrue(all(s["est"] > 0 for s in j["steps"] + j["bg"]))
+        self.assertIn("music", b.load_status()["dests"]["fs-aaaa-bbbb"]["last"])
+
+    def test_media_restore_keeps_apps_running(self):
+        self.fill()
+        key, r = self.configure()
+        b.run_backup(b.load_config(), b.all_pairs(b.load_config()), r)
+        run = b.cmd_open({"dest": "fs-aaaa-bbbb"}, r)["dates"][0]["run"]
+        (self.tipi / "media" / "data" / "images" / "a.jpg").write_text("damaged")
+        r.calls.clear()
+        with self.foreground(r):
+            b.cmd_restore({"dest": "fs-aaaa-bbbb", "run": run, "mode": "pick", "items": ["photo"]}, r)
+        j = self.job()
+        self.assertEqual(j["state"], "done", j)
+        self.assertEqual((self.tipi / "media" / "data" / "images" / "a.jpg").read_text(), "photo-a")
+        self.assertFalse([c for c in r.calls if c[:2] == ["docker", "stop"]])     # программы работают
+        self.assertEqual([s["id"] for s in j["steps"]], ["check"])
+        self.assertEqual([(s["id"], s["status"]) for s in j["bg"]], [("media:photo", "ok")])
+        self.assertFalse((self.tipi / "media" / b.RESTORE_DIR).exists())
 
     def test_new_install_needs_the_key(self):
         self.fill()
