@@ -100,6 +100,8 @@
   // ---------- клавиатурная навигация ----------
   const FOCUSABLE = 'button:not([disabled]),input,[tabindex="0"]';
   const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
+  // Ярлыки собственных приложений Slimhub («Кинотека», «Фотографии»): отключать можно, удалять нельзя.
+  const isOwnApp = t => !!t && t.kind === 'app' && /^slimhub-/.test(t.target || '');
   function visibleFocusables(root) {
     return Array.from(root.querySelectorAll(FOCUSABLE)).filter(el => {
       const r = el.getBoundingClientRect();
@@ -1389,7 +1391,12 @@
           return;
         }
         if (k === 'Tab') { e.preventDefault(); moveLinear(modal, e.shiftKey ? -1 : 1, true); return; }   // Tab не выходит из окна
-        if (inInput && (k === 'ArrowLeft' || k === 'ArrowRight')) return;
+        // В поле стрелки двигают курсор; дошёл до края текста — следующее нажатие переходит в соседнее поле или кнопку
+        if (inInput && (k === 'ArrowLeft' || k === 'ArrowRight')) {
+          const el = e.target, a = el.selectionStart, b = el.selectionEnd;
+          const edge = a == null || (a === b && (k === 'ArrowLeft' ? a === 0 : a === el.value.length));
+          if (!edge) return;
+        }
         if (k.startsWith('Arrow')) { e.preventDefault(); moveInModal(modal, k); }
         return;
       }
@@ -1476,6 +1483,7 @@
     askDeleteTile() {
       const s = this.state, id = s.tileEdit || (!this.topModal() ? this.curTileId : null);
       if (!id) return this.notify(T('Нечего удалять: выберите ярлык'));
+      if (isOwnApp(s.tiles.find(x => x.id === id))) return this.notify(T('Ярлык приложения Slimhub удалить нельзя'));
       this.setState({ confirm: 'delete', confirmArg: id, confirmBack: null });
     }
     // Del на главном экране ярлык не удаляет, а отключает (скрывает): вернуть можно в «Настройки → Ярлыки».
@@ -1761,10 +1769,10 @@
     <div role="dialog" aria-label=${T('Город')} onClick=${e => e.stopPropagation()} style="width: 440px; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Город')}</span>
       <label for="city-in" style="font-size: 14px; color: #B4C0CC">${T('Для прогноза погоды. Можно по-русски или латиницей.')}</label>
-      <input id="city-in" class="in" data-autofocus maxlength="60" value=${s.city} onInput=${e => this.setState({ city: e.target.value })} onKeyDown=${enter} style="width: 100%; box-sizing: border-box"/>
+      <input id="city-in" class="in" maxlength="60" value=${s.city} onInput=${e => this.setState({ city: e.target.value })} onKeyDown=${enter} style="width: 100%; box-sizing: border-box"/>
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
         <button class="btn" onClick=${() => this.cancelCity()}>${T('Отмена')}</button>
-        <button class="btn" onClick=${() => this.closeCity()}>${T('Готово')}</button>
+        <button class="btn" data-autofocus onClick=${() => this.closeCity()}>${T('Готово')}</button>
       </div>
     </div>
   </div>`;
@@ -1983,11 +1991,15 @@
       const q = s.tzQ.trim().toLowerCase().replace(/\s*\/\s*/g, '/').replace(/ /g, '_').replace(/^gmt/, 'utc');
       const all = s.tzZones || [];
       const list = q ? all.filter(z => z.id.toLowerCase().includes(q) || ('utc' + z.offset).startsWith(q)) : all;
+      // в пустой строке поиска видно, какой пояс выбран сейчас (список длинный и выбор может быть не на виду)
+      const curZ = all.find(z => z.id === cur), curOff = curZ && curZ.offset ? ' · UTC' + curZ.offset : '';
+      const ph = cur ? T('Сейчас: {x}', { x: tzLabel(cur) + curOff }) : T('Поиск: город или регион латиницей');
       return html`
   <div data-modal="tzOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
-    <div role="dialog" aria-label=${T('Часовой пояс')} onClick=${e => e.stopPropagation()} style="width: 600px; max-height: 680px; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+    <div role="dialog" aria-label=${T('Часовой пояс')} onClick=${e => e.stopPropagation()} style="width: 440px; max-height: 680px; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end"><button class="btn" onClick=${close}>${T('Готово')}</button></div>
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Часовой пояс')}</span>
-      <input class="in" data-autofocus aria-label=${T('Поиск: город или регион латиницей')} placeholder=${T('Поиск: город или регион латиницей')} maxlength="40" value=${s.tzQ} onInput=${e => this.setState({ tzQ: e.target.value })}/>
+      <input class="in" data-autofocus aria-label=${T('Поиск: город или регион латиницей')} placeholder=${ph} maxlength="40" value=${s.tzQ} onInput=${e => this.setState({ tzQ: e.target.value })}/>
       ${!s.tzZones ? html`<span style="font-size: 14px; color: #8B98A7">${T('Загрузка…')}</span>` : null}
       ${s.tzErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.tzErr}</span>` : null}
       ${s.tzZones && !list.length && !s.tzErr ? html`<span style="font-size: 14px; color: #8B98A7">${T('Ничего не найдено.')}</span>` : null}
@@ -1999,7 +2011,6 @@
           <span style=${'flex: none; font-size: 13px; color: ' + (z.id === cur ? 'inherit' : '#8B98A7')}>${z.offset ? 'UTC' + z.offset : ''}</span>
         </button></div>`)}
       </div>` : null}
-      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end"><button class="btn" onClick=${close}>${T('Закрыть')}</button></div>
     </div>
   </div>`;
     }
@@ -2017,7 +2028,7 @@
         <button class="btn" data-autofocus onClick=${() => this.setNtp(false)}>${T('Выключить синхронизацию')}</button>
       </div>` : html`
       <div data-nav-row style="display: flex; align-items: flex-end; gap: 10px">
-        ${field('tmD', T('День'), 2, 64, true)}${field('tmM', T('Месяц'), 2, 64)}${field('tmY', T('Год'), 4, 96)}
+        ${field('tmD', T('День'), 2, 64)}${field('tmM', T('Месяц'), 2, 64)}${field('tmY', T('Год'), 4, 96)}
         <span style="width: 18px"></span>
         ${field('tmH', T('Час'), 2, 64)}<span style="font: 700 22px Manrope, sans-serif; padding-bottom: 8px">:</span>${field('tmMin', T('Минуты'), 2, 64)}
       </div>
@@ -2025,7 +2036,7 @@
       ${s.tmErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.tmErr}</span>` : null}
       <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">
         <button class="btn" onClick=${close}>${T('Отмена')}</button>
-        <button class="btn" disabled=${s.tmBusy} onClick=${() => this.submitTime()}>${T('Задать')}</button>
+        <button class="btn" data-autofocus disabled=${s.tmBusy} onClick=${() => this.submitTime()}>${T('Готово')}</button>
       </div>`;
       return html`
   <div data-modal="timeOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
@@ -2191,14 +2202,14 @@
         </div>`)}
       </div>
       <div data-nav-row style="display: flex; gap: 10px; flex-wrap: wrap">
-        <button class="btn" data-autofocus disabled=${s.hwBusy || lays.length >= max || !cat} onClick=${() => this.hwGo('add', { hwQ: '' })}>${T('+ Добавить раскладку')}</button>
+        <button class="btn" disabled=${s.hwBusy || lays.length >= max || !cat} onClick=${() => this.hwGo('add', { hwQ: '' })}>${T('+ Добавить раскладку')}</button>
       </div>
       ${lays.length > 1 ? html`<button class="btn" data-nav aria-haspopup="dialog" disabled=${!cat} onClick=${() => this.hwGo('switch')} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
         <span>${T('Переключение раскладок')}</span><span style="color: #8B98A7; text-align: right">${swName} ›</span>
       </button>` : null}
       ${h.noLatin ? html`<span style="font-size: 13px; color: #FFE600; line-height: 1.5">${T('Нет латинской раскладки: адреса сайтов и пароли с физической клавиатуры не набрать. Экранная клавиатура работает как прежде.')}</span>` : null}
       <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${h.live === false ? T('Sway не найден: раскладки сохранятся и начнут действовать после перезапуска экрана.') : T('Не больше {n} раскладок, первая — основная.', { n: max })}</span>` : null}
-      <div data-nav-row style=${row}><button class="btn" onClick=${close}>${T('Готово')}</button></div>`;
+      <div data-nav-row style=${row}><button class="btn" data-autofocus onClick=${close}>${T('Готово')}</button></div>`;
       }
       return html`
   <div data-modal="hwOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
@@ -2292,7 +2303,7 @@
       </div>
       <div role="radiogroup" aria-label=${def.title} style="display: flex; flex-direction: column; gap: 12px">
         ${def.items.map(o => { const on = /\bon\b/.test(o.cls); return html`
-          <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} data-autofocus=${on ? 'true' : null} onClick=${() => { o.pick(); this.setState({ chOpen: null }); }}
+          <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} data-autofocus=${on && !def.doneFocus ? 'true' : null} onClick=${() => { o.pick(); this.setState({ chOpen: null }); }}
             style=${'display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; height: auto; min-height: 76px; padding: 16px 20px;'}>
             <span style="display: flex; flex-direction: column; gap: 6px; text-align: left">
               <span style="font-size: 17px; font-weight: 600">${o.label}</span>
@@ -2300,7 +2311,7 @@
             </span>
           </button>`; })}
       </div>
-      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end"><button class="btn" onClick=${close}>${T('Отмена')}</button></div>
+      <div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end"><button class="btn" data-autofocus=${def.doneFocus ? 'true' : null} onClick=${close}>${def.done ? T('Готово') : T('Отмена')}</button></div>
     </div>
   </div>`;
       return html`
@@ -2308,7 +2319,7 @@
     <div role="dialog" aria-label=${def.title} onClick=${e => e.stopPropagation()} style=${'width: ' + (def.width ? 'min(' + def.width + 'px, calc(100% - 64px))' : '400px') + '; max-height: 90%; overflow-y: auto; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both'}>
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${def.title}</span>
       <div role="radiogroup" aria-label=${def.title} style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
-        ${def.noCancel ? null : html`<button class="btn" onClick=${close}>${T('Отмена')}</button>`}
+        ${def.noCancel ? null : html`<button class="btn" data-autofocus=${def.doneFocus ? 'true' : null} onClick=${close}>${def.done ? T('Готово') : T('Отмена')}</button>`}
         ${def.items.map(o => { const on = /\bon\b/.test(o.cls); return html`
           <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} onClick=${() => { o.pick(); this.setState({ chOpen: null }); }}
             style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px;' + (o.desc ? ' padding-top: 10px; padding-bottom: 10px;' : '')}>
@@ -2864,7 +2875,7 @@ ${s.toasts.length > 0 ? html`
       ${note ? html`<span style="font-size: 13px; color: #8B98A7; line-height: 1.5; word-break: break-word">${note}</span>` : null}
       ${s.eErr ? html`<span style="font-size: 13px; color: #FCA5A5">${s.eErr}</span>` : null}
       <div data-nav-row style="display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 4px">
-        <button class="btn" onClick=${() => this.askDeleteTile()} style="margin-right: auto">${T('Удалить')}</button>
+        ${isOwnApp(t) ? html`<span style="margin-right: auto"></span>` : html`<button class="btn" onClick=${() => this.askDeleteTile()} style="margin-right: auto">${T('Удалить')}</button>`}
         <button class="btn" onClick=${close}>${T('Отмена')}</button>
         <button class="btn" onClick=${save}>${T('Сохранить')}</button>
       </div>
@@ -3499,7 +3510,7 @@ ${s.toasts.length > 0 ? html`
       // Строка «название — значение ›» и окно выбора из нескольких вариантов (chOpen), как «Язык интерфейса».
       this.chDefs = {};
       const choice = (key, title, items, opt = {}) => {
-        this.chDefs[key] = { title, items, note: opt.note, width: opt.width, noCancel: opt.noCancel, cards: opt.cards, sub: opt.sub };
+        this.chDefs[key] = { title, items, note: opt.note, width: opt.width, noCancel: opt.noCancel, cards: opt.cards, sub: opt.sub, done: opt.done, doneFocus: opt.doneFocus };
         const cur = items.find(x => /\bon\b/.test(x.cls));
         return html`<button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ chOpen: key })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
           <span>${title}</span><span style="color: #8B98A7">${opt.val != null ? opt.val : (cur ? cur.label : '')} ›</span>
@@ -3621,14 +3632,14 @@ ${s.toasts.length > 0 ? html`
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ kbOpen: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Экранная клавиатура')}</span><span style="color: #8B98A7">${this.kbList().map(x => x.toUpperCase()).join(', ')} ›</span>
           </button>
-          ${choice('osk', T('Поведение экранной клавиатуры'), mk([['auto', T('Автоматически')], ['always', T('Всегда')], ['off', T('Выключена')]], s.osk, 'osk', x => T('Экранная клавиатура: {x}', { x: x[1].toLowerCase() })).map((o, i) => ({ ...o, desc: [T('Появляется в полях ввода во всех программах. Если печатать на физической клавиатуре, скрывается.'), T('Появляется в полях ввода всегда, даже при подключённой клавиатуре.'), T('Не появляется. Ввод только с физической клавиатуры.')][i] })), { cards: true, width: 560, sub: T('Когда показывать клавиатуру в полях ввода.') })}
+          ${choice('osk', T('Поведение экранной клавиатуры'), mk([['auto', T('Автоматически')], ['always', T('Всегда')], ['off', T('Выключена')]], s.osk, 'osk', x => T('Экранная клавиатура: {x}', { x: x[1].toLowerCase() })).map((o, i) => ({ ...o, desc: [T('Появляется в полях ввода во всех программах. Если печатать на физической клавиатуре, скрывается.'), T('Появляется в полях ввода всегда, даже при подключённой клавиатуре.'), T('Не появляется. Ввод только с физической клавиатуры.')][i] })), { cards: true, width: 560, sub: T('Когда показывать клавиатуру в полях ввода.'), done: true, doneFocus: true })}
         </section>
         <section class="grp"><span class="gh">${T('Регион')}</span>
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openCity()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Город')}</span><span style="color: #8B98A7">${s.city.trim() || '—'} ›</span>
           </button>
-          ${choice('units', T('Единицы температуры'), mk([['C', T('Градусы Цельсия · °C')], ['F', T('Градусы Фаренгейта · °F')]], s.units, 'units', x => T('Единицы температуры: {x}', { x: x[0] === 'C' ? '°C' : '°F' })), { val: s.units === 'F' ? '°F' : '°C' })}
-          ${choice('cur', T('Валюта расчёта'), mk([['€', T('Евро · €')], ['₽', T('Рубль · ₽')], ['$', T('Доллар · $')], ['£', T('Фунт · £')]], s.energyCurrency, 'energyCurrency', x => T('Валюта: {x}', { x: x[0] })), { val: s.energyCurrency })}
+          ${choice('units', T('Единицы температуры'), mk([['C', T('Градусы Цельсия · °C')], ['F', T('Градусы Фаренгейта · °F')]], s.units, 'units', x => T('Единицы температуры: {x}', { x: x[0] === 'C' ? '°C' : '°F' })), { val: s.units === 'F' ? '°F' : '°C', done: true, doneFocus: true })}
+          ${choice('cur', T('Валюта расчёта'), mk([['€', T('Евро · €')], ['₽', T('Рубль · ₽')], ['$', T('Доллар · $')], ['£', T('Фунт · £')]], s.energyCurrency, 'energyCurrency', x => T('Валюта: {x}', { x: x[0] })), { val: s.energyCurrency, done: true })}
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openEnPrice()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Цена за 1 кВт·ч')}</span><span style="color: #8B98A7">${en.priceLabel} ›</span>
           </button>

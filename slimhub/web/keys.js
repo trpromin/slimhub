@@ -45,7 +45,7 @@
     ok: ['Enter', null], back: ['Escape', 'BrowserBack'], home: ['Home', null], menu: ['F2', 'ContextMenu'],
     volUp: ['AudioVolumeUp', '+'], volDown: ['AudioVolumeDown', '-'], mute: ['AudioVolumeMute', 'm'],
     play: ['MediaPlayPause', 'p'], rewind: ['MediaRewind', 'j'], forward: ['MediaFastForward', 'l'],
-    mouseL: [null, null], mouseR: [null, null], del: ['Delete', null], containers: [null, null],
+    mouseL: [null, null], mouseR: [null, null], del: [null, 'Delete'], containers: [null, null],
     power: ['PowerOff', null], quit: [null, 'Super+q']
   };
 
