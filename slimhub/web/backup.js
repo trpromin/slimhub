@@ -1008,7 +1008,7 @@
       if (!n.url) return wrap(html`
         ${sub(T('Сообщения на телефон через приложение ntfy. Они идут через сервер ntfy.sh: в них только название диска и что случилось.'))}
         ${sent.length ? history : null}
-        ${err}${nav(null, [prev, btn(T('Включить уведомления'), 'btn go', () => change({ enable: true }), bk.busy, true)])}`);
+        ${err}${nav(null, [prev, btn(T('Включить уведомления'), 'btn', () => change({ enable: true }), bk.busy, true)])}`);
       return wrap(html`
         ${ui.qr({ cap: T('Приложение ntfy'), title: T('Подключите телефон'), steps: [T('Установите приложение ntfy.'), T('Наведите камеру телефона на QR-код.'), T('Подпишитесь на тему.')],
           note: T('В сообщениях только название диска и что случилось. Они идут через сервер ntfy.sh.'), state: 'idle', url: n.url, address: n.url.replace('https://', ''), status: T('Тема для подписки') })}
@@ -1017,7 +1017,7 @@
             style="flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; font-size: 14px; white-space: nowrap">${e[1]}</button>`)}
         </div>
         ${history}
-        ${err}${nav(btn(T('Выключить уведомления'), 'btn', () => change({ enable: false })), btn(T('Готово'), 'btn go', () => (bk.direct ? close(app) : go('home')), false, true))}`);
+        ${err}${nav(btn(T('Выключить уведомления'), 'btn', () => change({ enable: false })), btn(T('Готово'), 'btn', () => (bk.direct ? close(app) : go('home')), false, true))}`);
     }
     return wrap(nav(null, btn(T('Закрыть'), 'btn', () => close(app), false, true)));
   }
