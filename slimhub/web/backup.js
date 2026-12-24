@@ -121,7 +121,7 @@
       raid: 'home', dest: flow === 'add' ? 'home' : 'raid', nokopy: 'dest', data: 'dest',
       login: { restore: 'src', relogin: 'home' }[flow] || 'dest', typed: 'login', rkeytv: 'rkey',
       key: bk.extId ? 'data' : 'nokopy', confirm: { setup: 'key', add: 'data' }[flow] || 'home',
-      keep: 'home', plan: 'home', noti: bk.direct ? null : 'home', edit: 'home', keyview: 'home', src: 'home',
+      keep: 'home', plan: 'home', noti: bk.direct ? null : 'home', notilog: 'noti', edit: 'home', keyview: 'home', src: 'home',
       rkey: 'src', what: bk.typed ? 'rkey' : 'src', rconfirm: 'what'
     })[bk.step];
   }
@@ -395,7 +395,7 @@
       return html`<div class="rsteps" style=${'--w: ' + (140 * names.length) + 'px'}>${names.map((n, i) => html`<span class=${'rst' + (i < cur ? ' dn' : i === cur ? ' cur' : '')}><b>${i < cur ? '✓' : i + 1}</b>${n[1]}</span>`)}</div>`;
     };
     const title = () => bk.flow === 'restore' && step !== 'home' ? T('Восстановление')
-      : step === 'keep' ? T('Параметры хранения') : step === 'noti' ? T('Уведомления') : step === 'keyview' ? T('Ключ восстановления')
+      : step === 'keep' ? T('Параметры хранения') : step === 'noti' ? T('Уведомления') : step === 'notilog' ? T('Последние уведомления') : step === 'keyview' ? T('Ключ восстановления')
       : step === 'edit' ? kindName((configured(info).find(d => d.id === bk.editId) || {}).kind)
       : bk.flow === 'relogin' ? kindName(bk.login.kind) : T('Резервные копии');
 
@@ -995,20 +995,15 @@
       const n = (info.config && info.config.notify) || { events: {} };
       const change = (patch) => act(app, 'settings', { notify: patch }, r => set(app, { info: Object.assign({}, info, { config: Object.assign({}, info.config, { notify: r.notify }) }) }));
       const EVENTS = [['error', T('Ошибка копирования')], ['nospace', T('Не хватает места')], ['vpn', T('VPN не подключился')], ['missed', T('Сервер был выключен')], ['stale', T('Копии давно не было')], ['success', T('Успешная копия')]];
-      // последние отправленные уведомления (новые сверху)
-      const sent = (info.notify_log || []).slice(-3).reverse();
-      const history = html`<div class="rpanel" style="gap: 6px; flex: none; padding: 16px 24px">
-        ${panelHead(T('Последние уведомления'))}
-        ${sent.length ? sent.map(x => html`<div style="display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 14px; font-size: 15px; line-height: 26px">
-          <span style="color: #8B98A7">${when(x.ts)}</span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${x.text}</span>
-          <span style=${'color: ' + (x.sent ? GREEN : YELLOW)}>${x.sent ? T('отправлено') : T('не доставлено')}</span></div>`) : sub(T('Пока ничего не отправлялось.'))}</div>`;
+      // последние отправленные уведомления открываются отдельным окном
+      const sent = info.notify_log || [];
+      const logBtn = btn(T('Последние уведомления'), 'btn', () => go('notilog'));
       if (!info.config) return wrap(html`
         ${sub(T('Уведомления настраиваются вместе с резервным копированием. Сначала настройте копирование.'))}
         ${nav(null, [prev])}`);
       if (!n.url) return wrap(html`
         ${sub(T('Сообщения на телефон через приложение ntfy. Они идут через сервер ntfy.sh: в них только название диска и что случилось.'))}
-        ${sent.length ? history : null}
-        ${err}${nav(null, [prev, btn(T('Включить уведомления'), 'btn', () => change({ enable: true }), bk.busy, true)])}`);
+        ${err}${nav(sent.length ? logBtn : null, [btn(T('Отключить'), 'btn', () => back(app)), btn(T('Включить'), 'btn', () => change({ enable: true }), bk.busy, true)])}`);
       return wrap(html`
         ${ui.qr({ cap: T('Приложение ntfy'), title: T('Подключите телефон'), steps: [T('Установите приложение ntfy.'), T('Наведите камеру телефона на QR-код.'), T('Подпишитесь на тему.')],
           note: T('В сообщениях только название диска и что случилось. Они идут через сервер ntfy.sh.'), state: 'idle', url: n.url, address: n.url.replace('https://', ''), status: T('Тема для подписки') })}
@@ -1016,8 +1011,18 @@
           ${EVENTS.map(e => html`<button class="btn" role="checkbox" aria-checked=${n.events[e[0]] ? 'true' : 'false'} onClick=${() => change({ events: { [e[0]]: !n.events[e[0]] } })}
             style="flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; font-size: 14px; white-space: nowrap">${e[1]}</button>`)}
         </div>
-        ${history}
-        ${err}${nav(btn(T('Выключить уведомления'), 'btn', () => change({ enable: false })), btn(T('Готово'), 'btn', () => (bk.direct ? close(app) : go('home')), false, true))}`);
+        ${err}${nav([btn(T('Выключить уведомления'), 'btn', () => change({ enable: false })), logBtn], btn(T('Готово'), 'btn', () => (bk.direct ? close(app) : go('home')), false, true))}`);
+    }
+    if (step === 'notilog') {
+      const sent = (info.notify_log || []).slice(-10).reverse();
+      return wrap(html`
+        ${sent.length ? html`<div class="rtbl">
+          <div class="rtr th" style="grid-template-columns: 220px minmax(0, 1fr) 160px"><span>${T('Когда')}</span><span>${T('Сообщение')}</span><span>${T('Статус')}</span></div>
+          ${sent.map(x => html`<div class="rtr" style="grid-template-columns: 220px minmax(0, 1fr) 160px; min-height: 52px">
+            <span style="color: #8B98A7">${when(x.ts)}</span><span>${x.text}</span>
+            <span style="display: flex; align-items: center; gap: 8px"><span class="rled" style=${'background: ' + (x.sent ? GREEN : YELLOW)}></span>${x.sent ? T('отправлено') : T('не доставлено')}</span></div>`)}</div>`
+          : sub(T('Пока ничего не отправлялось.'))}
+        ${nav(null, [prev])}`);
     }
     return wrap(nav(null, btn(T('Закрыть'), 'btn', () => close(app), false, true)));
   }

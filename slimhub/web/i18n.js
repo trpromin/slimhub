@@ -2379,3 +2379,7 @@ Object.assign(window.SlimhubI18n.dict.de || {}, {
   'отправлено': 'gesendet', 'не доставлено': 'nicht zugestellt', 'Пока ничего не отправлялось.': 'Bisher wurde nichts gesendet.',
   'Уведомления настраиваются вместе с резервным копированием. Сначала настройте копирование.': 'Benachrichtigungen werden zusammen mit den Sicherungen eingerichtet. Richten Sie zuerst die Sicherung ein.'
 });
+Object.assign(window.SlimhubI18n.dict.en || {}, { 'Когда': 'When', 'Сообщение': 'Message', 'Статус': 'Status' });
+Object.assign(window.SlimhubI18n.dict.de || {}, { 'Когда': 'Wann', 'Сообщение': 'Nachricht', 'Статус': 'Status' });
+Object.assign(window.SlimhubI18n.dict.en || {}, { 'Включить': 'Turn on' });
+Object.assign(window.SlimhubI18n.dict.de || {}, { 'Включить': 'Einschalten' });
