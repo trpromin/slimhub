@@ -54,7 +54,6 @@
     warn: s => svg('M12 3.5l10 17.5H2zM12 10v5M12 18h.01', s),
     puzzle: s => svg('M4 7h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4H4z', s),
     sort: s => svg('M4 6h16M7 12h10M10 18h4', s),
-    sortOn: s => svg('M3 5h18l-7 8.5V20l-4-2v-4.5z', s),   // включён фильтр или сортировка: воронка вместо трёх линий
     right: s => svg('M9 5l7 7-7 7', s),
     layers: s => svg('M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', s)
   };
@@ -392,7 +391,7 @@
       const f = s.filt ? Math.min(s.filt.f, rows.length - 1) : -1;
       return html`<span class="chipw">
         <button class=${'tb' + (focused || s.filt ? ' f' : '') + (this.customized(scr) ? ' act' : '')} aria-haspopup="dialog" aria-expanded=${s.filt ? 'true' : 'false'}
-          title=${T('Сортировка и фильтр')} aria-label=${T('Сортировка и фильтр')} onClick=${() => this.setState({ filt: s.filt ? null : { f: 0 } })}>${(this.customized(scr) ? I.sortOn : I.sort)(24)}</button>
+          title=${T('Сортировка и фильтр')} aria-label=${T('Сортировка и фильтр')} onClick=${() => this.setState({ filt: s.filt ? null : { f: 0 } })}>${I.sort(24)}</button>
         ${s.filt ? html`<div class="picker right" role="dialog" aria-label=${T('Сортировка и фильтр')}>
           <div class="cap" style="padding:4px 6px 10px">${T('Сортировка и фильтр')}</div>
           ${rows.map((r, i) => html`${r.id === 'reset' ? html`<div class="sep"></div>` : null}
