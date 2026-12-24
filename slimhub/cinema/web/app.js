@@ -1252,6 +1252,11 @@
       if (inInput) {
         if (k === 'ArrowDown' || k === 'Enter') { e.preventDefault(); document.activeElement.blur(); this.setState({ zone: 'list' }); }
         else if (isBack(e)) { e.preventDefault(); document.activeElement.blur(); this.setQuery('', { zone: 'list' }, () => this.setScreen({ sel: 0 })); }
+        else if (k === 'ArrowLeft' || k === 'ArrowRight') {   // как «вниз»: сразу уходим из поля на соседний элемент верхней панели
+          e.preventDefault(); document.activeElement.blur();
+          const n = this.topItems().length, i = Math.min(s.topIdx, n - 1);
+          this.setState({ zone: 'top', topIdx: Math.max(0, Math.min(n - 1, i + (k === 'ArrowLeft' ? -1 : 1))) });
+        }
         return;
       }
       const nav = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'PageUp', 'PageDown', ' '];
