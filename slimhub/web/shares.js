@@ -223,13 +223,13 @@
           ${info.shares.map((s, i) => { const c = info.on ? info.clients.filter(x => x.share === s.id).length : 0; return html`<div class="rtr" key=${s.id} data-nav-row style=${cols}>
             <span style=${'font-weight: 600; ' + cut}>${s.name}</span><span style=${'color: #8B98A7; ' + cut} title=${s.path}>${s.path.replace(info.root, '…')}</span><span style=${cut}>${rights(s)}</span>
             <span style=${'color: ' + (c ? GREEN : GREY)}>${c ? T('открыта: {n}', { n: c }) : '—'}</span>
-            <button class="btn" data-autofocus=${i ? null : 'true'} onClick=${() => go('edit', { flow: '', draft: Object.assign({}, s, { access: Object.assign({}, s.access), old: s.name }) })}>${T('Изменить')}</button></div>`; })}</div>`
+            <button class="btn" onClick=${() => go('edit', { flow: '', draft: Object.assign({}, s, { access: Object.assign({}, s.access), old: s.name }) })}>${T('Изменить')}</button></div>`; })}</div>`
           : sub(T('Открытых папок нет. Добавьте первую.'))}
         ${n ? sub(T('Подключены: {x}', { x: info.clients.map(c => c.host + ' (' + c.user + ')').filter((x, i, a) => a.indexOf(x) === i).join(', ') })) : null}
         ${err}
-        ${nav([btn(T('Добавить папку'), () => go('pick', { flow: 'add' }), false, !info.shares.length), btn(T('Пользователи'), () => go('users', { flow: '' })), btn(T('Параметры'), () => go('opts', { flow: '' })),
+        ${nav([btn(T('Добавить папку'), () => go('pick', { flow: 'add' })), btn(T('Пользователи'), () => go('users', { flow: '' })), btn(T('Параметры'), () => go('opts', { flow: '' })),
           info.on ? btn(T('Выключить доступ'), () => go('ask', { flow: '', askFrom: 'home', ask: { title: T('Выключить доступ по сети?'), text: T('Папки перестанут открываться на других устройствах, незаконченное копирование прервётся. Файлы, папки и пользователи сохранятся.'), yes: T('Выключить'), act: ['power', { on: false }] } })) : null],
-          btn(T('Закрыть'), () => close(app)))}`);
+          btn(T('Закрыть'), () => close(app), false, true))}`);
     }
 
     // ---------- готовые папки ----------

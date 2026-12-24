@@ -510,7 +510,7 @@
           card({ title: T('Настроить копирование'), badge: true, af: !info.blocked, dis: !info.restic, text: T('Что, куда и как часто копировать'), note: raidDest(info) ? T('RAID найден.') : T('RAID не найден, этот шаг можно пропустить.'), fn: () => startSetup(app) }),
           card({ title: T('Восстановить из копии'), dis: !info.restic, text: T('Новая установка или замена системного диска'), note: T('Понадобятся диск с копией или вход в облако и ключ восстановления.'), fn: () => startRestore(app) })
         ] : [
-          card({ title: T('Сделать копию сейчас'), af: !info.blocked, text: T('Все назначения сразу'), note: T('Программы остановятся на несколько минут.'), fn: () => go('confirm', { flow: 'now' }) }),
+          card({ title: T('Сделать копию сейчас'), text: T('Все назначения сразу'), note: T('Программы остановятся на несколько минут.'), fn: () => go('confirm', { flow: 'now' }) }),
           card({ title: T('Восстановить'), text: T('Всё, только Slimhub или выбранные программы'), note: T('Последняя копия: {x}', { x: when((info.status || {}).last_run) }), fn: () => startRestore(app) })
         ])}
         ${set_ ? html`<div class="rtbl">
@@ -521,7 +521,7 @@
           btn(T('Подключить хранилище'), 'btn', () => go('dest', { flow: 'add', extId: null, cloudKind: null, freq: Object.assign({}, DEFAULT_FREQ) })),
           btn(T('Параметры хранения'), 'btn', () => go('keep', { flow: '', keep: Object.assign({ limit: Object.assign({ up: 0, down: 0 }, info.config.limit) }, info.config.keep) })),
           info.config.show_key ? btn(T('Ключ доступа'), 'btn', () => act(app, 'key', {}, r => go('keyview', { flow: '', words: r.key.split('-') }))) : null
-        ] : null, btn(T('Закрыть'), 'btn', () => close(app)))}`);
+        ] : null, btn(T('Закрыть'), 'btn', () => close(app), false, set_ && !info.blocked))}`);
     }
 
     // ---------- настройка: RAID ----------
@@ -1005,12 +1005,12 @@
         ${sub(T('Сообщения на телефон через приложение ntfy. Они идут через сервер ntfy.sh: в них только название диска и что случилось.'))}
         ${err}${nav(sent.length ? logBtn : null, [btn(T('Отключить'), 'btn', () => back(app)), btn(T('Включить'), 'btn', () => change({ enable: true }), bk.busy, true)])}`);
       return wrap(html`
+        <div data-nav-row style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; flex: none">
+          ${EVENTS.map(e => html`<button class="btn" role="checkbox" aria-checked=${n.events[e[0]] ? 'true' : 'false'} onClick=${() => change({ events: { [e[0]]: !n.events[e[0]] } })}
+            style="display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 56px; padding: 0 18px; font-size: 16px">${e[1]}</button>`)}
+        </div>
         ${ui.qr({ cap: T('Приложение ntfy'), title: T('Подключите телефон'), steps: [T('Установите приложение ntfy.'), T('Наведите камеру телефона на QR-код.'), T('Подпишитесь на тему.')],
           note: T('В сообщениях только название диска и что случилось. Они идут через сервер ntfy.sh.'), state: 'idle', url: n.url, address: n.url.replace('https://', ''), status: T('Тема для подписки') })}
-        <div data-nav-row style="display: flex; gap: 8px; flex: none">
-          ${EVENTS.map(e => html`<button class="btn" role="checkbox" aria-checked=${n.events[e[0]] ? 'true' : 'false'} onClick=${() => change({ events: { [e[0]]: !n.events[e[0]] } })}
-            style="flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; font-size: 14px; white-space: nowrap">${e[1]}</button>`)}
-        </div>
         ${err}${nav([btn(T('Выключить уведомления'), 'btn', () => change({ enable: false })), logBtn], btn(T('Готово'), 'btn', () => (bk.direct ? close(app) : go('home')), false, true))}`);
     }
     if (step === 'notilog') {
