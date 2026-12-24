@@ -64,6 +64,13 @@ sudo bash tests/integration/raid-loop.sh 5 10     # только указанн�
 sudo bash tests/integration/shares-samba.sh
 ```
 
+**Файлы и USB-диски**: `tests/integration/files-usb.py` подключает образы с настоящими файловыми системами (loop вместо USB),
+копирует с них помощником и сверяет хеш: диск не должен измениться. Файловые системы без поддержки в ядре пропускаются.
+
+```bash
+sudo python3 tests/integration/files-usb.py
+```
+
 ## Как устроен интерфейс
 
 - `app.js` — один компонент `App` (Preact). Методы повторяют логику прототипа: `openTile`, `addInstalled`,

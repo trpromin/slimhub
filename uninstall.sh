@@ -62,6 +62,10 @@ systemctl disable --now slimhub-shares-clean.timer >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/slimhub-shares-clean.timer /etc/systemd/system/slimhub-shares-clean.service \
       /usr/local/sbin/slimhub-shares /etc/sudoers.d/slimhub-shares
 rm -rf /usr/local/lib/slimhub-shares /run/slimhub-shares
+# USB-диски и окно «Файлы»: подключённые для просмотра диски отключаются, скопированные файлы остаются.
+for m in /run/slimhub-files/mnt/*; do mountpoint -q "$m" 2>/dev/null && umount -l "$m" || true; done
+rm -f /usr/local/sbin/slimhub-files /etc/sudoers.d/slimhub-files
+rm -rf --one-file-system /usr/local/lib/slimhub-files /run/slimhub-files
 # Мастер RAID: удаляются только помощник и правило sudo. Созданные массивы, fstab и mdadm.conf не трогаются.
 rm -f /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid /usr/local/sbin/slimhub-dmi /etc/sudoers.d/slimhub-dmi
 rm -rf /usr/local/lib/slimhub-raid

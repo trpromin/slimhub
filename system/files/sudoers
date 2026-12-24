@@ -1,0 +1,14 @@
+# Slimhub: пользователь лаунчера может запускать от root только помощника окна «Файлы» и только эти действия,
+# без дополнительных параметров: диск, папку и имена помощник получает через stdin и проверяет сам. USB-диск он
+# подключает только для чтения, с файлами работает от владельца медиатеки, а не от root.
+# Устанавливается в /etc/sudoers.d/slimhub-files (0440) после проверки visudo -c.
+Cmnd_Alias SLIMHUB_FILES = /usr/local/sbin/slimhub-files probe, \
+                           /usr/local/sbin/slimhub-files open, \
+                           /usr/local/sbin/slimhub-files close, \
+                           /usr/local/sbin/slimhub-files eject, \
+                           /usr/local/sbin/slimhub-files copy, \
+                           /usr/local/sbin/slimhub-files move, \
+                           /usr/local/sbin/slimhub-files delete, \
+                           /usr/local/sbin/slimhub-files rename, \
+                           /usr/local/sbin/slimhub-files cancel
+@USER@ ALL=(root) NOPASSWD: SLIMHUB_FILES

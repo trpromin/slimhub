@@ -93,6 +93,10 @@ DEFAULT_CONFIG: dict = {
         # Помощник сетевых папок (install.sh, system/shares): Samba, папки и пользователи.
         "helper": "/usr/local/sbin/slimhub-shares",
     },
+    "files": {
+        # Помощник USB-дисков и окна «Файлы» (install.sh, system/files).
+        "helper": "/usr/local/sbin/slimhub-files",
+    },
     "docker": {
         "socket": "/var/run/docker.sock",
     },
