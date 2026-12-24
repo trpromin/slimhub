@@ -13,7 +13,7 @@ import sys
 import time
 import uuid
 
-from slimhub import i18n
+from slimhub import i18n, sinkvol
 
 log = logging.getLogger(__name__)
 
@@ -231,7 +231,6 @@ def power(action: str, cfg: dict) -> dict:
 # ---------------- громкость ----------------
 
 SINK = "@DEFAULT_AUDIO_SINK@"
-VOLUME_STEP = "5%"
 
 
 def parse_volume(text: str) -> dict | None:
@@ -243,23 +242,24 @@ def parse_volume(text: str) -> dict | None:
 
 
 def volume(action: str) -> dict:
-    """Кнопки громкости лаунчера (Настройки → Кнопки): up | down | mute | get. Через PipeWire (wpctl), как в sway.conf."""
-    cmds = {
-        "up": ["set-volume", "-l", "1.0", SINK, VOLUME_STEP + "+"],
-        "down": ["set-volume", SINK, VOLUME_STEP + "-"],
-        "mute": ["set-mute", SINK, "toggle"],
-        "get": None,
-    }
-    if action not in cmds:
+    """Кнопки громкости лаунчера (Настройки → Кнопки): up | down | mute | get. Через PipeWire (wpctl), как в sway.conf.
+    Громкость всегда кратна 5 % (sinkvol.snap): со 47 % «+» даёт 50, «−» даёт 45."""
+    if action not in ("up", "down", "mute", "get"):
         return {"ok": False, "error": i18n.t("actions.unknown_action")}
     if not shutil.which("wpctl"):
         return {"ok": False, "error": i18n.t("actions.wpctl_missing")}
+
+    def run(*args):
+        return subprocess.run(["wpctl", *args], capture_output=True, text=True, timeout=3, stdin=subprocess.DEVNULL, check=True)
     try:
         if action in ("up", "down"):   # звук был выключен, а его начали регулировать — включаем
             subprocess.run(["wpctl", "set-mute", SINK, "0"], capture_output=True, text=True, timeout=3, stdin=subprocess.DEVNULL)
-        if cmds[action]:
-            subprocess.run(["wpctl", *cmds[action]], capture_output=True, text=True, timeout=3, stdin=subprocess.DEVNULL, check=True)
-        r = subprocess.run(["wpctl", "get-volume", SINK], capture_output=True, text=True, timeout=3, stdin=subprocess.DEVNULL, check=True)
+            cur = parse_volume(run("get-volume", SINK).stdout)
+            if cur is not None:
+                run("set-volume", SINK, "%.2f" % (sinkvol.snap(cur["level"], 1 if action == "up" else -1) / 100))
+        elif action == "mute":
+            run("set-mute", SINK, "toggle")
+        r = run("get-volume", SINK)
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "error": str(e)[:160]}
     v = parse_volume(r.stdout)

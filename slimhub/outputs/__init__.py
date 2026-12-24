@@ -394,6 +394,7 @@ def set_audio(row_id: str) -> dict:
                     break
             if not s:
                 return {"ok": False, "error": "no_sink"}
+        _prepare_volume(s)
         rc, msg = _run(["wpctl", "set-default", str(s["id"])])
         return {"ok": rc == 0, **({} if rc == 0 else {"error": msg.strip()[:160]})}
     if not row_id.startswith("out:"):
@@ -422,8 +423,20 @@ def set_audio(row_id: str) -> dict:
                 break
     if not m.get("sink"):
         return {"ok": False, "error": "no_sink"}
+    _prepare_volume(m["sink"])
     rc, msg = _run(["wpctl", "set-default", str(m["sink"]["id"])])
     return {"ok": rc == 0, **({} if rc == 0 else {"error": msg.strip()[:160]})}
+
+
+def _prepare_volume(sink: dict) -> None:
+    """Перед переключением звука на устройство — его запомненная громкость (не больше 60 %, новому 25 %), чтобы оно не
+    прозвучало на громкости прежнего (slimhub/sinkvol.py)."""
+    try:
+        from slimhub import sinkvol
+        if sink.get("node"):
+            sinkvol.WATCHER.prepare(sink["node"], str(sink["id"]))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def cycle_rows(rows: list[dict], cycle_ids) -> list[dict]:

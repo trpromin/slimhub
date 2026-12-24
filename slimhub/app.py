@@ -31,7 +31,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, config, docker, i18n, outputs, pointers, power, preload, quitkey, raid, shares, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, config, docker, i18n, outputs, pointers, power, preload, quitkey, raid, shares, sinkvol, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -740,6 +740,10 @@ def main(argv=None) -> int:
         pointers.sync(config.load_settings())
     except Exception:  # noqa: BLE001
         log.exception("отключение указателей")
+    try:   # громкость по устройствам: память у каждого, шаг 5 %, при смене устройства не больше 60 %
+        sinkvol.start()
+    except Exception:  # noqa: BLE001
+        log.exception("громкость по устройствам")
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
     # Кнопка Home: sway сам переключает на стол 1 и не передаёт клавишу окну, поэтому о нажатии лаунчер узнаёт
