@@ -215,7 +215,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['keyTest', 'btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'bkAsk', 'bkOpen', 'shOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['keyTest', 'btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'bkAsk', 'bkOpen', 'usbAsk', 'flAsk', 'flOpen', 'shOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -408,6 +408,7 @@
       clearInterval(this.raidTimer); this.raidTimer = null;
       window.SlimhubBackup.stop(this);   // копирование идёт в помощнике и не прерывается
       window.SlimhubShares.stop(this);
+      window.SlimhubFiles.stop(this);    // начатое копирование файлов продолжается
       this.stopVpnLogin();
       if (this.state.wifiOpen) this.closeWifi();
       if (this.state.btOpen) this.closeBt();
@@ -416,7 +417,7 @@
         openId: null,   // демо: заглушка приложения
         learn: null, powerRemote: false,
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
-        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, shOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
+        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, shOpen: false, usbAsk: null, flAsk: false, flOpen: false, fl: null, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
         tzOpen: false, timeOpen: false, hwOpen: false,
         ctOpen: false, ctClosing: false, settings: false, setClosing: false
       }, () => this.focusTiles());
@@ -454,6 +455,7 @@
       if (s.wifiOpen) { this.wifiBack(); return true; }   // с пароля и ошибки — к списку, со списка — закрыть
       if (s.btOpen) { this.btBack(); return true; }       // с кода, подключения и ошибки — к списку, со списка — закрыть
       if (s.bkOpen) { window.SlimhubBackup.back(this); return true; }
+      if (s.usbAsk || s.flOpen) { window.SlimhubFiles.back(this); return true; }
       if (s.shOpen) { window.SlimhubShares.back(this); return true; }
       if (s.smartOpen) { this.setState({ smartOpen: false }); return true; }
       if (s.raidOpen) { this.raidBack(); return true; }
@@ -483,6 +485,7 @@
 
     // ---------- жизненный цикл ----------
     componentDidMount() {
+      window.__slimhubApp = this;   // files.js: долгое OK и листание снимков
       window.__slimhubStage = (w, h) => this.setState({ stageW: w, stageH: h });
       this.timer = setInterval(() => {
         this.idle += 1;
@@ -507,7 +510,7 @@
         if (dead && !this.vpnDead) this.notify(T('VPN подключён, но интернета через него нет. Выключите VPN или выберите другое место.'));
         if (!dead && this.vpnDead && d && d.vpn && d.vpn.state === 'connected') this.notify(T('Связь через VPN восстановлена'));
         this.vpnDead = dead;
-        this.setState({ stats: d });
+        this.setState({ stats: d }, () => window.SlimhubFiles.stats(this, d));   // вставлен или вынут USB-диск, копирование закончилось
       });
       S.on('containers', d => { this.trackDown(d); this.setState({ containers: d }); this.syncRuntipi(d); });
       S.on('weather', d => this.setState({ weather: d }));
@@ -517,6 +520,7 @@
         if (r) this.wake();   // запрос пришёл, пока работала заставка или экран был выключен
       });
       S.on('wake', () => this.wake());
+      S.on('filePlayed', d => window.SlimhubFiles.played(this, d));   // плеер, запущенный из «Файлов», закрылся
       S.on('outputs', d => {   // выход подключён или отключён; откат картинки без подтверждения
         this.setState({ outData: d });
         if (d && d.reverted) { this.outConfirmStop(); this.notify(T('Настройки выходов возвращены')); }
@@ -1362,6 +1366,7 @@
         // Повторное нажатие закрывает меню; поверх списка контейнеров — закрыть его; под другими окнами настройки не открываем.
         const t = this.topModal();
         if (t === 'settings') { this.closeSettings(); return; }
+        if (t === 'flOpen' || t === 'flAsk') { window.SlimhubFiles.menu(this); return; }   // действия с файлом
         if (!t || t === 'ctOpen') this.setState({ settings: true, tab: 'system', ctOpen: false, ctClosing: false });
         return;
       }
@@ -2749,6 +2754,9 @@ ${s.smartOpen ? this.renderSmart() : null}
 ${s.keyTest ? this.renderKeyTest() : null}
 ${s.bkOpen ? window.SlimhubBackup.render(this, { qr: qrBlock }) : null}
 ${s.shOpen ? window.SlimhubShares.render(this, { qr: qrBlock }) : null}
+${s.flOpen ? window.SlimhubFiles.render(this) : null}
+${s.flAsk ? window.SlimhubFiles.renderAsk(this) : null}
+${s.usbAsk ? window.SlimhubFiles.renderUsb(this) : null}
 
 ${s.addOpen ? this.renderAdd() : null}
 
@@ -3759,6 +3767,7 @@ ${s.toasts.length > 0 ? html`
           ${(() => { const h = (s.stats && s.stats.shares) || {}; return html`<button class="btn" data-nav aria-haspopup="dialog" onClick=${() => window.SlimhubShares.open(this)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Сетевые папки')}</span><span style=${'color: ' + (h.on ? GREEN : GREY)}>● ${h.on ? T('открыто: {n}', { n: h.count }) : h.configured ? T('выключено') : T('не настроено')} ›</span>
           </button>`; })()}
+          ${window.SlimhubFiles.settingsRow(this)}
         </section>
         <section class="grp"><span class="gh">${T('Сеть и VPN')}</span>
           ${sys.statuses.map(r => html`
@@ -3814,7 +3823,7 @@ ${s.toasts.length > 0 ? html`
         </section>
         ${!S.native ? html`
         <section class="grp"><span class="gh">${T('Проверить оповещения (только в демо-режиме)')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
+          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['usb', T('USB-диск вставлен')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
         </section>` : null}` : null}
     </div>
   </div>`;

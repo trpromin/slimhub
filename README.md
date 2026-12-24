@@ -81,6 +81,7 @@ Full documentation (Russian): [docs/README.md](docs/README.md)
 | [Cinema](docs/11-cinema.md) | Jellyfin on the TV: Quick Connect, library, search, mpv player |
 | [Photos](docs/12-photos.md) | Immich on the TV: QR sign-in from the phone, photos by month, shared and hideable albums, full-screen viewer, slideshow |
 | [Backups](docs/13-backup.md) | Scheduled copies to RAID, a USB drive or the cloud, recovery key, restore |
+| [Files and USB drives](docs/15-files.md) | Browse a USB drive on the TV, play and view files, copy them to the server |
 | [Network folders](docs/14-shares.md) | SMB shares set up from the TV: users and rights, recycle bin, connecting from computers and phones |
 | [Roadmap](docs/10-roadmap.md) | Planned work |
 

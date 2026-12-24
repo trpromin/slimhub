@@ -339,6 +339,60 @@
         d.reason === 'mounted' ? 'system' : used.includes(d.name) ? 'raid' : 'other',
         bad && d.name === 'sdb' ? { level: 'crit', problems: [{ code: 'pending', value: 8 }, { code: 'reallocated', value: 24 }] } : null)) };
     }
+    // USB-диск и окно «Файлы» в демо: диск вставляется пунктом «USB-диск вставлен» (вкладка демо), файлы условные
+    const FL = 'fs-DEMO', flDisk = 'SAMSUNG T7';
+    const fF = (name, size, kind) => ({ name, size, kind, dir: false, mtime: 1765300000 + name.length * 86400 * 3 });
+    const fD = (name, items) => ({ name, size: 0, kind: 'dir', dir: true, mtime: 1765300000, items: items || [] });
+    const fl = { job: null, tree: {
+      [FL]: fD('', [fD('DCIM', [2041, 2042, 2043, 2044, 2046, 2048].map(n => fF('IMG_' + n + '.jpg', n * 2100, 'photo')).concat([fF('IMG_2045.heic', 2.1e6, 'no'), fF('VID_2047.mp4', 480e6, 'video')])),
+        fD('Музыка', [fF('01 Утро.mp3', 8e6, 'music'), fF('02 Дорога.mp3', 9e6, 'music')]), fD('Фильмы', [fF('Концерт.mkv', 6.8e9, 'video'), fF('Отпуск на озере.mp4', 2.3e9, 'video')]), fF('Инструкция.pdf', 1.4e6, 'other')]),
+      downloads: fD('', []), media: fD('', ['images', 'movies', 'music', 'tv'].map(n => fD(n))) } };
+    const flUsb = () => st.fault === 'usb' && !fl.out;
+    const flAt = (place, path) => (path || []).reduce((n, p) => n && n.items.find(i => i.name === p && i.dir), place === FL && !flUsb() ? null : fl.tree[place]);
+    const flSum = n => (n.dir ? n.items.reduce((s, i) => s + flSum(i), 0) : n.size);
+    const flMerge = (to, list) => list.forEach(i => {
+      const have = to.items.find(x => x.name === i.name);
+      if (!have) to.items.push(JSON.parse(JSON.stringify(i))); else if (have.dir && i.dir) flMerge(have, i.items); else fl.job.skipped++;
+    });
+    const flHint = () => ({ disks: flUsb() ? [{ id: FL, name: flDisk, size: 1000e9, used: flSum(fl.tree[FL]), total: 1000e9 }] : [], failed: [], job: fl.job });
+    const files = (action, d) => {
+      const no = { ok: false, error: T('Диск отключён'), code: 'disk_gone' }, at = flAt(d.place, d.path);
+      if (action === 'open') return flUsb() ? { ok: true } : no;
+      if (action === 'eject') { fl.out = true; setTimeout(() => emit('stats', stats()), 50); return { ok: true }; }
+      if (action === 'job') return { ok: true, job: fl.job && Object.assign({}, fl.job) };
+      if (action === 'cancel') { clearInterval(fl.timer); if (fl.job) fl.job.state = 'cancelled'; return { ok: true }; }
+      if (action === 'targets') return { ok: true, targets: [{ place: 'downloads', path: [] }].concat(['downloads', 'media'].flatMap(p => fl.tree[p].items.filter(i => i.dir && i.name !== 'images').map(i => ({ place: p, path: [i.name] })))) };
+      if (action === 'play') return { ok: false, error: T('В демо плеера нет') };
+      if (action === 'info') {
+        if (d.photo) return { ok: true, photo: [3840, 2160] };
+        const kinds = {}; let n = 0;
+        (function walk(x) { x.items.forEach(i => { if (i.dir) walk(i); else { kinds[i.kind] = (kinds[i.kind] || 0) + 1; n++; } }); })(at);
+        return { ok: true, size: flSum(at), files: n, kinds, more: false };
+      }
+      if (action === 'close') return { ok: true };
+      if (!at) return no;
+      if (action === 'list') return { ok: true, ro: d.place === FL, free: d.place === FL ? 990.4e9 : 412e9, total: d.place === FL ? 1000e9 : 931e9,
+        items: at.items.map(i => ({ name: i.name, dir: i.dir, size: i.size, kind: i.kind, mtime: i.mtime, lock: d.place === FL || (d.place === 'media' && !d.path.length) })).sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name)) };
+      if (action === 'rename') { at.items.find(i => i.name === d.name).name = d.to; return { ok: true, name: d.to }; }
+      const list = at.items.filter(i => !d.names || d.names.includes(i.name)), usb = d.place === FL;
+      const dest = action === 'delete' ? null : usb ? { place: 'downloads', path: [flDisk].concat(d.path) } : d.dest;
+      const total = list.reduce((s, i) => s + flSum(i), 0);
+      fl.job = { id: Date.now(), kind: action, state: 'running', phase: 'copy', done: 0, total, files: 0, filesTotal: list.length, skipped: 0, failed: 0, dest, disk: usb ? FL : null };
+      fl.timer = setInterval(() => {
+        const j = fl.job;
+        j.done = Math.min(total, j.done + total / 12);
+        if (j.done < total * 0.999) return;
+        clearInterval(fl.timer);
+        if (dest) {
+          let to = fl.tree[dest.place];
+          dest.path.forEach(p => { let next = to.items.find(i => i.name === p); if (!next) to.items.push(next = fD(p)); to = next; });
+          flMerge(to, list);
+        }
+        if (action !== 'copy') at.items = at.items.filter(i => !list.includes(i));
+        j.state = 'done'; j.files = list.length;
+      }, 250);
+      return { ok: true, started: true, job: fl.job.id };
+    };
     function stats() {
       st.cpu = Math.max(4, Math.min(92, Math.round(st.cpu + (Math.random() - 0.5) * 14)));
       st.ram = Math.max(2.4, Math.min(5.5, +(st.ram + (Math.random() - 0.5) * 0.12).toFixed(2)));
@@ -358,6 +412,7 @@
         smart: smartState(),
         backup: { configured: !!bk.config, notify: !bk.config ? 'none' : bk.config.notify.url ? 'on' : bk.config.notify.ever ? 'off' : 'none', blocked: false, failed: false, missed: f === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null, busy: null },
         shares: shrHint(),
+        files: flHint(),
         energy: en,
         vpn: f === 'vpnlogin' || !st.logged
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }
@@ -492,6 +547,7 @@
       btPower: a => { bt.powered = !!a.on; if (!bt.powered) { bt.cur = []; bt.seen = false; } setTimeout(() => emit('stats', stats()), 100); return { ok: true }; },
       backup: a => backup(a.action, a.data || {}),
       shares: a => shares(a.action, a.data || {}),
+      files: a => files(a.action, a.data || {}),
       raidInfo: () => raidInfo(),
       raidPlan: a => {
         const ds = raidDisks().filter(d => (a.disks || []).includes(d.name)), n = ds.length, m = Math.min(...ds.map(d => d.size));
@@ -550,7 +606,7 @@
     return {
       saved, handlers, weather,
       setFault(f) {
-        st.fault = f; emit('stats', stats());
+        st.fault = f; fl.out = false; emit('stats', stats());
         const off = c => (f === 'ctstop' && c.name === 'immich-server') || (f === 'rtdown' && c.app === 'Runtipi');
         emit('containers', { ok: true, runtipiDown: f === 'rtdown', list: containers.map(c => (off(c) ? { name: c.name, app: c.app, state: 'down', uptime: '' } : c)), runtipi });
       }
@@ -569,6 +625,9 @@
 
   window.Slimhub = {
     native, boot,
+    // Адрес снимка для окна «Файлы»; в демо вместо снимков — обои
+    fileUrl: (place, path, px) => (native ? 'slimhub://files/' + [place].concat(path).map(encodeURIComponent).join('/') + '?' + px
+      : 'wallpapers/' + ['cinema', 'wave', 'hex'][[...path[path.length - 1]].reduce((s, c) => s + c.charCodeAt(0), 0) % 3] + '.jpg'),
     demo: demo,
     on(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
     call(cmd, args) {

@@ -74,6 +74,7 @@ sudo reboot
 | `--no-cec` | Не настраивать HDMI-CEC: пульт телевизора через USB-адаптер Pulse-Eight ([Интеграции](05-integrations.md#пульт-телевизора-hdmi-cec)) |
 | `--no-backup` | Не ставить резервное копирование: пакеты `restic`, `rclone`, `nftables`, помощник `slimhub-backup`, правило sudo и расписание ([Резервные копии](13-backup.md)) |
 | `--no-shares` | Не ставить [сетевые папки](14-shares.md) (пакеты `samba`, `samba-vfs-modules`, `avahi-daemon`, `wsdd2`, помощник `slimhub-shares`, правило sudo и таймер); уже установленные — выключить и убрать |
+| `--no-files` | Не ставить [окно «Файлы» и просмотр USB-дисков](15-files.md) (помощник `slimhub-files` и правило sudo) |
 | `--no-raid` | Не ставить мастер RAID (создание массива и замена диска в настройках лаунчера): пакеты `mdadm`, `smartmontools`, `rsync`, помощник `slimhub-raid` и правило sudo ([Интеграции](05-integrations.md#мастер-диски-и-raid-без-cockpit-и-консоли)) |
 | `--no-osk` | Не ставить экранную клавиатуру `slimhub-osk` (пакеты `gir1.2-gtk-3.0`, `gir1.2-gtklayershell-0.1`, `python3-gi-cairo`, служба `slimhub-osk.service`) ([Интеграции](05-integrations.md#экранная-клавиатура)) |
 | `--no-dmi` | Не ставить помощника `slimhub-dmi` и `dmidecode`: число планок памяти для энергопотребления определяться не будет, считается 2 ([Интеграции](05-integrations.md#энергопотребление)) |

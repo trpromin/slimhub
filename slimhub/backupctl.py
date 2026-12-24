@@ -380,6 +380,7 @@ def media_dir() -> Path:
 
 
 MOUNTINFO = Path("/proc/self/mountinfo")
+FILES_MNT = "/run/slimhub-files/mnt/"      # здесь USB-диск подключён окном «Файлы» только для чтения (filesctl.py)
 
 
 def mount_roots() -> dict[str, str]:
@@ -412,7 +413,7 @@ def candidates(nodes: list[dict]) -> list[dict]:
             continue
         # Копию кладём в корень файловой системы: подпапки (bind-монтирования) не годятся, при их отсутствии
         # дальше смонтируем всю ФС во временную папку
-        whole = [m for m in mounts if roots.get(m, "/") == "/"]
+        whole = [m for m in mounts if roots.get(m, "/") == "/" and not m.startswith(FILES_MNT)]
         md = str(n.get("type") or "").startswith("raid")
         if md:
             kind = "raid" if str(media_dir()) in mounts else "raid2"
@@ -425,7 +426,8 @@ def candidates(nodes: list[dict]) -> list[dict]:
             continue
         out.append({"id": "fs-" + uuid, "uuid": uuid, "kind": kind, "path": n.get("path"), "fstype": fs,
                     "size": int(n.get("size") or 0), "name": (n.get("label") or n.get("model") or n.get("name") or "").strip(),
-                    "device": n.get("name"), "mount": whole[0] if whole else None})
+                    "device": n.get("name"), "mount": whole[0] if whole else None,
+                    **({"viewed": viewed} if (viewed := [m for m in mounts if m.startswith(FILES_MNT)]) else {})})
     order = {"raid": 0, "raid2": 1, "usb": 2}
     out.sort(key=lambda d: (order[d["kind"]], d["device"] or ""))
     return out
@@ -445,6 +447,9 @@ class Mounted:
     def __enter__(self) -> Path:
         if self.cand["mount"]:
             return Path(self.cand["mount"])
+        for m in self.cand.get("viewed") or []:      # открыт в «Файлах» только для чтения: копия так не запишется
+            if self.runner.run(["umount", m], check=False, timeout=60).returncode != 0:
+                raise BackupError("dest_viewed")
         tmp = RUN / "mnt" / self.cand["uuid"]
         tmp.mkdir(parents=True, exist_ok=True)
         opts = "nosuid,nodev,noexec"
@@ -2064,7 +2069,7 @@ def _dest_report(c: dict, runner: Runner) -> dict:
             info["has_repo"] = (repo_path(mnt) / "config").is_file()
     except BackupError as e:
         info["error"] = e.code
-    for k in ("mount", "path"):
+    for k in ("mount", "path", "viewed"):
         info.pop(k, None)
     return info
 
@@ -2080,7 +2085,7 @@ def cmd_scan(req: dict, runner: Runner) -> dict:
     cands = candidates(lsblk_nodes(runner))
     running = (read_json(RUN / "job.json") or {}).get("state") == "running"
     dests = [_dest_report(c, runner) if (c["mount"] or not running) else {**c, "free": None} for c in cands]
-    dests += [{k: v for k, v in c.items() if k not in ("mount", "path", "ts")} for c in list_clouds()]
+    dests += [{k: v for k, v in c.items() if k not in ("mount", "path", "viewed", "ts")} for c in list_clouds()]
     return {"ok": True, "restic": shutil.which("restic") is not None, "dests": dests,
             "sizes": (cached or {}).get("sizes"), "sizing": not fresh,
             "apps": [i for i, _ in list_apps()], "has_key": key_file().is_file(), "vpn": vpn_connected(),

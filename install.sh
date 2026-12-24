@@ -37,6 +37,7 @@ SMART=1
 NOTIFY_URL=""
 BACKUP=1
 SHARES=1
+FILES=1
 OSK=1
 RAPL=1
 DMI=1
@@ -63,6 +64,7 @@ usage() {
   --no-raid           не ставить мастер RAID (создание массива и замена диска в настройках лаунчера, помощник slimhub-raid)
   --no-backup         не ставить резервное копирование (restic, rclone, помощник slimhub-backup, расписание)
   --no-shares         не ставить сетевые папки (Samba, wsdd2, avahi, помощник slimhub-shares)
+  --no-files          не ставить окно «Файлы» и просмотр USB-дисков (помощник slimhub-files)
   --no-osk            не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
   --no-dmi            не ставить помощника slimhub-dmi (число планок памяти для энергопотребления: без него считается 2)
   --no-rapl           не открывать пользователю датчик энергии процессора (RAPL): потребление процессора будет оценкой
@@ -110,6 +112,7 @@ while [ $# -gt 0 ]; do
     --notify-url) NOTIFY_URL="${2:-}"; shift ;;
     --no-backup) BACKUP=0 ;;
     --no-shares) SHARES=0 ;;
+    --no-files) FILES=0 ;;
     --no-osk) OSK=0 ;;
     --no-rapl) RAPL=0 ;;
     --no-dmi) DMI=0 ;;
@@ -787,6 +790,27 @@ else
   rm -f /etc/systemd/system/slimhub-shares-clean.timer /etc/systemd/system/slimhub-shares-clean.service \
         /usr/local/sbin/slimhub-shares /etc/sudoers.d/slimhub-shares
   rm -rf /usr/local/lib/slimhub-shares
+fi
+
+# ---------- USB-диски и окно «Файлы» ----------
+# Диск подключает (только для чтения) и файлы копирует помощник slimhub-files; лаунчер вызывает его через sudo.
+if [ "$FILES" -eq 1 ]; then
+  say "Файлы и USB-диски: помощник slimhub-files и правило sudo для $USER_NAME"
+  [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
+  install -D -m 0644 -o root -g root "$REPO/slimhub/filesctl.py" /usr/local/lib/slimhub-files/filesctl.py
+  install -D -m 0644 -o root -g root "$REPO/slimhub/sharesctl.py" /usr/local/lib/slimhub-files/sharesctl.py
+  install -D -m 0755 -o root -g root "$REPO/system/files/slimhub-files" /usr/local/sbin/slimhub-files
+  FILES_SUDO="$(mktemp)"
+  sed "s/@USER@/$USER_NAME/" "$REPO/system/files/sudoers" > "$FILES_SUDO"
+  if visudo -cf "$FILES_SUDO" >/dev/null 2>&1; then
+    install -m 0440 -o root -g root "$FILES_SUDO" /etc/sudoers.d/slimhub-files
+  else
+    warn "visudo отклонил правило sudo для окна «Файлы» — USB-диски не откроются"
+  fi
+  rm -f "$FILES_SUDO"
+else
+  rm -f /usr/local/sbin/slimhub-files /etc/sudoers.d/slimhub-files
+  rm -rf /usr/local/lib/slimhub-files
 fi
 
 # ---------- sway для пользователя ----------

@@ -31,7 +31,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, config, docker, i18n, outputs, pointers, power, preload, quitkey, raid, shares, sinkvol, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, outputs, pointers, power, preload, quitkey, raid, shares, sinkvol, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -98,6 +98,8 @@ class Collector(threading.Thread):
                     self.cache["smart"] = smart.summary()
                 if self.due("storage", max(iv["stats"], 15), now):
                     self.cache["storage"] = storage.storage_info(self.cfg["storage"])
+                if self.due("usb", iv["stats"], now):
+                    files.WATCH.tick(self.cfg.get("files") or {}, self.app.pool.submit)
                 if self.due("stats", iv["stats"], now):
                     st = self.cache["storage"]
                     cpu = self.cpu.percent()
@@ -117,6 +119,7 @@ class Collector(threading.Thread):
                         "smart": self.cache["smart"],
                         "backup": backup.hint(),
                         "shares": shares.hint(),
+                        "files": files.WATCH.hint(),
                         "energy": energy if self.energy_on else None,
                         # Часовой пояс сервера: часы лаунчера считают время в нём (смена пояса — без перезапуска)
                         "tz": sysclock.current_tz(),
@@ -140,6 +143,8 @@ class SlimhubApp(Gtk.Application):
         self.view: WebKit.WebView | None = None
         self.ready = False
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="slimhub-cmd")
+        self.img_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="slimhub-img")     # снимки окна «Файлы»
+        files.PLAY.push = self.push_event
         self.idle = actions.IdleManager(self.cfg["idle"])
         # Удержание «Выкл. звук» в любой программе (sway → D-Bus muteDown/muteUp): окно выбора выхода звука,
         # короткое нажатие — включить/выключить звук
@@ -319,6 +324,9 @@ class SlimhubApp(Gtk.Application):
     def on_scheme(self, req: WebKit.URISchemeRequest):
         try:
             u = urlparse(req.get_uri())
+            if u.netloc == "files":
+                self.img_pool.submit(self.load_photo, req, u.path, u.query)
+                return
             bases = {"app": config.WEB_DIR, "wallpaper": config.wallpaper_dir()}
             base = bases.get(u.netloc)
             if base is None:
@@ -334,6 +342,23 @@ class SlimhubApp(Gtk.Application):
         except Exception as e:  # noqa: BLE001
             log.warning("slimhub:// %s: %s", req.get_uri(), e)
             req.finish_error(GLib.Error.new_literal(Gio.io_error_quark(), "not found", int(Gio.IOErrorEnum.NOT_FOUND)))
+
+    def load_photo(self, req, path: str, query: str):
+        """Снимок для окна «Файлы»: slimhub://files/<место>/<папка>/<файл>?<размер>. В пуле потоков; ответ — в главном."""
+        res = None
+        try:
+            place, *parts = [unquote(p) for p in path.lstrip("/").split("/")]
+            res = files.image(place, parts, max(64, min(3840, int(query or 320))))
+        except Exception as e:  # noqa: BLE001 — нечитаемый снимок: на его месте останется значок
+            log.debug("снимок %s: %s", path, e)
+
+        def done():
+            if res:
+                req.finish(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(res[0])), len(res[0]), res[1])
+            else:
+                req.finish_error(GLib.Error.new_literal(Gio.io_error_quark(), "not found", int(Gio.IOErrorEnum.NOT_FOUND)))
+            return False
+        GLib.idle_add(done)
 
     def on_decide_policy(self, view, decision, dtype):
         # Лаунчер никогда не уходит со своей страницы. Внешние ссылки открываются в браузере.
@@ -375,6 +400,11 @@ class SlimhubApp(Gtk.Application):
                 self.js("window.slimhub&&window.slimhub.push(" + _json(kind) + "," + _json(data) + ")")
             return False
         GLib.idle_add(do)
+
+    def push_event(self, kind: str, data):
+        """Разовое событие: не запоминается и после перезагрузки страницы не повторяется."""
+        GLib.idle_add(lambda: (self.ready and self.js("window.slimhub&&window.slimhub.push(" + _json(kind) + "," + _json(data) + ")"),
+                               False)[1])
 
     def reply(self, mid, result):
         self.js("window.slimhub&&window.slimhub.reply(" + _json(mid) + "," + _json(result) + ")")
@@ -665,6 +695,8 @@ class SlimhubApp(Gtk.Application):
         disks, level = a.get("disks"), a.get("level")
         if not isinstance(disks, list) or not all(isinstance(x, str) for x in disks) or not isinstance(level, str):
             return {"ok": False, "error": i18n.t("error.bad_args")}
+        if files.busy():                       # мастер переносит медиатеку на массив: дописанное в это время потерялось бы
+            return {"ok": False, "error": files.message({"error": "busy"})}
         res = raid.create(self.cfg["raid"], level, disks)
         self.collector.kick("raid", "storage", "stats")
         return res
@@ -699,6 +731,16 @@ class SlimhubApp(Gtk.Application):
         res = shares.call(self.cfg.get("shares") or {}, action, data)
         if action in ("setup", "share-save", "share-del", "power"):
             self.collector.kick("stats")
+        return res
+
+    # ---- USB-диски и окно «Файлы»: всё, что требует прав, делает помощник slimhub-files (slimhub/filesctl.py) ----
+    def cmd_files(self, a):
+        action, data = a.get("action"), a.get("data")
+        if not isinstance(action, str) or (data is not None and not isinstance(data, dict)):
+            return {"ok": False, "error": i18n.t("error.bad_args")}
+        res = files.call(self.cfg.get("files") or {}, action, data)
+        if action in ("eject", "close"):
+            self.collector.kick("usb", "stats")
         return res
 
     def cmd_weather(self, a):
