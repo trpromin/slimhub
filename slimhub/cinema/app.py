@@ -31,7 +31,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
-from slimhub import APP_ID, __version__, config, i18n, keymap, preload, webshow  # noqa: E402
+from slimhub import APP_ID, __version__, config, i18n, keymap, preload, storages, webshow  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402,F401 — ImageCache берут отсюда и Фотографии
 
@@ -217,7 +217,7 @@ class CinemaApp(Gtk.Application):
                 "scaleMode": self.settings.get("scaleMode") or "adaptive",
                 "theme": self.theme, "themeVars": themes.css_vars(self.theme), "tileBorder": self.tile_border,
                 "account": active.account_public() if active else {"loggedIn": False},
-                "sources": self.sources.summary(), "mpv": bool(shutil.which("mpv"))}
+                "sources": self.sources.summary(), "mpv": bool(shutil.which("mpv")), "storage": storages.installed()}
 
     # ---------- схема ----------
     def on_scheme(self, req):
@@ -359,6 +359,17 @@ class CinemaApp(Gtk.Application):
     def on_player(self, kind, data):
         self.push(kind, data)
         GLib.idle_add(lambda: (self.window and self.window.present(), False)[1])
+
+    def cmd_openStorages(self, a):
+        """«Добавить хранилище»: мастер «Медиатека из хранилища» в лаунчере (вход в облако там же, по QR-коду).
+        Фильмотека остаётся в фоне; в конце мастера кнопка «Открыть Фильмотеку» возвращает сюда."""
+        if shutil.which("swaymsg"):
+            subprocess.run(["swaymsg", "workspace", "number", "1"], capture_output=True, timeout=5)
+        if shutil.which("gdbus"):
+            subprocess.run(["gdbus", "call", "--session", "--dest", APP_ID, "--object-path",
+                            "/" + APP_ID.replace(".", "/"), "--method", "org.freedesktop.Application.ActivateAction",
+                            "storages", "[]", "{}"], capture_output=True, timeout=5)
+        return {"ok": True}
 
     def cmd_home(self, a):
         """Back на главном экране Фильмотеки: к лаунчеру, Фильмотека остаётся в фоне (как Home)."""

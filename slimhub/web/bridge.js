@@ -112,6 +112,46 @@
     const appStep = (word, n) => f => T(word, { a: Math.min(n, Math.floor(f * n) + 1), b: n });
     const bgOf = (groups, net, nat) => groups.map(g => ({ id: g, unit: 'B', total: bkSizes[g], net, nat }));
     const bkWords = ['lake', 'orbit', 'maple', 'violin', 'copper', 'harbor'];
+    // «Хранилища» в демо: облака общие с копиями (bk.clouds), USB-диск, медиатека подключается и сканируется за ~15 с
+    const stor = { list: [], libs: [], disks: [{ uuid: 'DEMO-0001', name: 'FILMS', fstype: 'exfat', size: 1000 * GBn, usb: true, device: 'sdc' }],
+      cache: { place: 'system', gb: 15, set: false, used: 0, low: false, places: [{ id: 'system', free: 80 * GBn }, { id: 'media', free: 640 * GBn }] }, volume: false, job: null, scanAt: 0 };
+    const storTree = { '': ['Видео', 'Фото', 'Документы'], 'Видео': ['Фильмы', 'Сериалы', 'Мультфильмы'], 'Видео/Фильмы': ['Классика', 'Новые'] };
+    const storage = (action, d) => {
+      const all = () => bk.clouds.map(c => ({ id: c.id, kind: c.kind, name: c.name, cloud: true, free: c.free, state: 'ok', backup: !!(bk.config && bk.config.dests.some(x => x.id === c.id)) }))
+        .concat(stor.list).map(s => Object.assign({}, s, { libs: stor.libs.filter(l => l.storage === s.id).map(l => l.id) }));
+      const pubLib = l => { const s = all().find(x => x.id === l.storage) || {}; return Object.assign({}, l, { storageName: s.name, storageKind: s.kind, path: '/media/storage/' + l.id, state: 'ok' }); };
+      if (['phone-start', 'phone-poll', 'phone-stop', 'fields', 'cloud-keys', 'cloud-start', 'cloud-poll', 'cloud-form'].includes(action)) return backup(action, d);
+      if (action === 'scan') return { ok: true, storages: all(), libs: stor.libs.map(pubLib), disks: stor.disks.filter(x => !stor.list.some(s => s.uuid === x.uuid)),
+        cloud: { rclone: true, kinds: ['google', 'onedrive', 'yandex', 'webdav', 'sftp', 's3', 'b2', 'other'], keys: bk.keys }, cache: stor.cache,
+        jellyfin: { installed: true, running: true, volume: stor.volume, custom: false }, job: stor.job, copy: null };
+      if (action === 'check') { const s = all().find(x => x.id === d.id) || {}; return new Promise(res => setTimeout(() => res({ ok: true, id: d.id, state: 'ok', free: s.free }), 700)); }
+      if (action === 'disk-add') { const x = stor.disks.find(k => k.uuid === d.uuid); stor.list.push({ id: 'disk-' + x.uuid, uuid: x.uuid, kind: 'disk', name: x.name, cloud: false, state: 'ok', free: 380 * GBn, backup: false }); return { ok: true, id: 'disk-' + x.uuid, name: x.name }; }
+      if (action === 'rename') { const s = stor.list.find(x => x.id === d.id) || bk.clouds.find(x => x.id === d.id); if (s) s.name = d.name; return { ok: true, name: d.name }; }
+      if (action === 'remove') { const gone = stor.libs.filter(l => l.storage === d.id); stor.libs = stor.libs.filter(l => l.storage !== d.id); stor.list = stor.list.filter(x => x.id !== d.id); bk.clouds = bk.clouds.filter(x => x.id !== d.id); return { ok: true, removed: gone }; }
+      if (action === 'browse') return new Promise(res => setTimeout(() => res({ ok: true, path: d.path || '', dirs: storTree[d.path || ''] || [] }), 400));
+      if (action === 'cache') { Object.assign(stor.cache, { place: d.place, gb: d.gb, set: true }); return { ok: true, cache: stor.cache }; }
+      if (action === 'lib-add') {
+        const id = 'lib-' + Math.floor(Math.random() * 1e8).toString(16).padStart(8, '0');
+        stor.libs.push({ id, storage: d.storage, folder: d.folder, kind: d.kind, name: d.name, previews: d.previews, jf: null });
+        const restart = !stor.volume, t0 = Date.now();
+        stor.job = { kind: 'libadd', state: 'running', lib: id, steps: [{ id: 'mount', status: 'run' }, { id: 'jellyfin', status: 'wait', restart }] };
+        const step = () => {
+          const t = (Date.now() - t0) / 1000, j = stor.job;
+          j.steps[0].status = t > 2 ? 'ok' : 'run';
+          j.steps[1].status = t > 2 ? (t > (restart ? 8 : 3) ? 'ok' : 'run') : 'wait';
+          if (t > (restart ? 8 : 3)) { j.state = 'done'; stor.volume = true; } else setTimeout(step, 500);
+        };
+        setTimeout(step, 500);
+        return { ok: true, id, path: '/media/storage/' + id };
+      }
+      if (action === 'job') return { ok: true, job: stor.job, copy: null };
+      if (action === 'jf-check') return new Promise(res => setTimeout(() => res({ ok: true, state: 'ok', user: 'admin', server: 'http://localhost:8091' }), 500));
+      if (action === 'jf-add') { stor.scanAt = Date.now(); return { ok: true, jf: 'demo' }; }
+      if (action === 'jf-scan') { const t = (Date.now() - stor.scanAt) / 1000; return { ok: true, running: t < 6, progress: Math.min(100, t * 17), count: Math.min(42, Math.round(t * 7)) }; }
+      if (action === 'lib-remove') { stor.libs = stor.libs.filter(l => l.id !== d.id); return { ok: true }; }
+      if (action === 'lib-previews') { const l = stor.libs.find(x => x.id === d.id); if (l) l.previews = !!d.on; return { ok: true, lib: l }; }
+      return { ok: true };
+    };
     const backup = (action, d) => {
       if (action === 'scan') return { ok: true, restic: true, dests: bkDests(), sizes: bkSizes, sizing: false, apps: Object.keys(bkSizes).filter(k => k.startsWith('app:')),
         has_key: !!bk.config, vpn: true, playing: false, config: bk.config && Object.assign({ schedule: { time: '03:00', wday: 6, mday: 1 } }, bk.config, { limit: bk.limit }),
@@ -413,6 +453,7 @@
         backup: { configured: !!bk.config, notify: !bk.config ? 'none' : bk.config.notify.url ? 'on' : bk.config.notify.ever ? 'off' : 'none', blocked: false, failed: false, missed: f === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null, busy: null },
         shares: shrHint(),
         files: flHint(),
+        stores: { count: stor.list.length + bk.clouds.length, libs: stor.libs.length, problems: 0 },
         energy: en,
         vpn: f === 'vpnlogin' || !st.logged
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }
@@ -546,6 +587,7 @@
       },
       btPower: a => { bt.powered = !!a.on; if (!bt.powered) { bt.cur = []; bt.seen = false; } setTimeout(() => emit('stats', stats()), 100); return { ok: true }; },
       backup: a => backup(a.action, a.data || {}),
+      storage: a => storage(a.action, a.data || {}),
       shares: a => shares(a.action, a.data || {}),
       files: a => files(a.action, a.data || {}),
       raidInfo: () => raidInfo(),

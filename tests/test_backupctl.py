@@ -76,6 +76,9 @@ class Case(unittest.TestCase):
             p = mock.patch.object(b, k, v)
             p.start()
             self.addCleanup(p.stop)
+        p = mock.patch.object(b.cloud, "ETC", t / "storage")              # входы в облака — у «Хранилищ»
+        p.start()
+        self.addCleanup(p.stop)
         p = mock.patch.object(b.shutil, "which", lambda n: "/usr/bin/" + n)
         p.start()
         self.addCleanup(p.stop)

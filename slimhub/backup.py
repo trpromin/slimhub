@@ -8,38 +8,13 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import threading
 
-from slimhub import backupctl, i18n, phonepage
+from slimhub import backupctl, i18n, phonepage, storages
 
 DEFAULT_HELPER = "/usr/local/sbin/slimhub-backup"
 TIMEOUT = 27.0          # интерфейс ждёт ответа 30 секунд; долгие операции помощник запускает отдельно
 ACTIONS = ("scan", "keygen", "setup", "edit", "remove", "settings", "key", "hide-key", "open", "run", "restore",
-           "vpn-retry", "cloud-keys", "cloud-start", "cloud-poll", "cloud-form", "limit")
-
-# Поля для ввода с телефона или с телевизора: имя → свойства; подписи — phone.f.<имя>, подсказки — phone.h.<…>.
-OPT = {"optional": True, "hint": "optional"}
-FIELDS = {
-    "keys": {"google": {"client_id": {}, "client_secret": {"secret": True}}, "onedrive": {"client_id": {}},
-             "yandex": {"client_id": {}, "client_secret": {"secret": True}}},
-    "form": {
-        "webdav": {"url": {"type": "url", "placeholder": "https://", "hint": "url"}, "user": {}, "pass": {"secret": True, "hint": "pass"},
-                   "folder": {**OPT, "placeholder": "slimhub-backup"}},
-        "sftp": {"host": {}, "port": {**OPT, "placeholder": "22"}, "user": {}, "pass": {"secret": True},
-                 "folder": {**OPT, "placeholder": "slimhub-backup"}},
-        "s3": {"endpoint": {"placeholder": "s3.example.com"}, "region": OPT, "bucket": {"hint": "bucket"}, "key_id": {}, "key_secret": {"secret": True}},
-        "b2": {"bucket": {"hint": "bucket"}, "key_id": {}, "key_secret": {"secret": True}},
-        "mega": {"user": {"type": "email"}, "pass": {"secret": True}},
-        "other": {"config": {"multiline": True, "hint": "config"}, "folder": {"optional": True, "hint": "folder_other"}}},
-    "key": {None: {"key": {}}},
-}
-STEPS = 4                  # пунктов в инструкции на странице телефона: phone.s.<облако>.<номер>
-STEP_LINKS = {
-    "google.1": "https://console.cloud.google.com/apis/library/drive.googleapis.com",
-    "google.2": "https://console.cloud.google.com/auth/overview", "google.4": "https://console.cloud.google.com/auth/clients",
-    "onedrive.2": "https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
-    "yandex.1": "https://oauth.yandex.ru/client/new",
-}
+           "vpn-retry", "limit")
 
 
 def _helper(cfg: dict) -> str:
@@ -84,114 +59,26 @@ def hint() -> dict:
             "notify": pub.get("notify") or "none", "busy": j.get("kind") if j.get("state") == "running" else None}
 
 
-# ---------- ввод с телефона ----------
-class Phone:
-    """Страница для телефона, открытая окном «Резервные копии». Введённое сразу проверяет помощник: ошибку видно
-    на телефоне, а телевизор получает уже готовый результат."""
-
-    def __init__(self):
-        self.page: phonepage.PhonePage | None = None
-        self.result: dict | None = None
-        self.lock = threading.Lock()
-
-    def start(self, cfg: dict, what: str, kind: str | None, name: str, cid: str | None) -> dict:
-        t = lambda k, **kw: i18n.t("phone." + k, **kw)  # noqa: E731
-        fields = field_list(what, kind)
-        if fields is None:
-            return {"ok": False, "error": i18n.t("error.bad_args")}
-
-        def submit(values: dict):
-            if what == "key":
-                if len(backupctl.normalize_key(values["key"]).split("-")) != 6:
-                    raise phonepage.PageError(i18n.t("backup.err.key_words"))
-                self.result = {"key": backupctl.normalize_key(values["key"])}
-                return
-            r = submit_fields(cfg, what, kind, values, cid)
-            if not r.get("ok"):
-                raise phonepage.PageError(r["error"])
-            self.result = r
-            if what != "keys":
-                return
-            # Ключи приняты: код входа сразу на этой же странице, без второго QR-кода. Не получилось —
-            # телевизор запросит код сам и покажет его со своим QR-кодом.
-            c = call(cfg, "cloud-start", {"kind": kind, **({"id": cid} if cid else {})})
-            if not c.get("ok"):
-                return
-            self.result = {**r, "login": {k: c[k] for k in ("id", "code", "url")}}
-            return {"title": t("code.title", name=name), "hint": t("code.hint"), "open": t("code.open", name=name),
-                    "done": t("code.done"), "code": c["code"], "url": c["url"]}
-
-        steps = []
-        for n in range(1, STEPS + 1) if what == "keys" else ():
-            sid = f"{kind}.{n}"
-            steps.append((t("s." + sid), STEP_LINKS[sid]) if sid in STEP_LINKS else t("s." + sid))
-        title = {"keys": "keys", "form": "form", "key": "rkey"}[what]
-        with self.lock:
-            self.stop()
-            self.result = None
-            page = phonepage.PhonePage(t(title + ".title", name=name), t(title + ".sub"), fields, submit, submit=t("send"),
-                                       done=t("done"), note=t("rkey.note" if what == "key" else "stored"), steps=steps,
-                                       ttl=60 * 60 if steps else phonepage.TTL)      # создать приложение — дело не пяти минут
-            try:
-                url = page.start()
-            except OSError:
-                return {"ok": False, "error": i18n.t("backup.err.phone_port")}
-            self.page = page
-            return {"ok": True, "url": url, "address": page.address}
-
-    def poll(self) -> dict:
-        p = self.page
-        if p and p.done:
-            res = self.result or {}
-            self.stop()
-            return {"ok": True, "state": "ok", "result": res}
-        if not p or not p.alive():
-            self.stop()
-            return {"ok": True, "state": "expired"}
-        return {"ok": True, "state": "wait"}
-
-    def stop(self) -> None:
-        p, self.page = self.page, None
-        if p:
-            p.stop()
+# ---------- ввод с телефона и вход в облако ----------
+# Вход в облако — общий с «Хранилищами» (slimhub/storages.py, помощник slimhub-storage): облако, подключённое здесь,
+# сразу видно в «Хранилищах», и наоборот. Отсюда — только ключ восстановления копии.
+CLOUD = ("cloud-keys", "cloud-start", "cloud-poll", "cloud-form")
 
 
-PHONE = Phone()
-
-
-def field_list(what: str, kind: str | None) -> list[dict] | None:
-    spec = (FIELDS.get(what) or {}).get(kind if what != "key" else None)
-    if spec is None:
-        return None
-    return [{**p, "name": n, "label": i18n.t("phone.f." + n), "hint": i18n.t("phone.h." + p["hint"]) if p.get("hint") else ""}
-            for n, p in spec.items()]
-
-
-def submit_fields(cfg: dict, what: str, kind: str, values: dict, cid: str | None) -> dict:
-    # ответа ждёт телефон, а не экран: медленному облаку можно дать больше времени
-    if what == "keys":
-        return call(cfg, "cloud-keys", {"kind": kind, **values}, timeout=90)
-    return call(cfg, "cloud-form", {"kind": kind, "fields": values, **({"id": cid} if cid else {})}, timeout=90)
-
-
-def _phone(cfg: dict, action: str, d: dict) -> dict:
-    what, kind = d.get("what"), d.get("kind")
-    if action == "phone-poll":
-        return PHONE.poll()
-    if action == "phone-stop":
-        PHONE.stop()
-        return {"ok": True}
-    if action == "fields":                       # те же поля для ввода с телевизора
-        f = field_list(what, kind)
-        return {"ok": True, "fields": f} if f is not None else {"ok": False, "error": i18n.t("error.bad_args")}
-    return PHONE.start(cfg, what, kind, str(d.get("name") or ""), d.get("id"))
+def check_key(text: str) -> str:
+    key = backupctl.normalize_key(text)
+    if len(key.split("-")) != 6:
+        raise phonepage.PageError(i18n.t("backup.err.key_words"))
+    return key
 
 
 def call(cfg: dict, action: str, data: dict | None = None, timeout: float = TIMEOUT) -> dict:
     if action == "job":
         return {"ok": True, "job": job()}
     if action in ("phone-start", "phone-poll", "phone-stop", "fields"):
-        return _phone(cfg, action, data or {})
+        return storages.phone({}, action, data or {}, check_key)
+    if action in CLOUD:
+        return storages.sudo({}, action, data or {})
     if action not in ACTIONS:
         return {"ok": False, "error": i18n.t("error.bad_args")}
     if not installed(cfg):

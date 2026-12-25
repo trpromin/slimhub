@@ -164,7 +164,7 @@ class Watch:
     def hint(self) -> dict:
         with self.lock:
             ds = [dict(d) for d in self.disks.values()]
-        keep = ("id", "name", "size", "used", "total")
+        keep = ("id", "name", "size", "used", "total", "storage")
         return {"disks": [{k: d.get(k) for k in keep} for d in ds if d["state"] == "ok"],
                 "failed": [{"id": d["id"], "name": d["name"], "error": d["error"]} for d in ds if d["state"] == "failed"],
                 "job": job()}

@@ -215,7 +215,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['keyTest', 'btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'bkAsk', 'bkOpen', 'usbAsk', 'flAsk', 'flOpen', 'shOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['keyTest', 'btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'stAsk', 'stOpen', 'bkAsk', 'bkOpen', 'usbAsk', 'flAsk', 'flOpen', 'shOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -407,6 +407,7 @@
       this.wake();
       clearInterval(this.raidTimer); this.raidTimer = null;
       window.SlimhubBackup.stop(this);   // копирование идёт в помощнике и не прерывается
+      window.SlimhubStorage.stop(this);  // подключение и сканирование идут в помощнике и в Jellyfin
       window.SlimhubShares.stop(this);
       window.SlimhubFiles.stop(this);    // начатое копирование файлов продолжается
       this.stopVpnLogin();
@@ -417,7 +418,7 @@
         openId: null,   // демо: заглушка приложения
         learn: null, powerRemote: false,
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
-        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, shOpen: false, usbAsk: null, flAsk: false, flOpen: false, fl: null, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
+        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, stOpen: false, stAsk: false, shOpen: false, usbAsk: null, flAsk: false, flOpen: false, fl: null, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
         tzOpen: false, timeOpen: false, hwOpen: false,
         ctOpen: false, ctClosing: false, settings: false, setClosing: false
       }, () => this.focusTiles());
@@ -454,6 +455,7 @@
       if (s.kbOpen) { this.setState({ kbOpen: false }); return true; }
       if (s.wifiOpen) { this.wifiBack(); return true; }   // с пароля и ошибки — к списку, со списка — закрыть
       if (s.btOpen) { this.btBack(); return true; }       // с кода, подключения и ошибки — к списку, со списка — закрыть
+      if (s.stOpen) { window.SlimhubStorage.back(this); return true; }
       if (s.bkOpen) { window.SlimhubBackup.back(this); return true; }
       if (s.usbAsk || s.flOpen) { window.SlimhubFiles.back(this); return true; }
       if (s.shOpen) { window.SlimhubShares.back(this); return true; }
@@ -525,6 +527,7 @@
         this.setState({ outData: d });
         if (d && d.reverted) { this.outConfirmStop(); this.notify(T('Настройки выходов возвращены')); }
       });
+      S.on('storages', () => { this.wake(); window.SlimhubStorage.open(this, 'lib'); });   // Фильмотека: «Добавить хранилище»
       S.on('home', () => { if (this.state.keyTest) this.keyTestSeen('Home'); else this.goHome(); });   // Home/«Домой» (sway → D-Bus → лаунчер)
       S.on('notify', d => this.notify(d && d.text ? d.text : String(d)));
       S.on('power', () => { if (this.state.keyTest) this.keyTestSeen('Power'); else this.remotePower(); });   // кнопка питания (sway → D-Bus)
@@ -1658,6 +1661,8 @@
       if (bh.blocked && !bh.busy) attn.push({ title: T('Интернет заблокирован'), sub: T('VPN не подключился после копии.'), btn: T('Резервные копии'), act: 'backup' });
       else if (bh.failed) attn.push({ title: T('Копия не удалась'), sub: T('Подробности в окне «Резервные копии».'), btn: T('Резервные копии'), act: 'backup' });
       if (bh.missed && !bh.busy) attn.push({ title: T('Копия не сделана'), sub: T('Сервер был выключен в назначенное время: {x}.', { x: new Date(bh.missed * 1000).toLocaleString(locale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) }), btn: T('Резервные копии'), act: 'backup' });
+      const sth = st.stores || {};
+      if (sth.problems) attn.push({ title: T('Хранилище недоступно'), sub: T('Медиатек Фильмотеки без связи: {n}. Фильмы из них не откроются.', { n: sth.problems }), btn: T('Хранилища'), act: 'storage' });
       // Порог включается на отметке, выключается на 5 пунктов ниже: у границы не мигает
       const was = this.attnOn || (this.attnOn = {});
       const over = (key, v, th) => (was[key] = v != null && (v >= th || (!!was[key] && v >= th - 5)));
@@ -2753,6 +2758,7 @@ ${s.raidOpen ? this.renderRaid() : null}
 ${s.smartOpen ? this.renderSmart() : null}
 ${s.keyTest ? this.renderKeyTest() : null}
 ${s.bkOpen ? window.SlimhubBackup.render(this, { qr: qrBlock }) : null}
+${s.stOpen ? window.SlimhubStorage.render(this, { qr: qrBlock }) : null}
 ${s.shOpen ? window.SlimhubShares.render(this, { qr: qrBlock }) : null}
 ${s.flOpen ? window.SlimhubFiles.render(this) : null}
 ${s.flAsk ? window.SlimhubFiles.renderAsk(this) : null}
@@ -3729,7 +3735,7 @@ ${s.toasts.length > 0 ? html`
           ${sys.attn.map((a, i) => html`
             <div data-nav-row style=${'display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0;' + (i ? ' border-top: 1px solid rgba(255,255,255,.08)' : '')}>
               <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600; font-size: 15px">${a.title}</span><span style="font-size: 13px; color: #8B98A7">${a.sub}</span></div>
-              ${a.btn ? html`<button class="btn" onClick=${() => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
+              ${a.btn ? html`<button class="btn" onClick=${() => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'storage' ? window.SlimhubStorage.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
             </div>`)}
         </section>` : null}
         <section class="grp"><span class="gh">${T('Ресурсы')}</span>
@@ -3767,6 +3773,7 @@ ${s.toasts.length > 0 ? html`
           ${(() => { const h = (s.stats && s.stats.shares) || {}; return html`<button class="btn" data-nav aria-haspopup="dialog" onClick=${() => window.SlimhubShares.open(this)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Сетевые папки')}</span><span style=${'color: ' + (h.on ? GREEN : GREY)}>● ${h.on ? T('открыто: {n}', { n: h.count }) : h.configured ? T('выключено') : T('не настроено')} ›</span>
           </button>`; })()}
+          ${window.SlimhubStorage.settingsRow(this, { GREEN, YELLOW, GREY })}
           ${window.SlimhubFiles.settingsRow(this)}
         </section>
         <section class="grp"><span class="gh">${T('Сеть и VPN')}</span>

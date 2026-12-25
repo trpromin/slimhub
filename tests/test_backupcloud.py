@@ -18,7 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from slimhub import backupcloud as c  # noqa: E402
+from slimhub import cloudstore as c  # noqa: E402
 from slimhub import backupctl as b  # noqa: E402
 from tests.test_backupctl import Case, FakeRunner, put  # noqa: E402
 
@@ -97,17 +97,17 @@ class TestDeviceLogin(Case):
         self.r = FakeRunner(self.usb)
 
     def poll(self, cid):
-        p = b.read_json(b.ETC / "cloud-pending.json")
+        p = c.read_json(c.ETC / "cloud-pending.json")
         if p:
-            b.write_json(b.ETC / "cloud-pending.json", {**p, "asked": 0})
-        return b.cmd_cloud_poll({"id": cid}, self.r)
+            c.write_json(c.ETC / "cloud-pending.json", {**p, "asked": 0})
+        return c.cmd_cloud_poll({"id": cid}, self.r)
 
     def test_code_then_token(self):
         with self.assertRaises(b.BackupError) as e:
-            b.cmd_cloud_start({"kind": "google"}, self.r)
+            c.cmd_cloud_start({"kind": "google"}, self.r)
         self.assertEqual(e.exception.code, "cloud_no_keys")
-        b.cmd_cloud_keys(self.KEYS, self.r)
-        s = b.cmd_cloud_start({"kind": "google"}, self.r)
+        c.cmd_cloud_keys(self.KEYS, self.r)
+        s = c.cmd_cloud_start({"kind": "google"}, self.r)
         self.assertEqual((s["code"], s["url"]), ("ABCD-EFGH", "https://www.google.com/device"))
         self.assertNotIn("DEV", json.dumps(s))                         # device_code остаётся у помощника
         self.answers = [(428, {"error": "authorization_pending"}), (403, {"error": "slow_down"}),
@@ -116,31 +116,31 @@ class TestDeviceLogin(Case):
         self.assertEqual(self.poll(s["id"])["state"], "pending")
         done = self.poll(s["id"])
         self.assertEqual(done["state"], "ok")
-        sec = c.read_sections(b.cloud_file(s["id"], "conf").read_text())["cloud"]
+        sec = c.read_sections(c.cloud_file(s["id"], "conf").read_text())["cloud"]
         self.assertEqual((sec["type"], sec["scope"]), ("drive", "drive.file"))
         self.assertEqual(json.loads(sec["token"])["refresh_token"], "RT")
-        self.assertEqual(os.stat(b.cloud_file(s["id"], "conf")).st_mode & 0o777, 0o600)
-        scan = json.dumps(b.cloud_state(self.r)) + json.dumps(b.list_clouds())
+        self.assertEqual(os.stat(c.cloud_file(s["id"], "conf")).st_mode & 0o777, 0o600)
+        scan = json.dumps(c.cloud_state(self.r)) + json.dumps(c.list_clouds())
         self.assertNotIn("s3cret", scan)
         self.assertNotIn("RT", scan)
 
     def test_denied_and_expired(self):
-        b.cmd_cloud_keys(self.KEYS, self.r)
+        c.cmd_cloud_keys(self.KEYS, self.r)
         for answer, code in ((403, {"error": "access_denied"}), "cloud_denied"), ((400, {"error": "expired_token"}), "cloud_expired"):
-            cid = b.cmd_cloud_start({"kind": "google"}, self.r)["id"]
+            cid = c.cmd_cloud_start({"kind": "google"}, self.r)["id"]
             self.answers = [answer]
             with self.assertRaises(b.BackupError) as e:
                 self.poll(cid)
             self.assertEqual(e.exception.code, code)
-            self.assertEqual(b.list_clouds(), [])
+            self.assertEqual(c.list_clouds(), [])
 
     def test_yandex_uses_its_own_grant_and_microsoft_has_no_secret(self):
         c.device_start("yandex", {"client_id": "y"})
         self.answers = [(400, {"error": "authorization_pending"})]
         self.assertIsNone(c.device_poll("yandex", {"client_id": "y", "client_secret": "z"}, "D"))
         self.assertEqual(self.sent[-1][1], {"client_id": "y", "client_secret": "z", "grant_type": "device_code", "code": "D"})
-        b.cmd_cloud_keys({"kind": "onedrive", "client_id": "0bab2433-3de3-41a9", "client_secret": "extra"}, self.r)
-        self.assertEqual(b.read_json(b.ETC / "cloud-keys.json")["onedrive"], {"client_id": "0bab2433-3de3-41a9"})
+        c.cmd_cloud_keys({"kind": "onedrive", "client_id": "0bab2433-3de3-41a9", "client_secret": "extra"}, self.r)
+        self.assertEqual(c.read_json(c.ETC / "cloud-keys.json")["onedrive"], {"client_id": "0bab2433-3de3-41a9"})
 
 
 class TestTokenRelay(unittest.TestCase):
@@ -194,7 +194,7 @@ class TestWithWebdav(Case):
             self.srv = None
 
     def login(self, **kw):
-        return b.cmd_cloud_form({"kind": "webdav", "fields": {"url": f"http://127.0.0.1:{self.port}", "user": "anna",
+        return c.cmd_cloud_form({"kind": "webdav", "fields": {"url": f"http://127.0.0.1:{self.port}", "user": "anna",
                                                               "pass": "p%ss w\"rd", "folder": "Backups/tv"}, **kw}, self.r)
 
     def cloud_only(self, freq=None):
@@ -214,10 +214,10 @@ class TestWithWebdav(Case):
 
     def test_wrong_password_is_not_saved(self):
         with self.assertRaises(b.BackupError) as e:
-            b.cmd_cloud_form({"kind": "webdav", "fields": {"url": f"http://127.0.0.1:{self.port}", "user": "anna", "pass": "no"}}, self.r)
+            c.cmd_cloud_form({"kind": "webdav", "fields": {"url": f"http://127.0.0.1:{self.port}", "user": "anna", "pass": "no"}}, self.r)
         self.assertEqual(e.exception.code, "cloud_login")
-        self.assertEqual(b.list_clouds(), [])
-        self.assertEqual(list((b.ETC / "clouds").glob("*")), [])
+        self.assertEqual(c.list_clouds(), [])
+        self.assertEqual(list((c.ETC / "clouds").glob("*")), [])
 
     def test_backup_upload_and_restore_on_a_new_install(self):
         cid, key = self.cloud_only()
@@ -235,6 +235,7 @@ class TestWithWebdav(Case):
 
         # новая установка: другой вход, ключ с бумаги
         shutil.rmtree(b.ETC)
+        shutil.rmtree(c.ETC)
         shutil.rmtree(b.STATE)
         shutil.rmtree(self.tipi)
         new = self.login()["id"]
@@ -349,10 +350,11 @@ class TestWithWebdav(Case):
             b.rc_stop()
         self.assertFalse(b.rc_bwlimit({"up": 1, "down": 0}))                    # отправки больше нет
 
-    def test_removing_the_destination_forgets_the_login(self):
+    def test_removing_the_destination_keeps_the_login(self):
         cid, key = self.cloud_only()
         b.cmd_remove({"id": cid}, self.r)
-        self.assertEqual(list((b.ETC / "clouds").glob("*")), [])
+        self.assertEqual([x["id"] for x in c.list_clouds()], [cid])         # вход остаётся в «Хранилищах»
+        self.assertEqual(b.load_config()["dests"], [])
 
 
 if __name__ == "__main__":

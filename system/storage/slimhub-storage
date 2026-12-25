@@ -1,0 +1,5 @@
+#!/bin/sh
+# slimhub-storage — запускает помощника «Хранилищ» (storagectl.py) от root.
+# Устанавливается в /usr/local/sbin (root:root 0755).
+# -I: изолированный режим Python — без PYTHONPATH, пользовательских каталогов и текущей папки в путях импорта.
+exec /usr/bin/python3 -I /usr/local/lib/slimhub-storage/storagectl.py "$@"

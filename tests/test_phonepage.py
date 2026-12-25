@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from slimhub import backup, i18n, phonepage as pp  # noqa: E402
+from slimhub import backup, i18n, phonepage as pp, storages  # noqa: E402
 
 
 class TestPage(unittest.TestCase):
@@ -103,7 +103,7 @@ def pb64(b):
 class TestBackupPhone(unittest.TestCase):
     def test_every_field_has_a_label_and_hint(self):
         for lang in ("ru", "en", "de"):
-            for what, kinds in backup.FIELDS.items():
+            for what, kinds in storages.FIELDS.items():
                 for spec in kinds.values():
                     for n, f in spec.items():
                         self.assertNotEqual(i18n.tr(lang, "phone.f." + n), "phone.f." + n)
@@ -111,9 +111,9 @@ class TestBackupPhone(unittest.TestCase):
                             self.assertNotEqual(i18n.tr(lang, "phone.h." + f["hint"]), "phone.h." + f["hint"])
 
     def test_recovery_key_comes_back_normalized(self):
-        ph = backup.Phone()
+        ph = storages.Phone()
         with mock.patch.object(pp, "PORT", 18420):
-            r = ph.start({}, "key", None, "", None)
+            r = ph.start({}, "key", None, "", None, backup.check_key)
         self.assertTrue(r["ok"], r)
         base = f"http://127.0.0.1:{ph.page.bound}/pair?t={ph.page.token}"
         send = lambda t: json.loads(urlopen(Request(base, data=pp.b64(pp.seal(ph.page.key, json.dumps({"key": t}).encode())).encode()), timeout=5).read())  # noqa: E731
@@ -129,8 +129,8 @@ class TestBackupPhone(unittest.TestCase):
         def call(cfg, action, data=None, timeout=0):
             calls.append((action, data))
             return {"ok": True} if action == "cloud-keys" else start_answer
-        ph = backup.Phone()
-        with mock.patch.object(pp, "PORT", 18440), mock.patch.object(backup, "call", call):
+        ph = storages.Phone()
+        with mock.patch.object(pp, "PORT", 18440), mock.patch.object(storages, "sudo", call):
             ph.start({}, "keys", "yandex", "Yandex Disk", "cloud-0123abcd")
             self.addCleanup(ph.stop)
             key = ph.page.key
@@ -157,8 +157,8 @@ class TestBackupPhone(unittest.TestCase):
         self.assertEqual(done["result"], {"ok": True})
 
     def test_cloud_error_is_shown_on_the_phone(self):
-        ph = backup.Phone()
-        with mock.patch.object(pp, "PORT", 18430), mock.patch.object(backup, "call", lambda *a, **k: {"ok": False, "error": "нет связи"}):
+        ph = storages.Phone()
+        with mock.patch.object(pp, "PORT", 18430), mock.patch.object(storages, "sudo", lambda *a, **k: {"ok": False, "error": "нет связи"}):
             ph.start({}, "form", "webdav", "WebDAV", None)
             base = f"http://127.0.0.1:{ph.page.bound}/pair?t={ph.page.token}"
             body = pp.b64(pp.seal(ph.page.key, json.dumps({"url": "https://x", "user": "u", "pass": "p"}).encode())).encode()
