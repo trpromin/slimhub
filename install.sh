@@ -864,6 +864,16 @@ if [ "$STORAGE" -eq 1 ]; then
     warn "visudo отклонил правило sudo для хранилищ — окно «Хранилища» не заработает"
   fi
   rm -f "$STORAGE_SUDO"
+  # AppArmor (Ubuntu 26.04+): профиль fusermount3 не пускает rclone mount в /run/slimhub-storage/lib — свой блок
+  # в local/fusermount3 между метками, чужие строки файла не трогаем
+  if [ -f /etc/apparmor.d/fusermount3 ] && command -v apparmor_parser >/dev/null 2>&1; then
+    FM_LOCAL=/etc/apparmor.d/local/fusermount3
+    mkdir -p /etc/apparmor.d/local
+    touch "$FM_LOCAL"
+    sed -i '/^# slimhub-storage begin$/,/^# slimhub-storage end$/d' "$FM_LOCAL"
+    cat "$REPO/system/storage/apparmor-fusermount3" >> "$FM_LOCAL"
+    apparmor_parser -r /etc/apparmor.d/fusermount3 || warn "не удалось обновить профиль AppArmor fusermount3 — облака не подключатся к Фильмотеке"
+  fi
   install -Dm644 "$REPO/system/storage/slimhub-storage.service" /etc/systemd/system/slimhub-storage.service
   install -Dm644 "$REPO/system/storage/slimhub-storage.timer" /etc/systemd/system/slimhub-storage.timer
   if [ -d /run/systemd/system ]; then
@@ -882,6 +892,10 @@ else
   rm -f /etc/systemd/system/slimhub-storage.timer /etc/systemd/system/slimhub-storage.service \
         /usr/local/sbin/slimhub-storage /etc/sudoers.d/slimhub-storage /etc/tmpfiles.d/slimhub-storage.conf
   rm -rf /usr/local/lib/slimhub-storage
+  if [ -f /etc/apparmor.d/local/fusermount3 ]; then
+    sed -i '/^# slimhub-storage begin$/,/^# slimhub-storage end$/d' /etc/apparmor.d/local/fusermount3
+    [ -f /etc/apparmor.d/fusermount3 ] && apparmor_parser -r /etc/apparmor.d/fusermount3 2>/dev/null || true
+  fi
 fi
 
 # ---------- sway для пользователя ----------

@@ -74,6 +74,10 @@ for m in /run/slimhub-storage/lib/* /run/slimhub-storage/disk/*; do mountpoint -
 rm -f /etc/systemd/system/slimhub-storage.timer /etc/systemd/system/slimhub-storage.service \
       /usr/local/sbin/slimhub-storage /etc/sudoers.d/slimhub-storage /etc/tmpfiles.d/slimhub-storage.conf
 rm -rf --one-file-system /usr/local/lib/slimhub-storage /run/slimhub-storage
+if [ -f /etc/apparmor.d/local/fusermount3 ]; then           # свой блок правил AppArmor для rclone mount
+  sed -i '/^# slimhub-storage begin$/,/^# slimhub-storage end$/d' /etc/apparmor.d/local/fusermount3
+  [ -f /etc/apparmor.d/fusermount3 ] && apparmor_parser -r /etc/apparmor.d/fusermount3 2>/dev/null || true
+fi
 if [ "$PURGE" -eq 1 ]; then
   rm -rf /etc/slimhub-storage /var/lib/slimhub-storage /var/lib/slimhub-files
 elif [ -d /etc/slimhub-storage ]; then

@@ -1,0 +1,7 @@
+# slimhub-storage begin
+# Облака Фильмотеки: rclone mount в /run/slimhub-storage/lib/<id> (служба slimhub-storage-lib-*).
+# Профиль fusermount3 в Ubuntu 26.04 пускает FUSE только в $HOME, /mnt, /media, /tmp и /run/user —
+# без этого правила подключение падает с «fusermount: mount failed: Permission denied».
+mount fstype=fuse.rclone options=(nosuid,nodev) options in (ro,rw,noatime,dirsync,nodiratime,noexec,sync) -> /run/slimhub-storage/lib/*/,
+umount /run/slimhub-storage/lib/*/,
+# slimhub-storage end
