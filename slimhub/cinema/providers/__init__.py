@@ -34,7 +34,12 @@ CAPS_DEFAULT = {
     "fileInfo": False,      # «Инфо о файле» в меню фильма
     "progress": False,      # «Продолжить» с сохранённой позиции
     "logout": False,        # «Выйти» в меню учётной записи
+    "search": False,        # поиск — запрос к источнику (cmd_search), а не фильтр загруженного списка
+    "streamOptions": False, # «Воспроизведение» в меню фильма: варианты потока от источника (cmd_streamOptions)
 }
+
+# Сколько элементов интерфейс принимает из одного ответа поиска
+SEARCH_MAX = 200
 
 
 class ProviderError(Exception):
@@ -60,6 +65,14 @@ def text(value, lang: str = "ru") -> str:
     if isinstance(value, dict):
         return str(value.get(lang) or value.get("ru") or value.get("en") or next(iter(value.values()), ""))
     return str(value or "")
+
+
+def clean_choice(value) -> dict | None:
+    """Выбор из «Воспроизведение», пришедший со страницы: {строка: строка}, не больше 8 групп, или None."""
+    if not isinstance(value, dict):
+        return None
+    out = {k[:64]: v[:512] for k, v in value.items() if isinstance(k, str) and isinstance(v, str) and k}
+    return dict(list(out.items())[:8]) or None
 
 
 def next_episode(episodes: list[dict], current_id: str) -> dict | None:
@@ -165,6 +178,19 @@ class Provider:
     def cmd_nextUp(self, a) -> dict:
         raise ProviderError("not_supported")
 
+    def cmd_search(self, a) -> dict:
+        """CAPS search. {query, kind, parent} → {items: […]} в формате списка, по убыванию соответствия.
+        kind/parent — медиатека, в которой ищут (источник может искать и шире). Пустой ответ — {items: []}."""
+        raise ProviderError("not_supported")
+
+    def cmd_streamOptions(self, a) -> dict:
+        """CAPS streamOptions. {id, choice} → {groups: [{id, label, value, options: [{id, label, sub}]}], message}.
+        choice — уже сделанный выбор {id группы: id варианта}; от него могут зависеть следующие группы
+        (например, качество зависит от озвучки), поэтому интерфейс спрашивает заново после каждого изменения.
+        value — вариант, выбранный сейчас (из choice или по умолчанию источника). Нет вариантов — groups: [] и
+        message с понятной причиной. Выбор уходит в play(…, option=choice)."""
+        raise ProviderError("not_supported")
+
     def cmd_nextEpisode(self, a) -> dict:
         """{id, seriesId} → {item} — серия после указанной (или None): для автозапуска.
         Работает через cmd_episodes без seasonId (все серии по порядку); источник может ответить быстрее сам."""
@@ -174,8 +200,10 @@ class Provider:
         return {"ok": True, "item": next_episode(eps, a["id"])}
 
     # ---------- воспроизведение ----------
-    def play(self, player, item_id: str, from_start: bool) -> dict:
-        """Запустить mpv через player (cinema/player.py): player.play_url(…) для обычного адреса или файла."""
+    def play(self, player, item_id: str, from_start: bool, option: dict | None = None) -> dict:
+        """Запустить mpv через player (cinema/player.py): player.play_url(…) для обычного адреса или файла.
+        option — выбор из «Воспроизведение» (CAPS streamOptions) или None: тогда вариант по умолчанию.
+        Источник без streamOptions может объявить play без option — Фильмотека его не передаёт."""
         raise ProviderError("not_supported")
 
 
