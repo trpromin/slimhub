@@ -1,0 +1,12 @@
+[Unit]
+Description=Slimhub: подключение хранилищ Фильмотеки
+Documentation=https://github.com/trpromin/slimhub/blob/main/docs/16-storage.md
+# Не держит загрузку: облака подключаются в фоне, когда появится сеть; диски — сразу.
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/slimhub-storage tick
+TimeoutStartSec=120
+# Без PrivateTmp и ProtectSystem: помощник подключает диски и облака, и подключение должно быть видно всей системе.

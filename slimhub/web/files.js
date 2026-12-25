@@ -195,8 +195,9 @@
   function stats(app, d) {
     const f = (d && d.files) || {}, list = f.disks || [], ids = list.map(x => x.id), known = app.usbKnown;
     app.usbKnown = ids;
-    // Диски, которые уже были при запуске лаунчера, окном не предлагаются: они есть в настройках
-    if (known) list.filter(x => !known.includes(x.id)).forEach(x => {
+    // Диски, которые уже были при запуске лаунчера, окном не предлагаются: они есть в настройках.
+    // Диск «Хранилищ» тоже: он подключён постоянно для Фильмотеки, в «Файлах» открывается только для чтения.
+    if (known) list.filter(x => !known.includes(x.id) && !x.storage).forEach(x => {
       if (app.state.flOpen) app.notify(T('Обнаружен USB-диск') + ': ' + x.name); else app.usbNew = x;
     });
     if (app.usbNew && !ids.includes(app.usbNew.id)) app.usbNew = null;

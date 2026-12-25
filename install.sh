@@ -38,6 +38,7 @@ NOTIFY_URL=""
 BACKUP=1
 SHARES=1
 FILES=1
+STORAGE=1
 OSK=1
 RAPL=1
 DMI=1
@@ -65,7 +66,8 @@ usage() {
   --no-backup         не ставить резервное копирование (restic, rclone, помощник slimhub-backup, расписание)
   --no-shares         не ставить сетевые папки (Samba, wsdd2, avahi, помощник slimhub-shares)
   --no-files          не ставить окно «Файлы» и просмотр USB-дисков (помощник slimhub-files)
-  --no-osk            не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
+  --no-storage        не ставить «Хранилища» (облака и диски для Фильмотеки и копий, помощник slimhub-storage)
+  --no-osk           не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
   --no-dmi            не ставить помощника slimhub-dmi (число планок памяти для энергопотребления: без него считается 2)
   --no-rapl           не открывать пользователю датчик энергии процессора (RAPL): потребление процессора будет оценкой
   --free-dns-port     освободить порт 53 (отключить заглушку systemd-resolved) и без Runtipi
@@ -113,6 +115,7 @@ while [ $# -gt 0 ]; do
     --no-backup) BACKUP=0 ;;
     --no-shares) SHARES=0 ;;
     --no-files) FILES=0 ;;
+    --no-storage) STORAGE=0 ;;
     --no-osk) OSK=0 ;;
     --no-rapl) RAPL=0 ;;
     --no-dmi) DMI=0 ;;
@@ -216,6 +219,8 @@ if [ "$APT" -eq 1 ]; then
   # Резервные копии: restic (копии с шифрованием и версиями), nftables (блокировка интернета на время копии без VPN),
   # rclone (облака), openssh-client (ssh-keyscan: ключ сервера SFTP)
   [ "$BACKUP" -eq 1 ] && PKGS+=(restic nftables rclone openssh-client)
+  # «Хранилища»: rclone (облака), fuse3 (облако как папка для Jellyfin: rclone mount), openssh-client (ключ сервера SFTP)
+  [ "$STORAGE" -eq 1 ] && PKGS+=(rclone fuse3 openssh-client)
   # dmidecode: число планок памяти для расчёта энергопотребления
   [ "$DMI" -eq 1 ] && PKGS+=(dmidecode)
   # intel_gpu_top: проверка, что Jellyfin/Plex/Immich перекодируют видео на видеокарте
@@ -513,11 +518,28 @@ fi
 #  - общая медиатека Runtipi /opt/runtipi/media (её используют Jellyfin, Plex, Emby, Immich, Navidrome…):
 #    если это отдельный диск или RAID из fstab, Docker запускается после его подключения.
 if [ "$RUNTIPI" -eq 1 ] && [ -d /opt/runtipi ]; then
-  if [ -e /dev/dri/renderD128 ]; then
-    STORES="$(find /opt/runtipi/repos -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null)"
-    [ -n "$STORES" ] || STORES=migrated   # магазин по умолчанию в Runtipi 4
+  STORES="$(find /opt/runtipi/repos -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null)"
+  [ -n "$STORES" ] || STORES=migrated   # магазин по умолчанию в Runtipi 4
+  # Jellyfin при «Хранилищах»: свой шаблон — видеокарта (если есть) и том медиатек из хранилищ (/media/storage)
+  DRI_APPS="plex emby immich"
+  if [ "$STORAGE" -eq 1 ]; then
     for store in $STORES; do
-      for app in jellyfin plex emby immich; do
+      uc="/opt/runtipi/user-config/$store/jellyfin/docker-compose.yml"
+      if [ ! -f "$uc" ] || grep -q 'slimhub-managed' "$uc"; then
+        install -d "$(dirname "$uc")"
+        if [ -e /dev/dri/renderD128 ]; then cp "$REPO/system/runtipi/user-config-jellyfin.yml" "$uc"
+        else sed '/#dri$/d' "$REPO/system/runtipi/user-config-jellyfin.yml" > "$uc"; fi
+        chmod 644 "$uc"
+      elif ! grep -q '/media/storage' "$uc"; then
+        warn "Jellyfin ($store): свой user-config без тома хранилищ — добавьте строку из system/runtipi/user-config-jellyfin.yml"
+      fi
+    done
+  else
+    DRI_APPS="jellyfin $DRI_APPS"
+  fi
+  if [ -e /dev/dri/renderD128 ]; then
+    for store in $STORES; do
+      for app in $DRI_APPS; do
         uc="/opt/runtipi/user-config/$store/$app/docker-compose.yml"
         # свой файл пользователя (без метки slimhub-managed) не трогаем
         if [ ! -f "$uc" ] || grep -q 'slimhub-managed' "$uc"; then
@@ -732,7 +754,8 @@ if [ "$BACKUP" -eq 1 ]; then
   say "Резервные копии: помощник slimhub-backup, расписание и правило sudo для $USER_NAME"
   [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
   install -D -m 0644 -o root -g root "$REPO/slimhub/backupctl.py" /usr/local/lib/slimhub-backup/backupctl.py
-  install -D -m 0644 -o root -g root "$REPO/slimhub/backupcloud.py" /usr/local/lib/slimhub-backup/backupcloud.py
+  install -D -m 0644 -o root -g root "$REPO/slimhub/cloudstore.py" /usr/local/lib/slimhub-backup/cloudstore.py
+  rm -f /usr/local/lib/slimhub-backup/backupcloud.py    # прежнее имя общего модуля облаков
   install -D -m 0644 -o root -g root "$REPO/slimhub/backup_words.txt" /usr/local/lib/slimhub-backup/backup_words.txt
   install -D -m 0755 -o root -g root "$REPO/system/backup/slimhub-backup" /usr/local/sbin/slimhub-backup
   BACKUP_SUDO="$(mktemp)"
@@ -811,6 +834,47 @@ if [ "$FILES" -eq 1 ]; then
 else
   rm -f /usr/local/sbin/slimhub-files /etc/sudoers.d/slimhub-files
   rm -rf /usr/local/lib/slimhub-files
+fi
+
+# ---------- хранилища: облака и диски для Фильмотеки и копий ----------
+# Вход в облака, постоянные диски и медиатеки Фильмотеки из них — помощник slimhub-storage от root: лаунчер и Фильмотека
+# вызывают его через sudo (правило — только эти действия). Данные входа: /etc/slimhub-storage (только root).
+# Медиатеки подключаются в /run/slimhub-storage/lib (Jellyfin: /media/storage) при загрузке и раз в 5 минут.
+if [ "$STORAGE" -eq 1 ]; then
+  say "Хранилища: помощник slimhub-storage, подключение медиатек и правило sudo для $USER_NAME"
+  [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
+  install -D -m 0644 -o root -g root "$REPO/slimhub/storagectl.py" /usr/local/lib/slimhub-storage/storagectl.py
+  install -D -m 0644 -o root -g root "$REPO/slimhub/cloudstore.py" /usr/local/lib/slimhub-storage/cloudstore.py
+  install -D -m 0644 -o root -g root "$REPO/system/runtipi/user-config-jellyfin.yml" /usr/local/lib/slimhub-storage/user-config-jellyfin.yml
+  install -D -m 0755 -o root -g root "$REPO/system/storage/slimhub-storage" /usr/local/sbin/slimhub-storage
+  install -D -m 0644 "$REPO/system/storage/tmpfiles.conf" /etc/tmpfiles.d/slimhub-storage.conf
+  systemd-tmpfiles --create /etc/tmpfiles.d/slimhub-storage.conf 2>/dev/null || true
+  STORAGE_SUDO="$(mktemp)"
+  sed "s/@USER@/$USER_NAME/" "$REPO/system/storage/sudoers" > "$STORAGE_SUDO"
+  if visudo -cf "$STORAGE_SUDO" >/dev/null 2>&1; then
+    install -m 0440 -o root -g root "$STORAGE_SUDO" /etc/sudoers.d/slimhub-storage
+  else
+    warn "visudo отклонил правило sudo для хранилищ — окно «Хранилища» не заработает"
+  fi
+  rm -f "$STORAGE_SUDO"
+  install -Dm644 "$REPO/system/storage/slimhub-storage.service" /etc/systemd/system/slimhub-storage.service
+  install -Dm644 "$REPO/system/storage/slimhub-storage.timer" /etc/systemd/system/slimhub-storage.timer
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl enable --now slimhub-storage.timer >/dev/null 2>&1 || warn "не удалось включить slimhub-storage.timer"
+    # входы в облака прежних версий (у копий) переносятся в общее место; медиатеки подключаются сразу
+    /usr/local/sbin/slimhub-storage tick >/dev/null 2>&1 || warn "хранилища не подключились: sudo slimhub-storage tick"
+  fi
+  command -v rclone >/dev/null 2>&1 || warn "rclone не установлен — облака недоступны (sudo apt install rclone)"
+  command -v fusermount3 >/dev/null 2>&1 || warn "fuse3 не установлен — облака не подключатся к Фильмотеке (sudo apt install fuse3)"
+else
+  systemctl disable --now slimhub-storage.timer >/dev/null 2>&1 || true
+  for u in $(systemctl list-units --plain --no-legend 'slimhub-storage-lib-*' 2>/dev/null | awk '{print $1}'); do
+    systemctl stop "$u" >/dev/null 2>&1 || true
+  done
+  rm -f /etc/systemd/system/slimhub-storage.timer /etc/systemd/system/slimhub-storage.service \
+        /usr/local/sbin/slimhub-storage /etc/sudoers.d/slimhub-storage /etc/tmpfiles.d/slimhub-storage.conf
+  rm -rf /usr/local/lib/slimhub-storage
 fi
 
 # ---------- sway для пользователя ----------

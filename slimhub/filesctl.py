@@ -45,6 +45,7 @@ except ImportError:                                                # помощ�
 
 RUN_DIR = Path(os.environ.get("SLIMHUB_FILES_RUN") or "/run/slimhub-files")
 BACKUP_RUN = "/run/slimhub-backup"          # сюда диск на время подключает помощник резервных копий
+STORAGE_RUN = "/run/slimhub-storage"        # здесь постоянно подключены диски «Хранилищ» (только для чтения)
 BACKUP_NAME = shr.BACKUP_NAME
 # Файловая система → способы подключения по очереди. noload/norecovery: журнал не проигрывается, диск не меняется.
 # Последний способ — без необязательных параметров, на случай другой версии ядра.
@@ -115,7 +116,8 @@ def _ours(mount: str) -> bool:
 
 
 def candidates(tree: list[dict]) -> list[dict]:
-    """Разделы на USB-дисках, которые можно показать. busy — раздел сейчас занят резервным копированием."""
+    """Разделы на USB-дисках, которые можно показать. busy — раздел сейчас занят резервным копированием;
+    storage — диск «Хранилищ»: уже подключён помощником хранилищ, окно «Файлы» открывает ту же точку."""
     out, seen = [], set()
     for disk in tree:
         if disk.get("tran") != "usb":
@@ -130,12 +132,15 @@ def candidates(tree: list[dict]) -> list[dict]:
             if fs not in MOUNTS or not ID_RE.match(did) or did in seen or str(n.get("parttype") or "").lower() == EFI_PART:
                 continue
             foreign = [m for m in _mounts(n) if not _ours(m)]
-            busy = bool(foreign) and all(m.startswith(BACKUP_RUN + "/") for m in foreign)
-            if foreign and not busy:
+            other = [m for m in foreign if not m.startswith(STORAGE_RUN + "/")]
+            busy = bool(other) and all(m.startswith(BACKUP_RUN + "/") for m in other)
+            if other and not busy:
                 continue                                            # подключён системой (fstab): это уже часть сервера
+            storage = next((m for m in foreign if m.startswith(STORAGE_RUN + "/disk/")), None)
             seen.add(did)
             out.append({"id": did, "name": disk_name(n.get("label"), disk.get("vendor"), disk.get("model")), "fstype": fs,
-                        "size": int(n.get("size") or 0), "dev": n.get("path"), "disk": disk.get("name"), "busy": busy})
+                        "size": int(n.get("size") or 0), "dev": n.get("path"), "disk": disk.get("name"), "busy": busy,
+                        "storage": storage})
     return out
 
 
@@ -580,6 +585,12 @@ def rename(data: dict) -> dict:
 def _mount(disk: dict, target: Path) -> None:
     info = pwd.getpwnam(shr.media_owner())
     target.mkdir(parents=True, exist_ok=True)
+    if disk.get("storage"):                     # диск «Хранилищ»: та же точка, уже только для чтения
+        r = subprocess.run(["mount", "--bind", disk["storage"], str(target)], capture_output=True, text=True, timeout=60)
+        if r.returncode == 0:
+            return
+        _rmdir(target)
+        raise FileError("mount_failed", output=(r.stderr or r.stdout).strip()[-200:])
     err = ""
     for fstype, opts in MOUNTS[disk["fstype"]]:
         o = ",".join(x for x in ("ro,nosuid,nodev,noexec", opts.format(uid=info.pw_uid, gid=info.pw_gid)) if x)
@@ -648,6 +659,8 @@ def close_disk(data: dict) -> dict:
 def eject(data: dict) -> dict:
     """Отключает все наши разделы этого диска и выключает его: после этого диск можно вынимать."""
     disk = find_disk(data.get("id"))
+    if disk.get("storage"):
+        raise FileError("disk_storage")         # постоянное хранилище Фильмотеки: отключают в «Хранилищах»
     node = next(d for d in lsblk() if d.get("name") == disk["disk"])
     foreign = [m for n in _tree(node) for m in _mounts(n) if not _ours(m)]
     for n in _tree(node):

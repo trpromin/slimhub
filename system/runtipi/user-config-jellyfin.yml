@@ -1,0 +1,12 @@
+# slimhub-managed — файл создан install.sh (или «Хранилищами») и обновляется ими. Свой вариант: удалите эту строку, тогда его не тронут.
+# Runtipi накладывает этот файл поверх docker-compose приложения jellyfin (user-config, действует после установки
+# приложения или его перезапуска в Runtipi).
+# devices — аппаратное ускорение видео (Intel Quick Sync / VA-API); строки с пометкой dri есть, только если есть /dev/dri.
+# volumes — медиатеки из «Хранилищ» (облака и диски, только для чтения): /run/slimhub-storage/lib/<id> → /media/storage/<id>.
+# rslave: хранилища, подключённые после запуска контейнера, Jellyfin видит без перезапуска.
+services:
+  jellyfin:
+    devices:  #dri
+      - /dev/dri:/dev/dri  #dri
+    volumes:
+      - /run/slimhub-storage/lib:/media/storage:ro,rslave
