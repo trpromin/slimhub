@@ -303,12 +303,12 @@
   function sortAct() {
     S.asc = !S.asc; S.sortSet = true; store.set('sortAsc', S.asc ? '1' : '0');
     if (S.screen === 'albums') {
-      const g = $('#agrid'), cur = ALB[S.albSel], els = $$('.alb');
+      const g = $('#agrid'), els = $$('.alb');
       const before = new Map(); els.forEach((e, k) => before.set(ALB[k].id, e.getBoundingClientRect()));
-      const off = els[S.albSel] ? els[S.albSel].offsetTop - g.scrollTop : 0;
-      ALB = sortAlbums(ALB); S.albSel = Math.max(0, ALB.findIndex(a => a.id === cur.id));
+      // после смены порядка — в начало списка: выбран первый альбом, лента наверху
+      ALB = sortAlbums(ALB); S.albSel = 0;
       renderAlbums(); gearFocus();
-      const ne = $$('.alb'); if (ne[S.albSel]) g.scrollTop = ne[S.albSel].offsetTop - off;
+      g.scrollTop = 0; const ne = $$('.alb');
       flipFrom(before, ne.map((e, k) => [ALB[k].id, e]));
     } else {
       const sc = $('#alscroll');
