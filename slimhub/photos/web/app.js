@@ -47,6 +47,8 @@
     info: ico('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8h.01'),
     eye: ico('M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'),
     eyeoff: ico('M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.7C3.9 8.4 2 12 2 12s4 7 10 7a9.7 9.7 0 0 0 4-.9M9.9 9.9a3 3 0 0 0 4.2 4.2'),
+    sortdesc: ico('M3 6h10M3 12h7M3 18h4M17 5v14M13 15l4 4 4-4'),
+    sortasc: ico('M3 6h4M3 12h7M3 18h10M17 19V5M13 9l4-4 4 4'),
     photo: ico('M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 16l-5-5-8 8')
   };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -396,7 +398,19 @@
 
   // ================= просмотр =================
   const ZL = [1, 1.5, 2, 3, 4];
-  function openViewer(list, i, from) { S.sheet = false; S.vlist = list; S.vi = i; S.vFrom = from; show('viewer'); }
+  // Порядок просмотра: от нового к старому (как в сетке) или наоборот; выбор хранится между запусками
+  S.asc = store.get('sortAsc') === '1';
+  function setViewList(src, p) {
+    S.vsrc = src;
+    const isAsc = src.length > 1 && src[0].t < src[src.length - 1].t;     // в каком порядке пришёл исходный список
+    S.vlist = S.asc === isAsc ? src : src.slice().reverse();
+    S.vi = Math.max(0, S.vlist.indexOf(p));
+  }
+  function sortIcon() {
+    const b = $('#vsortbtn'); b.innerHTML = S.asc ? I.sortasc : I.sortdesc;
+    b.setAttribute('aria-label', T(S.asc ? 'Сначала старые' : 'Сначала новые'));
+  }
+  function openViewer(list, i, from) { S.sheet = false; setViewList(list, list[i]); S.vFrom = from; show('viewer'); }
   function apply() {
     const v = $('#vimg'), z = S.z;
     // размер самого снимка внутри окна (object-fit: contain), а не всего окна
@@ -446,7 +460,7 @@
     if (S.screen !== 'viewer') return;
     CUR = (r.photos || []).map(prep);
     if (!CUR.length) { toast(T('В альбоме пусто'), true); return; }
-    S.album = idx; S.albSel = idx; S.albumSel = 0; S.vlist = CUR; S.vi = 0;
+    S.album = idx; S.albSel = idx; S.albumSel = 0; setViewList(CUR, CUR[0]);
     if (SS.on) { SS.end = false; $('#vend').classList.remove('on'); }
     renderViewer(true);
     if (SS.on) ssSchedule();
@@ -454,7 +468,7 @@
   }
 
   // Панель управления: скрыта по умолчанию. ↑ показывает и выбирает первую кнопку, ↓ или Back прячут.
-  const CTLS = ['#ssbtn', '#ssdelay', '#zout', '#zval', '#zin', '#vhidebtn', '#vinfobtn'];
+  const CTLS = ['#ssbtn', '#ssdelay', '#zout', '#zval', '#zin', '#vsortbtn', '#vhidebtn', '#vinfobtn'];
   function panels(on) {
     S.hide = !on; S.ctl = on ? 0 : -1;
     $('#viewer').classList.toggle('hide', S.hide);
@@ -514,9 +528,9 @@
     if (SS.on) { ssStop(); return; }
     if (S.z > 1) { S.z = 1; S.px = S.py = 0; apply(); return; }
     if (!S.hide) { panels(false); return; }
-    const from = S.vFrom, list = S.vlist; S.vlist = null; S.sheet = false; sheetInfo();
+    const from = S.vFrom, gi = Math.max(0, S.vsrc.findIndex(x => x.id === S.vlist[S.vi].id)); S.vlist = null; S.sheet = false; sheetInfo();
     // выбор в сетке — на последнем просмотренном снимке
-    if (from === 'album') S.albumSel = Math.min(S.vi, CUR.length - 1); else S.sel = Math.min(S.vi, PH.length - 1);
+    if (from === 'album') S.albumSel = Math.min(gi, CUR.length - 1); else S.sel = Math.min(gi, PH.length - 1);
     show(from === 'album' ? 'album' : 'photos');
   }
 
@@ -576,6 +590,11 @@
   $('#zin').onclick = () => zoom(1); $('#zout').onclick = () => zoom(-1);
   $('#zval').onclick = () => { S.z = 1; S.px = S.py = 0; apply(); };
   $('#vprev').onclick = () => flip(-1); $('#vnext').onclick = () => flip(1);
+  $('#vsortbtn').onclick = () => {
+    const cur = S.vlist[S.vi]; S.asc = !S.asc; store.set('sortAsc', S.asc ? '1' : '0');
+    setViewList(S.vsrc, cur); sortIcon(); renderViewer(true); if (SS.on) ssSchedule();
+  };
+  sortIcon();
   $('#vhidebtn').onclick = () => togglePhoto();
   $('#vinfobtn').onclick = () => { S.sheet = !S.sheet; sheetInfo(); };
   $('#vimg').addEventListener('click', () => panels(S.hide));
