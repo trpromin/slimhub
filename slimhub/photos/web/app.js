@@ -572,6 +572,8 @@
     const media = mediaAct(e);
     if (NAV.includes(k) || isBack(e) || media) e.preventDefault(); else return;
     const back = isBack(e);
+    // удержание OK/Play автоповтором не должно нажимать кнопку снова и снова (мигание); долгое OK на альбоме считает таймер по первому нажатию
+    if (e.repeat && (k === 'Enter' || k === ' ' || media === 'play')) return;
 
     if (s === 'login') {
       if (k === 'ArrowLeft' || k === 'ArrowRight') { S.lf = k === 'ArrowLeft' ? 0 : 1; renderLogin(); }
@@ -608,6 +610,7 @@
     if (s === 'albums') {
       const n = ALB.length, c = albCols();
       if (!n) { if (back) show('photos'); else if (k === 'ArrowUp') gearOn(); return; }
+      if (media === 'play') { openAlbum(S.albSel).then(() => { if (S.screen === 'album' && CUR.length) { openViewer(CUR, 0, 'album'); ssStart(); } }); return; }
       if (k === 'ArrowLeft') S.albSel = Math.max(0, S.albSel - 1);
       else if (k === 'ArrowRight') S.albSel = Math.min(n - 1, S.albSel + 1);
       else if (k === 'ArrowUp') { if (S.albSel < c) { gearOn(); return; } S.albSel -= c; }
