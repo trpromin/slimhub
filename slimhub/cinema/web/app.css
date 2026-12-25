@@ -109,6 +109,7 @@ input{font:inherit}
 .prow .n{font-size:16px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prow .r{font-size:14px;color:#9FB0C2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kvs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.streams{display:flex;flex-direction:column;gap:4px;max-width:900px}
 .kv{display:flex;flex-direction:column;gap:6px;justify-content:center;padding:0 20px;height:78px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);min-width:0}
 .kv span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kv .k{font:700 12px Manrope,sans-serif;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}

@@ -16,7 +16,7 @@ import threading
 import uuid
 from pathlib import Path
 
-from .providers import Context, Provider, ProviderError, Registry, text
+from .providers import SEARCH_MAX, Context, Provider, ProviderError, Registry, clean_choice, text
 from .service import write_private
 
 log = logging.getLogger(__name__)
@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 STARTUP_LAST = "last"
 NAME_MAX = 60
 FIELD_MAX = 500
+QUERY_MAX = 200
 
 
 def new_id() -> str:
@@ -286,3 +287,58 @@ class Sources:
             log.exception("Проверка источника")
             return {"ok": False, "code": "internal", "error": str(e)[:200]}
         return {"ok": True, "state": res.get("state") or "online", "detail": str(res.get("detail") or "")[:200]}
+
+    # ---------- поиск и варианты потока (CAPS search, streamOptions) ----------
+    # Команды каталога обычно идут источнику напрямую (app.py); эти две проходят здесь: ответы модуля
+    # приводятся к виду, который ждёт интерфейс, а источник без нужной возможности получает понятный отказ.
+    def _capable(self, a: dict, cap: str) -> Provider:
+        p = self.get(a.get("source") if isinstance(a.get("source"), str) else None)
+        if not p.caps().get(cap):
+            raise ProviderError("not_supported")
+        return p
+
+    def cmd_search(self, a) -> dict:
+        """{query, kind, parent, source} → {query, items}. Пустой запрос — пустой ответ без обращения к источнику."""
+        p = self._capable(a, "search")
+        q = " ".join(str(a.get("query") or "").split())[:QUERY_MAX]
+        if not q:
+            return {"ok": True, "query": q, "items": []}
+        args = {"query": q}
+        for k in ("kind", "parent"):
+            if isinstance(a.get(k), str):
+                args[k] = a[k]
+        res = p.cmd_search(args) or {}
+        items = [x for x in (res.get("items") or []) if isinstance(x, dict) and isinstance(x.get("id"), str)]
+        return {"ok": True, "query": q, "items": items[:SEARCH_MAX]}
+
+    def cmd_streamOptions(self, a) -> dict:
+        """{id, choice, source} → {id, groups, message}: группы с вариантами, у каждой выбранный value."""
+        if not isinstance(a.get("id"), str):
+            return {"ok": False, "code": "bad_args"}
+        p = self._capable(a, "streamOptions")
+        res = p.cmd_streamOptions({"id": a["id"], "choice": clean_choice(a.get("choice")) or {}}) or {}
+        groups = []
+        for g in res.get("groups") or []:
+            if not isinstance(g, dict) or not isinstance(g.get("id"), str):
+                continue
+            opts = [{"id": o["id"], "label": text(o.get("label"), self.lang) or o["id"],
+                     "sub": text(o.get("sub"), self.lang)}
+                    for o in g.get("options") or [] if isinstance(o, dict) and isinstance(o.get("id"), str)]
+            if not opts:
+                continue
+            value = g.get("value") if any(o["id"] == g.get("value") for o in opts) else opts[0]["id"]
+            groups.append({"id": g["id"], "label": text(g.get("label"), self.lang) or g["id"], "value": value,
+                           "options": opts})
+        return {"ok": True, "id": a["id"], "groups": groups[:8], "message": text(res.get("message"), self.lang)[:300]}
+
+    def play(self, player, a: dict) -> dict:
+        """Команда play: {id, fromStart, option, source}. option (выбор «Воспроизведение») передаётся только
+        источнику с CAPS streamOptions — модули без этой возможности объявляют play без option."""
+        item_id = a.get("id")
+        if not isinstance(item_id, str):
+            return {"ok": False, "code": "bad_args"}
+        p = self.get(a.get("source") if isinstance(a.get("source"), str) else None)
+        option = clean_choice(a.get("option"))
+        if option and p.caps().get("streamOptions"):
+            return p.play(player, item_id, bool(a.get("fromStart")), option=option)
+        return p.play(player, item_id, bool(a.get("fromStart")))

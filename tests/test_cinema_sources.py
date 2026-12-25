@@ -240,9 +240,119 @@ class ModulesTest(Tmp):
             TYPE = "x"
         p = P({"id": "1"})
         self.assertEqual(p.caps()["seasons"], False)
+        self.assertEqual((p.caps()["search"], p.caps()["streamOptions"]), (False, False))
+        for cmd in (p.cmd_search, p.cmd_streamOptions):
+            with self.assertRaises(ProviderError):
+                cmd({})
         with self.assertRaises(ProviderError) as e:
             p.cmd_seasons({})
         self.assertEqual(e.exception.code, "not_supported")
+
+
+STREAMY = """
+from slimhub.cinema.providers import Provider, ProviderError
+
+FILMS = [{"id": "f%d" % i, "type": "Movie", "name": "Film %d" % i} for i in range(300)]
+
+
+class Streamy(Provider):
+    TYPE = "streamy"
+    TITLE = "Streamy"
+    CAPS = {"search": True, "streamOptions": True}
+
+    def cmd_search(self, a):
+        self.conf["lastSearch"] = dict(a)
+        if a["query"] == "auth":
+            raise ProviderError("auth")
+        return {"items": FILMS + [{"name": "без id"}, "мусор"]}
+
+    def cmd_streamOptions(self, a):
+        if a["id"] == "empty":
+            return {"groups": [], "message": {"ru": "Нет вариантов", "en": "No variants"}}
+        voice = a["choice"].get("voice") or "dub"
+        quality = {"dub": ["1080", "720"], "orig": ["480"]}[voice]
+        return {"groups": [
+            {"id": "voice", "label": {"ru": "Озвучка", "en": "Audio"}, "value": voice,
+             "options": [{"id": "dub", "label": "Дубляж", "sub": "студия"}, {"id": "orig", "label": "Оригинал"}]},
+            {"id": "quality", "label": "Качество", "value": a["choice"].get("quality"),
+             "options": [{"id": q, "label": q + "p"} for q in quality] + [{"label": "без id"}]},
+            {"id": "empty", "label": "Пусто", "options": []}]}
+
+    def play(self, player, item_id, from_start, option=None):
+        self.conf["played"] = {"id": item_id, "option": option}
+        return {"ok": True}
+
+
+PROVIDER = Streamy
+"""
+
+
+class SearchStreamsTest(Tmp):
+    """CAPS search и streamOptions: ответы модуля приводятся к виду интерфейса, выбор доходит до play."""
+
+    def setUp(self):
+        super().setUp()
+        (self.mods / "streamy.py").write_text(STREAMY, encoding="utf-8")
+        self.s = self.make()
+        r = self.s.cmd_sourceAdd({"type": "streamy", "name": "S", "activate": True})
+        self.assertTrue(r["ok"], r)
+        self.p = self.s.get()
+
+    def test_caps_in_manifest(self):
+        man = next(m for m in self.s.cmd_sourceTypes({})["types"] if m["type"] == "streamy")
+        self.assertTrue(man["caps"]["search"])
+        self.assertTrue(man["caps"]["streamOptions"])
+        jf = next(m for m in self.s.cmd_sourceTypes({})["types"] if m["type"] == "jellyfin")
+        self.assertFalse(jf["caps"]["search"])
+        self.assertFalse(jf["caps"]["streamOptions"])
+
+    def test_search(self):
+        r = self.s.cmd_search({"query": "  маяк   2023 ", "kind": "movies", "parent": "v1", "junk": 1})
+        self.assertEqual(r["query"], "маяк 2023")
+        self.assertEqual(len(r["items"]), 200)                        # SEARCH_MAX, элементы без id отброшены
+        self.assertEqual(self.p.conf["lastSearch"], {"query": "маяк 2023", "kind": "movies", "parent": "v1"})
+        self.assertEqual(self.s.cmd_search({"query": "   "})["items"], [])
+        with self.assertRaises(ProviderError) as e:
+            self.s.cmd_search({"query": "auth"})
+        self.assertEqual(e.exception.code, "auth")
+
+    def test_stream_options(self):
+        r = self.s.cmd_streamOptions({"id": "f1"})
+        self.assertEqual([g["id"] for g in r["groups"]], ["voice", "quality"])   # группа без вариантов скрыта
+        voice, quality = r["groups"]
+        self.assertEqual((voice["label"], voice["value"]), ("Озвучка", "dub"))
+        self.assertEqual(voice["options"][0], {"id": "dub", "label": "Дубляж", "sub": "студия"})
+        self.assertEqual(voice["options"][1]["sub"], "")
+        self.assertEqual(quality["value"], "1080")                    # нет value — первый вариант
+        self.assertEqual([o["id"] for o in quality["options"]], ["1080", "720"])
+        r = self.s.cmd_streamOptions({"id": "f1", "choice": {"voice": "orig", "quality": "1080", "bad": 5}})
+        self.assertEqual(r["groups"][1]["value"], "480")              # качество зависит от озвучки
+        empty = self.s.cmd_streamOptions({"id": "empty"})
+        self.assertEqual((empty["groups"], empty["message"]), ([], "Нет вариантов"))
+        self.assertEqual(self.s.cmd_streamOptions({})["code"], "bad_args")
+
+    def test_play_with_option(self):
+        self.assertTrue(self.s.play(FakePlayer(), {"id": "f1", "option": {"voice": "orig", "x": 1}})["ok"])
+        self.assertEqual(self.p.conf["played"], {"id": "f1", "option": {"voice": "orig"}})
+        self.s.play(FakePlayer(), {"id": "f2"})
+        self.assertEqual(self.p.conf["played"], {"id": "f2", "option": None})
+        self.assertEqual(self.s.play(FakePlayer(), {"id": 5})["code"], "bad_args")
+
+    def test_without_caps(self):
+        """Источник без возможностей: поиск и варианты — not_supported, option в play не передаётся."""
+        media = self.dir / "media"
+        media.mkdir()
+        (media / "Маяк (2023).mkv").write_bytes(b"x")
+        s = self.make(Registry(dirs=[EXAMPLES]))
+        sid = s.cmd_sourceAdd({"type": "folder", "fields": {"path": str(media)}, "activate": True})["source"]["id"]
+        for cmd in (s.cmd_search, s.cmd_streamOptions):
+            with self.assertRaises(ProviderError) as e:
+                cmd({"query": "x", "id": "x", "source": sid})
+            self.assertEqual(e.exception.code, "not_supported")
+        iid = s.get().cmd_items({})["items"][0]["id"]
+        player = FakePlayer()
+        self.assertTrue(s.play(player, {"id": iid, "option": {"voice": "dub"}})["ok"])   # play(player, id, fs) без option
+        self.assertEqual(len(player.calls), 1)
 
 
 class PlayerStructureTest(unittest.TestCase):

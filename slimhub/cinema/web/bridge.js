@@ -2,7 +2,8 @@
  *   JS → Python:  Cinema.call(cmd, args) → Promise с ответом
  *   Python → JS:  window.cinema.reply(id, result) · window.cinema.push(type, data)
  * Открытая в обычном браузере страница работает в демо-режиме с условными данными:
- * три источника (Jellyfin «Домашний сервер», недоступный «Офисный сервер», модуль «Папка с видео»),
+ * четыре источника (Jellyfin «Домашний сервер», недоступный «Офисный сервер», модуль «Папка с видео»,
+ * модуль «Каталог в сети» — поиск у источника и выбор варианта воспроизведения),
  * вход подтверждается сам через 3 с, воспроизведение недоступно.
  */
 (function () {
@@ -59,12 +60,30 @@
     { type: 'folder', title: 'Папка с видео', builtin: false, login: '', icon: 'folder', caps: { progress: true, fileInfo: true },
       description: 'Видеофайлы из папки на этом устройстве или на подключённом диске.',
       requires: 'Требуется: путь к папке. Учётная запись не нужна.',
-      fields: [{ key: 'path', label: 'Путь к папке', placeholder: '/opt/runtipi/media/movies', kind: 'path', required: true, default: '' }] }
+      fields: [{ key: 'path', label: 'Путь к папке', placeholder: '/opt/runtipi/media/movies', kind: 'path', required: true, default: '' }] },
+    { type: 'netdemo', title: 'Каталог в сети', builtin: false, login: '', icon: 'globe', caps: { seasons: true, progress: true, search: true, streamOptions: true },
+      description: 'Пример модуля: каталог, который ищет у себя на сервере и предлагает варианты воспроизведения.',
+      requires: 'Требуется: адрес сервера каталога.',
+      fields: [{ key: 'url', label: 'Адрес сервера', placeholder: 'http://192.168.1.20:8080', kind: 'url', required: true, default: '' }] }
   ];
+  // «Каталог в сети»: в списке — только «популярное», поиск находит и то, чего в списке нет
+  const NET_EXTRA = [F('n1', 'Маяк на краю света', 2019, ['Приключения'], 109, '12+', 6.9, '#334155', '#0A0D12', 0, false, 'Смотритель маяка и потерпевший крушение капитан.', [['Лев Орлов', 'Смотритель']]),
+    F('n2', 'Орбитальная станция', 2018, ['Фантастика'], 125, '12+', 6.5, '#312E81', '#07061A', 0, false, 'Документальная драма о первой станции.', [['Сара Хасанова', 'Инженер']])];
+  const netStreams = choice => {
+    const stream = choice.stream || 'a';
+    const voices = stream === 'a' ? [{ id: 'dub', label: 'Дубляж', sub: 'студийный' }, { id: 'mvo', label: 'Многоголосый' }, { id: 'orig', label: 'Оригинал', sub: 'с субтитрами' }]
+      : [{ id: 'mvo', label: 'Многоголосый' }];
+    const voice = voices.some(v => v.id === choice.voice) ? choice.voice : voices[0].id;
+    const qual = voice === 'orig' ? ['720p'] : ['1080p', '720p', '480p'];
+    return [{ id: 'stream', label: 'Поток', value: stream, options: [{ id: 'a', label: 'Поток 1', sub: 'HLS' }, { id: 'b', label: 'Поток 2', sub: 'MP4' }] },
+      { id: 'voice', label: 'Озвучка', value: voice, options: voices },
+      { id: 'quality', label: 'Качество', value: qual.includes(choice.quality) ? choice.quality : qual[0], options: qual.map(q => ({ id: q, label: q })) }];
+  };
   const SRC = [
     { id: 'home', type: 'jellyfin', name: 'Домашний сервер', fields: { server: 'http://localhost:8096' } },
     { id: 'office', type: 'jellyfin', name: 'Офисный сервер', fields: { server: 'http://office.local:8096' }, offline: true, logged: true },
-    { id: 'disk', type: 'folder', name: 'Фильмы на диске', fields: { path: '/opt/runtipi/media/movies' } }
+    { id: 'disk', type: 'folder', name: 'Фильмы на диске', fields: { path: '/opt/runtipi/media/movies' } },
+    { id: 'net', type: 'netdemo', name: 'Каталог в сети', fields: { url: 'http://192.168.1.20:8080' } }
   ];
   const demo = {
     logged: false, timer: null, active: 'home', startup: 'last',
@@ -73,7 +92,7 @@
       const t = TYPES.find(y => y.type === x.type);
       const logged = x.type !== 'jellyfin' || (x.id === 'home' ? demo.logged : !!x.logged);
       return { id: x.id, type: x.type, name: x.name, typeTitle: t.title, icon: t.icon, login: t.login, caps: t.caps, missing: false,
-        active: x.id === demo.active, fields: x.fields, address: x.fields.server || x.fields.path || '',
+        active: x.id === demo.active, fields: x.fields, address: x.fields.server || x.fields.path || x.fields.url || '',
         account: { loggedIn: logged, server: x.fields.server || '', serverName: logged && x.type === 'jellyfin' ? x.name : '', userName: logged && x.type === 'jellyfin' ? 'Гость' : '' } };
     },
     summary() { return { ok: true, sources: SRC.map(demo.pub), active: demo.active, startup: demo.startup }; },
@@ -110,6 +129,7 @@
       if (!x) return { ok: false, code: 'no_source' };
       if (x.offline) return { ok: false, code: 'network' };
       if (x.type === 'folder') return x.fields.path ? { ok: true, state: 'online', detail: '10 файлов' } : { ok: false, code: 'not_found' };
+      if (x.type === 'netdemo') return x.fields.url ? { ok: true, state: 'online', detail: 'каталог доступен' } : { ok: false, code: 'network' };
       const logged = a.id ? demo.pub(x).account.loggedIn : false;
       return { ok: true, state: logged ? 'online' : 'login', detail: 'Jellyfin 12.0.0' };
     },
@@ -130,6 +150,7 @@
       const x = demo.cur();
       if (x.offline) return { ok: false, code: 'network' };
       if (x.type === 'folder') return { ok: true, views: [{ id: 'all', name: x.name, kind: 'movies' }], account: { loggedIn: true } };
+      if (x.type === 'netdemo') return { ok: true, views: VIEWS.slice(0, 2), account: { loggedIn: true } };
       return { ok: true, views: VIEWS, account: demo.pub(x).account };
     },
     items(a) {
@@ -138,11 +159,20 @@
       if (a.kind === 'collection') return { ok: true, items: [MOVIES[0], MOVIES[1], MOVIES[5]] };
       return { ok: true, items: a.kind === 'movies' ? MOVIES : a.kind === 'tvshows' ? SERIES : v ? BOXSETS : [] };
     },
-    detail(a) { const it = demo.cur().type === 'folder' ? demo.items({ parent: 'all' }).items.find(x => x.id === a.id) : all().find(x => x.id === a.id); return it ? { ok: true, item: Object.assign({}, it, { media: it.type === 'Movie' || it.type === 'Episode' ? media : null }) } : { ok: false, code: 'not_found' }; },
+    search(a) {
+      const q = (a.query || '').toLowerCase();
+      const pool = a.kind === 'tvshows' ? SERIES : MOVIES.concat(NET_EXTRA);
+      return { ok: true, query: a.query, items: pool.filter(x => x.name.toLowerCase().includes(q) || (x.overview || '').toLowerCase().includes(q)) };
+    },
+    streamOptions(a) {
+      if (a.id === 'm10') return { ok: true, id: a.id, groups: [], message: 'Источники не нашли этот фильм. Попробуйте позже или через VPN.' };
+      return { ok: true, id: a.id, groups: netStreams(a.choice || {}), message: '' };
+    },
+    detail(a) { const it = demo.cur().type === 'folder' ? demo.items({ parent: 'all' }).items.find(x => x.id === a.id) : all().concat(NET_EXTRA).find(x => x.id === a.id); return it ? { ok: true, item: Object.assign({}, it, { media: it.type === 'Movie' || it.type === 'Episode' ? media : null }) } : { ok: false, code: 'not_found' }; },
     seasons: () => ({ ok: true, seasons: SEASONS, nextUp: EPISODES[3] }),
     episodes: a => ({ ok: true, episodes: EPISODES.filter(e => !a.seasonId || e.seasonId === a.seasonId) }),
     nextEpisode: a => ({ ok: true, item: EPISODES[EPISODES.findIndex(e => e.id === a.id) + 1] || null }),
-    play: () => ({ ok: false, code: 'demo' }),
+    play(a) { if (a.option) console.info('демо: play', a.id, JSON.stringify(a.option)); return { ok: false, code: 'demo' }; },
     home: () => ({ ok: true })
   };
 

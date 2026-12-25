@@ -49,6 +49,10 @@ MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".wo
         ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg"}
 
 
+# Команды Sources, которые выполняет источник (поиск, варианты потока): ProviderError(auth) → session_expired
+SOURCE_CMDS = ("cmd_search", "cmd_streamOptions")
+
+
 def _json(data) -> str:
     return json.dumps(data, ensure_ascii=True, separators=(",", ":"))
 
@@ -326,6 +330,8 @@ class CinemaApp(Gtk.Application):
             prov = None
             try:
                 if own is not None:
+                    if name in SOURCE_CMDS:      # идут через Sources, но отказ во входе относится к источнику
+                        prov = self.sources.get(args.get("source") if isinstance(args.get("source"), str) else None)
                     res = own(args)
                 else:
                     # команды каталога — источнику: указанному (args.source) или текущему
@@ -345,15 +351,11 @@ class CinemaApp(Gtk.Application):
 
     # ---------- команды, которым нужно окно или плеер ----------
     def cmd_play(self, a):
-        item_id = a.get("id")
-        if not isinstance(item_id, str):
-            return {"ok": False, "code": "bad_args"}
-        prov = self.sources.get(a.get("source") if isinstance(a.get("source"), str) else None)
         try:
-            return prov.play(self.player, item_id, bool(a.get("fromStart")))
+            return self.sources.play(self.player, a)
         except ProviderError as e:
             if e.code == "auth":
-                prov.session_expired()
+                self.sources.get(a.get("source") if isinstance(a.get("source"), str) else None).session_expired()
             raise
 
     def on_player(self, kind, data):

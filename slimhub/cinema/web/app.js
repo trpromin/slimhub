@@ -56,7 +56,8 @@
     sort: s => svg('M4 6h16M7 12h10M10 18h4', s),
     right: s => svg('M9 5l7 7-7 7', s),
     layers: s => svg('M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', s),
-    down: s => svg('M12 4v11M7 10l5 5 5-5M5 20h14', s)
+    down: s => svg('M12 4v11M7 10l5 5 5-5M5 20h14', s),
+    tune: s => svg('M4 6h9M17 6h3M15 4v4M4 12h3M11 12h9M9 10v4M4 18h11M19 18h1M17 16v4', s)
   };
   const srcIcon = (src, size) => (I[src && src.icon] || I.server)(size);
 
@@ -97,8 +98,16 @@
     checking: ['Проверка…', ''], online: ['Подключён', 'ok'], login: ['Требуется вход', 'warn'], auth: ['Требуется вход', 'warn'],
     offline: ['Нет связи', 'warn'], missing: ['Модуль не установлен', 'warn']
   };
+  const normQ = q => (q || '').trim().replace(/\s+/g, ' ');
+  const SEARCH_MIN = 2, SEARCH_WAIT = 450;   // поиск у источника (CAPS search): от 2 символов, после паузы в наборе
   const needsLogin = src => !!(src && src.login && !(src.account || {}).loggedIn);
-  const errText = r => T(ERR[r && r.code] || 'Что-то пошло не так.') + (r && r.code === 'playback' && r.error ? ' (' + r.error + ')' : '');
+  // Код, которого интерфейс не знает (свой код модуля источника), показывается текстом ошибки — модуль пишет его на языке
+  // интерфейса. Внутренние ошибки и голые коды без текста — общей фразой.
+  const errText = r => {
+    const c = r && r.code;
+    if (ERR[c]) return T(ERR[c]) + (c === 'playback' && r.error ? ' (' + r.error + ')' : '');
+    return r && r.error && c !== 'internal' && r.error !== c ? r.error : T('Что-то пошло не так.');
+  };
 
   class App extends Component {
     constructor() {
@@ -118,6 +127,7 @@
         // медиатека
         views: [], viewId: null, stack: [], zone: 'list', topIdx: 0, query: '',
         sheet: null, panel: null, opt: 0, details: {}, toast: null,
+        streams: null,       // «Воспроизведение» (CAPS streamOptions): {id, groups, message, error, loading, f}; f — строка в фокусе, -1 — меню
         filt: null,          // открыто меню «Сортировка и фильтр»: {f}
         next: null           // предложение следующей серии: {item, left, f}; left === null — без отсчёта
       };
@@ -130,6 +140,7 @@
       this.viewId = null;
       this.formRefs = {};
       this.dirtyActive = false;
+      this.streams = null;   // копия state.streams без задержки отрисовки (см. setStreams)
       this.prefs = {};       // источник|медиатека → сортировка и фильтр
       this.winActive = true;
     }
@@ -409,7 +420,10 @@
     visible(scr, query) {
       scr = scr || this.cur();
       if (!scr) return [];
-      const q = ((query === undefined ? this.query : query) || '').trim().toLowerCase();
+      const raw = query === undefined ? this.query : query;
+      const q = (raw || '').trim().toLowerCase();
+      const rem = this.remoteFor(scr, raw);
+      if (rem && rem.items) return rem.items.map(it => ({ it }));   // ответ источника: его порядок — по соответствию
       const items = this.arranged(scr);
       if (!q) return items.map(it => ({ it }));
       const out = [];
@@ -420,6 +434,37 @@
         if ((it.overview || '').toLowerCase().includes(q) || (it.genres || []).some(g => g.toLowerCase().includes(q))) out.push({ it, rank: 2, why: T('в описании') });
       }
       return out.sort((a, b) => a.rank - b.rank);
+    }
+
+    // ---------- поиск у источника (CAPS search) ----------
+    // Без этой возможности поиск фильтрует загруженный список (visible). С ней — запрос к источнику по паузе в наборе:
+    // каталог в сети не загружен целиком. Пока ответа нет (или он не пришёл), виден фильтр загруженного списка.
+    srcCaps() { return (this.activeSrc() || {}).caps || {}; }
+    remoteSearch(scr) { return !!(this.srcCaps().search && scr && scr.kind === 'view'); }
+    remoteFor(scr, raw) {
+      const r = scr && scr.remote, q = normQ(raw);
+      return r && q.length >= SEARCH_MIN && r.q === q && this.remoteSearch(scr) ? r : null;
+    }
+
+    scheduleSearch() {
+      clearTimeout(this.searchTimer);
+      const scr = this.cur(), q = normQ(this.query);
+      if (!this.remoteSearch(scr) || q.length < SEARCH_MIN || (scr.remote && scr.remote.q === q && !scr.remote.error)) return;
+      this.searchTimer = setTimeout(() => this.runSearch(q), SEARCH_WAIT);
+    }
+
+    async runSearch(q) {
+      const scr = this.cur(), src = this.state.active, viewId = this.viewId;
+      const stale = () => normQ(this.query) !== q || this.state.active !== src || this.viewId !== viewId || this.stack.length !== 1;
+      if (stale() || !this.remoteSearch(scr)) return;
+      this.setScreen({ remote: { q, loading: true } });
+      const r = await C.call('search', { query: q, kind: scr.view.kind, parent: scr.view.id });
+      if (stale()) return;
+      if (!r.ok) {
+        this.setScreen({ remote: { q, error: errText(r) } });
+        return r.code === 'auth' ? null : this.toast(T('Поиск в источнике не удался: {e}', { e: errText(r) }), true);
+      }
+      this.setScreen({ remote: { q, items: r.items }, sel: 0 });
     }
 
     selected() { const scr = this.cur(); const v = this.visible(scr); return scr && v[Math.min(scr.sel, v.length - 1)] ? v[Math.min(scr.sel, v.length - 1)].it : null; }
@@ -506,7 +551,59 @@
         return;
       }
       this.fetchDetail(it.id);
-      this.setState({ sheet: { kind: 'item', it }, panel: null, opt: 0, zone: 'sheet' });
+      this.setStreams(null, { sheet: { kind: 'item', it }, panel: null, opt: 0, zone: 'sheet' });
+      if (this.srcCaps().streamOptions) this.loadStreams(it.id, {});
+    }
+
+    // ---------- «Воспроизведение»: варианты потока от источника (CAPS streamOptions) ----------
+    // Источник отдаёт группы (например, поток, озвучка, качество) с выбранным вариантом. Следующие группы могут зависеть
+    // от предыдущих, поэтому после каждого изменения варианты запрашиваются заново с текущим выбором.
+    // Как this.stack: this.streams меняется сразу (быстрые нажатия ← → видят предыдущее), отрисовка — через setState.
+    setStreams(st, extra) { this.streams = st; this.setState(Object.assign({ streams: st }, extra || {})); }
+
+    streamChoice(st) {
+      const out = {};
+      ((st || this.streams || {}).groups || []).forEach(g => { out[g.id] = g.value; });
+      return out;
+    }
+
+    async loadStreams(id, choice) {
+      const seq = this.streamSeq = (this.streamSeq || 0) + 1;
+      const was = this.streams && this.streams.id === id ? this.streams : null;
+      this.setStreams(Object.assign({ id, groups: [], message: '', f: -1 }, was, { loading: true, error: null }));
+      const r = await C.call('streamOptions', { id, choice });
+      const now = this.streams;
+      if (seq !== this.streamSeq || !now || now.id !== id || !this.state.sheet) return;
+      const groups = r.ok ? r.groups : now.groups;
+      this.setStreams(Object.assign({}, now, { groups, message: r.ok ? r.message : '', error: r.ok ? null : errText(r), loading: false,
+        f: now.f >= 0 && groups.length ? Math.min(now.f, groups.length - 1) : -1 }));
+    }
+
+    turnStream(gi, d) {
+      const st = this.streams, g = st && st.groups[gi];
+      if (!g || g.options.length < 2) return;
+      const i = Math.max(0, g.options.findIndex(o => o.id === g.value));
+      const value = g.options[(i + d + g.options.length) % g.options.length].id;
+      const groups = st.groups.map((x, k) => (k === gi ? Object.assign({}, x, { value }) : x));
+      this.setStreams(Object.assign({}, st, { groups }));
+      this.loadStreams(st.id, this.streamChoice({ groups }));
+    }
+
+    streamSummary() {
+      const st = this.streams;
+      if (!st || (st.loading && !st.groups.length)) return '…';
+      if (st.error) return st.error;
+      if (!st.groups.length) return st.message || T('вариантов нет');
+      return st.groups.map(g => (g.options.find(o => o.id === g.value) || {}).label).filter(Boolean).join(' · ');
+    }
+
+    onStreamsKey(e) {
+      const k = e.key, st = this.streams, n = st.groups.length;
+      if (k === 'ArrowUp') this.setStreams(Object.assign({}, st, { f: Math.max(0, st.f - 1) }));
+      else if (k === 'ArrowDown') this.setStreams(Object.assign({}, st, { f: st.f + 1 < n ? st.f + 1 : -1 }));
+      else if (k === 'ArrowLeft' || k === 'ArrowRight') this.turnStream(st.f, k === 'ArrowLeft' ? -1 : 1);
+      else if (k === 'Enter' || k === ' ') { const it = this.state.sheet.it; this.play(it.id, false); }
+      else if (isBack(e)) this.setStreams(Object.assign({}, st, { f: -1 }), { panel: null });
     }
 
     // ---------- медиатеки из «Хранилищ»: копирование в основную медиатеку сервера ----------
@@ -590,6 +687,7 @@
       const hasProg = it.progress > 0 && it.positionTicks > 0;
       o.push({ id: 'play', icon: I.play, label: hasProg ? T('Продолжить') : T('Смотреть'), sub: hasProg ? T('с {t}', { t: hms(it.positionTicks / TICKS) }) : T('с начала') });
       if (hasProg) o.push({ id: 'restart', icon: I.restart, label: T('С начала'), sub: '0:00:00' });
+      if (caps.streamOptions) o.push({ id: 'streams', icon: I.tune, label: T('Воспроизведение'), sub: this.streamSummary(), toggle: true });
       o.push({ id: 'cast', icon: I.people, label: T('Создатели'), sub: T('в ролях и создатели'), toggle: true });
       const m = it.media;
       if (caps.fileInfo) o.push({ id: 'file', icon: I.file, label: T('О файле'), sub: m ? [m.video.split(' · ').slice(0, 2).join(' '), gb(m.size)].filter(Boolean).join(' · ') : '…', toggle: true });
@@ -609,6 +707,11 @@
         return this.toLogin(null, r.account);
       }
       if (id === 'cast' || id === 'file') return this.setState({ panel: this.state.panel === id ? null : id });
+      if (id === 'streams') {   // панель открывается с фокусом на первой группе: ← → меняют вариант, OK — смотреть
+        const st = this.streams;
+        if (this.state.panel === 'streams') return this.setStreams(st && Object.assign({}, st, { f: -1 }), { panel: null });
+        return this.setStreams(st && Object.assign({}, st, { f: st.groups.length ? 0 : -1 }), { panel: 'streams' });
+      }
       if (id === 'autoplay') { store.set('autoplay', this.autoplay() ? '0' : '1'); return this.setState({}); }
       if (id === 'seasons') return this.openSeries(sh.it);
       if (id === 'playNext') {
@@ -625,7 +728,9 @@
     async play(id, fromStart) {
       if (C.boot.mpv === false) return this.toast(T(ERR.no_mpv), true);
       this.playing = id;
-      const r = await C.call('play', { id, fromStart });
+      const st = this.streams;
+      const option = st && st.id === id && st.groups.length ? this.streamChoice(st) : undefined;
+      const r = await C.call('play', { id, fromStart, option });
       if (!r.ok) return this.toast(errText(r), true);
       this.closeSheet();
     }
@@ -716,7 +821,7 @@
       }
     }
 
-    closeSheet() { this.setState({ sheet: null, zone: 'list' }); }
+    closeSheet() { this.setStreams(null, { sheet: null, zone: 'list' }); }
 
     // ================= следующая серия =================
     // Серия досмотрена до конца (не выход из плеера): предложение с отсчётом. Автозапуск выключен или пользователь
@@ -1331,7 +1436,9 @@
       if (nav.includes(k) || isBack(e)) e.preventDefault(); else return;
 
       if (s.zone === 'sheet') {
-        const opts = this.sheetOpts();
+        const opts = this.sheetOpts(), st = this.streams;
+        if (s.panel === 'streams' && st && st.f >= 0) return this.onStreamsKey(e);
+        if (k === 'ArrowUp' && s.panel === 'streams' && st && st.groups.length) return this.setStreams(Object.assign({}, st, { f: st.groups.length - 1 }));
         if (k === 'ArrowLeft') this.setState({ opt: Math.max(0, s.opt - 1) });
         else if (k === 'ArrowRight') this.setState({ opt: Math.min(opts.length - 1, s.opt + 1) });
         else if (k === 'Enter' || k === ' ') { const o = opts[Math.min(s.opt, opts.length - 1)]; if (o) this.sheetAct(o.id); }
@@ -1462,8 +1569,8 @@
           ${top.some(t => t.id === 'source') ? this.renderChip(tf === 0) : null}
           <label class=${'fld' + (top[tf] && top[tf].id === 'search' ? ' f' : '')} onClick=${() => this.setState({ zone: 'top', topIdx: this.searchIdx() }, () => this.focusInput())}>
             ${I.search(22)}
-            <input ref=${el => { this.inputRef = el; }} value=${s.query} placeholder=${T('Название, описание или актёр')}
-              onInput=${e => this.setQuery(e.target.value, null, () => this.setScreen({ sel: 0 }))}
+            <input ref=${el => { this.inputRef = el; }} value=${s.query} placeholder=${this.remoteSearch(scr) ? T('Название фильма или сериала') : T('Название, описание или актёр')}
+              onInput=${e => this.setQuery(e.target.value, null, () => { this.setScreen({ sel: 0 }); this.scheduleSearch(); })}
               onFocus=${() => this.setState({ zone: 'top', topIdx: this.searchIdx() })}/>
           </label>
           ${top.map((t, i) => t.id === 'view' ? html`<button class=${'pill' + (t.v.id === s.viewId ? ' on' : '') + (tf === i ? ' f' : '')} onClick=${() => this.topAct(t)}>${t.v.name}${t.v.storage && t.v.storage.state !== 'ok' ? html` <span style="color:#FFE600" aria-label=${T('хранилище недоступно')}>●</span>` : null}</button>`
@@ -1481,7 +1588,7 @@
         ${!scr && s.loadErr ? html`<div class="empty">${s.loadErr}</div>`
           : !scr || scr.loading || s.busy ? html`<div class="busy"><span class="spin"></span></div>`
           : scr.error || s.loadErr ? html`<div class="empty">${scr.error || s.loadErr}<br/><span style="color:var(--soft)">${T('OK — повторить')}</span></div>`
-          : !n ? html`<div class="empty">${s.query ? T('Ничего не найдено по запросу «{q}».', { q: s.query }) : scr.items.length ? T('Нет подходящих элементов.') : T('Здесь пока пусто.')}${this.filtered(scr) && scr.items.length ? html`<br/><span style="color:var(--soft)">${T('Включён фильтр: сбросить его можно кнопкой «Сортировка и фильтр» вверху.')}</span>` : null}</div>` : null}
+          : !n ? html`<div class="empty">${this.searching(scr) ? T('Ищем «{q}»…', { q: normQ(s.query) }) : s.query && scr.remote && scr.remote.error && scr.remote.q === normQ(s.query) ? scr.remote.error : s.query ? T('Ничего не найдено по запросу «{q}».', { q: s.query }) : scr.items.length ? T('Нет подходящих элементов.') : T('Здесь пока пусто.')}${this.filtered(scr) && scr.items.length ? html`<br/><span style="color:var(--soft)">${T('Включён фильтр: сбросить его можно кнопкой «Сортировка и фильтр» вверху.')}</span>` : null}</div>` : null}
         ${!s.views.length && !s.busy && !s.loadErr ? html`<div class="empty">${T('В источнике нет медиатек с фильмами, сериалами или коллекциями.')}</div>` : null}
 
         ${it ? this.renderDetail(it) : null}
@@ -1499,6 +1606,11 @@
         ${this.renderSheet()}
         ${this.renderNext()}
         ${this.renderUnavail()}`;
+    }
+
+    searching(scr) {
+      const q = normQ(this.query);
+      return this.remoteSearch(scr) && q.length >= SEARCH_MIN && !(scr.remote && scr.remote.q === q && !scr.remote.loading);
     }
 
     backdrops(scr, it) {
@@ -1590,7 +1702,9 @@
       const pu = it ? img(it.type === 'Episode' ? (it.poster || it.backdrop) : it.poster, 'maxHeight=200') : null;
       // высота панели растёт с числом рядов актёров (2 в ряд, по 72px), меню выдвигается выше
       const castRows = Math.max(2, Math.ceil(actors.length / 2));
-      const panelH = s.panel === 'cast' ? Math.max(190, 44 + castRows * 72 + (castRows - 1) * 16 + 10) : s.panel ? 202 : 0;
+      const st = s.streams;
+      const panelH = s.panel === 'cast' ? Math.max(190, 44 + castRows * 72 + (castRows - 1) * 16 + 10)
+        : s.panel === 'streams' ? 44 + Math.max(1, st ? st.groups.length : 1) * 68 + 10 : s.panel ? 202 : 0;
       return html`
         <button class=${'scrim' + (on ? ' on' : '')} tabindex="-1" aria-label=${T('Закрыть меню')} onClick=${() => this.closeSheet()}></button>
         <div class=${'sheet' + (on ? ' on' : '')} role="dialog" aria-label=${T('Меню')}>
@@ -1616,13 +1730,23 @@
                   ${crew.map(c => html`<div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;color:var(--muted)">${c.label}</span><span style="font-size:16px;font-weight:500">${c.names}</span></div>`)}</div>
               </div>
             </div>
+            <div class=${'pane' + (s.panel === 'streams' ? ' on' : '')}>
+              <div class="cap" style="padding-bottom:10px">${T('Воспроизведение')}</div>
+              ${st && st.groups.length ? html`<div class="streams">${st.groups.map((g, gi) => {
+                const o = g.options.find(x => x.id === g.value) || g.options[0];
+                return html`<button class=${'prow2' + (s.zone === 'sheet' && st.f === gi ? ' f' : '')} onClick=${() => { this.setStreams(Object.assign({}, this.streams, { f: gi })); this.turnStream(gi, 1); }}>
+                  <span class="pt"><b>${g.label}</b>${o.sub ? html`<small>${o.sub}</small>` : null}</span>
+                  <span class="pv on">${g.options.length > 1 ? I.back(16) : null}<span>${o.label}</span>${g.options.length > 1 ? I.right(16) : null}</span></button>`;
+              })}</div>`
+                : html`<div style="color:var(--muted)">${!st || st.loading ? T('Загрузка…') : st.error || st.message || T('Источник не нашёл вариантов воспроизведения.')}</div>`}
+            </div>
             <div class=${'pane' + (s.panel === 'file' ? ' on' : '')}>
               ${m ? html`<div class="kvs">${kv.map(x => html`<div class="kv"><span class="k">${T(x[0])}</span><span class="v">${x[1] || '—'}</span></div>`)}</div>`
                 : html`<div style="color:var(--muted)">${T('Загрузка…')}</div>`}
             </div>
           </div>
           <div class="opts">
-            ${opts.map((o, i) => html`<button class=${'opt' + (s.zone === 'sheet' && i === Math.min(s.opt, opts.length - 1) ? ' f' : '') + (o.toggle && s.panel === o.id ? ' act' : '')}
+            ${opts.map((o, i) => html`<button class=${'opt' + (s.zone === 'sheet' && !(s.panel === 'streams' && st && st.f >= 0) && i === Math.min(s.opt, opts.length - 1) ? ' f' : '') + (o.toggle && s.panel === o.id ? ' act' : '')}
                 onClick=${() => { this.setState({ opt: i }); this.sheetAct(o.id); }}>
               <span class="ico">${o.icon(26)}</span>
               <span class="l"><b>${o.label}</b>${o.sub ? html`<small>${o.sub}</small>` : null}</span>

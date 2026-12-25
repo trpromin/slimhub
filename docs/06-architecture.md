@@ -245,7 +245,9 @@ server, serverName, userName}, sources:{sources, active, startup}, mpv}`; `accou
 | `episodes` | `{seriesId, seasonId}` | `{episodes}` |
 | `nextUp` | `{seriesId}` | `{item}` — следующая непросмотренная серия |
 | `nextEpisode` | `{id, seriesId}` | `{item}` — серия по порядку после указанной или `null` (автозапуск) |
-| `play` | `{id, fromStart}` | Запустить mpv; конец — событием `playback` |
+| `search` | `{query, kind, parent}` | `{query, items}` — поиск у источника (CAPS `search`), не больше 200 элементов; без этой возможности поиск фильтрует загруженный список |
+| `streamOptions` | `{id, choice}` | `{id, groups:[{id, label, value, options:[{id, label, sub}]}], message}` — варианты воспроизведения (CAPS `streamOptions`); `choice` — выбор `{группа: вариант}`, после каждого изменения запрашивается заново |
+| `play` | `{id, fromStart, option}` | Запустить mpv; `option` — выбор из «Воспроизведение» (только источникам со `streamOptions`); конец — событием `playback` |
 | `home` | — | К лаунчеру (стол 1), Фильмотека остаётся в фоне |
 
 Элемент списка: `{id, type: Movie|Series|BoxSet|Season|Episode, name, year, genres, genresAll, added, minutes, age, rating, overview, people:[{id,
