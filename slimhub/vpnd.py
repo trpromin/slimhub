@@ -42,6 +42,7 @@ import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 try:  # в репозитории и в составе пакета
     from slimhub import i18n
@@ -473,17 +474,43 @@ class Keeper:
     После неудачного подключения пауза растёт вдвое (до `max_backoff`) и сбрасывается при успехе.
     Выключение через POST /api/vpn (`disconnect`) снимает `wanted`: пока пользователь снова не нажмёт
     «подключить», служба VPN не включает. После перезапуска службы или загрузки системы `wanted` снова True.
+
+    Место переподключения — то, к которому пользователь подключился последним (POST connect с location): оно
+    запоминается в `state_file` и переживает перезапуск службы. Без этого после обрыва VPN уходил к месту по
+    умолчанию (`--location` или выбор программы), а лаунчер продолжал показывать выбранную страну.
     """
 
     def __init__(self, runner: "Runner", location: str | None, interval: float = 15.0,
-                 max_backoff: float = 120.0, sleep=time.sleep, probe=tunnel_alive):
-        self.runner, self.location = runner, location
+                 max_backoff: float = 120.0, sleep=time.sleep, probe=tunnel_alive, state_file: Path | None = None):
+        self.runner, self.state_file = runner, state_file
+        self.location = self._saved() or location
         self.interval, self.max_backoff, self.sleep, self.probe = interval, max_backoff, sleep, probe
         self.wanted = True
         self.fails = 0
         self.dead = 0               # проверок подряд, когда «connected», но данные не идут
         self.tunnel_dead = False    # туннель мёртв и переподключение не помогло: GET /api/vpn отдаёт ошибку
         self._last = None
+
+    def _saved(self) -> str | None:
+        if self.state_file is None:
+            return None
+        try:
+            loc = json.loads(self.state_file.read_text(encoding="utf-8")).get("location")
+        except (OSError, ValueError, AttributeError):
+            return None
+        return loc if isinstance(loc, str) and LOCATION_RE.match(loc) else None
+
+    def remember(self, location: str) -> None:
+        """Пользователь подключился к месту: туда же и переподключаться (и после перезапуска службы)."""
+        self.location = location
+        if self.state_file is None:
+            return
+        try:
+            tmp = self.state_file.with_name(self.state_file.name + ".tmp")
+            tmp.write_text(json.dumps({"location": location}), encoding="utf-8")
+            os.replace(tmp, self.state_file)
+        except OSError as e:
+            log.warning("место VPN не сохранено: %s", e)
 
     def _note(self, msg: str, *args, level=logging.INFO):
         """В журнал — только когда что-то изменилось, иначе строка каждые 15 с."""
@@ -661,6 +688,8 @@ class Handler(BaseHTTPRequestHandler):
         code, res = self.runner.action(action, location)
         res["action"] = action
         res["vpn"] = self.runner.status()
+        if self.keeper is not None and location and res.get("ok") and res["vpn"].get("state") == "connected":
+            self.keeper.remember(location)
         log.info("%s%s: %s → %s", action, " (место задано)" if location else "", "ok" if res.get("ok") else "ошибка", res["vpn"]["state"])
         self.send_json(code, res)
 
@@ -710,12 +739,14 @@ def main(argv=None) -> int:
     srv = ThreadingHTTPServer((a.listen, a.port), Handler)
     srv.daemon_threads = True
     if not a.no_autoconnect:
-        Handler.keeper = Keeper(Handler.runner, a.location)
+        # StateDirectory службы (/var/lib/slimhub-vpn-state); нет его — место помнится до перезапуска службы
+        state_dir = os.environ.get("STATE_DIRECTORY", "").split(":")[0]
+        Handler.keeper = Keeper(Handler.runner, a.location, state_file=Path(state_dir) / "location.json" if state_dir else None)
         threading.Thread(target=Handler.keeper.run, daemon=True).start()
 
         def connect_after_login():      # после входа VPN подключается сам, не дожидаясь очередной проверки Keeper
             Handler.keeper.wanted = True
-            Handler.runner.action("connect", a.location)
+            Handler.runner.action("connect", Handler.keeper.location)
         Handler.login.on_success = connect_after_login
     log.info("слушаю http://%s:%d/api/vpn (пользователь %s)", a.listen, a.port, os.environ.get("USER") or os.getuid())
     try:

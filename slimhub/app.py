@@ -216,6 +216,8 @@ class SlimhubApp(Gtk.Application):
         keys = Gtk.EventControllerKey()
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.on_key_capture)
+        # отпускание Menu — для удержания в окне «Страна VPN» (избранное); нажатие ушло событием menukey
+        keys.connect("key-released", lambda _c, kv, _kc, _st: self.push("menukeyUp", {}) if kv == Gdk.KEY_Menu else None)
         win.add_controller(keys)
         if not self.args.windowed:
             win.fullscreen()
@@ -862,6 +864,11 @@ def main(argv=None) -> int:
         act = Gio.SimpleAction.new(nm, None)
         act.connect("activate", lambda _a, _v, fn=fn: fn())
         app.add_action(act)
+    # Долгое «Меню» в киоске (webapp.py) и плеере Фильмотеки (mpv, slimhub-osc.lua): быстрое меню избранных мест VPN
+    # поверх программы (vpnpick.py); повторное — закрывает его
+    vpn_act = Gio.SimpleAction.new("vpnPicker", None)
+    vpn_act.connect("activate", lambda *_: menukey.VpnPicker.toggle())
+    app.add_action(vpn_act)
     toggle_act = Gio.SimpleAction.new("muteToggle", None)
     toggle_act.connect("activate", lambda *_: volume.change_async("mute"))
     app.add_action(toggle_act)

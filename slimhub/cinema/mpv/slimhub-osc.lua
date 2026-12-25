@@ -560,16 +560,38 @@ if o.key_back ~= '' then
 else
     bind('ESC', keys.BACK); bind('BS', keys.BACK)
 end
--- «Меню»: у mpv на ней (и на правой кнопке мыши) своё контекстное меню — в плеере кнопка ничего не делает.
--- Долгое «Меню» (окно выбора звука) открывает лаунчер через sway, оно работает и поверх плеера.
+-- «Меню»: у mpv на ней (и на правой кнопке мыши) своё контекстное меню — его в плеере нет.
+-- Удержание кнопки «Меню» (Настройки → Кнопки) — быстрое меню избранных мест VPN поверх плеера: лаунчер открывает его
+-- по действию D-Bus vpnPicker (slimhub/vpnpick.py). Короткое нажатие ничего не делает.
+local VPN_HOLD_S = 0.65     -- как долгое «Меню» в киоске (webapp.py) и долгое «Выкл. звук» (outputs.HOLD_MS)
+local function vpn_picker()
+    mp.command_native_async({ name = 'subprocess', playback_only = false, capture_stdout = true, capture_stderr = true,
+        args = { 'gdbus', 'call', '--session', '--dest', 'io.github.trpromin.slimhub',
+                 '--object-path', '/io/github/trpromin/slimhub',
+                 '--method', 'org.freedesktop.Application.ActivateAction', 'vpnPicker', '[]', '{}' } }, function() end)
+end
 do
     local used = {}
     for _, list in ipairs({ o.key_back, o.key_play, o.key_rewind, o.key_forward }) do
         for name in tostring(list or ''):gmatch('%S+') do used[name] = true end
     end
-    local off = { 'MENU', 'MBTN_RIGHT', 'MBTN_RIGHT_DBL' }
-    for name in tostring(o.key_menu or ''):gmatch('%S+') do off[#off + 1] = name end
-    for _, name in ipairs(off) do
+    local menu = { MENU = true }
+    for name in tostring(o.key_menu or ''):gmatch('%S+') do menu[name] = true end
+    for name in pairs(menu) do
+        if not used[name] then
+            local timer
+            mp.add_forced_key_binding(name, 'slimhub-menu-' .. name, function(t)
+                if t.event == 'down' then
+                    if timer then timer:kill() end
+                    timer = mp.add_timeout(VPN_HOLD_S, function() timer = nil; vpn_picker() end)
+                elseif t.event == 'up' or t.event == 'press' then
+                    -- press: клавиша без отдельного отпускания — удержания не было
+                    if timer then timer:kill(); timer = nil end
+                end
+            end, { complex = true })
+        end
+    end
+    for _, name in ipairs({ 'MBTN_RIGHT', 'MBTN_RIGHT_DBL' }) do
         if not used[name] then mp.add_forced_key_binding(name, 'slimhub-off-' .. name, function() end) end
     end
 end
