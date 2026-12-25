@@ -163,6 +163,14 @@ class Client:
     def album(self, album_id: str) -> list[dict]:
         return self.photos(album_id=album_id)
 
+    def comment(self, album_id: str, asset_id: str, text: str) -> str:
+        """Комментарий к снимку в альбоме (Immich хранит их как «активность» альбома; вне альбома комментариев нет)."""
+        r = self.call("POST", "/activities", body={"albumId": album_id, "assetId": asset_id, "type": "comment", "comment": text})
+        return (r or {}).get("id") or ""
+
+    def delete_activity(self, activity_id: str) -> None:
+        self.call("DELETE", f"/activities/{activity_id}")
+
     # ---------- файлы ----------
     def thumbnail(self, asset_id: str, size: str = "thumbnail") -> tuple[bytes, str]:
         """size: thumbnail (малая) | preview (для просмотра на экране)."""

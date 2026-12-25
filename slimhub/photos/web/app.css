@@ -161,6 +161,7 @@ input{font:inherit}
 /* скрытый из «Все фото» альбом: обложка приглушена, сверху метка */
 .alb.hid .cover img{opacity:.45;filter:grayscale(.6)}
 .alb.hid .n{color:var(--muted)}
+.tile.hid img{opacity:.45;filter:grayscale(.6)}
 .hidtag{position:absolute;left:10px;top:10px;padding:3px 10px;border-radius:8px;background:rgba(0,0,0,.72);color:var(--soft);font:600 13px var(--head);letter-spacing:.02em}
 
 /* Фокус — одинаковый везде: рамка цвета темы 3px (1 + 2 внутри), без заливки; как :focus-visible в лаунчере */

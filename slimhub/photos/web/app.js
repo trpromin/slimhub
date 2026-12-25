@@ -41,6 +41,8 @@
     zout: ico('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3M8 11h6'),
     zin: ico('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3M8 11h6M11 8v6'),
     info: ico('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8h.01'),
+    eye: ico('M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'),
+    eyeoff: ico('M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.7C3.9 8.4 2 12 2 12s4 7 10 7a9.7 9.7 0 0 0 4-.9M9.9 9.9a3 3 0 0 0 4.2 4.2'),
     photo: ico('M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 16l-5-5-8 8')
   };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -201,7 +203,7 @@
         else {
           let h = '';
           for (let j = row.from; j < row.to; j++) {
-            h += `<button class="tile${j === o.sel() ? ' f' + (S.gear || S.menu ? ' off' : '') : ''}" data-i="${j}" style="position:absolute;top:0;left:${(j - row.from) * (G.tile + GAP)}px;width:${G.tile}px;height:${G.tile}px"><img alt="" draggable="false" src="${esc(P.imageUrl(items[j].id, 'thumb'))}"></button>`;
+            h += `<button class="tile${items[j].hidden ? ' hid' : ''}${j === o.sel() ? ' f' + (S.gear || S.menu ? ' off' : '') : ''}" data-i="${j}" style="position:absolute;top:0;left:${(j - row.from) * (G.tile + GAP)}px;width:${G.tile}px;height:${G.tile}px"><img alt="" draggable="false" src="${esc(P.imageUrl(items[j].id, 'thumb'))}">${items[j].hidden ? `<span class="hidtag">${esc(T('Скрыт'))}</span>` : ''}</button>`;
           }
           el.innerHTML = h;
         }
@@ -415,6 +417,7 @@
     vHints();
     $('#vprev').style.visibility = S.vi > 0 ? 'visible' : 'hidden';
     $('#vnext').style.visibility = S.vi < L.length - 1 ? 'visible' : 'hidden';
+    hideBtn();
     sheetInfo();
     requestAnimationFrame(apply);
     // соседние снимки подгружаются заранее
@@ -441,7 +444,7 @@
   }
 
   // Панель управления: скрыта по умолчанию. ↑ показывает и выбирает первую кнопку, ↓ или Back прячут.
-  const CTLS = ['#ssbtn', '#ssdelay', '#zout', '#zval', '#zin', '#vinfobtn'];
+  const CTLS = ['#ssbtn', '#ssdelay', '#zout', '#zval', '#zin', '#vhidebtn', '#vinfobtn'];
   function panels(on) {
     S.hide = !on; S.ctl = on ? 0 : -1;
     $('#viewer').classList.toggle('hide', S.hide);
@@ -453,6 +456,27 @@
       ? [['←→', 'листать'], ['PgUp', 'приблизить'], ['PgDn', 'отдалить'], ['↑', 'панель'], ['Back', 'назад']].concat(S.vFrom === 'album' ? [['⏪⏩', 'другой альбом']] : [])
       : [['←→', 'выбор'], ['OK', 'нажать'], ['↓', 'скрыть панель'], ['Back', 'скрыть']];
     $('#vhints').innerHTML = h.map(x => `<span><b>${x[0]}</b>${esc(T(x[1]))}</span>`).join('');
+  }
+  // Скрыть снимок из «Все фото» (с комментарием-запросом на удаление в Immich) или вернуть — повторное нажатие откатывает.
+  function hideBtn() {
+    const p = S.vlist && S.vlist[S.vi], b = $('#vhidebtn'); if (!p) return;
+    b.innerHTML = (p.hidden ? I.eye : I.eyeoff) + esc(T(p.hidden ? 'Вернуть' : 'Скрыть фото')); b.classList.toggle('on', !!p.hidden);
+  }
+  let hideBusy = false;
+  async function togglePhoto() {
+    const p = S.vlist && S.vlist[S.vi]; if (!p || hideBusy) return;
+    hideBusy = true;
+    const want = !p.hidden, al = S.vFrom === 'album' && S.album != null ? ALB[S.album] : null;
+    const r = await P.call('setPhotoHidden', { id: p.id, hidden: want, albumId: al ? al.id : undefined });
+    hideBusy = false;
+    if (!r.ok) { toast(errText(r), true); return; }
+    p.hidden = want;
+    if (r.photos) { PH = r.photos.map(prep); S.sel = Math.max(0, Math.min(S.sel, PH.length - 1)); }
+    hideBtn();
+    toast(want ? T(r.commented === true ? 'Фото скрыто из «Все фото», добавлен комментарий с запросом на удаление'
+      : r.commented === false ? 'Фото скрыто из «Все фото», но комментарий добавить не удалось'
+      : 'Фото скрыто из «Все фото» (комментарий возможен только к фото из альбома)')
+      : T('Фото снова видно в «Все фото»'));
   }
   function sheetInfo() {
     const s = $('#vsheet'), p = S.vlist && S.vlist[S.vi]; s.classList.toggle('on', S.sheet && !!p); $('#vinfobtn').classList.toggle('on', S.sheet);
@@ -535,6 +559,7 @@
   $('#zin').onclick = () => zoom(1); $('#zout').onclick = () => zoom(-1);
   $('#zval').onclick = () => { S.z = 1; S.px = S.py = 0; apply(); };
   $('#vprev').onclick = () => flip(-1); $('#vnext').onclick = () => flip(1);
+  $('#vhidebtn').onclick = togglePhoto;
   $('#vinfobtn').onclick = () => { S.sheet = !S.sheet; sheetInfo(); };
   $('#vimg').addEventListener('click', () => panels(S.hide));
   ssLabel();

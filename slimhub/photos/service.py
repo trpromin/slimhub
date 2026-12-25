@@ -170,6 +170,8 @@ class Library:
         self.account.pop("token", None)
         self.account.pop("userName", None)
         self.account.pop("hiddenAlbums", None)      # у другого пользователя другие альбомы
+        self.account.pop("hiddenPhotos", None)
+        self.account.pop("photoComments", None)
         self.save()
         return {"ok": True, "account": self.account_public()}
 
@@ -189,10 +191,15 @@ class Library:
     def hidden_ids(self) -> set:
         return {i for i in self.account.get("hiddenAlbums") or [] if isinstance(i, str)}
 
+    def hidden_photo_ids(self) -> set:
+        return {i for i in self.account.get("hiddenPhotos") or [] if isinstance(i, str)}
+
     def _merge(self) -> list[dict]:
         """«Все фото»: свои снимки и снимки видимых альбомов (в том числе расшаренных), без повторов, новые первыми.
-        Снимок, который есть только в скрытых альбомах, не показывается, даже если он свой."""
+        Снимок, который есть только в скрытых альбомах, не показывается, даже если он свой.
+        Отдельно скрытые снимки (hiddenPhotos) не показываются совсем."""
         hidden = self.hidden_ids()
+        hp = self.hidden_photo_ids()
         per_album = self._cache["album"]
         visible = {p["id"] for aid, items in per_album.items() if aid not in hidden for p in items}
         hidden_only = {p["id"] for aid, items in per_album.items() if aid in hidden for p in items} - visible
@@ -201,7 +208,7 @@ class Library:
             if aid not in hidden:
                 for p in items:
                     merged.setdefault(p["id"], p)
-        return sorted(merged.values(), key=lambda p: p["t"], reverse=True)
+        return sorted((p for p in merged.values() if p["id"] not in hp), key=lambda p: p["t"], reverse=True)
 
     def _library(self) -> dict:
         hidden = self.hidden_ids()
@@ -243,6 +250,51 @@ class Library:
                 return self._library()
         return {"ok": True}
 
+    DELETE_REQUEST = "Запрос на удаление: фото скрыто в Slimhub, прошу удалить его."
+
+    def cmd_setPhotoHidden(self, a) -> dict:
+        """Скрыть снимок из «Все фото» (hidden=true) или вернуть. В своём альбоме он остаётся с пометкой «Скрыт».
+        При скрытии снимок получает комментарий с запросом на удаление (commented: true | false | null — снимка нет ни в одном альбоме),
+        при возврате (откат) этот комментарий удаляется."""
+        pid, want = a.get("id"), bool(a.get("hidden"))
+        if not isinstance(pid, str) or not pid:
+            return {"ok": False, "code": "bad_args"}
+        c = self._need()
+        commented = removed = None
+        with self._lock:
+            ids = self.hidden_photo_ids()
+            was = pid in ids
+            ids.add(pid) if want else ids.discard(pid)
+            self.account["hiddenPhotos"] = sorted(ids)
+            self.save()
+            if want and not was:
+                aid = a.get("albumId") if isinstance(a.get("albumId"), str) else None
+                per_album = self._cache.get("album") or {}
+                if not aid or not any(p["id"] == pid for p in per_album.get(aid) or []):
+                    aid = next((k for k, items in per_album.items() if any(p["id"] == pid for p in items)), None)
+                if aid:
+                    try:
+                        act = c.comment(aid, pid, self.DELETE_REQUEST)
+                        if act:
+                            self.account.setdefault("photoComments", {})[pid] = act
+                            self.save()
+                        commented = True
+                    except im.ImmichError as e:
+                        log.warning("комментарий к снимку не добавлен: %s", e)
+                        commented = False
+            elif not want and was:
+                act = (self.account.get("photoComments") or {}).pop(pid, None)
+                self.save()
+                if act:
+                    try:
+                        c.delete_activity(act)
+                        removed = True
+                    except im.ImmichError as e:
+                        log.warning("комментарий к снимку не удалён: %s", e)
+            if "album" in self._cache:
+                self._cache["photos"] = self._merge()
+        return {"ok": True, "commented": commented, "removed": removed, "photos": self._cache.get("photos")}
+
     def cmd_album(self, a) -> dict:
         c = self._need()
         aid = a.get("id")
@@ -251,4 +303,5 @@ class Library:
         cache = self._cache.setdefault("album", {})
         if aid not in cache or a.get("refresh"):
             cache[aid] = c.album(aid)
-        return {"ok": True, "photos": cache[aid]}
+        hp = self.hidden_photo_ids()
+        return {"ok": True, "photos": [dict(p, hidden=True) if p["id"] in hp else p for p in cache[aid]]}

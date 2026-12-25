@@ -51,7 +51,9 @@
       return { ok: true, photos, albums: DEMO_AL.map(a => Object.assign({}, a, { hidden: demo.hidden.has(a.id) })), account: { loggedIn: true, userName: 'Гость', server: 'http://192.168.1.110:3001' } };
     },
     setHidden(a) { if (a.hidden) demo.hidden.add(a.id); else demo.hidden.delete(a.id); return demo.library(); },
-    album: a => { const al = DEMO_AL.find(x => x.id === a.id); return { ok: true, photos: al ? DEMO_PH.slice(al.a, al.b) : [] }; },
+    hp: new Set(),
+    setPhotoHidden(a) { if (a.hidden) demo.hp.add(a.id); else demo.hp.delete(a.id); const l = demo.library(); return { ok: true, commented: a.hidden ? true : null, photos: l.photos.filter(p => !demo.hp.has(p.id)) }; },
+    album: a => { const al = DEMO_AL.find(x => x.id === a.id); return { ok: true, photos: al ? DEMO_PH.slice(al.a, al.b).map(p => Object.assign({}, p, { hidden: demo.hp.has(p.id) })) : [] }; },
     home: () => ({ ok: true })
   };
   const demoSrc = {}; DEMO_PH.forEach(p => { demoSrc[p.id] = p.src; });
