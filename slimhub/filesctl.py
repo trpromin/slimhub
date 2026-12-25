@@ -73,6 +73,7 @@ PART = ".slimhub-part"
 CHUNK = 4 * 1024 * 1024
 RESERVE, RESERVE_SYSTEM = 10 ** 9, 5 * 10 ** 9      # столько места остаётся свободным (на системном диске больше)
 PLACES = ("downloads", "media")
+EXTRA_DIR, EXTRA_RE = Path("/srv"), re.compile(r"^raid\d{1,2}$")       # дополнительные массивы: их создаёт мастер RAID (raidctl.py)
 
 FileError = shr.ShareError
 
@@ -184,7 +185,20 @@ def downloads_dir() -> Path:
     return media_root() / "torrents" / "complete"
 
 
+def is_extra(place) -> bool:
+    return isinstance(place, str) and bool(EXTRA_RE.match(place))
+
+
+def extra_places() -> list[str]:
+    """Подключённые дополнительные массивы."""
+    return sorted(m.name for m in shr._fstab_mounts() if m.parent == EXTRA_DIR and is_extra(m.name) and os.path.ismount(m))
+
+
 def place_dir(place) -> Path:
+    if is_extra(place):
+        if not os.path.ismount(EXTRA_DIR / place):
+            raise FileError("media_offline")
+        return EXTRA_DIR / place
     if place == "downloads":
         return downloads_dir()
     if place == "media":
@@ -223,7 +237,7 @@ def is_junk(name: str) -> bool:
 
 
 def is_usb(place) -> bool:
-    return place not in PLACES
+    return place not in PLACES and not is_extra(place)
 
 
 def read_only(place, folder: Path) -> bool:
@@ -571,7 +585,7 @@ def plan(cmd: str, data: dict) -> dict:
         dst, dest = downloads_dir().joinpath(*rel), {"place": "downloads", "path": rel}
     else:
         disk, to = None, data.get("dest") or {}
-        if not isinstance(to, dict) or to.get("place") not in PLACES:
+        if not isinstance(to, dict) or is_usb(to.get("place")):
             raise FileError("bad_args")
         dst = resolve(to["place"], to.get("path"))
         if read_only(to["place"], dst) or (to["place"] == "media" and not to["path"]):

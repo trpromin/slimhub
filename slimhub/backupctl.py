@@ -69,7 +69,7 @@ HELPER = "/usr/local/sbin/slimhub-backup"
 REPO_DIR = "slimhub-backup"
 RESTIC_HOST = "slimhub"                     # одно имя на всех установках: копии подходят и после переустановки
 NFT_TABLE = "slimhub_backup"
-GROUPS = ("sys", "photo", "film", "music", "rest")
+GROUPS = ("sys", "photo", "film", "music", "rest", "raids")       # raids — дополнительные массивы /srv/raidN (мастер RAID)
 FREQ = ("daily", "weekly", "monthly", "off")
 PERIOD_DAYS = {"daily": 1, "weekly": 7, "monthly": 30}
 KEEP_CHOICES = {"daily": (0, 3, 5, 7, 9, 16, 30), "weekly": (0, 1, 2, 4, 8, 16), "monthly": (0, 1, 2, 3, 6)}
@@ -77,6 +77,9 @@ DEFAULT_KEEP = {"daily": 7, "weekly": 4, "monthly": 2, "test": True}
 EVENTS = ("error", "nospace", "vpn", "missed", "stale", "success")
 DEFAULT_EVENTS = {"error": True, "nospace": True, "vpn": True, "missed": True, "stale": True, "success": False}
 MEDIA_GROUPS = {"photo": ("data/images",), "film": ("data/movies", "data/shows", "data/tv"), "music": ("data/music",)}
+EXTRA_DIR = Path("/srv")
+EXTRA_RE = re.compile(r"^raid\d{1,2}$")
+RAID_ITEM = re.compile(r"^raid:(raid\d{1,2})$")
 RESTORE_DIR = ".slimhub-restore"             # фото и файлы сначала восстанавливаются сюда (в медиатеке, вне data/)
 CACHE_DIR = ".slimhub-storage-cache"          # кэш облаков «Хранилищ», если он на диске медиатеки: в копию не идёт
 FILESYSTEMS = ("ext2", "ext3", "ext4", "xfs", "btrfs", "ntfs", "exfat", "vfat", "f2fs")
@@ -323,6 +326,16 @@ FILES_MNT = "/run/slimhub-files/mnt/"      # здесь USB-диск подкл�
 
 
 FSTAB = Path("/etc/fstab")
+
+
+def extra_raids() -> dict[str, str]:
+    """Дополнительные массивы из fstab: {имя: UUID}."""
+    try:
+        rows = [ln.split() for ln in FSTAB.read_text(encoding="utf-8", errors="replace").splitlines()]
+    except OSError:
+        return {}
+    return {os.path.basename(f[1]): f[0].partition("=")[2] for f in rows
+            if len(f) > 3 and f[0].startswith("UUID=") and os.path.dirname(f[1]) == str(EXTRA_DIR) and EXTRA_RE.match(os.path.basename(f[1]))}
 
 
 def require_online(paths: list[Path], excl: list[Path] = ()) -> None:
@@ -582,18 +595,25 @@ def item_paths(item: str, cfg: dict | None) -> tuple[list[Path], list[Path]]:
     if item == "rest":
         excl = [media / p for ps in MEDIA_GROUPS.values() for p in ps]
         excl += [media / REPO_DIR, media / "lost+found", media / RESTORE_DIR, media / CACHE_DIR]
+        excl += [media / "data" / n for n in extra_raids()]           # второй массив, показанный в медиатеке: своя группа
         return [media], excl
+    if m := RAID_ITEM.match(item):
+        top = EXTRA_DIR / m.group(1)
+        return [top], [top / REPO_DIR, top / "lost+found", top / RESTORE_DIR]
     raise BackupError("bad_item", item=item)
 
 
-def group_items(group: str) -> list[str]:
+def group_items(group: str, dest: str | None = None) -> list[str]:
+    """Элементы группы. Массив, на котором лежит сама копия (dest), в неё не входит: там она не защитит."""
+    if group == "raids":
+        return [f"raid:{n}" for n, uuid in extra_raids().items() if dest != "fs-" + uuid]
     if group == "sys":
         return ["slim"] + [i for i, _ in list_apps()]
     return [group]
 
 
 def item_group(item: str) -> str:
-    return "sys" if item == "slim" or item.startswith("app:") else item
+    return "sys" if item == "slim" or item.startswith("app:") else "raids" if item.startswith("raid:") else item
 
 
 def tree_size(paths: list[Path], exclude: list[Path] = ()) -> int:
@@ -619,7 +639,7 @@ def tree_size(paths: list[Path], exclude: list[Path] = ()) -> int:
 
 def sizes(cfg: dict | None) -> dict:
     out = {}
-    for item in ["slim"] + [i for i, _ in list_apps()] + [*MEDIA_GROUPS, "rest"]:
+    for item in ["slim"] + [i for i, _ in list_apps()] + [*MEDIA_GROUPS, "rest"] + group_items("raids"):
         paths, excl = item_paths(item, cfg)
         out[item] = tree_size(paths, excl)
     write_json(STATE / "sizes.json", {"ts": time.time(), "sizes": out})
@@ -1127,7 +1147,7 @@ def plan(cfg: dict, st: dict, now: dt.datetime) -> tuple[list[tuple[str, str]], 
         s = st["dests"].get(d["id"], {})
         for g in GROUPS:
             freq = d.get("freq", {}).get(g, "off")
-            if freq not in PERIOD_DAYS:
+            if freq not in PERIOD_DAYS or (g == "raids" and not group_items(g, d["id"])):
                 continue
             last, at = (s.get("last") or {}).get(g), last_slot(freq, now, sch).timestamp()
             if last and (last >= at or at <= st.get("since", 0)):
@@ -1400,13 +1420,13 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
             raise BackupError("no_space", need=need, free=free)
 
     def copy(did: str, group: str, meter: Meter | None = None):
-        for i in group_items(group):
+        for i in group_items(group, did):
             require_online(*item_paths(i, cfg))
         with Place(did, runner, cands) as place:
             restic = place.restic(limit=limit)
             restic.init()
             last = st["dests"].setdefault(did, {}).setdefault("last", {})
-            items = group_items(group)
+            items = group_items(group, did)
             if not last.get(group):              # первая копия — полная: место проверяем заранее
                 room(place, sum(tree_size(*item_paths(i, cfg)) for i in items))
             copied = []
@@ -1875,13 +1895,21 @@ def run_restore(req: dict, runner: Runner) -> dict:
                 raise BackupError("nothing_selected")
             sys_items = [i for i in items if i in chosen and item_group(i) == "sys"]
             media_items = [i for i in items if i in chosen and item_group(i) != "sys"]
+            # Второго массива здесь нет (новый сервер): остальное восстанавливается, а выбранный отдельно — ошибка
+            lost = [i for i in media_items if item_group(i) == "raids" and i[5:] not in extra_raids()]
+            if lost and req.get("mode") != "full":
+                raise BackupError("raid_missing", name=lost[0][5:])
+            media_items = [i for i in media_items if i not in lost]
             for i in media_items:
                 require_online(item_paths(i, cfg)[0])        # иначе файлы легли бы на системный диск
             TIPI.mkdir(parents=True, exist_ok=True)
             media_dir().mkdir(parents=True, exist_ok=True)
             size = {i: restic.size_of(chosen[i]) for i in sys_items + media_items}
             need_sys = sum(size[i] for i in sys_items)
-            need_media = sum(extra_space(i, size[i], cfg) for i in media_items)
+            need_media = sum(extra_space(i, size[i], cfg) for i in media_items if item_group(i) != "raids")
+            for i in media_items:
+                if item_group(i) == "raids" and extra_space(i, size[i], cfg) > free_bytes(item_paths(i, cfg)[0][0]):
+                    raise BackupError("no_space", need=extra_space(i, size[i], cfg), free=free_bytes(item_paths(i, cfg)[0][0]))
             same_fs = os.stat(TIPI).st_dev == os.stat(media_dir()).st_dev
             for where, need in ((TIPI, need_sys + (need_media if same_fs else 0)),
                                 (media_dir(), 0 if same_fs else need_media)):
@@ -1924,7 +1952,7 @@ def run_restore(req: dict, runner: Runner) -> dict:
         else:
             failed = []
         adopt(req, pw)
-        result = {"items": items, "apps_failed": len(failed)}
+        result = {"items": items, "apps_failed": len(failed), **({"skipped": [i[5:] for i in lost]} if lost else {})}
         internet = True
         if will_block:
             job.step("vpn")
@@ -1951,13 +1979,16 @@ def run_restore(req: dict, runner: Runner) -> dict:
                 for i in sorted(media_items, key=lambda x: size[x]):
                     sid = f"media:{i}"
                     job.step(sid)
+                    # Переносится переименованием, поэтому временная папка — на том же массиве, что и сами файлы
+                    base = item_paths(i, cfg)[0][0] if item_group(i) == "raids" else media_dir()
+                    media_stage = base / RESTORE_DIR
                     shutil.rmtree(media_stage, ignore_errors=True)
                     media_stage.mkdir(mode=0o700)
                     cb, end = Meter(job, sid, size[i]).part(size[i])
                     restic("restore", chosen[i]["id"], "--target", str(media_stage / stamp), progress=cb)
                     end()
                     for p in item_paths(i, cfg)[0]:
-                        merge_into(Path(str(media_stage / stamp) + str(p)), p, media_dir())
+                        merge_into(Path(str(media_stage / stamp) + str(p)), p, base)
                     shutil.rmtree(media_stage, ignore_errors=True)
         job.finish(result)
         return result
@@ -2042,10 +2073,12 @@ def cmd_scan(req: dict, runner: Runner) -> dict:
     cands = candidates(lsblk_nodes(runner))
     running = (read_json(RUN / "job.json") or {}).get("state") == "running"
     dests = [_dest_report(c, runner) if (c["mount"] or not running) else {**c, "free": None} for c in cands]
+    for d in dests:                                          # этот диск — сам дополнительный массив: его данные сюда не копируются
+        d["raids"] = len(group_items("raids", d["id"]))
     dests += [{k: v for k, v in c.items() if k not in ("mount", "path", "viewed", "ts")} for c in list_clouds()]
     return {"ok": True, "restic": shutil.which("restic") is not None, "dests": dests,
             "sizes": (cached or {}).get("sizes"), "sizing": not fresh,
-            "apps": [i for i, _ in list_apps()], "has_key": key_file().is_file(), "vpn": vpn_connected(),
+            "apps": [i for i, _ in list_apps()], "raids": list(extra_raids()), "has_key": key_file().is_file(), "vpn": vpn_connected(),
             "playing": playing(runner), "raid_present": any(c["kind"] == "raid" for c in cands),
             "cloud": cloud.cloud_state(runner),
             "config": None if not cfg else {"dests": cfg["dests"], "keep": cfg["keep"], "notify": cfg["notify"], "limit": cfg["limit"], "schedule": cfg["schedule"],
@@ -2072,7 +2105,7 @@ def _dest_entry(req: dict, cands: list[dict]) -> dict:
     if any(v not in FREQ for v in freq.values()):
         raise BackupError("bad_request")
     if c["kind"] == "raid":                       # фото и файлы уже лежат на этом RAID — копия там не защитит
-        freq = {g: (v if g == "sys" else "off") for g, v in freq.items()}
+        freq = {g: (v if g in ("sys", "raids") else "off") for g, v in freq.items()}
     if all(v == "off" for v in freq.values()):
         raise BackupError("nothing_selected")
     return {"id": c["id"], "kind": c["kind"], "name": c["name"], "freq": freq}
@@ -2334,7 +2367,8 @@ def _start_job(command: str, params: dict, kind: str) -> dict:
 
 
 def all_pairs(cfg: dict) -> list[tuple[str, str]]:
-    return [(d["id"], g) for d in cfg["dests"] for g in GROUPS if d.get("freq", {}).get(g, "off") != "off"]
+    return [(d["id"], g) for d in cfg["dests"] for g in GROUPS
+            if d.get("freq", {}).get(g, "off") != "off" and (g != "raids" or group_items(g, d["id"]))]
 
 
 def cmd_run(req: dict, runner: Runner) -> dict:
@@ -2353,7 +2387,7 @@ def cmd_restore(req: dict, runner: Runner) -> dict:
     if not isinstance(req.get("run"), int) or req.get("mode") not in ("full", "apps", "slim", "pick"):
         raise BackupError("bad_request")
     items = req.get("items") or []
-    if not all(isinstance(i, str) and (i in ("slim", *MEDIA_GROUPS, "rest") or APP_RE.match(i)) for i in items):
+    if not all(isinstance(i, str) and (i in ("slim", *MEDIA_GROUPS, "rest") or APP_RE.match(i) or RAID_ITEM.match(i)) for i in items):
         raise BackupError("bad_request")
     pw, temp = _password_for(req)
     params = {"dest": str(req.get("dest")), "run": req["run"], "mode": req["mode"], "items": items,

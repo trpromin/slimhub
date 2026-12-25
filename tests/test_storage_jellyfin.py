@@ -138,6 +138,50 @@ class Adding(unittest.TestCase):
         self.assertEqual((self.a.view(), self.a.last, self.sudo), ({}, None, []))
 
 
+class SecondArray(unittest.TestCase):
+    """Папки второго массива в основных медиатеках Jellyfin."""
+
+    def setUp(self):
+        self.folders = [{"Name": "Фильмы", "CollectionType": "movies", "Locations": ["/media/data/movies"]},
+                        {"Name": "Сериалы", "CollectionType": "tvshows", "Locations": ["/media/data/tv", "/media/data/raid2/tv"]},
+                        {"Name": "Облако", "CollectionType": "movies", "Locations": ["/media/storage/lib-00000001"]},
+                        {"Name": "Фото", "CollectionType": "homevideos", "Locations": ["/media/data/images"]}]
+        self.client = mock.Mock(get=lambda *a, **k: self.folders)
+        p = mock.patch.object(storages, "jf_client", lambda *a: self.client)
+        p.start()
+        self.addCleanup(p.stop)
+        self.links = storages.Links()
+
+    def test_show_adds_folders_to_server_libraries_once(self):
+        self.links.apply("raid2", True)
+        self.client.post.assert_called_once_with("/Library/VirtualFolders/Paths", {"Name": "Фильмы", "PathInfo": {"Path": "/media/data/raid2/movies"}},
+                                                 params={"refreshLibrary": "true"}, timeout=60)
+        self.assertEqual(self.links.view(), {"name": "raid2", "state": "ok"})
+
+    def test_hide_removes_only_its_folders(self):
+        self.links.apply("raid2", False)
+        self.client.call.assert_called_once_with("DELETE", "/Library/VirtualFolders/Paths",
+                                                 {"name": "Сериалы", "path": "/media/data/raid2/tv", "refreshLibrary": "false"})
+
+    def test_problem_is_explained(self):
+        self.folders = []
+        self.links.apply("raid2", True)
+        self.assertEqual(self.links.view()["state"], "error")
+        self.client = None
+        self.links.apply("raid2", True)
+        self.assertTrue(self.links.view()["error"])
+
+    def test_waits_for_the_helper(self):
+        from slimhub import raidctl
+        for job, state in (({"state": "done", "result": {"extra": "raid2", "linked": True}}, "ok"),
+                           ({"state": "done", "result": {"extra": "raid2", "linked": False}}, None), ({"state": "error"}, None)):
+            jobs = [{"state": "running"}, job]
+            self.links.state = {"name": "", "state": "run"}
+            with mock.patch.object(raidctl, "read_job", lambda jobs=jobs: jobs.pop(0)):
+                self.links.follow(None, True, every=0)
+            self.assertEqual((self.links.view() or {}).get("state"), state)
+
+
 class CancelledInJellyfin(unittest.TestCase):
     def test_library_created_after_cancel_is_removed(self):
         folder = {"Name": "Кино", "ItemId": "j", "Locations": ["/media/storage/lib-00000001"]}

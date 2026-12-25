@@ -55,7 +55,8 @@ TEXT = {
         "spare_low": "spare blocks are running out", "media_errors": "media errors: {n}",
         "wear": "wear: {n}%", "temp": "temperature {n} °C", "temp_high": "overheating: {n} °C",
         "degraded": "RAID array {name} is degraded: data is not protected",
-        "stopped": "RAID array {name} is not running: photos and videos are unavailable. Start it in Slimhub: Settings, System, Disks & RAID",
+        "stopped": "RAID array {name} is not running: its files are unavailable. Start it in Slimhub: Settings, System, Disks & RAID",
+        "extra": "RAID array {name} is not mounted: its files are unavailable. Check the drives in Slimhub: Settings, System, Disks & RAID",
         "media": "Media library is not mounted: photos and videos are unavailable. Check the drives in Slimhub: Settings, System, Disks & RAID",
         "system": "system disk", "raid": "RAID disk", "other": "disk",
         "advice": "Back up important data and plan a replacement.", "test": "Test notification from Slimhub.",
@@ -68,7 +69,8 @@ TEXT = {
         "spare_low": "заканчиваются резервные блоки", "media_errors": "ошибки носителя: {n}",
         "wear": "износ: {n} %", "temp": "температура {n} °C", "temp_high": "перегрев: {n} °C",
         "degraded": "Массив RAID {name} деградирован: данные без защиты",
-        "stopped": "Массив RAID {name} не запущен: фото и фильмы недоступны. Запустите его в Slimhub: Настройки, Система, Диски и RAID",
+        "stopped": "Массив RAID {name} не запущен: файлы на нём недоступны. Запустите его в Slimhub: Настройки, Система, Диски и RAID",
+        "extra": "Массив {name} не подключён: файлы на нём недоступны. Проверьте диски в Slimhub: Настройки, Система, Диски и RAID",
         "media": "Медиатека не подключена: фото и фильмы недоступны. Проверьте диски в Slimhub: Настройки, Система, Диски и RAID",
         "system": "системный диск", "raid": "диск RAID", "other": "диск",
         "advice": "Сделайте копию важных данных и запланируйте замену.", "test": "Пробное уведомление Slimhub.",
@@ -81,7 +83,8 @@ TEXT = {
         "spare_low": "Reserveblöcke gehen zur Neige", "media_errors": "Medienfehler: {n}",
         "wear": "Verschleiß: {n} %", "temp": "Temperatur {n} °C", "temp_high": "Überhitzung: {n} °C",
         "degraded": "RAID-Verbund {name} ist degradiert: Daten sind ungeschützt",
-        "stopped": "RAID-Verbund {name} läuft nicht: Fotos und Filme sind nicht verfügbar. In Slimhub starten: Einstellungen, System, Laufwerke & RAID",
+        "stopped": "RAID-Verbund {name} läuft nicht: Seine Dateien sind nicht verfügbar. In Slimhub starten: Einstellungen, System, Laufwerke & RAID",
+        "extra": "Verbund {name} ist nicht eingehängt: Seine Dateien sind nicht verfügbar. Laufwerke in Slimhub prüfen: Einstellungen, System, Laufwerke & RAID",
         "media": "Mediathek nicht eingehängt: Fotos und Filme sind nicht verfügbar. Laufwerke in Slimhub prüfen: Einstellungen, System, Laufwerke & RAID",
         "system": "Systemlaufwerk", "raid": "RAID-Laufwerk", "other": "Laufwerk",
         "advice": "Wichtige Daten sichern und Austausch einplanen.", "test": "Testnachricht von Slimhub.",
@@ -210,6 +213,16 @@ def media_offline(fstab: Path = Path("/etc/fstab"), mounts: Path = Path("/proc/s
     return wanted and not any(len(f) > 1 and f[1] == media for f in now)
 
 
+def extras_offline(fstab: Path = Path("/etc/fstab"), mounts: Path = Path("/proc/self/mounts")) -> list[str]:
+    """Дополнительные массивы (/srv/raidN, их создаёт мастер RAID), которые не подключены."""
+    try:
+        rows = [ln.split() for ln in fstab.read_text(encoding="utf-8", errors="replace").splitlines()]
+        now = {f[1] for f in (ln.split() for ln in mounts.read_text(encoding="utf-8", errors="replace").splitlines()) if len(f) > 1}
+    except OSError:
+        return []
+    return [f[1].rsplit("/", 1)[1] for f in rows if len(f) > 3 and re.fullmatch(r"/srv/raid\d{1,2}", f[1]) and not f[0].startswith("#") and f[1] not in now]
+
+
 # ---------- SMART ----------
 def read_smart(path: str) -> dict | None:
     """JSON от smartctl; {"asleep": True} для уснувшего диска; None — SMART недоступен."""
@@ -290,7 +303,7 @@ def evaluate(data: dict, kind: str, cfg: dict, prev: dict, now: float) -> dict:
 
 
 def collect(disks: list[dict], reader, cfg: dict, previous: dict, mdstat: str, now: float,
-            stopped: list[str] = (), offline: bool = False) -> dict:
+            stopped: list[str] = (), offline: bool = False, extra: list[str] = ()) -> dict:
     old = {d.get("id"): d for d in previous.get("disks") or []}
     out = []
     for d in disks:
@@ -306,8 +319,9 @@ def collect(disks: list[dict], reader, cfg: dict, previous: dict, mdstat: str, n
             res, asleep = evaluate(data, d["kind"], cfg, prev, now), False
         out.append({**{k: d[k] for k in ("name", "model", "size", "kind", "role")}, "id": ident, "asleep": asleep, **res})
     arrays = degraded_arrays(mdstat)
-    levels = [d["level"] for d in out] + (["crit"] if arrays or stopped or offline else [])
+    levels = [d["level"] for d in out] + (["crit"] if arrays or stopped or offline or extra else [])
     return {"checked": int(now), "disks": out, "degraded": arrays, "stopped": list(stopped), "media_offline": bool(offline),
+            "extras_offline": list(extra),
             "level": max(levels, key=RANK.__getitem__, default="unknown"),
             "notified": previous.get("notified") or {}}
 
@@ -341,6 +355,8 @@ def new_messages(status: dict, lang: str) -> tuple[list[str], str, dict]:
     broken = {"array:" + n + ":stopped": t["stopped"].format(name=n) for n in status.get("stopped") or []}
     if not broken and status.get("media_offline"):
         broken["array::media"] = t["media"]
+    if not status.get("stopped"):
+        broken.update({f"array::{n}": t["extra"].format(name=n) for n in status.get("extras_offline") or []})
     for key, line in broken.items():
         after[key] = {"stopped": None}
         if key not in before:
@@ -379,7 +395,7 @@ def check(cfg: dict, status_file: Path = STATUS_FILE, disks=None, reader=read_sm
             mdstat = ""
     status = collect(list_disks() if disks is None else disks, reader, cfg, _read_json(status_file), mdstat,
                      time.time() if now is None else now,
-                     stopped_arrays(mdstat, known_uuids(), md_uuid) if live else [], live and media_offline())
+                     stopped_arrays(mdstat, known_uuids(), md_uuid) if live else [], live and media_offline(), extras_offline() if live else [])
     lines, level, after = new_messages(status, cfg["language"])
     delivered = True
     if lines:
@@ -401,7 +417,7 @@ def summary(status_file: Path = STATUS_FILE, now: float | None = None) -> dict |
     now = time.time() if now is None else now
     keys = ("name", "model", "size", "kind", "role", "level", "problems", "temp", "wear", "hours", "asleep")
     return {"level": st.get("level") or "unknown", "disks": [{k: d.get(k) for k in keys} for d in st["disks"]],
-            "degraded": st.get("degraded") or [], "stopped": st.get("stopped") or [], "mediaOffline": bool(st.get("media_offline")),
+            "degraded": st.get("degraded") or [], "stopped": st.get("stopped") or [], "mediaOffline": bool(st.get("media_offline")), "extrasOffline": st.get("extras_offline") or [],
             "age": max(0, int(now - _int(st.get("checked")))),
             "stale": now - _int(st.get("checked")) > STALE_AFTER}
 
@@ -427,6 +443,8 @@ def main(argv=None) -> int:
             print(TEXT[cfg["language"]]["stopped"].format(name=name))
         if st["mediaOffline"]:
             print(TEXT[cfg["language"]]["media"])
+        for name in st["extrasOffline"]:
+            print(TEXT[cfg["language"]]["extra"].format(name=name))
         print(f"проверено {st['age'] // 60} мин назад")
         return 0
     if cmd == "test-notify":

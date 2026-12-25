@@ -15,8 +15,10 @@
   const locale = () => LOCALES[window.SlimhubI18n.lang] || 'ru-RU';
   const call = (action, data) => S.call('backup', { action, data: data || {} });
 
-  const GROUPS = ['sys', 'photo', 'film', 'music', 'rest'];
-  const groupName = g => ({ sys: T('Настройки и программы'), photo: T('Фото и видео (Immich)'), film: T('Фильмы и сериалы'), music: T('Музыка'), rest: T('Остальные файлы') })[g];
+  const GROUPS = ['sys', 'photo', 'film', 'music', 'rest', 'raids'];
+  // Дополнительные массивы: группа есть, только если они есть; на сам такой массив его же данные не копируются
+  const groupsOf = (info, dest) => GROUPS.filter(g => g !== 'raids' || ((info || {}).raids || []).some(n => !dest || dest.cloud || dest.name !== n));
+  const groupName = g => ({ sys: T('Настройки и программы'), photo: T('Фото и видео (Immich)'), film: T('Фильмы и сериалы'), music: T('Музыка'), rest: T('Остальные файлы'), raids: T('Дополнительные массивы') })[g];
   const freqName = f => ({ daily: T('Ежедневно'), weekly: T('Еженедельно'), monthly: T('Ежемесячно'), off: T('Не копировать') })[f];
   const kindName = k => ({ raid: T('Диски RAID'), raid2: T('Второй RAID'), usb: T('USB-диск'), google: 'Google Drive', onedrive: 'OneDrive', yandex: T('Яндекс Диск'),
     webdav: 'Nextcloud / WebDAV', sftp: 'SFTP', s3: 'S3', b2: 'Backblaze B2', mega: 'MEGA', other: T('Другое облако') })[k] || k;
@@ -28,7 +30,7 @@
   const PICK = CLOUDS.filter(k => k !== 'mega');
   const cloudNote = k => ({ webdav: T('Адрес, логин, пароль'), sftp: T('Сервер по SSH'), s3: T('Ключи доступа'), b2: T('Ключи доступа'), mega: T('Почта и пароль'),
     other: T('Настройка rclone, в т. ч. Dropbox') })[k] || T('Вход с телефона');
-  const DEFAULT_FREQ = { sys: 'daily', photo: 'weekly', film: 'off', music: 'off', rest: 'monthly' };
+  const DEFAULT_FREQ = { sys: 'daily', photo: 'weekly', film: 'off', music: 'off', rest: 'monthly', raids: 'off' };
 
   const size = n => {
     if (n == null) return '…';
@@ -42,6 +44,7 @@
   const itemName = id => {
     if (id === 'slim') return 'Slimhub';
     if (id.startsWith('app:')) { const n = id.slice(4).split('/').pop(); return I.appTitle(n, n.charAt(0).toUpperCase() + n.slice(1)); }
+    if (id.startsWith('raid:')) return T('Массив {x}', { x: id.slice(5) });
     return groupName(id);
   };
   const itemIsSys = id => id === 'slim' || id.startsWith('app:');
@@ -193,6 +196,7 @@
   function groupSize(info, g) {
     const z = info && info.sizes;
     if (!z) return null;
+    if (g === 'raids') return Object.keys(z).filter(k => k.startsWith('raid:')).reduce((x, k) => x + z[k], 0);
     if (g !== 'sys') return z[g] || 0;
     return Object.keys(z).filter(itemIsSys).reduce((x, k) => x + z[k], 0);
   }
@@ -202,7 +206,7 @@
     const last = (((info.status || {}).dests || {})[destId] || {}).last || {};
     let sum = 0;
     for (const g of GROUPS) {
-      if (freq[g] === 'off' || last[g]) continue;
+      if (!freq[g] || freq[g] === 'off' || last[g]) continue;
       const n = groupSize(info, g);
       if (n == null) return null;
       sum += n;
@@ -435,7 +439,7 @@
       const missing = !info.restic ? strip(YELLOW, T('Не установлена программа restic: sudo ./install.sh')) : null;
       const row = d => {
         const s = st[d.id] || {}, here = found(info).find(x => x.id === d.id);
-        const what = GROUPS.filter(g => d.freq[g] !== 'off').map(groupName).join(', ');
+        const what = GROUPS.filter(g => d.freq[g] && d.freq[g] !== 'off').map(groupName).join(', ');
         const last = Math.max(0, ...Object.values(s.last || {}));
         const relog = isCloud(d.kind) && (!here || (s.error && ['cloud_login', 'cloud_hostkey'].includes(s.error.code)));
         const state = relog ? [YELLOW, s.message || T('нужен вход')] : s.error ? [YELLOW, s.message] : !here ? [YELLOW, T('диск не подключён')]
@@ -546,7 +550,7 @@
       const id = step === 'edit' ? bk.editId : bk.extId;
       const dest = found(info).find(d => d.id === id), isRaid = !!dest && dest.kind === 'raid';
       const n = need(info, id, bk.freq), free = dest ? dest.free : null;
-      const nothing = GROUPS.every(g => bk.freq[g] === 'off');
+      const nothing = GROUPS.every(g => !bk.freq[g] || bk.freq[g] === 'off');
       const short = n != null && free != null && n > free;
       const cols = 'grid-template-columns: 250px 110px minmax(0,1fr); min-height: 62px';
       const space = nothing ? strip(YELLOW, T('Ничего не выбрано.'))
@@ -560,10 +564,10 @@
         ${sub(T('Первая копия полная, дальше отправляются только изменения. Поэтому несколько версий занимают ненамного больше места, чем одна. Файлы хранятся зашифрованными: открыть их можно только через восстановление в Slimhub.'))}
         <div class="rtbl">
           <div class="rtr th" style="grid-template-columns: 250px 110px minmax(0,1fr)"><span>${T('Данные')}</span><span>${T('Размер')}</span><span>${T('Как часто')}</span></div>
-          ${GROUPS.map(g => html`<div class="rtr" data-nav-row style=${cols}>
+          ${groupsOf(info, dest).map(g => html`<div class="rtr" data-nav-row style=${cols}>
             <span style="font-weight: 600">${groupName(g)}</span><span>${size(groupSize(info, g))}</span>
-            ${isRaid && g !== 'sys' ? html`<span style="color: #8B98A7">${T('Уже лежат на этом RAID, копия здесь не защитит')}</span>`
-              : html`<span style="display: flex; gap: 8px">${['daily', 'weekly', 'monthly', 'off'].map(f => pill(freqName(f), bk.freq[g] === f, () => set(app, { freq: Object.assign({}, bk.freq, { [g]: f }) })))}</span>`}
+            ${isRaid && g !== 'sys' && g !== 'raids' ? html`<span style="color: #8B98A7">${T('Уже лежат на этом RAID, копия здесь не защитит')}</span>`
+              : html`<span style="display: flex; gap: 8px">${['daily', 'weekly', 'monthly', 'off'].map(f => pill(freqName(f), (bk.freq[g] || 'off') === f, () => set(app, { freq: Object.assign({}, bk.freq, { [g]: f }) })))}</span>`}
           </div>`)}
         </div>
         ${space}${err}
@@ -746,6 +750,7 @@
           + (told ? ' ' + T('Уведомление ntfy отправлено без VPN: это единственное исключение, сервис ntfy видит ваш IP-адрес.') : '') : null,
         Object.values(res.waiting || {}).length ? (Object.values(res.waiting).includes('vpn') ? T('Копия в облако ещё не отправлена: она уйдёт сама, когда подключится VPN.') : T('Отправка в облако не закончена и продолжится сама.')) : null,
         restore && res.runtipi === 'not_started' ? T('Runtipi не запустился. Запустите его вручную или перезагрузите сервер.') : null,
+        restore && (res.skipped || []).length ? T('Массива {x} на этом сервере нет, его файлы не восстановлены.', { x: res.skipped.join(', ') }) : null,
         restore && res.runtipi === 'skipped' ? T('Runtipi не перезапущен. Перезагрузите сервер, чтобы он применил восстановленные настройки.') : null,
         restore && res.apps_failed ? T('Не все программы запустились снова. Проверьте их в списке контейнеров.') : null].filter(Boolean).join(' ');
       const retry = btn(T('Подключить снова'), 'btn', () => act(app, 'vpn-retry', {}, r => {

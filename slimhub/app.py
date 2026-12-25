@@ -31,7 +31,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, outputs, pointers, power, preload, quitkey, raid, shares, sinkvol, smart, stats, storage, storages, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, vpn, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -700,7 +700,9 @@ class SlimhubApp(Gtk.Application):
             return {"ok": False, "error": i18n.t("error.bad_args")}
         if files.busy():                       # мастер переносит медиатеку на массив: дописанное в это время потерялось бы
             return {"ok": False, "error": files.message({"error": "busy"})}
-        res = raid.create(self.cfg["raid"], level, disks)
+        res = raid.create(self.cfg["raid"], level, disks, extra=bool(a.get("extra")), in_media=bool(a.get("inMedia")))
+        if res.get("ok") and a.get("extra") and a.get("inMedia"):
+            storages.LINKS.start(None, True)
         self.collector.kick("raid", "storage", "stats")
         return res
 
@@ -709,6 +711,20 @@ class SlimhubApp(Gtk.Application):
         if not isinstance(array, str) or not isinstance(disk, str):
             return {"ok": False, "error": i18n.t("error.bad_args")}
         res = raid.add(self.cfg["raid"], array, disk, bool(a.get("ignoreSmart")))
+        self.collector.kick("raid", "storage", "stats")
+        return res
+
+    def cmd_raidMedia(self, a):
+        name, show = a.get("name"), bool(a.get("show"))
+        if not isinstance(name, str) or not raidctl.EXTRA_RE.match(name):
+            return {"ok": False, "error": i18n.t("error.bad_args")}
+        if files.busy():
+            return {"ok": False, "error": files.message({"error": "busy"})}
+        if not show:                                     # сначала Jellyfin забывает папки: иначе он искал бы их в пустом месте
+            storages.LINKS.apply(name, False)
+        res = raid.media(self.cfg["raid"], name, show)
+        if res.get("ok") and show:
+            storages.LINKS.start(name, True)
         self.collector.kick("raid", "storage", "stats")
         return res
 

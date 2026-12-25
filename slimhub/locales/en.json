@@ -123,6 +123,8 @@
   "raid.err.media_not_mounted": "could not mount {mount}: {output}",
   "raid.err.apps_busy": "could not stop services: {output}. Restart the server and try again",
   "raid.err.internal": "internal error: {output}",
+  "raid.err.bad_name": "unknown array: {name}",
+  "raid.err.mount_dirty": "folder {mount} is in use: it already contains files or is a link. Remove it and try again",
   "raid.err.need_root": "root privileges are required",
   "raid.reason.usb": "USB drive",
   "raid.reason.readonly": "read-only",
@@ -412,6 +414,7 @@
   "storage.err.mount_failed": "Could not connect: {output}",
   "storage.err.no_jellyfin": "Jellyfin is not installed in Runtipi",
   "storage.err.jellyfin_custom": "Jellyfin has its own user-config in Runtipi. Add the volume from system/runtipi/user-config-jellyfin.yml and restart Jellyfin.",
+  "storage.err.jf_no_library": "Jellyfin has no library with a server folder. Add the array folder to a library by hand.",
   "storage.err.jellyfin_restart": "Jellyfin did not restart. Restart it in Runtipi (Stop, then Start) and try again.",
   "storage.err.jellyfin_wait": "Jellyfin does not see the storage yet. Restart Jellyfin in Runtipi (“Stop”, then “Start”): the library will appear by itself.",
   "storage.err.copy_target": "The main Jellyfin library was not found on the server",
@@ -426,5 +429,6 @@
   "storage.err.disk_backup": "This drive is used for backups. As a storage it would be connected read-only, and backups could no longer be written.",
   "storage.err.unsafe_link": "There is a link instead of a folder at this place in the server library. Copying through it is unsafe: delete it and try again.",
   "backup.err.media_offline": "The media library is not mounted, there is nothing to back up. Earlier copies are kept. Check Settings → System → Disks & RAID.",
+  "backup.err.raid_missing": "There is no array {name} on this server. Create it in Disks & RAID or restore the rest.",
   "backup.err.dest_storage": "The drive is connected read-only in “Storage”, so a backup cannot be written to it. Remove that storage or choose another drive."
 }

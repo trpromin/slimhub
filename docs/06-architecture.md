@@ -153,7 +153,8 @@ Python выполняет команду в пуле потоков и отве�
 | `files` | `{action, data?}` | USB-диски и окно «Файлы»: `open`, `close`, `eject`, `list`, `info`, `targets`, `play`, `copy`, `move`, `delete`, `rename`, `job`, `cancel`; помощник `slimhub-files` (см. [Файлы](15-files.md)). Снимки — `slimhub://files/<место>/<путь>?<размер>` |
 | `raidInfo` | — | Диски, массивы и состояние мастера «Диски и RAID» (читается без прав root) |
 | `raidPlan` | `{disks: [имя, …]}` | Какие уровни RAID доступны для выбранных дисков |
-| `raidCreate` | `{level, disks}` | Создать массив: помощник `slimhub-raid create` через sudo |
+| `raidCreate` | `{level, disks, extra?, inMedia?}` | Создать массив: помощник `slimhub-raid create` через sudo. `extra` — дополнительный, в `/srv/raidN` |
+| `raidMedia` | `{name, show}` | Показать дополнительный массив в медиатеке или убрать: `slimhub-raid media` |
 | `raidAdd` | `{array, disk, ignoreSmart?}` | Добавить диск в массив (замена): помощник `slimhub-raid add` |
 | `raidStart` | — | Запустить остановленный массив и подключить медиатеку: помощник `slimhub-raid start` |
 | `raidJob` | — | Ход текущей операции мастера (`/run/slimhub-raid/job.json`) |

@@ -354,6 +354,47 @@ class TestWithRestic(Case):
         st = b.load_status()["dests"]["fs-aaaa-bbbb"]
         self.assertEqual((sorted(st["last"]), st.get("error")), (["photo", "rest", "sys"], None))
 
+    def test_second_array_is_a_group_of_its_own(self):
+        """Файлы второго массива не попадают в «Остальные файлы», восстанавливаются на него же; без массива — не на системный диск."""
+        self.fill()
+        srv = self.tmp / "srv"
+        put(srv / "raid2" / "movies" / "x.mkv", "extra-1")
+        put(srv / "raid2" / "slimhub-backup" / "config", "repo")
+        put(self.tipi / "media" / "data" / "raid2" / "movies" / "x.mkv", "extra-1")          # он же, показанный в медиатеке
+        b.FSTAB.write_text(f"UUID=u2 {srv}/raid2 ext4 defaults,nofail 0 2\n{srv}/raid2 {self.tipi}/media/data/raid2 none bind,nofail 0 0\n")
+        for k, v in (("EXTRA_DIR", srv), ("mount_roots", lambda: {f"{srv}/raid2": "/", f"{self.tipi}/media/data/raid2": "/"})):
+            p = mock.patch.object(b, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        _, r = self.configure(freq={"sys": "off", "rest": "daily", "raids": "daily"})
+        self.assertEqual((b.group_items("raids"), b.group_items("raids", "fs-u2")), (["raid:raid2"], []))   # сам на себя не копируется
+        cfg = b.load_config()
+        b.run_backup(cfg, b.all_pairs(cfg), r)
+        with b.Place("fs-aaaa-bbbb", r) as place:
+            snaps = place.restic().snapshots()
+            self.assertEqual({s["item"] for s in snaps}, {"rest", "raid:raid2"})
+            ls = {s["item"]: place.restic()("ls", s["id"]).stdout for s in snaps}
+        self.assertNotIn("raid2", ls["rest"])
+        self.assertNotIn("slimhub-backup", ls["raid:raid2"])
+        run = max(s["run"] for s in snaps)
+        (srv / "raid2" / "movies" / "x.mkv").write_text("испорчено")
+        put(srv / "raid2" / "tv" / "новое", "остаётся")
+        with self.foreground(r):
+            b.cmd_restore({"dest": "fs-aaaa-bbbb", "run": run, "mode": "pick", "items": ["raid:raid2"]}, r)
+        self.assertEqual((srv / "raid2" / "movies" / "x.mkv").read_text(), "extra-1")
+        self.assertEqual(sorted(p.name for p in (srv / "raid2").iterdir()), ["movies", "slimhub-backup", "tv"])
+        # новый сервер, второго массива нет
+        b.FSTAB.write_text("")
+        shutil.rmtree(srv)
+        with self.foreground(r), self.assertRaises(b.BackupError) as e:
+            b.cmd_restore({"dest": "fs-aaaa-bbbb", "run": run, "mode": "pick", "items": ["raid:raid2"]}, r)
+        self.assertEqual(e.exception.code, "raid_missing")
+        with self.foreground(r):
+            b.cmd_restore({"dest": "fs-aaaa-bbbb", "run": run, "mode": "full"}, r)
+        j = b.read_json(b.RUN / "job.json")
+        self.assertEqual((j["state"], j["result"]["skipped"], srv.exists()), ("done", ["raid2"], False))
+        self.assertEqual(b.all_pairs(cfg), [("fs-aaaa-bbbb", "rest")])                        # группы без массивов нет
+
     def test_storages_travel_with_the_backup(self):
         """Список «Хранилищ» возвращается через их помощника, файл на место файла не ставится."""
         self.fill()
