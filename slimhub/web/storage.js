@@ -427,7 +427,7 @@
             <span style="font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${s.name}<br/><span style="font-weight: 400; font-size: 13px; color: #8B98A7">${kindName(s.kind)}</span></span>
             <span>${size(s.free)}</span><span style="font-size: 14px">${used(s)}</span>
             <span style="display: flex; align-items: center; gap: 8px"><span class="rled" style=${'background: ' + c[0]}></span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${c[1]}</span></span>
-            <button class="btn" data-autofocus=${i === 0 ? 'true' : null} onClick=${() => go('edit', { sid: s.id, newName: s.name })}>${s.state === 'login' ? T('Войти') : T('Изменить')}</button>
+            <button class="btn" onClick=${() => go('edit', { sid: s.id, newName: s.name })}>${s.state === 'login' ? T('Войти') : T('Изменить')}</button>
           </div>`; })}</div>` : null}
         ${libs.length ? html`<div class="rtbl">
           <div class="rtr th" style="grid-template-columns: minmax(0,1.2fr) minmax(0,1.2fr) 120px 220px 130px"><span>${T('Медиатека Фильмотеки')}</span><span>${T('Откуда')}</span><span>${T('Тип')}</span><span>${T('Состояние')}</span><span></span></div>
@@ -438,10 +438,10 @@
             <button class="btn" onClick=${() => (adding(l) ? watch(app, l.id, { flow: 'lib', name: l.name }) : go('libedit', { lid: l.id }))}>${adding(l) ? T('Ход') : T('Изменить')}</button>
           </div>`; })}</div>` : null}
         ${err}
-        ${nav([btn(T('Подключить хранилище'), 'btn', () => go('kind', { flow: 'add', pick: null }), false, !stores.length),
+        ${nav([btn(T('Подключить хранилище'), 'btn', () => go('kind', { flow: 'add', pick: null })),
             stores.length ? btn(T('Добавить в Фильмотеку'), 'btn', () => startLib(app)) : null,
             btn(T('Кэш облаков'), 'btn', () => go('cache', { cachePlace: cache.place || 'system', cacheGb: cache.gb || 15 }))],
-          btn(T('Закрыть'), 'btn', () => close(app)))}`);
+          btn(T('Закрыть'), 'btn', () => close(app), false, true))}`);
     }
 
     // ---------- подключить: диск или облако ----------
