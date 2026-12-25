@@ -92,7 +92,13 @@
     else if (name === 'albums') renderAlbums();
     else if (name === 'album') renderAlbum();
     else if (name === 'login') renderLogin();
-    else if (name === 'viewer') { panels(false); renderViewer(true); }
+    else if (name === 'viewer') { panels(false); renderViewer(true); showHints(); }
+  }
+  // при входе в просмотр строка подсказок видна 4 секунды, потом прячется вместе с панелью
+  let hintT = 0;
+  function showHints() {
+    const v = $('#viewer'); v.classList.add('hints-on'); clearTimeout(hintT);
+    hintT = setTimeout(() => v.classList.remove('hints-on'), 4000);
   }
 
   // ================= вход с телефона =================
@@ -457,14 +463,14 @@
   function markCtl() { CTLS.forEach((sel, i) => $(sel).classList.toggle('f', !S.hide && i === S.ctl)); }
   function vHints() {
     const h = S.hide
-      ? [['←→', 'листать'], ['PgUp', 'приблизить'], ['PgDn', 'отдалить'], ['↑', 'панель'], ['OK', 'удержать — скрыть/вернуть'], ['Back', 'назад']].concat(S.vFrom === 'album' ? [['⏪⏩', 'другой альбом']] : [])
-      : [['←→', 'выбор'], ['OK', 'нажать'], ['↓', 'скрыть панель'], ['Back', 'скрыть']];
+      ? [['← →', 'листать'], ['PgUp/Dn', 'масштаб'], ['↑', 'панель'], ['OK·удерж.', 'скрыть фото'], ['Back', 'выход']].concat(S.vFrom === 'album' ? [['⏪⏩', 'альбом']] : [])
+      : [['← →', 'выбор'], ['OK', 'нажать'], ['↓', 'скрыть'], ['Back', 'скрыть']];
     $('#vhints').innerHTML = h.map(x => `<span><b>${x[0]}</b>${esc(T(x[1]))}</span>`).join('');
   }
   // Скрыть снимок из «Все фото» (с комментарием-запросом на удаление в Immich) или вернуть — повторное нажатие откатывает.
   function hideBtn() {
     const p = S.vlist && S.vlist[S.vi], b = $('#vhidebtn'); if (!p) return;
-    b.innerHTML = (p.hidden ? I.eye : I.eyeoff) + esc(T(p.hidden ? 'Вернуть' : 'Скрыть фото')); b.classList.toggle('on', !!p.hidden);
+    b.innerHTML = p.hidden ? I.eye : I.eyeoff; b.setAttribute('aria-label', T(p.hidden ? 'Вернуть' : 'Скрыть фото')); b.classList.toggle('on', !!p.hidden);
   }
   let hideBusy = false;
   // p, al — снимок и его альбом; по умолчанию текущий снимок просмотра
@@ -524,7 +530,7 @@
     if (!ms) return; void b.offsetWidth; b.style.transition = 'width ' + ms + 'ms linear'; b.style.width = '100%';
   }
   function ssLabel() {
-    $('#sslbl').textContent = SS.on ? T('Остановить') : T('Слайдшоу');
+    $('#ssbtn').setAttribute('aria-label', SS.on ? T('Остановить') : T('Слайдшоу'));
     $('#ssico').innerHTML = SS.on ? I.stop : I.play;
     $('#ssbtn').classList.toggle('on', SS.on);
     $('#ssdelay').textContent = T('{n} с', { n: SS.delay });
@@ -562,8 +568,9 @@
   $('#ssdelay').onclick = () => { SS.delay = DELAYS[(DELAYS.indexOf(SS.delay) + 1) % DELAYS.length]; store.set('ssDelay', SS.delay); ssLabel(); if (SS.on && !SS.end) ssSchedule(); };
 
   // кнопки просмотра
-  $('#zout').innerHTML = I.zout + esc(T('Отдалить')); $('#zin').innerHTML = I.zin + esc(T('Приблизить'));
-  $('#vinfobtn').innerHTML = I.info + esc(T('Сведения'));
+  $('#zout').innerHTML = I.zout; $('#zin').innerHTML = I.zin;
+  $('#zout').setAttribute('aria-label', T('Отдалить')); $('#zin').setAttribute('aria-label', T('Приблизить'));
+  $('#vinfobtn').innerHTML = I.info; $('#vinfobtn').setAttribute('aria-label', T('Сведения'));
   $('#vprev').innerHTML = I.left; $('#vnext').innerHTML = I.right;
   $('#vprev').setAttribute('aria-label', T('Назад')); $('#vnext').setAttribute('aria-label', T('Вперёд'));
   $('#zin').onclick = () => zoom(1); $('#zout').onclick = () => zoom(-1);
