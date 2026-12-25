@@ -13,6 +13,9 @@ VDEV_PREFIXES = ("mirror", "raidz", "draid", "spare", "logs", "cache", "special"
 DEV_STATES = {"ONLINE", "DEGRADED", "FAULTED", "OFFLINE", "UNAVAIL", "REMOVED", "AVAIL", "INUSE"}
 
 
+MEDIA = "/opt/runtipi/media"
+
+
 def _run(cmd: list[str], timeout: float = 5.0) -> str | None:
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env={**os.environ, "LC_ALL": "C"})
@@ -158,7 +161,8 @@ def mdadm_info(name: str = "", mount: str = "") -> dict | None:
         return None
     if not arrays:
         return None
-    arr = next((a for a in arrays if a["name"] == name), arrays[0])
+    # Полоса «RAID-хранилище» — массив медиатеки; дополнительные массивы показывает raid.hint
+    arr = next((a for a in arrays if a["name"] == name), None) or next((a for a in arrays if _mount_of(a["name"]) == MEDIA), arrays[0])
     mnt = mount or _mount_of(arr["name"])
     used: int | None = None  # None — заполнение неизвестно (массив не смонтирован)
     total = 0

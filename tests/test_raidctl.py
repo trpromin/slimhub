@@ -164,6 +164,11 @@ class ArrayParseTest(unittest.TestCase):
         self.assertTrue(a["whole_disk_members"])
         self.assertEqual((a["mount"], a["component_size"]), ("/opt/runtipi/media", 976630464 * 1024))
 
+    def test_folder_inside_the_media_library_is_not_the_mount(self):
+        self.md("md1", members=[("sda", "in_sync"), ("sdb", "in_sync")])
+        (a,) = raidctl.read_arrays(self.root / "block", "/dev/md1 /srv/raid2 ext4 rw 0 0\n/dev/md1 /opt/runtipi/media/data/raid2 ext4 rw 0 0\n")
+        self.assertEqual(a["mount"], "/srv/raid2")
+
     def test_healthy_and_rebuilding(self):
         self.md("md0", members=[("sda", "in_sync"), ("sdb", "in_sync")])
         self.assertFalse(raidctl.read_arrays(self.root / "block", "")[0]["degraded"])
@@ -429,6 +434,125 @@ class CreateTest(unittest.TestCase):
         with mock.patch.object(raidctl, "_append_once", side_effect=OSError("нет места")), self.assertRaises(raidctl.RaidError) as cm:
             raidctl.create("1", ["sdb", "sdc"], self.mount, 1000, r, self.state)
         self.assertEqual((cm.exception.code, raidctl.read_job()["state"]), ("internal", "error"))
+
+
+class ExtraArrayTest(unittest.TestCase):
+    """Второй массив: своя папка /srv/raid2 и bind-подключение внутри медиатеки."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        t = Path(self.tmp.name)
+        self.media, self.srv = str(t / "media"), str(t / "srv")
+        os.makedirs(self.media + "/data")
+        for k, v in {"FSTAB": t / "fstab", "MDADM_CONF": t / "mdadm.conf", "PROC_MOUNTS": t / "mounts", "STATE_DIR": t / "state", "DEV_DIR": t / "dev",
+                     "DEFAULT_MOUNT": self.media, "EXTRA_DIR": self.srv, "DOCKER_DROPIN": t / "docker.d" / "slimhub-media.conf",
+                     "MOUNT_PREFIXES": (str(t) + "/",), "SHARES_HELPER": "/нет", "_attr": lambda flag, path: self.attrs.append((flag, path))}.items():
+            p = mock.patch.object(raidctl, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        self.attrs = []
+        raidctl.FSTAB.write_text(f"UUID=1 {self.media} ext4 defaults,nofail 0 2\n")
+        self.mounts = [self.media]
+        self.save()
+        self.state = {"ok": True, "mdadm": True, "arrays": [], "fstab_stale": False, "disks": raidctl.analyze_disks([disk("sdb"), disk("sdc")])}
+
+    def save(self):
+        raidctl.PROC_MOUNTS.write_text("".join(f"/dev/x {m} ext4 rw 0 0\n" for m in self.mounts))
+
+    def runner(self, **kw):
+        r = FakeRunner(**kw)
+
+        def hook(cmd):
+            if cmd[0] == "mount" and cmd[1] == "-T":
+                self.assertTrue(raidctl.fstab_lines(cmd[-1]), cmd)
+                self.mounts.append(cmd[-1])
+            elif cmd[0] == "umount" and cmd[-1] in self.mounts:
+                self.mounts.remove(cmd[-1])
+            self.save()
+        r.hook = hook
+        return r
+
+    def create(self, r, show=True):
+        return raidctl.create("1", ["sdb", "sdc"], self.srv + "/raid2", os.getuid(), r, self.state, extra="raid2", in_media=show)
+
+    def order(self, r):
+        return [" ".join(c[:2]) if c[0] == "systemctl" else c[0] + " " + c[-1] for c in r.calls
+                if c[0] in ("umount",) or c[:2] in (["systemctl", "stop"], ["systemctl", "start"], ["mount", "-T"])]
+
+    def test_array_without_media_does_not_touch_apps(self):
+        r = self.runner()
+        res = self.create(r, show=False)
+        self.assertEqual((res["mount"], res["linked"]), (self.srv + "/raid2", False))
+        self.assertFalse([c for c in r.calls if c[0] == "systemctl" and c[1] in ("stop", "start")])
+        self.assertNotIn(f"{self.media}/data/raid2", raidctl.FSTAB.read_text())
+        self.assertFalse(raidctl.DOCKER_DROPIN.exists())
+        self.assertIn(("+i", self.srv + "/raid2"), self.attrs)              # пока массив не подключён, в папку не пишут
+        self.assertEqual([(x["name"], x["online"], x["link"]) for x in raidctl.extras()], [("raid2", True, False)])
+        self.assertEqual(raidctl.free_extra(), "raid3")
+
+    def test_array_in_the_media_library(self):
+        r = self.runner()
+        self.assertTrue(self.create(r)["linked"])
+        dst = f"{self.media}/data/raid2"
+        self.assertEqual([x for x in self.order(r) if "slimhub-raid-" not in x],
+                         ["mount " + self.srv + "/raid2", "systemctl stop", "mount " + dst, "systemctl start"])
+        self.assertIn(f"{self.srv}/raid2 {dst} none bind,nofail,", raidctl.FSTAB.read_text())
+        self.assertIn("After=opt-runtipi-media-data-raid2.mount", raidctl.link_dropin("raid2").read_text())
+        self.assertEqual(sorted(os.listdir(self.srv + "/raid2")), ["movies", "music", "tv"])
+        self.assertEqual(r.active, set(raidctl.APPS))
+        job = raidctl.read_job()
+        self.assertEqual((job["state"], {s["status"] for s in job["steps"]}), ("done", {"ok"}))
+        # убрать: файлы и сам массив остаются
+        raidctl.link(r, "raid2", False, raidctl.Job("media", raidctl.LINK_STEPS))
+        self.assertEqual([(x["online"], x["link"], x["linked"]) for x in raidctl.extras()], [(True, False, False)])
+        self.assertFalse(os.path.exists(dst) or raidctl.link_dropin("raid2").exists())
+        self.assertTrue(os.path.isdir(self.srv + "/raid2/movies"))
+
+    def test_failed_link_keeps_the_array_and_starts_apps(self):
+        r = self.runner()
+        hook = r.hook
+
+        def bad(cmd):
+            if cmd[0] == "mount" and cmd[-1].endswith("data/raid2"):
+                raise raidctl.RaidError("command_failed", command="mount", rc=32, output="boom")
+            hook(cmd)
+        r.hook = bad
+        res = self.create(r)
+        self.assertEqual((res["linked"], res["link_error"]["error"], raidctl.read_job()["state"]), (False, "command_failed", "done"))
+        self.assertEqual([(x["online"], x["link"]) for x in raidctl.extras()], [(True, False)])
+        self.assertEqual((r.active, os.listdir(self.media + "/data")), (set(raidctl.APPS), []))
+
+    def test_foreign_folder_or_link_is_not_used(self):
+        os.makedirs(self.srv + "/raid2")
+        Path(self.srv, "raid2", "моё").write_text("x")
+        os.symlink("/etc", f"{self.media}/data/raid3")
+        self.assertEqual(raidctl.free_extra(), "raid4")
+        with self.assertRaises(raidctl.RaidError):
+            raidctl._seal(f"{self.media}/data/raid3")
+        for bad in ("raid2/../x", "x", "", "raid", "raid2 "):
+            with self.assertRaises(raidctl.RaidError):
+                raidctl.extra_mount(bad)
+
+    def test_failed_creation_is_undone(self):
+        r = self.runner(fail_on="mount")
+        r.fail_on = None
+        r.hook = lambda cmd: (_ for _ in ()).throw(raidctl.RaidError("command_failed", command="mount", rc=1, output="")) if cmd[:2] == ["mount", "-T"] else None
+        with self.assertRaises(raidctl.RaidError):
+            self.create(r)
+        self.assertEqual((raidctl.extras(), os.path.exists(self.srv + "/raid2")), ([], False))
+        self.assertIn(["mdadm", "--stop", "/dev/md0"], r.calls)
+
+    def test_start_mounts_what_is_missing(self):
+        r = self.runner()
+        self.create(r)
+        self.mounts = [self.media]
+        self.save()
+        self.assertEqual(raidctl.offline_mounts(), [self.srv + "/raid2", f"{self.media}/data/raid2"])
+        r.calls.clear()
+        raidctl.start(r, {"arrays": [], "offline_mounts": raidctl.offline_mounts(), "media_offline": False})
+        self.assertEqual(raidctl.offline_mounts(), [])
+        self.assertEqual(self.order(r), ["systemctl stop", f"mount {self.srv}/raid2", f"mount {self.media}/data/raid2", "systemctl start"])
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "нужны симлинки /sys")

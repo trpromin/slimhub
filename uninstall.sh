@@ -94,7 +94,7 @@ if [ -f /etc/systemd/resolved.conf.d/slimhub-no-stub.conf ]; then
     docker restart $(docker ps -q) >/dev/null || true
   fi
 fi
-rm -f /etc/systemd/system/docker.service.d/slimhub-media.conf
+rm -f /etc/systemd/system/docker.service.d/slimhub-media.conf /etc/systemd/system/docker.service.d/slimhub-media-raid*.conf
 # user-config Runtipi для видеокарты: только файлы с меткой slimhub-managed (свои файлы пользователя остаются)
 grep -rl 'slimhub-managed' /opt/runtipi/user-config 2>/dev/null | xargs -r rm -f
 rm -f /etc/systemd/system/getty@tty1.service.d/slimhub-autologin.conf

@@ -161,6 +161,35 @@ class Paths(Case):
         self.assertEqual(self.code(f.rename, {"place": USB, "path": [], "name": "a.txt", "to": "b.txt"}), "read_only")
 
 
+class SecondArray(Case):
+    """Дополнительный массив /srv/raid2 — такое же место на сервере, как «Медиатека»."""
+
+    def setUp(self):
+        super().setUp()
+        self.srv = self.media.parent / "srv"
+        self.put("movies/a.mkv", "a", self.srv / "raid2")
+        self.patch(f, "EXTRA_DIR", self.srv)
+        self.patch(f.shr, "_fstab_mounts", lambda: [self.srv / "raid2", self.srv / "raid3", self.srv / "чужое"])
+        before = f.os.path.ismount
+        self.patch(f.os.path, "ismount", lambda p: str(p) == str(self.srv / "raid2") or before(p))
+
+    def test_place(self):
+        self.assertEqual(f.extra_places(), ["raid2"])
+        r = f.listdir("raid2", [])
+        self.assertEqual(([i["name"] for i in r["items"]], r["ro"]), (["movies"], False))
+        self.assertEqual(self.code(f.listdir, "raid3", []), "media_offline")          # не подключён
+        for bad in ("raid2/..", "raid", "raid999"):
+            self.assertRaises(f.FileError, f.listdir, bad, [])
+
+    def test_move_between_arrays(self):
+        self.put("data/movies/b.mkv", "b", self.media)
+        self.assertEqual(self.do("move", place="media", path=["movies"], names=["b.mkv"], dest={"place": "raid2", "path": ["movies"]})["state"], "done")
+        self.assertEqual((self.srv / "raid2/movies/b.mkv").read_text(), "b")
+        self.assertFalse((self.media / "data/movies/b.mkv").exists())
+        self.assertEqual(self.do("copy", place="raid2", path=["movies"], names=["a.mkv"], dest={"place": "raid2", "path": []})["state"], "done")
+        self.assertTrue((self.srv / "raid2/a.mkv").is_file())
+
+
 class Copy(Case):
     def test_structure_is_kept_under_disk_name(self):
         self.put("DCIM/100/a.jpg", "a"), self.put("DCIM/b.jpg", "bb"), self.put("DCIM/.cfg", "c"), self.put("top.txt", "t")

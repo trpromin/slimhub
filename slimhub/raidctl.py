@@ -11,6 +11,8 @@
         slimhub-raid scan
         slimhub-raid smart --disks sdb,sdc              (только чтение: признаки износа по SMART)
         slimhub-raid create --level 1|5|6|10 --disks sdb,sdc[,...] [--mount /opt/runtipi/media] [--owner-uid 1000]
+        slimhub-raid create --level … --disks … --extra [--in-media]     (ещё один массив: /srv/raid2, /srv/raid3…)
+        slimhub-raid media --name raid2 --show|--hide   (показывать ли его внутри медиатеки: media/data/raid2)
         slimhub-raid add --array md0 --disk sdc [--ignore-smart]
         slimhub-raid start                              (запустить остановленный массив и подключить медиатеку)
         slimhub-raid boot                               (служба slimhub-raid-boot при загрузке; через sudo не вызывается)
@@ -42,6 +44,9 @@ MAX_DISKS = {"1": 4}                      # зеркало из пяти и бо
 MIN_DISK_BYTES = int(os.environ.get("SLIMHUB_RAID_MIN_BYTES") or 8 * 10 ** 9)     # переменная — только для проверки на малых loop-файлах; sudo сбрасывает окружение
 MOUNT_PREFIXES = ("/opt/", "/mnt/", "/srv/", "/media/")
 DEFAULT_MOUNT = "/opt/runtipi/media"
+# Дополнительные массивы: каждый в своей папке /srv/raidN и, по желанию, ещё и внутри медиатеки (media/data/raidN)
+EXTRA_DIR = os.environ.get("SLIMHUB_RAID_EXTRA_DIR", "/srv")
+EXTRA_RE = re.compile(r"^raid\d{1,2}$")
 SHARES_HELPER = "/usr/local/sbin/slimhub-shares"
 FS_LABEL = "media"
 DISK_RE = re.compile(r"^(sd[a-z]+|vd[a-z]+|hd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcblk\d+|loop\d+)$")
@@ -66,6 +71,14 @@ DOCKER_AFTER_MEDIA = """# Slimhub: Docker запускается после по
 [Unit]
 Wants=opt-runtipi-media.mount
 After=opt-runtipi-media.mount
+"""
+
+
+DOCKER_AFTER_LINK = """# Slimhub: дополнительный массив @NAME@ показан в медиатеке (media/data/@NAME@). Контейнер видит только те подключения,
+# которые были при его запуске, поэтому Docker ждёт и его. Wants, а не Requires: без массива остальное всё равно запустится.
+[Unit]
+Wants=opt-runtipi-media-data-@NAME@.mount
+After=opt-runtipi-media-data-@NAME@.mount
 """
 
 
@@ -268,6 +281,38 @@ def mounted_at(mount: str) -> bool:
     return any(len(f) > 1 and f[1].replace("\\040", " ") == mount for f in (ln.split() for ln in _read(PROC_MOUNTS).splitlines()))
 
 
+def extra_mount(name: str) -> str:
+    if not EXTRA_RE.match(name or ""):
+        raise RaidError("bad_name", name=str(name)[:40])
+    return f"{EXTRA_DIR}/{name}"
+
+
+def link_dir(name: str) -> str:
+    """Папка массива внутри медиатеки: приложения Runtipi видят только её."""
+    extra_mount(name)
+    return f"{DEFAULT_MOUNT}/data/{name}"
+
+
+def extras() -> list[dict]:
+    """Дополнительные массивы из fstab: {name, mount, uuid, online, link — показывать в медиатеке, linked — показан сейчас}."""
+    out = []
+    for ln in _read(FSTAB).splitlines():
+        f = ln.split()
+        if len(f) < 4 or f[0].startswith("#") or os.path.dirname(f[1]) != EXTRA_DIR or not EXTRA_RE.match(os.path.basename(f[1])):
+            continue
+        name = os.path.basename(f[1])
+        out.append({"name": name, "mount": f[1], "uuid": f[0].partition("=")[2] if f[0].startswith("UUID=") else "", "online": mounted_at(f[1]),
+                    "link": bool(fstab_lines(link_dir(name))), "linked": mounted_at(link_dir(name))})
+    return sorted(out, key=lambda x: (len(x["name"]), x["name"]))
+
+
+def offline_mounts() -> list[str]:
+    """Что записано в fstab, но не подключено: медиатека, дополнительные массивы, их папки в медиатеке — в порядке подключения."""
+    ex = extras()
+    return ([DEFAULT_MOUNT] if media_offline() else []) + [x["mount"] for x in ex if not x["online"]] \
+        + [link_dir(x["name"]) for x in ex if x["link"] and not x["linked"]]
+
+
 def media_offline(mount: str | None = None) -> bool:
     """Медиатека записана в fstab, но не подключена: приложения пишут на системный диск под точкой подключения."""
     mount = mount or DEFAULT_MOUNT
@@ -302,11 +347,15 @@ def read_arrays(sys_block: Path | None = None, mounts_text: str | None = None) -
     sys_block = sys_block or SYS_BLOCK
     if mounts_text is None:
         mounts_text = _read(Path("/proc/mounts"))
-    mounts = {}
+    mounts: dict[str, list[str]] = {}
     for line in mounts_text.splitlines():
         f = line.split()
         if len(f) >= 2:
-            mounts[f[0]] = f[1].replace("\\040", " ")
+            mounts.setdefault(f[0], []).append(f[1].replace("\\040", " "))
+
+    def main_mount(dev: str) -> str | None:                  # сам массив, а не его папка внутри медиатеки
+        ms = mounts.get(dev) or [None]
+        return next((m for m in ms if m == DEFAULT_MOUNT or not str(m).startswith(DEFAULT_MOUNT + "/")), ms[0])
     arrays = []
     try:
         names = sorted(p.name for p in sys_block.iterdir() if MD_RE.match(p.name))
@@ -355,7 +404,7 @@ def read_arrays(sys_block: Path | None = None, mounts_text: str | None = None) -
             "degraded": raid_disks > 0 and active < raid_disks,
             "members": members, "failed": [m["name"] for m in members if m["faulty"]],
             "recovering": action in ("recover", "resync", "reshape"), "action": action, "progress": progress, "eta": eta,
-            "size": size, "component_size": comp, "mount": mounts.get("/dev/" + name),
+            "size": size, "component_size": comp, "mount": main_mount("/dev/" + name),
             "whole_disk_members": all(m["whole_disk"] for m in members) if members else True,
         })
     return arrays
@@ -398,6 +447,7 @@ def scan(tree: list[dict] | None = None, sys_block: Path | None = None, smart: d
             replace.append({"array": max(fits, key=lambda a: a["component_size"])["name"], "disk": d["name"]})
     return {"ok": True, "mdadm": shutil.which("mdadm") is not None, "disks": disks, "arrays": arrays,
             "free": [d["name"] for d in free], "replace": replace, "media_offline": media_offline(),
+            "media_taken": bool(fstab_lines(DEFAULT_MOUNT)), "extras": extras(), "offline_mounts": offline_mounts(),
             "fstab_stale": fstab_stale(DEFAULT_MOUNT, tree, arrays)}
 
 
@@ -608,17 +658,61 @@ def resume_apps(runner: Runner, units: list[str]) -> None:
             pass                                             # массив подключён; о программах скажет «Требует внимания»
 
 
+def _seal(path: str) -> None:
+    """Пустая папка под подключение: пока массив не подключён, в неё нельзя писать никому, даже root (chattr +i). Иначе приложения
+    складывали бы файлы на другой диск, и после подключения их не было бы видно."""
+    p = Path(path)
+    if p.is_symlink():
+        raise RaidError("mount_dirty", mount=path)
+    p.mkdir(parents=True, exist_ok=True)
+    if any(p.iterdir()):
+        raise RaidError("mount_dirty", mount=path)
+    _attr("+i", path)
+
+
+def _attr(flag: str, path: str) -> None:
+    try:                                                     # не всякая файловая система это умеет — тогда просто без защиты
+        subprocess.run(["chattr", flag, path], stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _unseal(path: str) -> None:
+    _attr("-i", path)
+    try:
+        os.rmdir(path)
+    except OSError:
+        pass
+
+
+def free_extra() -> str:
+    """Имя для нового массива: raid2, raid3… Папка с чужими файлами или запись в fstab — имя занято."""
+    used = {x["name"] for x in extras()}
+    for n in range(2, 100):
+        name = f"raid{n}"
+        places = [Path(extra_mount(name)), Path(link_dir(name))]
+        if name not in used and not fstab_lines(link_dir(name)) \
+                and all(not p.is_symlink() and (not p.exists() or (p.is_dir() and not any(p.iterdir()))) for p in places):
+            return name
+    raise RaidError("no_free_md")
+
+
 CREATE_STEPS = ["wipe", "array", "format", "copy", "config", "initramfs", "stop", "mount", "docker"]
+EXTRA_STEPS = ["wipe", "array", "format", "config", "initramfs", "mount"]
+LINK_STEPS = ["stop", "link", "docker"]
 
 
 def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Runner, state: dict | None = None,
-           job: Job | None = None, restart_docker: bool = True) -> dict:
+           job: Job | None = None, restart_docker: bool = True, extra: str | None = None, in_media: bool = False) -> dict:
     """Создаёт массив на новых дисках, форматирует в ext4, подключает в mount. Диски будут стёрты.
 
     Файлы, которые уже лежат в mount, переносятся в два приёма: основная часть — пока приложения работают, затем приложения
     останавливаются и переносится то, что изменилось. Массив подключается до их запуска, поэтому ничего не остаётся
     под точкой подключения. fstab пишется последним. Ошибка до подключения отменяет всё: исходные файлы на месте,
-    диски снова свободны, приложения запущены."""
+    диски снова свободны, приложения запущены.
+
+    extra — имя дополнительного массива (raid2): своя папка /srv/raid2, приложения не останавливаются. in_media — сразу
+    показать его в медиатеке; если это не удалось, массив остаётся, а причина — в result.link_error."""
     state = state or scan()
     bad = level_check(level, len(names))
     if bad:
@@ -630,7 +724,7 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
     disks = _select(names, state)
     md = _free_md(state["arrays"])
     dev = "/dev/" + md
-    job = job or Job("create", CREATE_STEPS)
+    job = job or Job("create", (EXTRA_STEPS + (LINK_STEPS if in_media else [])) if extra else CREATE_STEPS)
     cur = None
     created = mounted = False
     paused: list[str] = []
@@ -667,14 +761,14 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
                     "--metadata=1.2"] + [d["path"] for d in disks], timeout=300)
         runner.run(["udevadm", "settle"], check=False, timeout=60)
         step("format")
-        runner.run(["mkfs.ext4", "-F", "-q", "-L", FS_LABEL, "-m", "1", dev], timeout=3600)
+        runner.run(["mkfs.ext4", "-F", "-q", "-L", extra or FS_LABEL, "-m", "1", dev], timeout=3600)
         uuid = runner.run(["blkid", "-s", "UUID", "-o", "value", dev]).stdout.strip()
         if not uuid:
             raise RaidError("no_uuid")
         step("copy")
         _copy_existing(runner, dev, mount, owner_uid, last=False)
         step("config")
-        if stale:                                            # массивы, от которых в сервере не осталось ни диска
+        if stale and all(x["online"] for x in extras()):     # массивы, от которых в сервере не осталось ни диска
             alive = {a.get("uuid") for a in state["arrays"]}
             retire(MDADM_CONF, [ln for ln in _read(MDADM_CONF).splitlines() if ln.startswith("ARRAY")
                                 and (u := re.search(r"\bUUID=([0-9A-Fa-f:]+)", ln)) and _uuid(u.group(1)) not in alive])
@@ -689,7 +783,8 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
         step("initramfs")
         if shutil.which("update-initramfs") and not SKIP_INITRAMFS:
             runner.run(["update-initramfs", "-u"], timeout=900)
-        step("stop")
+        if not extra:
+            step("stop")
         if restart_docker and mount == DEFAULT_MOUNT:
             paused = [u for u in APPS if _is_active(runner, u)]
             pause_apps(runner, paused)
@@ -697,19 +792,25 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
         step("mount")
         if stale:
             retire(FSTAB, fstab_lines(mount))
-        append(FSTAB, f"UUID={uuid} {mount} ext4 defaults,nofail,x-systemd.device-timeout=120s 0 2", f"UUID={uuid}")
+        append(FSTAB, f"UUID={uuid} {mount} ext4 defaults,nofail,x-systemd.device-timeout={90 if extra else 120}s 0 2", f"UUID={uuid}")
         runner.run(["systemctl", "daemon-reload"], check=False, timeout=60)
-        Path(mount).mkdir(parents=True, exist_ok=True)
+        if extra:
+            _seal(mount)
+        else:
+            Path(mount).mkdir(parents=True, exist_ok=True)
         _mount(runner, mount)
         mounted = True
-        step("docker")
-        resume_apps(runner, paused)
-        job.step("docker", "ok")
+        if not extra:
+            step("docker")
+            resume_apps(runner, paused)
+        job.step(cur, "ok")
     except Exception as e:  # noqa: BLE001 — ход операции не должен остаться «идёт», а приложения — остановленными
         err = e if isinstance(e, RaidError) else RaidError("internal", output=str(e)[:300])
         if not mounted:
             if created:
                 _rollback(runner, dev, disks, added, dropin, before)
+                if extra:
+                    _unseal(mount)
             resume_apps(runner, paused)
         job.fail(err)
         raise err from None
@@ -718,8 +819,93 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
         runner.run([SHARES_HELPER, "apply"], check=False, timeout=60)
     result = {"array": md, "level": level, "mount": mount, "capacity": capacity(level, [d["size"] for d in disks]),
               "disks": [d["name"] for d in disks], "docker_restarted": "docker.service" in paused}
+    if extra:
+        result.update(extra=extra, linked=False)
+        if in_media:
+            try:
+                link(runner, extra, True, job)
+                result["linked"] = True
+            except RaidError as e:
+                job.data.update(state="running", error=None, finished=None)
+                result["link_error"] = e.as_dict()
     job.done(result)
     return result
+
+
+def link_dropin(name: str) -> Path:
+    return DOCKER_DROPIN.with_name(f"slimhub-media-{name}.conf")
+
+
+def link(runner: Runner, name: str, on: bool, job: Job) -> None:
+    """Показать дополнительный массив внутри медиатеки (bind-подключение media/data/raidN) или убрать его оттуда.
+
+    Не символическая ссылка: приложения живут в контейнерах и видят только медиатеку, ссылка на /srv для них вела бы в никуда.
+    Приложения на это время останавливаются: контейнер видит подключения, которые были при его запуске."""
+    src, dst = extra_mount(name), link_dir(name)
+    line = f"{src} {dst} none bind,nofail,x-systemd.requires-mounts-for={src},x-systemd.requires-mounts-for={DEFAULT_MOUNT} 0 0"
+    paused: list[str] = []
+    fresh = False
+    try:
+        job.step("stop", "run")
+        x = next((e for e in extras() if e["name"] == name), None)
+        if not x:
+            raise RaidError("array_unknown", array=name)
+        if on and (not x["online"] or media_offline()):
+            raise RaidError("media_not_mounted", mount=src if not x["online"] else DEFAULT_MOUNT, output="")
+        paused = [u for u in APPS if _is_active(runner, u)]
+        pause_apps(runner, paused)
+        job.step("stop", "ok")
+        job.step("link", "run")
+        if on and not x["linked"]:
+            data = os.path.dirname(dst)
+            _owned_dir(data, DEFAULT_MOUNT)
+            if os.path.realpath(data) != data:
+                raise RaidError("mount_dirty", mount=data)
+            for sub in ("movies", "tv", "music"):            # готовые папки: Фильмотека добавит их к своим медиатекам
+                _owned_dir(f"{src}/{sub}", data)
+            _seal(dst)
+            fresh = True
+            if not x["link"]:
+                _append_once(FSTAB, line, f" {dst} ")
+            runner.run(["systemctl", "daemon-reload"], check=False, timeout=60)
+            _mount(runner, dst)
+            link_dropin(name).parent.mkdir(parents=True, exist_ok=True)
+            link_dropin(name).write_text(DOCKER_AFTER_LINK.replace("@NAME@", name))
+        elif not on:
+            _unlink(runner, name, x["linked"])
+        runner.run(["systemctl", "daemon-reload"], check=False, timeout=60)
+        job.step("link", "ok")
+        job.step("docker", "run")
+        resume_apps(runner, paused)
+        job.step("docker", "ok")
+    except Exception as e:  # noqa: BLE001 — приложения не должны остаться остановленными
+        err = e if isinstance(e, RaidError) else RaidError("internal", output=str(e)[:300])
+        if fresh:
+            try:
+                _unlink(runner, name, mounted_at(dst))
+            except (RaidError, OSError):
+                pass
+        resume_apps(runner, paused)
+        job.fail(err)
+        raise err from None
+
+
+def _unlink(runner: Runner, name: str, mounted: bool) -> None:
+    dst = link_dir(name)
+    if mounted and runner.run(["umount", dst], check=False, timeout=120).returncode != 0:
+        runner.run(["umount", "-l", dst], timeout=60)        # папку держит открытый файл: отпустит сама
+    for ln in fstab_lines(dst):
+        _drop_line(FSTAB, ln)
+    link_dropin(name).unlink(missing_ok=True)
+    _unseal(dst)
+
+
+def _owned_dir(path: str, like: str) -> None:
+    """Папка с тем же владельцем, что у like (создаёт её root, а пишут в неё приложения)."""
+    if not os.path.lexists(path):
+        os.makedirs(path)
+        st = os.stat(like)
+        os.chown(path, st.st_uid, st.st_gid)
 
 
 def _mount(runner: Runner, mount: str):
@@ -792,7 +978,7 @@ START_STEPS = ["assemble", "stop", "mount", "docker"]
 def check_start(state: dict) -> list[dict]:
     """Остановленные массивы сервера. RaidError — запускать и подключать нечего."""
     arrays = [a for a in state["arrays"] if a["offline"]]
-    if not arrays and not state["media_offline"]:
+    if not arrays and not state["offline_mounts"]:
         raise RaidError("nothing_to_start")
     return arrays
 
@@ -819,16 +1005,24 @@ def start(runner: Runner, state: dict | None = None, job: Job | None = None) -> 
             runner.run(["mdadm", "--assemble", "--scan", "--run"], check=False, timeout=120)
         runner.run(["udevadm", "settle"], check=False, timeout=60)
         job.step("assemble", "ok")
-        if media_offline():
+        todo = offline_mounts()
+        if todo:
             job.step("stop", "run")
-            paused = [u for u in APPS if _is_active(runner, u)]
-            pause_apps(runner, paused)
+            if any(m == DEFAULT_MOUNT or m.startswith(DEFAULT_MOUNT + "/") for m in todo):
+                paused = [u for u in APPS if _is_active(runner, u)]
+                pause_apps(runner, paused)
             job.step("stop", "ok")
             job.step("mount", "run")
-            try:
-                _mount(runner, DEFAULT_MOUNT)
-            except RaidError as e:
-                raise RaidError("media_not_mounted", mount=DEFAULT_MOUNT, output=e.detail.get("output") or e.code)
+            bad = None
+            for m in todo:                                   # неудача с одним массивом не мешает подключить другой
+                try:
+                    if os.path.dirname(m) == f"{DEFAULT_MOUNT}/data" and not mounted_at(extra_mount(os.path.basename(m))):
+                        continue                             # самого массива нет: показывать в медиатеке нечего
+                    _mount(runner, m)
+                except RaidError as e:
+                    bad = bad or RaidError("media_not_mounted", mount=m, output=e.detail.get("output") or e.code)
+            if bad:
+                raise bad
         for s in ("stop", "mount"):
             job.step(s, "ok")
         job.step("docker", "run")
@@ -839,7 +1033,7 @@ def start(runner: Runner, state: dict | None = None, job: Job | None = None) -> 
         resume_apps(runner, paused)
         job.fail(err)
         raise err from None
-    result = {"arrays": [a["name"] for a in arrays], "mount": DEFAULT_MOUNT}
+    result = {"arrays": [a["name"] for a in arrays], "mounts": todo}
     job.done(result)
     return result
 
@@ -972,6 +1166,13 @@ def main(argv=None) -> int:
     c.add_argument("--level", required=True)
     c.add_argument("--disks", required=True)
     c.add_argument("--mount", default=DEFAULT_MOUNT)
+    c.add_argument("--extra", action="store_true")
+    c.add_argument("--in-media", action="store_true")
+    md = sub.add_parser("media")
+    md.add_argument("--name", required=True)
+    way = md.add_mutually_exclusive_group(required=True)
+    way.add_argument("--show", action="store_true")
+    way.add_argument("--hide", action="store_true")
     c.add_argument("--owner-uid", type=int, default=1000)
     c.add_argument("--no-docker-restart", action="store_true")
     a = sub.add_parser("add")
@@ -1006,19 +1207,30 @@ def main(argv=None) -> int:
             bad = level_check(args.level, len(names))
             if bad:
                 raise RaidError(bad, level=args.level, count=len(names))
+            extra = free_extra() if args.extra else None
+            if extra:
+                args.mount = extra_mount(extra)
             _check_mount(args.mount, args.mount == DEFAULT_MOUNT and state["fstab_stale"])
             _select(names, state)
             if not state["mdadm"]:
                 raise RaidError("mdadm_missing")
-            job = Job("create", CREATE_STEPS)
+            job = Job("create", (EXTRA_STEPS + (LINK_STEPS if args.in_media else [])) if extra else CREATE_STEPS)
             _emit({"ok": True, "started": True})
             _detach_stdout()
             try:
-                create(args.level, names, args.mount, args.owner_uid, Runner(), state, job, not args.no_docker_restart)
+                create(args.level, names, args.mount, args.owner_uid, Runner(), state, job, not args.no_docker_restart, extra, bool(extra and args.in_media))
             except RaidError as e:
                 if job.data["state"] == "running":
                     job.fail(e)
                 raise
+        elif args.cmd == "media":
+            if args.name not in {x["name"] for x in state["extras"]}:
+                raise RaidError("array_unknown", array=args.name)
+            job = Job("media", LINK_STEPS)
+            _emit({"ok": True, "started": True})
+            _detach_stdout()
+            link(Runner(), args.name, args.show, job)
+            job.done({"name": args.name, "linked": args.show})
         elif args.cmd == "start":
             check_start(state)
             job = Job("start", START_STEPS)

@@ -66,6 +66,10 @@ class TestStoppedArray(unittest.TestCase):
             self.assertTrue(smart.media_offline(f, m))
             m.write_text("/dev/md0 /opt/runtipi/media ext4 rw 0 0\n")
             self.assertFalse(smart.media_offline(f, m))
+            f.write_text("UUID=2 /srv/raid2 ext4 defaults 0 2\n#UUID=3 /srv/raid3 ext4 defaults 0 2\nUUID=4 /srv/x ext4 defaults 0 2\n")
+            self.assertEqual(smart.extras_offline(f, m), ["raid2"])
+            m.write_text("/dev/md1 /srv/raid2 ext4 rw 0 0\n")
+            self.assertEqual(smart.extras_offline(f, m), [])
 
 
 class TestEvaluate(unittest.TestCase):

@@ -950,7 +950,7 @@
     // Состояние дисков приходит от raidInfo (лаунчер читает его без прав root), изменения делает помощник slimhub-raid.
     // Шаги: home → (pick → level → confirm → run) создание, или (addConfirm → run) замена диска.
     openRaid() {
-      this.setState({ raidOpen: true, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null });
+      this.setState({ raidOpen: true, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidShow: true });
       this.raidRefresh();
       clearInterval(this.raidTimer);
       this.raidTimer = setInterval(() => this.raidRefresh(), 3000);
@@ -1007,7 +1007,16 @@
     }
     raidStartCreate() {
       const s = this.state;
-      S.call('raidCreate', { level: s.raidLevel, disks: s.raidSel }).then(r => {
+      const extra = this.raidExtra(s.raidInfo);
+      S.call('raidCreate', { level: s.raidLevel, disks: s.raidSel, extra, inMedia: extra && s.raidShow !== false }).then(r => {
+        if (r && r.ok) this.setState({ raidStep: 'run', raidJob: null, raidErr: '' }, () => this.raidRefresh());
+        else this.setState({ raidErr: (r && r.error) || T('ошибка') });
+      });
+    }
+    // Медиатека уже на массиве или диске: новый массив — дополнительный, в своей папке /srv/raidN
+    raidExtra(info) { return !!info && !!info.media_taken && !info.fstab_stale; }
+    raidMedia(name, show) {
+      S.call('raidMedia', { name, show }).then(r => {
         if (r && r.ok) this.setState({ raidStep: 'run', raidJob: null, raidErr: '' }, () => this.raidRefresh());
         else this.setState({ raidErr: (r && r.error) || T('ошибка') });
       });
@@ -1626,6 +1635,9 @@
         meter('Системный диск', T('занято {x}', { x: usedOf(st.sys.used, st.sys.total) }), sp, pcol(sp)),
         meter('RAID-хранилище', !hasSto ? T('не найдено') : (sto.used == null ? (sto.total ? T('объём {x}, заполнение неизвестно', { x: gb(sto.total) }) : T('заполнение неизвестно')) : T('занято {x}', { x: usedOf(sto.used, sto.total) })), dp, hasSto && sto.used != null ? pcol(dp) : null)
       ];
+      const extras = (st.raid || {}).extras || [];
+      extras.forEach(x => { const p = x.total ? pct(x.used, x.total) : 0;
+        meters.push({ label: T('Массив {x}', { x: x.name }), val: x.offline ? T('не подключён') : x.total ? T('занято {x}', { x: usedOf(x.used, x.total) }) : '…', w: p + '%', bs: bs(p), col: (x.total && pcol(p)) || '#B4C0CC' }); });
       let raidStatus, raidText, raidColor;
       // Настроен = есть пул ZFS или массив mdadm. Без него это не «в норме» и не проблема: серый «не настроен».
       const rhs = st.raid || {};
@@ -1663,8 +1675,8 @@
       // Сначала неполадки массива, иначе: здоровье дисков и есть ли свободные.
       const smLevel = sm && !sm.stale ? sm.level : null;
       const health = !sm ? '' : sm.stale ? T('нет свежих данных') : smLevel === 'crit' ? T('опасно') : smLevel === 'warn' ? T('внимание') : smLevel === 'ok' ? T('в норме') : T('нет данных');
-      const raidDown = !!(rh.stopped || rh.offline);
-      const diskText = rh.stopped ? T('RAID не запущен') : rh.offline ? T('Медиатека не подключена') : rh.rebuilding != null ? T('RAID: перестройка {p} %', { p: Math.round(rh.rebuilding) })
+      const extraOff = extras.filter(x => x.offline), raidDown = !!(rh.stopped || rh.offline || extraOff.length);
+      const diskText = rh.stopped ? T('RAID не запущен') : rh.offline ? T('Медиатека не подключена') : extraOff.length ? T('Массив {x} не подключён', { x: extraOff[0].name }) : rh.rebuilding != null ? T('RAID: перестройка {p} %', { p: Math.round(rh.rebuilding) })
         : rh.degraded ? (rh.replace > 0 ? T('RAID: есть диск для замены') : T('RAID деградирован'))
         : health ? T('Диски: {x}', { x: health }) : T('Диски и RAID');
       const diskFree = !raidDown && rh.rebuilding == null && !rh.degraded && rh.free > 0 ? T('есть свободные') : '';
@@ -1672,8 +1684,8 @@
       const raidAttn = raidDown || !!(rh.degraded && rh.replace > 0) || !!(sm && sm.level === 'crit');
       // «Требует внимания»: только то, что решается действием пользователя
       const attn = [];
-      if (raidDown) attn.push({ title: rh.stopped ? T('Массив RAID не запущен') : T('Медиатека не подключена'),
-        sub: T('Фото и фильмы недоступны, новые файлы попадают на системный диск.'), btn: T('Диски и RAID'), act: 'raid' });
+      if (raidDown) attn.push({ title: rh.stopped ? T('Массив RAID не запущен') : rh.offline ? T('Медиатека не подключена') : T('Массив {x} не подключён', { x: extraOff.map(x => x.name).join(', ') }),
+        sub: rh.offline ? T('Фото и фильмы недоступны, новые файлы попадают на системный диск.') : T('Файлы на этом массиве недоступны.'), btn: T('Диски и RAID'), act: 'raid' });
       const bh = st.backup || {};
       if (bh.blocked && !bh.busy) attn.push({ title: T('Интернет заблокирован'), sub: T('VPN не подключился после копии.'), btn: T('Резервные копии'), act: 'backup' });
       else if (bh.failed) attn.push({ title: T('Копия не удалась'), sub: T('Подробности в окне «Резервные копии».'), btn: T('Резервные копии'), act: 'backup' });
@@ -1709,6 +1721,7 @@
       else if (twarn) attn.push({ title: T('Высокая температура процессора'), sub: st.cpuTemp + ' °C. ' + T('Проверьте вентиляцию, не закрывайте корпус.') });
       if (over('ram', rp, 80)) attn.push({ title: T('Мало оперативной памяти'), sub: T('Занято {x}.', { x: usedOf(st.ram.used, st.ram.total) }) + ' ' + T('Остановите ненужные контейнеры.'), btn: T('Контейнеры'), act: 'ct' });
       if (over('sto', hasSto && sto.used != null ? dp : null, 90)) attn.push({ title: T('Хранилище почти заполнено'), sub: T('Занято {x}.', { x: usedOf(sto.used, sto.total) }) + ' ' + T('Освободите место или добавьте диски большего объёма.'), btn: T('Диски и RAID'), act: 'raid' });
+      extras.forEach(x => { if (over('x' + x.name, x.total ? pct(x.used, x.total) : null, 90)) attn.push({ title: T('Массив {x} почти заполнен', { x: x.name }), sub: T('Занято {x}.', { x: usedOf(x.used, x.total) }), btn: T('Диски и RAID'), act: 'raid' }); });
       if (over('sys', sp, 80)) attn.push({ title: T('Системный диск почти заполнен'), sub: T('Занято {x}.', { x: usedOf(st.sys.used, st.sys.total) }) + ' ' + T('Удалите ненужное или очистите журналы.') });
       // Одна строка «Подключение»: чем подключён сервер (кабель или Wi-Fi) и что доступно
       const via = st.lan && st.lan.wireless ? 'Wi-Fi' : T('Кабель') + speedText(st.lan && st.lan.speed);
@@ -3275,7 +3288,7 @@ ${s.toasts.length > 0 ? html`
       const err = s.raidErr ? html`<span style="font-size: 15px; color: #FCA5A5">${s.raidErr}</span>` : null;
       const bar = p => html`<div class="rbar"><i style=${'width: ' + Math.max(2, Math.min(100, p || 0)) + '%'}></i></div>`;
       const stepNames = { wipe: T('Очистка дисков'), array: T('Создание массива'), format: T('Форматирование ext4'), copy: T('Перенос файлов медиатеки'),
-        config: T('Запись настроек (fstab, mdadm)'), initramfs: T('Обновление загрузчика'), stop: T('Остановка приложений'), assemble: T('Запуск массива'), mount: T('Подключение массива'), docker: T('Перезапуск приложений'),
+        config: T('Запись настроек (fstab, mdadm)'), initramfs: T('Обновление загрузчика'), stop: T('Остановка приложений'), assemble: T('Запуск массива'), link: T('Показ в медиатеке'), mount: T('Подключение массива'), docker: T('Перезапуск приложений'),
         check: T('Проверка диска'), clean: T('Подготовка диска'), add: T('Добавление в массив') };
       const CREATE = [T('Диски'), T('Уровень'), T('Подтверждение'), T('Выполнение')], ADD = [T('Диск'), T('Подтверждение'), T('Выполнение')];
       const wrap = (title, stepperEl, body) => html`
@@ -3294,9 +3307,11 @@ ${s.toasts.length > 0 ? html`
         const replArr = repl && arrays.find(a => a.name === repl.array), replDisk = repl && byName(repl.disk);
         const srcM = replArr && (replArr.members || []).find(m => m.in_sync);
         const canCreate = free.length >= 2 && info.mdadm && info.installed;
-        const down = arrays.find(a => a.offline), lost = !down && !!info.fstab_stale, offline = !lost && !!(down || info.media_offline), works = arrays.filter(a => !a.stopped);
-        const strip = down ? [YELLOW, T('Массив {a} не запущен: при загрузке не нашёлся один из дисков. Фото и фильмы недоступны.', { a: down.name })]
+        const down = arrays.find(a => a.offline), lost = !down && !!info.fstab_stale, extras = info.extras || [], extra = this.raidExtra(info),
+          gone = !info.media_offline && (info.offline_mounts || []).map(m => m.split('/').pop())[0], offline = !lost && !!(down || info.media_offline || gone), works = arrays.filter(a => !a.stopped);
+        const strip = down ? [YELLOW, T('Массив {a} не запущен: при загрузке не нашёлся один из дисков.', { a: down.name }) + ' ' + (info.media_offline ? T('Фото и фильмы недоступны.') : T('Файлы на этом массиве недоступны.'))]
           : lost ? [YELLOW, T('Диска медиатеки больше нет в сервере. Верните его или создайте новый массив: он займёт место прежнего.')]
+          : gone ? [YELLOW, T('Массив {x} не подключён. Файлы на нём недоступны.', { x: gone })]
           : offline ? [YELLOW, T('Медиатека {m} не подключена. Фото и фильмы недоступны, новые файлы попадают на системный диск.', { m: info.mount })]
           : deg ? [YELLOW, T('Массив {a} ({l}, {s}) работает на {x} из {y} дисков. Данные без защиты.', { a: deg.name, l: lvlName(deg.level), s: hdd(deg.size), x: deg.active, y: deg.raid_disks })]
           : reb ? [YELLOW, T('Массив {a} перестраивается: {p} %', { a: reb.name, p: Math.round(reb.progress || 0) }) + (reb.eta ? ' · ' + T('осталось около {t}', { t: etaText(reb.eta) }) : '')]
@@ -3308,6 +3323,7 @@ ${s.toasts.length > 0 ? html`
         const healthWord = l => l === 'crit' ? T('опасно') : l === 'warn' ? T('внимание') : l === 'ok' ? T('в норме') : T('нет данных');
         const healthOf = name => ((sm && sm.disks) || []).find(d => d.name === name);
         const cols = 'grid-template-columns: 80px 56px minmax(0,1fr) 170px 250px 120px';
+        const xcols = 'grid-template-columns: minmax(0,1fr) 150px 120px 150px 110px 230px';
         const stateOf = d => {
           const a = memberOf(d);
           if (a) return [GREEN, T('в массиве {a}', { a: a.name }), false];
@@ -3324,8 +3340,8 @@ ${s.toasts.length > 0 ? html`
             ${offline ? html`
             <button class="rcard sel" disabled=${!info.installed} data-autofocus="true" onClick=${() => this.raidStart()} style="min-height: 190px">
               <span class="rbadge">${T('РЕКОМЕНДУЕМ')}</span>
-              <span style="font: 800 24px Manrope, sans-serif">${down ? T('Запустить массив') : T('Подключить медиатеку')}</span>
-              <span style="font-size: 16px">${down ? T('Массив заработает без недостающего диска, медиатека подключится.') : T('Проверьте, что диски подключены, и повторите подключение.')}</span>
+              <span style="font: 800 24px Manrope, sans-serif">${down ? T('Запустить массив') : gone ? T('Подключить массив') : T('Подключить медиатеку')}</span>
+              <span style="font-size: 16px">${down ? T('Массив заработает без недостающего диска и подключится.') : T('Проверьте, что диски подключены, и повторите подключение.')}</span>
               ${sub(T('Приложения перезапустятся. На дисках ничего не стирается.'))}
               ${err}
             </button>` : html`
@@ -3345,6 +3361,7 @@ ${s.toasts.length > 0 ? html`
             <button class="rcard" disabled=${!canCreate} data-autofocus=${!offline && !repl && canCreate && (lost || !arrays.length) ? 'true' : null} onClick=${() => this.setState({ raidStep: 'pick', raidSel: [], raidErr: '' })} style="min-height: 190px">
               <span style="font: 800 24px Manrope, sans-serif">${T('Создать новый массив')}</span>
               <span style="font-size: 16px">${T('RAID 1, 5, 6 или 10 на свободных дисках')}</span>
+              ${extra && canCreate ? sub(T('Дополнительный массив в своей папке. Медиатека останется как есть.')) : null}
               ${canCreate ? sub(T('Свободных дисков: {n}', { n: free.length }), BLUE) : html`<span style="font-size: 14px; line-height: 1.4; color: #FFE600">${T('Нужно минимум 2 свободных диска, сейчас свободно: {n}', { n: free.length })}</span>`}
               ${sub(T('Вставьте ещё диск (без горячей замены сначала выключите сервер).'))}
             </button>
@@ -3356,6 +3373,15 @@ ${s.toasts.length > 0 ? html`
               ${sub(T('Проверено {n} мин назад', { n: Math.round(sm.age / 60) }))}
             </button>` : null}
           </div>
+          ${extras.length ? html`<div class="rtbl">
+            <div class="rtr th" style=${xcols}><span>${T('Дополнительный массив')}</span><span>${T('Занято')}</span><span>${T('Папка')}</span><span>${T('В медиатеке')}</span><span></span><span></span></div>
+            ${extras.map(x => html`<div class="rtr" data-nav-row key=${x.name} style=${xcols + '; min-height: 52px'}>
+              <span style="font-weight: 600">${x.name}</span><span>${x.total ? hdd(x.used) + ' / ' + hdd(x.total) : '—'}</span><span style="color: #8B98A7">${x.mount}</span>
+              <span style="display: flex; align-items: center; gap: 8px"><span class="rled" style=${'background: ' + (!x.online || (x.link && !x.linked) ? YELLOW : x.linked ? GREEN : '#6B7785')}></span>${!x.online ? T('не подключён') : x.linked ? T('показан') : x.link ? T('не подключён') : T('нет')}</span>
+              <button class="btn" disabled=${!x.online} onClick=${() => { this.closeRaid(); window.SlimhubFiles.open(this, x.name); }}>${T('Открыть')}</button>
+              <button class="btn" disabled=${!x.online || !!info.media_offline} onClick=${() => this.raidMedia(x.name, !x.link)}>${x.link ? T('Убрать из медиатеки') : T('Показать в медиатеке')}</button></div>`)}</div>
+            ${info.jellyfin && info.jellyfin.state === 'error' ? sub(T('Фильмотека: {x}', { x: info.jellyfin.error }), YELLOW) : null}
+            ${offline ? null : err}` : null}
           <div class="rtbl">
             <div class="rtr th" style=${cols}><span>${T('Порт')}</span><span>${T('Диск')}</span><span>${T('Модель · объём')}</span><span>${T('Серийный № (на наклейке)')}</span><span>${T('Состояние')}</span><span>${T('Здоровье')}</span></div>
             ${disks.map(d => { const st = stateOf(d); return html`
@@ -3430,6 +3456,8 @@ ${s.toasts.length > 0 ? html`
       // ---------- создание: подтверждение ----------
       if (step === 'confirm') {
         const lv = ((s.raidPlan || {}).levels || []).find(l => l.level === s.raidLevel) || {}, chosen = s.raidSel.map(byName);
+        const extra = this.raidExtra(info), shown = s.raidShow !== false, name = (info && info.next_extra) || 'raid2';
+        const opt = (on, label) => html`<button class="btn" role="radio" aria-checked=${shown === on ? 'true' : 'false'} onClick=${() => this.setState({ raidShow: on })} style="display: inline-flex; align-items: center; justify-content: space-between; gap: 14px">${label}</button>`;
         return wrap(T('Новый массив'), stepper(CREATE, 2), html`
           <div style="display: flex; gap: 32px; flex: 1; min-height: 0">
             <div class="rpanel" style="flex: 1">
@@ -3438,8 +3466,10 @@ ${s.toasts.length > 0 ? html`
               <div class="rkv"><span style="color: #8B98A7">${T('Объём')}</span><span style="font-weight: 600">${hdd(lv.capacity || 0)}</span></div>
               <div class="rkv"><span style="color: #8B98A7">${T('Надёжность')}</span><span style="font-weight: 600">${T('переживёт отказ дисков: {n}', { n: lv.tolerance || 0 })}</span></div>
               <div class="rkv"><span style="color: #8B98A7">${T('Файловая система')}</span><span style="font-weight: 600">ext4</span></div>
-              <div class="rkv"><span style="color: #8B98A7">${T('Папка')}</span><span style="font-weight: 600">${info ? info.mount : ''}</span></div>
-              ${sub(T('Файлы из этой папки перенесутся на массив, приложения Runtipi перезапустятся на несколько секунд.'))}
+              <div class="rkv"><span style="color: #8B98A7">${T('Папка')}</span><span style="font-weight: 600">${extra ? '/srv/' + name : info ? info.mount : ''}</span></div>
+              ${extra ? html`<div class="rkv" data-nav-row style="align-items: center"><span style="color: #8B98A7">${T('Показывать в медиатеке')}</span><span role="radiogroup" style="display: flex; gap: 10px">${opt(true, T('Да'))}${opt(false, T('Нет'))}</span></div>
+                ${sub(shown ? T('Приложения и Фильмотека увидят массив как папку {x}. Приложения Runtipi один раз перезапустятся.', { x: 'media/data/' + name }) : T('Массив будет виден в «Файлах», сетевых папках и резервных копиях. Приложения не перезапускаются.'))}`
+              : sub(T('Файлы из этой папки перенесутся на массив, приложения Runtipi перезапустятся на несколько секунд.'))}
               ${info && info.fstab_stale ? sub(T('Прежнего диска медиатеки в сервере нет: его строка в /etc/fstab будет отключена. Данные на самом диске не изменятся.'), YELLOW) : null}
             </div>
             <div class="rpanel" style="width: 470px; flex: none; border-color: rgba(248,113,113,.4)">
@@ -3491,22 +3521,26 @@ ${s.toasts.length > 0 ? html`
 
       // ---------- выполнение и результат (общий для создания и замены) ----------
       const isAdd = job ? job.kind === 'add' : s.raidFlow === 'add';
-      const isStart = !!job && job.kind === 'start';
+      const isMedia = !!job && job.kind === 'media', isStart = !!job && (job.kind === 'start' || isMedia);
       const names = isAdd ? ADD : CREATE, steps = (job && job.steps) || [];
       const done = steps.filter(x => x.status === 'ok').length, total = steps.length || 1;
       const cur = steps.find(x => x.status === 'run');
       const finished = job && job.state === 'done', failed = job && job.state === 'error';
       const stIdx = finished ? names.length : names.length - 1;
+      const jf = info && info.jellyfin;
+      const jfLine = !jf ? null : html`<div class="rpanel">${sub(jf.state === 'run' ? T('Добавляю папки массива в медиатеки Jellyfin…') : jf.state === 'ok' ? T('Папки movies, tv и music этого массива добавлены в медиатеки Jellyfin.') : jf.error, jf.state === 'error' ? YELLOW : null)}</div>`;
       const res = (job && job.result) || {}, arr = arrays.find(a => a.name === res.array);
-      const title = isStart ? T('Запуск массива') : isAdd ? T('Замена диска') : T('Новый массив'), top = isStart ? null : stepper(names, stIdx);
+      const title = isMedia ? T('Массив и медиатека') : isStart ? T('Запуск массива') : isAdd ? T('Замена диска') : T('Новый массив'), top = isStart ? null : stepper(names, stIdx);
       if (finished && isStart) {
         const left = arrays.find(a => a.degraded && !a.recovering);
         return wrap(title, null, html`
           <div style="display: flex; align-items: center; gap: 20px; flex: none">
             <span style="flex: none; width: 60px; height: 60px; border-radius: 50%; background: #4ADE80; color: #06210F; display: flex; align-items: center; justify-content: center; font: 800 32px Manrope, sans-serif">✓</span>
-            <div><div style="font: 800 28px Manrope, sans-serif">${T('Медиатека подключена')}</div>
-              <div style="color: #8B98A7; font-size: 16px; margin-top: 4px">${T('Приложения Runtipi перезапущены и видят файлы.')}</div></div>
+            <div><div style="font: 800 28px Manrope, sans-serif">${isMedia ? (res.linked ? T('Массив {x} показан в медиатеке', { x: res.name }) : T('Массив {x} убран из медиатеки', { x: res.name }))
+                : (res.mounts || []).length && !res.mounts.includes(info && info.mount) ? T('Массив подключён') : T('Медиатека подключена')}</div>
+              <div style="color: #8B98A7; font-size: 16px; margin-top: 4px">${isMedia && !res.linked ? T('Файлы остались на массиве, в «Файлах» и сетевых папках он доступен.') : T('Приложения Runtipi перезапущены и видят файлы.')}</div></div>
           </div>
+          ${isMedia && res.linked ? jfLine : null}
           ${left ? html`<div class="rpanel">${sub(T('Массив {a} работает на {x} из {y} дисков, данные без защиты. Проверьте кабель недостающего диска или вставьте новый.', { a: left.name, x: left.active, y: left.raid_disks }), YELLOW)}</div>` : null}
           <div data-nav-row style="display: flex; justify-content: flex-end; margin: auto 0 14px">${btn(T('Готово'), 'btn', close, false, true)}</div>`);
       }
@@ -3515,9 +3549,10 @@ ${s.toasts.length > 0 ? html`
         return wrap(title, stepper(names, stIdx), html`
           <div style="display: flex; align-items: center; gap: 20px; flex: none">
             <span style="flex: none; width: 60px; height: 60px; border-radius: 50%; background: #4ADE80; color: #06210F; display: flex; align-items: center; justify-content: center; font: 800 32px Manrope, sans-serif">✓</span>
-            <div><div style="font: 800 28px Manrope, sans-serif">${isAdd ? T('Диск {d} добавлен в массив {a}', { d: res.disk, a: res.array }) : T('Массив {a} создан и подключён', { a: res.array })}</div>
-              <div style="color: #8B98A7; font-size: 16px; margin-top: 4px">${isAdd ? T('Дальше всё идёт само, сервером можно пользоваться как обычно.') : T('Приложения Runtipi перезапущены и уже видят новую папку медиатеки.')}</div></div>
+            <div><div style="font: 800 28px Manrope, sans-serif">${isAdd ? T('Диск {d} добавлен в массив {a}', { d: res.disk, a: res.array }) : res.extra ? T('Массив {x} создан и подключён', { x: res.extra }) : T('Массив {a} создан и подключён', { a: res.array })}</div>
+              <div style="color: #8B98A7; font-size: 16px; margin-top: 4px">${isAdd ? T('Дальше всё идёт само, сервером можно пользоваться как обычно.') : res.extra ? (res.linked ? T('Приложения Runtipi перезапущены и видят его в медиатеке.') : T('Он доступен в «Файлах», сетевых папках и резервных копиях.')) : T('Приложения Runtipi перезапущены и уже видят новую папку медиатеки.')}</div></div>
           </div>
+          ${res.link_message ? html`<div class="rpanel">${sub(T('Показать массив в медиатеке не удалось: {x}', { x: res.link_message }), YELLOW)}</div>` : res.linked ? jfLine : null}
           <div style="display: flex; gap: 24px; flex: none">
             ${isAdd ? null : html`<div class="rpanel" style="flex: 1">
               <div class="rkv"><span style="color: #8B98A7">${T('Уровень')}</span><span style="font-weight: 600">${lvlName(res.level)} · ${T('дисков: {n}', { n: (res.disks || []).length })}</span></div>
@@ -3884,7 +3919,7 @@ ${s.toasts.length > 0 ? html`
         </section>
         ${!S.native ? html`
         <section class="grp"><span class="gh">${T('Проверить оповещения (только в демо-режиме)')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['raidstop', T('RAID не запущен')], ['raidlost', T('RAID: оба диска новые')], ['raidpick', T('RAID: выбор диска')], ['jfwait', T('Медиатека ждёт Jellyfin')], ['usb', T('USB-диск вставлен')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')], ['clash', T('Совпадающие файлы')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
+          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['raidstop', T('RAID не запущен')], ['raidlost', T('RAID: оба диска новые')], ['raidpick', T('RAID: выбор диска')], ['raidtwo', T('RAID: второй массив')], ['jfwait', T('Медиатека ждёт Jellyfin')], ['usb', T('USB-диск вставлен')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')], ['clash', T('Совпадающие файлы')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
         </section>` : null}` : null}
     </div>
   </div>`;

@@ -9,11 +9,12 @@ from __future__ import annotations
 import json
 import os
 import select
+import shutil
 import subprocess
 import threading
 import time
 
-from slimhub import i18n, raidctl
+from slimhub import i18n, raidctl, storages
 
 DEFAULT_HELPER = "/usr/local/sbin/slimhub-raid"
 START_TIMEOUT = 25.0     # помощник отвечает сразу после проверок; ждать дольше нет смысла
@@ -97,11 +98,26 @@ def info(cfg: dict) -> dict:
     for d in st["disks"]:
         d["reason_text"] = _tr("raid.reason." + d["reason"], d["reason"]) if d["reason"] else ""
         d["smart_text"] = ", ".join(_tr("raid.smart." + x, x) for x in d["smart"])
+    for x in st["extras"]:
+        x.update(_space(x))
+    try:
+        st["next_extra"] = raidctl.free_extra()          # как будет называться следующий дополнительный массив
+    except (raidctl.RaidError, OSError):
+        st["next_extra"] = "raid2"
     st["job"] = job()
+    st["jellyfin"] = storages.LINKS.view()
     return st
 
 
 BOOT_GRACE = 150.0        # столько после загрузки неподключённый массив — ещё не авария
+
+
+def _space(x: dict) -> dict:
+    try:
+        u = shutil.disk_usage(x["mount"]) if x["online"] else None
+    except OSError:
+        u = None
+    return {"used": u.total - u.free, "total": u.total} if u else {"used": None, "total": None}
 
 
 def uptime() -> float:
@@ -120,6 +136,8 @@ def hint(cfg: dict) -> dict:
     # Сразу после загрузки диски ещё ищутся (slimhub-raid-boot ждёт 30 с), а во время операции массив не подключён намеренно
     sure = not busy and uptime() > BOOT_GRACE
     return {
+        "extras": [{**{k: x[k] for k in ("name", "mount", "link", "linked")}, "offline": sure and (not x["online"] or (x["link"] and not x["linked"])),
+                    **_space(x)} for x in st["extras"]],
         "stopped": sure and any(a["offline"] for a in st["arrays"]),
         "offline": sure and st["media_offline"],
         "arrays": len(st["arrays"]),
@@ -154,6 +172,8 @@ def job() -> dict | None:
     j = raidctl.read_job()
     if j and j.get("error"):
         j = {**j, "message": message(j["error"])}
+    if j and (j.get("result") or {}).get("link_error"):
+        j = {**j, "result": {**j["result"], "link_message": message(j["result"]["link_error"])}}
     return j
 
 
@@ -184,7 +204,11 @@ def _start(cfg: dict, args: list[str]) -> dict:
     return {"ok": False, "error": message(res), "code": res.get("error")}
 
 
-def create(cfg: dict, level: str, disks: list[str], mount: str | None = None) -> dict:
+def create(cfg: dict, level: str, disks: list[str], mount: str | None = None, extra: bool = False, in_media: bool = False) -> dict:
+    """extra — ещё один массив: папку /srv/raidN выбирает помощник; in_media — показать его в медиатеке."""
+    if extra:
+        return _start(cfg, ["create", "--level", str(level), "--disks", ",".join(disks), "--owner-uid", str(os.getuid()), "--extra",
+                            *(["--in-media"] if in_media else [])])
     return _start(cfg, ["create", "--level", str(level), "--disks", ",".join(disks),
                         "--mount", mount or (cfg or {}).get("mount") or raidctl.DEFAULT_MOUNT, "--owner-uid", str(os.getuid())])
 
@@ -194,6 +218,11 @@ def add(cfg: dict, array: str, disk: str, ignore_smart: bool = False) -> dict:
     if ignore_smart:
         args.append("--ignore-smart")
     return _start(cfg, args)
+
+
+def media(cfg: dict, name: str, show: bool) -> dict:
+    """Показать дополнительный массив в медиатеке или убрать его оттуда."""
+    return _start(cfg, ["media", "--name", str(name), "--show" if show else "--hide"])
 
 
 def start(cfg: dict) -> dict:

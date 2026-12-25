@@ -22,8 +22,10 @@
   // ---------- диски и места ----------
   const hint = app => (app.state.stats && app.state.stats.files) || {};
   const disks = app => hint(app).disks || [];
-  const isUsb = place => place !== 'downloads' && place !== 'media';
-  const placeName = (app, place) => (place === 'downloads' ? T('Загрузки') : place === 'media' ? T('Медиатека')
+  const isExtra = place => /^raid\d+$/.test(place);        // дополнительный массив /srv/raidN
+  const extras = app => (((app.state.stats || {}).raid || {}).extras || []).filter(x => !x.offline).map(x => x.name);
+  const isUsb = place => place !== 'downloads' && place !== 'media' && !isExtra(place);
+  const placeName = (app, place) => (place === 'downloads' ? T('Загрузки') : place === 'media' ? T('Медиатека') : isExtra(place) ? T('Массив {x}', { x: place })
     : (disks(app).find(d => d.id === place) || {}).name || 'USB');
   // Папки медиатеки созданы Runtipi с английскими именами: показываем названия, как в «Сетевых папках»
   const label = (place, depth, name) => (place === 'media' && depth === 0
@@ -422,7 +424,7 @@
     return html`<div class="rwiz" data-modal="flOpen" role="dialog" aria-label=${T('Файлы')}>
       <div class="rtop" style="align-items: center; gap: 24px"><h2>${T('Файлы')}</h2>
         <div data-nav-row style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px">
-          ${ds.map(d => ['USB · ' + d.name, d.id]).concat([[T('Загрузки'), 'downloads'], [T('Медиатека'), 'media']]).map(p => html`<button class=${'pill' + (fl.place === p[1] ? ' on' : '')} aria-pressed=${String(fl.place === p[1])} onClick=${() => go(app, p[1], [])}>${p[0]}</button>`)}
+          ${ds.map(d => ['USB · ' + d.name, d.id]).concat([[T('Загрузки'), 'downloads'], [T('Медиатека'), 'media']], extras(app).map(x => [T('Массив {x}', { x }), x])).map(p => html`<button class=${'pill' + (fl.place === p[1] ? ' on' : '')} aria-pressed=${String(fl.place === p[1])} onClick=${() => go(app, p[1], [])}>${p[0]}</button>`)}
           ${usb && all.length ? html`<button class="pill" style="margin-left: 20px" onClick=${() => set(app, { ask: { type: 'copy' } }, null)}>${fl.path.length ? T('Скопировать папку на сервер') : T('Скопировать весь диск на сервер')}</button>` : null}
           ${out ? html`<button class="pill" style=${usb && all.length ? '' : 'margin-left: 20px'} onClick=${() => eject(app, out)}>⏏ ${T('Извлечь')}</button>` : null}</div></div>
       <div class="rbody" style="flex-direction: row; gap: 20px; overflow: hidden">

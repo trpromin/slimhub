@@ -123,6 +123,8 @@
   "raid.err.media_not_mounted": "{mount} konnte nicht eingehängt werden: {output}",
   "raid.err.apps_busy": "Dienste ließen sich nicht anhalten: {output}. Starten Sie den Server neu und versuchen Sie es erneut",
   "raid.err.internal": "interner Fehler: {output}",
+  "raid.err.bad_name": "unbekannter Verbund: {name}",
+  "raid.err.mount_dirty": "Der Ordner {mount} ist belegt: Er enthält bereits Dateien oder ist eine Verknüpfung. Entfernen Sie ihn und versuchen Sie es erneut",
   "raid.err.need_root": "Root-Rechte erforderlich",
   "raid.reason.usb": "USB-Laufwerk",
   "raid.reason.readonly": "schreibgeschützt",
@@ -412,6 +414,7 @@
   "storage.err.mount_failed": "Verbinden fehlgeschlagen: {output}",
   "storage.err.no_jellyfin": "Jellyfin ist in Runtipi nicht installiert",
   "storage.err.jellyfin_custom": "Jellyfin hat eine eigene user-config in Runtipi. Fügen Sie das Volume aus system/runtipi/user-config-jellyfin.yml hinzu und starten Sie Jellyfin neu.",
+  "storage.err.jf_no_library": "Jellyfin hat keine Mediathek mit einem Serverordner. Fügen Sie den Ordner des Verbunds von Hand hinzu.",
   "storage.err.jellyfin_restart": "Jellyfin wurde nicht neu gestartet. Starten Sie es in Runtipi neu (Stoppen, dann Starten) und versuchen Sie es erneut.",
   "storage.err.jellyfin_wait": "Jellyfin sieht den Speicher noch nicht. Starten Sie Jellyfin in Runtipi neu („Stoppen“, dann „Starten“): Die Mediathek erscheint von selbst.",
   "storage.err.copy_target": "Die Haupt-Mediathek von Jellyfin wurde auf dem Server nicht gefunden",
@@ -426,5 +429,6 @@
   "storage.err.disk_backup": "Auf dieses Laufwerk gehen Sicherungen. Als Speicher wäre es nur lesbar verbunden, Sicherungen könnten nicht mehr geschrieben werden.",
   "storage.err.unsafe_link": "An dieser Stelle der Server-Mediathek liegt eine Verknüpfung statt eines Ordners. Kopieren ist hier unsicher: bitte löschen und erneut versuchen.",
   "backup.err.media_offline": "Die Mediathek ist nicht eingehängt, es gibt nichts zu sichern. Frühere Sicherungen bleiben erhalten. Prüfen Sie Einstellungen → System → Laufwerke & RAID.",
+  "backup.err.raid_missing": "Auf diesem Server gibt es keinen Verbund {name}. Erstellen Sie ihn unter Laufwerke & RAID oder stellen Sie das Übrige wieder her.",
   "backup.err.dest_storage": "Das Laufwerk ist unter „Speicher“ nur lesbar verbunden, eine Sicherung lässt sich nicht darauf schreiben. Entfernen Sie diesen Speicher oder wählen Sie ein anderes Laufwerk."
 }

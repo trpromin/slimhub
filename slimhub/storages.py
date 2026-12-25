@@ -460,6 +460,72 @@ class Adding:
 ADDING = Adding()
 
 
+class Links:
+    """Второй массив показан в медиатеке (raidctl.link): его папки movies, tv и music добавляются к основным медиатекам Jellyfin
+    того же типа, и фильмы с обоих массивов видны одним списком. Убрали из медиатеки — папки убираются и из Jellyfin."""
+    SUBS = {"movies": "movies", "tvshows": "tv", "music": "music"}
+    ROOT = "/media/data"                                     # медиатека Runtipi в контейнере Jellyfin
+
+    def __init__(self):
+        self.state: dict | None = None                       # {name, state: run | ok | error, error} — для окна «Диски и RAID»
+
+    def view(self) -> dict | None:
+        return dict(self.state) if self.state else None
+
+    def start(self, name: str | None, show: bool) -> None:
+        self.state = {"name": name or "", "state": "run"}
+        threading.Thread(target=self.follow, args=(name, show), daemon=True, name="raid-link").start()
+
+    def follow(self, name: str | None, show: bool, every: float = 2.0, limit: float = 3 * 3600.0) -> None:
+        """Ждёт помощника RAID, затем Jellyfin: тот перезапускается вместе с Docker."""
+        from slimhub import raidctl
+        end = time.monotonic() + limit
+        while (j := raidctl.read_job() or {}).get("state") == "running" and time.monotonic() < end:
+            time.sleep(every)
+        res = j.get("result") or {}
+        name = name or res.get("extra")
+        if j.get("state") != "done" or not name or not res.get("linked"):
+            self.state = None                                # в медиатеке массив не появился: причину показывает окно RAID
+            return
+        self.apply(name, show, 60)
+
+    def apply(self, name: str, show: bool, tries: int = 1) -> None:
+        paths = [f"{self.ROOT}/{name}/{x}" for x in self.SUBS.values()]
+        try:
+            c = jf_client()
+            if c is None:
+                raise LookupError(i18n.t("storage.err.jf_none"))
+            for i in range(tries):
+                try:
+                    folders = jf_folders(c)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    if getattr(e, "code", "") not in ("network", "timeout") or i == tries - 1:
+                        raise LookupError(_jf_error(e)["error"])
+                    time.sleep(3)
+            done = 0
+            for f in folders:
+                here, sub = [str(p) for p in f.get("Locations") or []], self.SUBS.get(f.get("CollectionType") or "")
+                if not show:
+                    for p in (p for p in here if p in paths):
+                        c.call("DELETE", "/Library/VirtualFolders/Paths", {"name": f["Name"], "path": p, "refreshLibrary": "false"})
+                elif sub and any(p.startswith(self.ROOT + "/") for p in here):          # основная медиатека, а не из хранилища
+                    p = f"{self.ROOT}/{name}/{sub}"
+                    if p not in here:
+                        c.post("/Library/VirtualFolders/Paths", {"Name": f["Name"], "PathInfo": {"Path": p}}, params={"refreshLibrary": "true"}, timeout=60)
+                    done += 1
+            if show and not done:
+                raise LookupError(i18n.t("storage.err.jf_no_library"))
+            self.state = {"name": name, "state": "ok"}
+        except LookupError as e:
+            self.state = {"name": name, "state": "error", "error": str(e)}
+        except Exception as e:  # noqa: BLE001
+            self.state = {"name": name, "state": "error", "error": _jf_error(e)["error"]}
+
+
+LINKS = Links()
+
+
 def jf_scan(lib_id: str, since: float = 0) -> dict:
     """Ход сканирования: идёт ли обновление медиатек и сколько уже найдено в этой."""
     lib = next((x for x in public().get("libs") or [] if x["id"] == lib_id), None)

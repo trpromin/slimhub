@@ -347,7 +347,8 @@ def _call(cfg: dict, action: str, data: dict) -> dict:
         return filesctl.folder_info(place, path)
     if action == "targets":                     # куда можно копировать и перемещать: «Загрузки», их папки, папки медиатеки
         out = [{"place": "downloads", "path": []}]
-        for pl in filesctl.PLACES:
+        out += [{"place": pl, "path": []} for pl in filesctl.extra_places()]
+        for pl in (*filesctl.PLACES, *filesctl.extra_places()):
             try:
                 rows = filesctl.listdir(pl, [])["items"]
             except (OSError, filesctl.FileError):
