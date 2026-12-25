@@ -39,6 +39,13 @@ from .service import SIZES, Library, cached_thumb  # noqa: E402
 
 log = logging.getLogger("slimhub.photos")
 
+# Мультимедийные кнопки пульта в WebKit не доходят (как в webapp.py) — ловим их в GTK и передаём странице.
+# GTK 4 называет их без приставки XF86; на всякий случай берём оба вида.
+MEDIA_GDK = {"AudioPlay": "MediaPlayPause", "AudioPause": "MediaPause", "AudioStop": "MediaStop",
+             "AudioRewind": "MediaRewind", "AudioForward": "MediaFastForward",
+             "AudioNext": "MediaTrackNext", "AudioPrev": "MediaTrackPrevious"}
+MEDIA_GDK.update({"XF86" + k: v for k, v in list(MEDIA_GDK.items())})
+
 PHOTOS_ID = APP_ID + ".photos"
 SCHEME = "slimhub-photos"
 WEB_DIR = config.PKG_DIR / "photos" / "web"
@@ -118,6 +125,7 @@ class PhotosApp(Gtk.Application):
         keys = Gtk.EventControllerKey()
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.on_key_capture)
+        keys.connect("key-released", self.on_key_release)
         win.add_controller(keys)
         if not self.args.windowed:
             win.fullscreen()
@@ -140,7 +148,23 @@ class PhotosApp(Gtk.Application):
         if kv == Gdk.KEY_Menu or (kv == Gdk.KEY_F10 and bool(st & Gdk.ModifierType.SHIFT_MASK)):
             self.push("menu", {})
             return True
+        web = MEDIA_GDK.get(Gdk.keyval_name(kv) or "")
+        if web:
+            # автоповтор при удержании не передаём: иначе Пуск включал бы и выключал слайдшоу (мигание)
+            held = getattr(self, "media_held", None)
+            if held is None:
+                held = self.media_held = set()
+            if kv not in held:
+                held.add(kv)
+                log.info("мультимедийная кнопка %s → %s", Gdk.keyval_name(kv), web)
+                self.push("mediakey", {"key": web})
+            return True
         return False
+
+    def on_key_release(self, _c, kv, _kc, _st):
+        held = getattr(self, "media_held", None)
+        if held:
+            held.discard(kv)
 
     @staticmethod
     def _settings_mtime() -> int:

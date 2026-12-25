@@ -21,7 +21,11 @@
   P.on('keys', d => { KEYS = d; });
   const MEDIA_CODES = { play: [179, 415, 19], rewind: [412, 177], forward: [417, 176] };
   const normKey = k => (typeof k === 'string' && k.length === 1 ? k.toLowerCase() : k);
-  const mediaAct = e => ['play', 'rewind', 'forward'].find(a => (KEYS[a] || []).includes(normKey(e.key)) || MEDIA_CODES[a].includes(e.keyCode));
+  const PLAY_KEYS = ['MediaPlayPause', 'MediaPlay', 'MediaPause'];
+  const mediaAct = e => ['play', 'rewind', 'forward'].find(a => (KEYS[a] || []).includes(normKey(e.key)) || MEDIA_CODES[a].includes(e.keyCode)
+    || (a === 'play' && PLAY_KEYS.includes(e.key)) || (a === 'rewind' && e.key === 'MediaRewind') || (a === 'forward' && e.key === 'MediaFastForward'));
+  // мультимедийные кнопки пульта ловит GTK (в WebKit они не доходят) и присылает событием — обрабатываем как обычное нажатие
+  P.on('mediakey', d => { if (d && d.key) document.dispatchEvent(new KeyboardEvent('keydown', { key: d.key, bubbles: true, cancelable: true })); });
   const store = {
     get(k) { try { return localStorage.getItem('photos.' + k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem('photos.' + k, v); } catch (e) { /* без хранилища — не запоминаем */ } }
