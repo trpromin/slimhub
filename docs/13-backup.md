@@ -9,7 +9,7 @@ RAID копию не заменяет: он не поможет при краж�
 
 | Группа в окне | Что входит |
 |---|---|
-| Настройки и программы | настройки Slimhub (`~/.config/slimhub`, `/etc/slimhub/config.json`), настройки самих копий, настройки Runtipi и каждое приложение Runtipi по отдельности (`app-data`, `user-config`), вместе с базами |
+| Настройки и программы | настройки Slimhub (`~/.config/slimhub`, `/etc/slimhub/config.json`), настройки самих копий, настройки Runtipi и каждое приложение Runtipi по отдельности (`app-data`, `user-config`), вместе с базами; список [«Хранилищ»](16-storage.md#резервная-копия) без паролей и ключей |
 | Фото и видео (Immich) | `media/data/images` |
 | Фильмы и сериалы | `media/data/movies`, `shows`, `tv` |
 | Музыка | `media/data/music` |

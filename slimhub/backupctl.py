@@ -317,6 +317,7 @@ def media_dir() -> Path:
 
 
 MOUNTINFO = Path("/proc/self/mountinfo")
+STORAGE_HELPER = "/usr/local/sbin/slimhub-storage"
 STORAGE_RUN = "/run/slimhub-storage/"       # здесь диск постоянно подключён «Хранилищами» только для чтения (storagectl.py)
 FILES_MNT = "/run/slimhub-files/mnt/"      # здесь USB-диск подключён окном «Файлы» только для чтения (filesctl.py)
 
@@ -543,7 +544,27 @@ def slim_paths(cfg: dict | None) -> list[Path]:
     if home:
         paths.append(home / ".config" / "slimhub")
     paths += [TIPI / x for x in (".env", "VERSION", "state", "data", "traefik", "user-config")]
+    paths.append(storage_list())
     return paths
+
+
+def storage_list() -> Path:
+    """Список «Хранилищ» без паролей и ключей (его ведёт slimhub-storage). Входы в облака в копию не попадают."""
+    return cloud.ETC / cloud.LIST_NAME
+
+
+def import_storages(data, dest: str, runner: Runner) -> int:
+    """Хранилища из копии добавляет их помощник: в облака останется войти снова. Сколько добавлено."""
+    if not isinstance(data, dict) or not os.access(STORAGE_HELPER, os.X_OK):
+        return 0
+    try:
+        r = runner.run([STORAGE_HELPER, "import"], check=False, timeout=120, input=json.dumps({"list": data, "dest": dest}))
+        res = json.loads((r.stdout or "").strip().splitlines()[-1])
+    except (BackupError, ValueError, IndexError):
+        res = {}
+    if not res.get("ok"):
+        print(f"<4>хранилища из копии не добавлены: {res.get('error') or 'нет ответа'}", file=sys.stderr)
+    return int(res.get("added") or 0)
 
 
 def item_paths(item: str, cfg: dict | None) -> tuple[list[Path], list[Path]]:
@@ -1780,6 +1801,8 @@ def swap_in(staging: Path, previous: Path, items: list[str], cfg: dict) -> None:
     for item in items:
         paths, _ = item_paths(item, cfg)
         for dst in paths:
+            if dst == storage_list():
+                continue                                    # не файл на место файла, а добавить недостающее: import_storages
             src = Path(str(staging) + str(dst))
             if home and dst == home / ".config" / "slimhub" and not os.path.lexists(src):
                 # на новой установке пользователя могли назвать иначе: берём настройки из его прежней папки
@@ -1892,7 +1915,9 @@ def run_restore(req: dict, runner: Runner) -> dict:
             shutil.rmtree(previous.parent, ignore_errors=True)        # хранится только одно прежнее состояние
             previous.mkdir(parents=True, mode=0o700)
             os.chmod(previous.parent, 0o700)
+            stores = read_json(Path(str(staging) + str(storage_list()))) if "slim" in sys_items else None
             swap_in(staging, previous, sys_items, cfg)
+            import_storages(stores, req["dest"], runner)
             job.step("start")
             failed = start_apps(runner)
             stopped = False

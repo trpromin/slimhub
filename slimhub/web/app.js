@@ -504,6 +504,11 @@
         this.raidNotified = !!rp;
         // Новая проблема с диском — сказать один раз; постоянно она видна в нижней строке и в «Требует внимания»
         const bad = ((d && d.smart && d.smart.disks) || []).flatMap(x => x.problems.map(p => x.name + ':' + p.code));
+        const added = d && d.stores && d.stores.added;
+        if (added && this.stAdded !== added.id) {
+          this.stAdded = added.id;
+          if (!this.state.stOpen) this.notify(T('Медиатека «{x}» добавлена в Фильмотеку', { x: added.name }));
+        }
         const known = this.smartKnown || new Set();
         if (bad.some(k => !known.has(k))) this.notify(T('Проблема с диском: подробности в Настройки → Система → Диски и RAID'));
         this.smartKnown = new Set(bad);
@@ -1675,6 +1680,8 @@
       if (bh.missed && !bh.busy) attn.push({ title: T('Копия не сделана'), sub: T('Сервер был выключен в назначенное время: {x}.', { x: new Date(bh.missed * 1000).toLocaleString(locale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) }), btn: T('Резервные копии'), act: 'backup' });
       const sth = st.stores || {};
       if (sth.problems) attn.push({ title: T('Хранилище недоступно'), sub: T('Медиатек Фильмотеки без связи: {n}. Фильмы из них не откроются.', { n: sth.problems }), btn: T('Хранилища'), act: 'storage' });
+      const wait = sth.waiting || [];
+      if (wait.length) attn.push({ title: T('Медиатека ещё не добавлена: {x}', { x: wait.map(x => x.name).join(', ') }), sub: wait[0].error || T('Медиатека ещё не появилась в Jellyfin.'), btn: T('Хранилища'), act: 'storage' });
       const clash = this.cfRun ? 0 : window.SlimhubConflicts.count(this);
       if (clash) attn.push({ title: T('Совпадающие файлы: {n}', { n: clash }), sub: T('При копировании на сервере нашлись другие файлы с такими же именами. Решите, что с ними делать.'), btn: T('Решить'), act: 'conflicts' });
       // Порог включается на отметке, выключается на 5 пунктов ниже: у границы не мигает
@@ -3282,13 +3289,14 @@ ${s.toasts.length > 0 ? html`
       // ---------- главный экран: что сделать ----------
       if (step === 'home') {
         if (!info) return wrap(T('Диски и RAID'), null, html`${sub(T('Читаю состояние дисков…'))}`);
-        const free = disks.filter(d => d.eligible), repl = (info.replace || [])[0];
+        const free = disks.filter(d => d.eligible), repl = (info.replace || [])[0], choice = (info.replace || []).filter(x => repl && x.array === repl.array).length;
         const deg = arrays.find(a => a.degraded && !a.recovering), reb = arrays.find(a => a.recovering);
         const replArr = repl && arrays.find(a => a.name === repl.array), replDisk = repl && byName(repl.disk);
         const srcM = replArr && (replArr.members || []).find(m => m.in_sync);
         const canCreate = free.length >= 2 && info.mdadm && info.installed;
-        const down = arrays.find(a => a.offline), offline = !!(down || info.media_offline), works = arrays.filter(a => !a.stopped);
+        const down = arrays.find(a => a.offline), lost = !down && !!info.fstab_stale, offline = !lost && !!(down || info.media_offline), works = arrays.filter(a => !a.stopped);
         const strip = down ? [YELLOW, T('Массив {a} не запущен: при загрузке не нашёлся один из дисков. Фото и фильмы недоступны.', { a: down.name })]
+          : lost ? [YELLOW, T('Диска медиатеки больше нет в сервере. Верните его или создайте новый массив: он займёт место прежнего.')]
           : offline ? [YELLOW, T('Медиатека {m} не подключена. Фото и фильмы недоступны, новые файлы попадают на системный диск.', { m: info.mount })]
           : deg ? [YELLOW, T('Массив {a} ({l}, {s}) работает на {x} из {y} дисков. Данные без защиты.', { a: deg.name, l: lvlName(deg.level), s: hdd(deg.size), x: deg.active, y: deg.raid_disks })]
           : reb ? [YELLOW, T('Массив {a} перестраивается: {p} %', { a: reb.name, p: Math.round(reb.progress || 0) }) + (reb.eta ? ' · ' + T('осталось около {t}', { t: etaText(reb.eta) }) : '')]
@@ -3325,7 +3333,7 @@ ${s.toasts.length > 0 ? html`
               ${repl ? html`<span class="rbadge">${T('РЕКОМЕНДУЕМ')}</span>` : null}
               <span style="font: 800 24px Manrope, sans-serif">${T('Заменить диск')}</span>
               ${repl ? html`
-                <span style="font-size: 16px">${T('Найден новый диск {d} · {m} · {s}', { d: replDisk.name, m: replDisk.model || T('Диск'), s: dsize(replDisk) })}</span>
+                <span style="font-size: 16px">${choice > 1 ? T('Подходящих дисков: {n}. Выберите на следующем шаге.', { n: choice }) : T('Найден новый диск {d} · {m} · {s}', { d: replDisk.name, m: replDisk.model || T('Диск'), s: dsize(replDisk) })}</span>
                 <div style="display: flex; gap: 12px; align-items: center">
                   <span style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); background: #0A0B0F; font-size: 15px"><span class="rled" style=${'background: ' + GREEN}></span>${(srcM ? srcM.disk : '?') + ' · ' + T('в массиве')}</span>
                   <span style="color: #8B98A7">→</span>
@@ -3334,7 +3342,7 @@ ${s.toasts.length > 0 ? html`
                 ${sub(T('Данные скопируются с {s}, сервером можно пользоваться.', { s: srcM ? srcM.disk : '' }))}`
               : html`${sub(deg ? T('Нового диска пока нет. Вставьте диск (без горячей замены сначала выключите сервер), он появится здесь.') : arrays.length ? T('Все массивы работают нормально, заменять нечего.') : T('Массива RAID пока нет, заменять нечего.'))}`}
             </button>`}
-            <button class="rcard" disabled=${!canCreate} data-autofocus=${!offline && !repl && canCreate && !arrays.length ? 'true' : null} onClick=${() => this.setState({ raidStep: 'pick', raidSel: [], raidErr: '' })} style="min-height: 190px">
+            <button class="rcard" disabled=${!canCreate} data-autofocus=${!offline && !repl && canCreate && (lost || !arrays.length) ? 'true' : null} onClick=${() => this.setState({ raidStep: 'pick', raidSel: [], raidErr: '' })} style="min-height: 190px">
               <span style="font: 800 24px Manrope, sans-serif">${T('Создать новый массив')}</span>
               <span style="font-size: 16px">${T('RAID 1, 5, 6 или 10 на свободных дисках')}</span>
               ${canCreate ? sub(T('Свободных дисков: {n}', { n: free.length }), BLUE) : html`<span style="font-size: 14px; line-height: 1.4; color: #FFE600">${T('Нужно минимум 2 свободных диска, сейчас свободно: {n}', { n: free.length })}</span>`}
@@ -3432,6 +3440,7 @@ ${s.toasts.length > 0 ? html`
               <div class="rkv"><span style="color: #8B98A7">${T('Файловая система')}</span><span style="font-weight: 600">ext4</span></div>
               <div class="rkv"><span style="color: #8B98A7">${T('Папка')}</span><span style="font-weight: 600">${info ? info.mount : ''}</span></div>
               ${sub(T('Файлы из этой папки перенесутся на массив, приложения Runtipi перезапустятся на несколько секунд.'))}
+              ${info && info.fstab_stale ? sub(T('Прежнего диска медиатеки в сервере нет: его строка в /etc/fstab будет отключена. Данные на самом диске не изменятся.'), YELLOW) : null}
             </div>
             <div class="rpanel" style="width: 470px; flex: none; border-color: rgba(248,113,113,.4)">
               <span style="font-size: 14px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; color: #F87171">${T('Будет безвозвратно стёрто')}</span>
@@ -3448,6 +3457,7 @@ ${s.toasts.length > 0 ? html`
       if (step === 'addConfirm') {
         const t = s.raidTarget || {}, arr = arrays.find(a => a.name === t.array) || {}, nd = byName(t.disk);
         const srcM = (arr.members || []).find(m => m.in_sync), sd = byName(srcM ? srcM.disk : '');
+        const cand = ((info && info.replace) || []).filter(x => x.array === t.array).map(x => byName(x.disk)), dirty = (nd.has_data || []).length > 0;
         const mins = arr.size ? Math.max(5, Math.round(arr.size / 120e6 / 60)) : null;
         const tile = (d, c, note) => html`<div style=${'width: 310px; border-radius: 20px; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; background: #111318; border: ' + (c === GREEN ? '2px solid #4ADE80' : '1px solid rgba(255,255,255,.12)')}>
           <div style="display: flex; align-items: center; font-weight: 600; font-size: 18px"><span class="rled" style=${'background: ' + GREEN + '; margin-right: 8px'}></span>${d.name}</div>
@@ -3465,13 +3475,18 @@ ${s.toasts.length > 0 ? html`
             </div>
             <div style="flex: 1; display: flex; flex-direction: column; gap: 20px; padding-top: 4px">
               <span style="font: 700 26px Manrope, sans-serif; line-height: 1.25">${T('Добавить {d} в массив {a}?', { d: t.disk, a: t.array })}</span>
+              ${cand.length > 1 ? html`<div role="radiogroup" aria-label=${T('Новый диск')} style="display: flex; flex-direction: column; gap: 8px">
+                ${cand.map(d => html`<button class="btn" role="radio" key=${d.name} aria-checked=${d.name === t.disk ? 'true' : 'false'} onClick=${() => this.setState({ raidTarget: { array: t.array, disk: d.name }, raidErr: '', raidForce: false })}
+                  style="display: flex; align-items: center; justify-content: space-between; gap: 16px"><span>${d.name} · ${d.model || '—'} · ${dsize(d)}${d.serial ? ' · ' + d.serial : ''}</span>
+                  <span style=${'font-size: 14px; color: ' + (d.has_data && d.has_data.length ? YELLOW : GREY)}>${d.has_data && d.has_data.length ? T('есть данные') : T('пустой')}</span></button>`)}</div>` : null}
               ${stp(1, T('Диск проверяется и очищается'), T('Проверка SMART. Всё, что на {d} было, будет стёрто.', { d: t.disk }))}
+              ${dirty ? html`<div class="rpanel" style="flex: none; padding: 14px 20px"><span style=${'font-size: 16px; line-height: 1.45; color: ' + YELLOW}>${T('На диске {d} есть данные: {x}. Они будут безвозвратно стёрты.', { d: nd.name, x: nd.has_data.map(x => (x === 'linux_raid_member' ? T('часть другого RAID') : x === 'partition' ? T('разделы') : x)).join(', ') })}</span></div>` : null}
               ${stp(2, T('Данные копируются с {s}', { s: sd.name }), (mins ? T('Примерно {t}. ', { t: etaText(mins * 60) }) : '') + T('Файлы остаются доступными, сервером можно пользоваться.'))}
               ${stp(3, T('Защита возвращается'), T('Когда копирование закончится, массив снова переживёт отказ диска.'))}
               ${err}
             </div>
           </div>
-          ${foot(s.raidForce ? btn(T('Всё равно добавить'), 'btn', () => this.raidStartAdd(true), false, true) : btn(T('Добавить в массив'), 'btn', () => this.raidStartAdd(false), false, true))}`);
+          ${foot(s.raidForce ? btn(T('Всё равно добавить'), 'btn', () => this.raidStartAdd(true), false, true) : btn(dirty ? T('Стереть диск и добавить') : T('Добавить в массив'), 'btn', () => this.raidStartAdd(false), false, true))}`);
       }
 
       // ---------- выполнение и результат (общий для создания и замены) ----------
@@ -3869,7 +3884,7 @@ ${s.toasts.length > 0 ? html`
         </section>
         ${!S.native ? html`
         <section class="grp"><span class="gh">${T('Проверить оповещения (только в демо-режиме)')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['raidstop', T('RAID не запущен')], ['usb', T('USB-диск вставлен')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')], ['clash', T('Совпадающие файлы')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
+          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['raidstop', T('RAID не запущен')], ['raidlost', T('RAID: оба диска новые')], ['raidpick', T('RAID: выбор диска')], ['jfwait', T('Медиатека ждёт Jellyfin')], ['usb', T('USB-диск вставлен')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')], ['clash', T('Совпадающие файлы')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
         </section>` : null}` : null}
     </div>
   </div>`;

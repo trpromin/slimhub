@@ -99,6 +99,11 @@ class DiskSelectionTest(unittest.TestCase):
         d = by_name([disk("sdb", fstype="linux_raid_member")])["sdb"]
         self.assertEqual((d["eligible"], d["has_data"]), (True, ["linux_raid_member"]))
 
+    def test_every_disk_of_a_mounted_btrfs_is_busy(self):
+        tree = [disk("sdb", fstype="btrfs", uuid="b1", mountpoints=["/srv/x"]), disk("sdc", fstype="btrfs", uuid="b1"),
+                disk("sdd", children=[dict(part("sdd1", "btrfs"), uuid="b1")]), disk("sde", fstype="btrfs", uuid="b2")]
+        self.assertEqual({n: d["reason"] for n, d in by_name(tree).items()}, {"sdb": "mounted", "sdc": "mounted", "sdd": "mounted", "sde": None})
+
     def test_non_disks_are_ignored(self):
         tree = [{"name": "loop0", "type": "loop", "size": 100 * GB}, {"name": "sr0", "type": "rom", "size": GB}, disk("sdb")]
         self.assertEqual(list(by_name(tree)), ["sdb"])
@@ -335,6 +340,29 @@ class CreateTest(unittest.TestCase):
             raidctl.create("1", ["sdb", "sdc"], self.mount, 1000, FakeRunner(), self.state)
         self.assertEqual(cm.exception.code, "mount_in_fstab")
 
+    def stale(self, **kw):
+        r = self.default(**kw)
+        raidctl.FSTAB.write_text(f"UUID=root / ext4 defaults 0 1\nUUID=old-1 {self.mount} ext4 defaults,nofail 0 2\n")
+        raidctl.MDADM_CONF.write_text("MAILADDR root\nARRAY /dev/md0 UUID=11:22:33:44\nARRAY /dev/md7 UUID=aa:bb:cc:dd\n")
+        self.state.update(fstab_stale=True, arrays=[{"name": "md7", "uuid": "aabbccdd"}])
+        return r
+
+    def test_new_array_takes_the_place_of_removed_disks(self):
+        raidctl.create("1", ["sdb", "sdc"], self.mount, 1000, self.stale(), self.state)
+        tab = raidctl.FSTAB.read_text().splitlines()
+        self.assertEqual([x for x in tab if self.mount in x and not x.startswith("#")], [f"UUID=1234-ABCD {self.mount} ext4 defaults,nofail,x-systemd.device-timeout=120s 0 2"])
+        self.assertIn(f"# slimhub, прежний диск: UUID=old-1 {self.mount} ext4 defaults,nofail 0 2", tab)
+        conf = raidctl.MDADM_CONF.read_text()
+        self.assertIn("# slimhub, прежний диск: ARRAY /dev/md0 UUID=11:22:33:44\n", conf)
+        self.assertIn("\nARRAY /dev/md7 UUID=aa:bb:cc:dd\n", conf)                          # этот массив работает
+
+    def test_failure_returns_the_old_lines(self):
+        r = self.stale(rsync_rc=[0, 11])
+        old = raidctl.FSTAB.read_text(), raidctl.MDADM_CONF.read_text()
+        with self.assertRaises(raidctl.RaidError):
+            raidctl.create("1", ["sdb", "sdc"], self.mount, 1000, r, self.state)
+        self.assertEqual((raidctl.FSTAB.read_text(), raidctl.MDADM_CONF.read_text()), old)
+
     def test_failure_is_recorded_in_job(self):
         with self.assertRaises(raidctl.RaidError):
             raidctl.create("1", ["sdb", "sdc"], self.mount, 1000, FakeRunner(fail_on="mkfs.ext4"), self.state)
@@ -468,6 +496,24 @@ class StoppedArrayTest(unittest.TestCase):
         self.md("md0", "sdb", "clean", raid_disks=2)             # массив работает без него: прежний диск можно вернуть
         tree = [*self.tree, disk("sdb", fstype="linux_raid_member", uuid="836cffa8-64ba-6cb0-f274-8c294296a825")]
         self.assertTrue(self.scan(tree)["disks"][0]["eligible"])
+
+    def test_old_mount_line_is_stale_only_when_nothing_of_it_is_left(self):
+        import shutil
+        new = [disk("sdb"), disk("sdc")]
+        self.assertFalse(self.scan()["fstab_stale"])                                    # массив остановлен, но диск на месте
+        shutil.rmtree(self.sys / "md0")
+        self.assertFalse(self.scan()["fstab_stale"])                                    # не собран, диск на месте
+        self.assertTrue(self.scan(new)["fstab_stale"])
+        self.assertFalse(self.scan([*new, disk("sdd", children=[dict(part("sdd1", "ext4"), uuid="1")])])["fstab_stale"])
+        self.assertFalse(raidctl.scan([], self.sys)["fstab_stale"])                     # lsblk не ответил
+        raidctl.FSTAB.write_text(f"/dev/sdx1 {self.mount} ext4 defaults 0 2\n")
+        self.assertFalse(self.scan(new)["fstab_stale"])
+
+    def test_empty_disks_are_offered_first(self):
+        self.md("md0", "sda", "clean", raid_disks=2)
+        (self.sys / "md0" / "md" / "component_size").write_text(str(900 * 10 ** 6))
+        st = self.scan([*self.tree, disk("sdb", fstype="ntfs"), disk("sdc")])
+        self.assertEqual([x["disk"] for x in st["replace"]], ["sdc", "sdb"])
 
     def test_start_runs_array_and_mounts_media_with_apps_stopped(self):
         r = self.runner()

@@ -205,13 +205,18 @@ def analyze_disk(node: dict) -> dict:
 
 def analyze_disks(tree: list[dict]) -> list[dict]:
     out = []
+    # Btrfs на нескольких дисках: lsblk показывает подключение только у одного, остальные узнаются по тому же UUID
+    busy = {(n.get("fstype"), n["uuid"]) for top in tree for n in _walk(top) if n.get("uuid") and any(n.get("mountpoints") or [])}
     for node in tree:
         t = node.get("type")
         name = node.get("name") or ""
         if t == "disk" or (t == "loop" and ALLOW_LOOP and name.startswith("loop")):
             if not DISK_RE.match(name):
                 continue
-            out.append(analyze_disk(node))
+            d = analyze_disk(node)
+            if d["eligible"] and any((n.get("fstype"), n.get("uuid")) in busy for n in _walk(node)):
+                d["eligible"], d["reason"] = False, "mounted"
+            out.append(d)
     return out
 
 
@@ -271,6 +276,26 @@ def media_offline(mount: str | None = None) -> bool:
         if len(f) > 3 and not f[0].startswith("#") and f[1] == mount and "noauto" not in f[3].split(","):
             return not mounted_at(mount)
     return False
+
+
+def fstab_lines(mount: str) -> list[str]:
+    """Строки fstab, которые подключают что-нибудь в эту папку."""
+    return [ln for ln in _read(FSTAB).splitlines() if len(f := ln.split()) >= 2 and not f[0].startswith("#") and f[1] == mount]
+
+
+def fstab_stale(mount: str, tree: list[dict], arrays: list[dict]) -> bool:
+    """Папка записана за диском, которого в сервере больше нет (оба диска RAID заменили новыми). При любом сомнении — нет:
+    если не собран какой-нибудь массив или его диск на месте, прежние данные могут быть там."""
+    lines = fstab_lines(mount)
+    if not lines or mounted_at(mount) or any(a["stopped"] for a in arrays):
+        return False
+    nodes = [n for top in tree for n in _walk(top)]
+    running = {m["name"] for a in arrays for m in a["members"]}
+    if not nodes or any(n.get("fstype") == "linux_raid_member" and n.get("name") not in running for n in nodes):
+        return False
+    here = {str(n.get("uuid")).lower() for n in nodes if n.get("uuid")}
+    m = [re.match(r"UUID=\"?([0-9A-Za-z-]+)", ln.split()[0]) for ln in lines]
+    return all(m) and not any(x.group(1).lower() in here for x in m)
 
 
 def read_arrays(sys_block: Path | None = None, mounts_text: str | None = None) -> list[dict]:
@@ -361,7 +386,7 @@ def scan(tree: list[dict] | None = None, sys_block: Path | None = None, smart: d
         elif d["eligible"] and waiting & {uuids.get(d["name"]), *(uuids.get(Path(p).name) for p in d["partitions"])}:
             d["eligible"], d["reason"] = False, "md_member"      # массив сервера не собран: на диске могут быть единственные данные
     free = [d for d in disks if d["eligible"]]
-    healthy = [d for d in free if not d["smart"]]
+    healthy = sorted((d for d in free if not d["smart"]), key=lambda d: bool(d["has_data"]))       # сначала пустые диски
     broken = [a for a in arrays if a["degraded"] and not a["recovering"] and a["whole_disk_members"]]
     replace = []
     for d in healthy:
@@ -372,7 +397,8 @@ def scan(tree: list[dict] | None = None, sys_block: Path | None = None, smart: d
         if fits:
             replace.append({"array": max(fits, key=lambda a: a["component_size"])["name"], "disk": d["name"]})
     return {"ok": True, "mdadm": shutil.which("mdadm") is not None, "disks": disks, "arrays": arrays,
-            "free": [d["name"] for d in free], "replace": replace, "media_offline": media_offline()}
+            "free": [d["name"] for d in free], "replace": replace, "media_offline": media_offline(),
+            "fstab_stale": fstab_stale(DEFAULT_MOUNT, tree, arrays)}
 
 
 # ---------------------------------------------------------------- выполнение
@@ -505,18 +531,13 @@ def _free_md(arrays: list[dict]) -> str:
     raise RaidError("no_free_md")
 
 
-def _check_mount(mount: str):
+def _check_mount(mount: str, stale: bool = False):
     if not mount.startswith(MOUNT_PREFIXES) or ".." in mount.split("/") or "//" in mount or mount.endswith("/") or re.search(r"\s", mount):
         raise RaidError("bad_mount", mount=mount)
     if os.path.ismount(mount):
         raise RaidError("mount_busy", mount=mount)
-    try:
-        for line in FSTAB.read_text().splitlines():
-            f = line.split()
-            if len(f) >= 2 and not line.lstrip().startswith("#") and f[1] == mount:
-                raise RaidError("mount_in_fstab", mount=mount)
-    except OSError:
-        pass
+    if not stale and fstab_lines(mount):
+        raise RaidError("mount_in_fstab", mount=mount)
 
 
 def _append_once(path: Path, line: str, key: str):
@@ -536,15 +557,29 @@ def _append_once(path: Path, line: str, key: str):
     os.replace(tmp, path)
 
 
+def _comment_out(path: Path, lines: list[str]) -> None:
+    """Прежний диск вынут: его строки остаются в файле закомментированными, вернуть их можно вручную."""
+    if lines:
+        text = path.read_text()
+        bak = path.with_name(path.name + ".slimhub-bak")
+        if not bak.exists():
+            shutil.copy2(path, bak)
+        _replace(path, "".join("# slimhub, прежний диск: " + ln if ln.rstrip("\n") in lines else ln for ln in text.splitlines(keepends=True)))
+
+
+def _replace(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".slimhub-new")
+    tmp.write_text(text)
+    shutil.copymode(path, tmp)
+    os.replace(tmp, path)
+
+
 def _drop_line(path: Path, line: str):
     """Убирает строку, которую дописал _append_once."""
     text = path.read_text() if path.exists() else ""
     kept = "".join(ln for ln in text.splitlines(keepends=True) if ln.rstrip("\n") != line)
     if kept != text:
-        tmp = path.with_name(path.name + ".slimhub-new")
-        tmp.write_text(kept)
-        shutil.copymode(path, tmp)
-        os.replace(tmp, path)
+        _replace(path, kept)
 
 
 # Программы, которые пишут в медиатеку. docker.socket — тоже: иначе Docker запустится от первого же обращения лаунчера.
@@ -590,7 +625,8 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
         raise RaidError(bad, level=level, count=len(names))
     if not state["mdadm"]:
         raise RaidError("mdadm_missing")
-    _check_mount(mount)
+    stale = mount == DEFAULT_MOUNT and bool(state.get("fstab_stale"))
+    _check_mount(mount, stale)
     disks = _select(names, state)
     md = _free_md(state["arrays"])
     dev = "/dev/" + md
@@ -600,6 +636,12 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
     paused: list[str] = []
     added: list[tuple[Path, str]] = []                       # строки, дописанные в файлы настроек
     dropin = False
+    before: dict[Path, str] = {}                             # файлы, где закомментированы строки прежнего диска
+
+    def retire(path: Path, lines: list[str]):
+        if lines:
+            before[path] = path.read_text()
+            _comment_out(path, lines)
 
     def step(sid):
         nonlocal cur
@@ -632,6 +674,10 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
         step("copy")
         _copy_existing(runner, dev, mount, owner_uid, last=False)
         step("config")
+        if stale:                                            # массивы, от которых в сервере не осталось ни диска
+            alive = {a.get("uuid") for a in state["arrays"]}
+            retire(MDADM_CONF, [ln for ln in _read(MDADM_CONF).splitlines() if ln.startswith("ARRAY")
+                                and (u := re.search(r"\bUUID=([0-9A-Fa-f:]+)", ln)) and _uuid(u.group(1)) not in alive])
         scan_line = runner.run(["mdadm", "--detail", "--scan", dev]).stdout.strip()
         if scan_line:
             m = re.search(r"UUID=(\S+)", scan_line)
@@ -649,6 +695,8 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
             pause_apps(runner, paused)
         _copy_existing(runner, dev, mount, owner_uid, last=True)
         step("mount")
+        if stale:
+            retire(FSTAB, fstab_lines(mount))
         append(FSTAB, f"UUID={uuid} {mount} ext4 defaults,nofail,x-systemd.device-timeout=120s 0 2", f"UUID={uuid}")
         runner.run(["systemctl", "daemon-reload"], check=False, timeout=60)
         Path(mount).mkdir(parents=True, exist_ok=True)
@@ -661,7 +709,7 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
         err = e if isinstance(e, RaidError) else RaidError("internal", output=str(e)[:300])
         if not mounted:
             if created:
-                _rollback(runner, dev, disks, added, dropin)
+                _rollback(runner, dev, disks, added, dropin, before)
             resume_apps(runner, paused)
         job.fail(err)
         raise err from None
@@ -679,11 +727,16 @@ def _mount(runner: Runner, mount: str):
     runner.run(["mount", *(["-T", str(FSTAB)] if str(FSTAB) != "/etc/fstab" else []), mount], timeout=300)
 
 
-def _rollback(runner: Runner, dev: str, disks: list[dict], added: list[tuple[Path, str]], dropin: bool):
+def _rollback(runner: Runner, dev: str, disks: list[dict], added: list[tuple[Path, str]], dropin: bool, before: dict[Path, str]):
     """Отменяет неудавшееся создание: массив ещё не подключён, на нём только копия, исходные файлы целы."""
     for path, line in added:
         try:
             _drop_line(path, line)
+        except OSError:
+            pass
+    for path, text in before.items():
+        try:
+            _replace(path, text)
         except OSError:
             pass
     if dropin:
@@ -953,7 +1006,7 @@ def main(argv=None) -> int:
             bad = level_check(args.level, len(names))
             if bad:
                 raise RaidError(bad, level=args.level, count=len(names))
-            _check_mount(args.mount)
+            _check_mount(args.mount, args.mount == DEFAULT_MOUNT and state["fstab_stale"])
             _select(names, state)
             if not state["mdadm"]:
                 raise RaidError("mdadm_missing")

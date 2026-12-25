@@ -80,5 +80,74 @@ class NotAdmin(unittest.TestCase):
         self.assertEqual(e.exception.code, "auth")
 
 
+class Adding(unittest.TestCase):
+    """Добавление медиатеки идёт до конца без окна."""
+    LID = "lib-00000001"
+
+    def setUp(self):
+        self.job = {"lib": self.LID, "state": "done"}
+        self.lib = {"id": self.LID, "name": "Кино", "kind": "movies", "state": "ok", "jf": None, "ts": 1}
+        self.sudo, self.answers, self.a = [], [], storages.Adding()
+
+        def sudo(cfg, action, data, timeout=0):
+            self.sudo.append(action)
+            return {"ok": True}
+        for k, v in (("job", lambda name="job": self.job), ("public", lambda: {"libs": [self.lib]}), ("sudo", sudo),
+                     ("jf_add", lambda cfg, lid, tries=30: self.answers.pop(0)), ("ADDING", self.a)):
+            p = mock.patch.object(storages, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_library_is_created_after_the_helper(self):
+        self.answers = [{"ok": True, "jf": "j"}]
+        self.a.finish({}, self.LID, True)
+        self.assertEqual((self.a.view()[self.LID]["phase"], self.a.last["name"], self.sudo), ("done", "Кино", []))
+
+    def test_unreachable_storage_is_not_kept(self):
+        self.job = {"lib": self.LID, "state": "error", "error": {"error": "cloud_offline"}, "message": "нет связи"}
+        self.a.finish({}, self.LID, True)
+        self.assertEqual((self.a.view()[self.LID]["kept"], self.sudo), (False, ["lib-remove"]))
+        self.sudo.clear()
+        self.a.finish({}, self.LID, False)                       # повтор для давно добавленной: настройки остаются
+        self.assertEqual((self.a.view()[self.LID]["kept"], self.sudo), (True, []))
+
+    def test_waits_for_jellyfin_and_finishes_later(self):
+        self.job = {"lib": self.LID, "state": "error", "error": {"error": "jellyfin_restart"}, "message": "перезапустите"}
+        self.a.finish({}, self.LID, True)
+        self.assertEqual((self.sudo, [x["name"] for x in storages.hint()["waiting"]]), ([], ["Кино"]))
+        self.answers = [{"ok": False, "code": "jf_failed", "error": "x"}, {"ok": True, "jf": "j"}]
+        run = lambda fn, *a: fn(*a)                              # noqa: E731
+        self.a.tick({}, run)
+        self.assertIn("Runtipi", self.a.view()[self.LID]["error"])
+        self.a.tick({}, run)                                     # не чаще раза в две минуты
+        self.assertEqual(len(self.answers), 1)
+        self.a.next = 0
+        self.a.tick({}, run)
+        self.assertEqual((self.a.view()[self.LID]["phase"], storages.hint()["waiting"]), ("done", []))
+
+    def test_unavailable_or_ready_libraries_are_left_alone(self):
+        for kw in ({"state": "login"}, {"jf": "j"}):
+            self.lib.update(kw)
+            self.a.next = 0
+            self.a.tick({}, lambda *a: self.fail("лишняя попытка"))
+            self.lib.update(state="ok", jf=None)
+
+    def test_cancel(self):
+        self.job = {"lib": self.LID, "state": "cancelled"}
+        self.a.finish({}, self.LID, True)
+        self.assertEqual((self.a.view(), self.a.last, self.sudo), ({}, None, []))
+
+
+class CancelledInJellyfin(unittest.TestCase):
+    def test_library_created_after_cancel_is_removed(self):
+        folder = {"Name": "Кино", "ItemId": "j", "Locations": ["/media/storage/lib-00000001"]}
+        client = mock.Mock(get=lambda *a, **k: [folder])
+        with mock.patch.object(storages, "public", lambda: {"libs": [{"id": "lib-00000001", "name": "Кино", "kind": "movies"}]}), \
+                mock.patch.object(storages, "jf_client", lambda *a: client), \
+                mock.patch.object(storages, "sudo", lambda *a, **k: {"ok": False, "code": "lib_missing"}):
+            self.assertEqual(storages.jf_add({}, "lib-00000001")["code"], "lib_missing")
+        client.call.assert_called_once_with("DELETE", "/Library/VirtualFolders", {"name": "Кино", "refreshLibrary": "false"})
+
+
 if __name__ == "__main__":
     unittest.main()

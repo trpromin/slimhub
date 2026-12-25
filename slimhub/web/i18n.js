@@ -2761,3 +2761,55 @@ Object.assign(window.SlimhubI18n.dict.de || {}, {
   'Массив {a} работает на {x} из {y} дисков, данные без защиты. Проверьте кабель недостающего диска или вставьте новый.': 'Verbund {a} läuft mit {x} von {y} Laufwerken, die Daten sind ungeschützt. Prüfen Sie das Kabel des fehlenden Laufwerks oder setzen Sie ein neues ein.',
   'Создание отменено. Файлы медиатеки остались на прежнем месте, приложения работают.': 'Das Erstellen wurde abgebrochen. Die Mediendateien sind am bisherigen Ort, die Anwendungen laufen.'
 });
+
+// Добавление медиатеки в фоне, выбор диска для замены
+Object.assign(window.SlimhubI18n.dict.en || {}, {
+  'RAID: выбор диска': 'RAID: choosing a drive',
+  'RAID: оба диска новые': 'RAID: both drives are new',
+  'Диска медиатеки больше нет в сервере. Верните его или создайте новый массив: он займёт место прежнего.': 'The media library drive is no longer in the server. Put it back or create a new array: it will take the place of the old one.',
+  'Медиатека «{x}» добавлена в Фильмотеку': 'Library “{x}” has been added to Cinema',
+  'Медиатека ещё не добавлена: {x}': 'Library not added yet: {x}',
+  'Медиатека ещё не появилась в Jellyfin.': 'The library has not appeared in Jellyfin yet.',
+  'Медиатека ждёт Jellyfin': 'Library is waiting for Jellyfin',
+  'На диске {d} есть данные: {x}. Они будут безвозвратно стёрты.': 'Drive {d} contains data: {x}. It will be permanently erased.',
+  'Подходящих дисков: {n}. Выберите на следующем шаге.': 'Suitable drives: {n}. Choose one in the next step.',
+  'Прежнего диска медиатеки в сервере нет: его строка в /etc/fstab будет отключена. Данные на самом диске не изменятся.': 'The old media library drive is not in the server: its line in /etc/fstab will be disabled. The data on the drive itself will not change.',
+  'Стереть диск и добавить': 'Erase the drive and add it',
+  'есть данные': 'contains data',
+  'разделы': 'partitions',
+  'часть другого RAID': 'part of another RAID',
+  'Добавление отменено': 'Adding cancelled',
+  'Медиатека добавляется в фоне и появится в Фильмотеке сама': 'The library is being added in the background and will appear in Cinema by itself',
+  'Медиатека сохранена. Slimhub повторит попытку сам, как только Jellyfin будет готов.': 'The library is saved. Slimhub will try again by itself as soon as Jellyfin is ready.',
+  'Окно можно закрыть: медиатека появится в Фильмотеке сама.': 'You can close this window: the library will appear in Cinema by itself.',
+  'Отменить': 'Cancel',
+  'Ход': 'Progress',
+  'добавляется…': 'being added…',
+  'ждёт Jellyfin': 'waiting for Jellyfin',
+  'закрыть': 'close'
+});
+Object.assign(window.SlimhubI18n.dict.de || {}, {
+  'RAID: выбор диска': 'RAID: Laufwerk wählen',
+  'RAID: оба диска новые': 'RAID: beide Laufwerke neu',
+  'Диска медиатеки больше нет в сервере. Верните его или создайте новый массив: он займёт место прежнего.': 'Das Laufwerk der Mediathek ist nicht mehr im Server. Setzen Sie es wieder ein oder erstellen Sie einen neuen Verbund: Er tritt an seine Stelle.',
+  'Медиатека «{x}» добавлена в Фильмотеку': 'Mediathek „{x}“ wurde zur Filmothek hinzugefügt',
+  'Медиатека ещё не добавлена: {x}': 'Mediathek noch nicht hinzugefügt: {x}',
+  'Медиатека ещё не появилась в Jellyfin.': 'Die Mediathek ist in Jellyfin noch nicht erschienen.',
+  'Медиатека ждёт Jellyfin': 'Mediathek wartet auf Jellyfin',
+  'На диске {d} есть данные: {x}. Они будут безвозвратно стёрты.': 'Auf Laufwerk {d} sind Daten: {x}. Sie werden unwiderruflich gelöscht.',
+  'Подходящих дисков: {n}. Выберите на следующем шаге.': 'Passende Laufwerke: {n}. Auswahl im nächsten Schritt.',
+  'Прежнего диска медиатеки в сервере нет: его строка в /etc/fstab будет отключена. Данные на самом диске не изменятся.': 'Das bisherige Laufwerk der Mediathek ist nicht im Server: Seine Zeile in /etc/fstab wird deaktiviert. Die Daten auf dem Laufwerk bleiben unverändert.',
+  'Стереть диск и добавить': 'Laufwerk löschen und hinzufügen',
+  'есть данные': 'enthält Daten',
+  'разделы': 'Partitionen',
+  'часть другого RAID': 'Teil eines anderen RAID',
+  'Добавление отменено': 'Hinzufügen abgebrochen',
+  'Медиатека добавляется в фоне и появится в Фильмотеке сама': 'Die Mediathek wird im Hintergrund hinzugefügt und erscheint von selbst in der Filmothek',
+  'Медиатека сохранена. Slimhub повторит попытку сам, как только Jellyfin будет готов.': 'Die Mediathek ist gespeichert. Slimhub versucht es von selbst erneut, sobald Jellyfin bereit ist.',
+  'Окно можно закрыть: медиатека появится в Фильмотеке сама.': 'Das Fenster lässt sich schließen: Die Mediathek erscheint von selbst in der Filmothek.',
+  'Отменить': 'Abbrechen',
+  'Ход': 'Verlauf',
+  'добавляется…': 'wird hinzugefügt…',
+  'ждёт Jellyfin': 'wartet auf Jellyfin',
+  'закрыть': 'schließen'
+});

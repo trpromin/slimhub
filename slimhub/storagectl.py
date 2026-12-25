@@ -346,8 +346,10 @@ def umount(path: Path, runner: Runner) -> None:
 
 def storages(cfg: dict) -> list[dict]:
     out = []
-    for c in cloud.list_clouds():
+    for c in cloud.list_clouds(True):
         chk = read_json(RUN / "state" / f"{c['id']}.json") or {}
+        if c["lost"]:                                        # из резервной копии: входа в ней нет
+            chk = {"state": "login", "code": "cloud_login", "ts": time.time()}
         out.append({"id": c["id"], "kind": c["kind"], "name": c["name"], "cloud": True, "free": c.get("free"),
                     "root": c.get("root") or "", "login_ts": c.get("login_ts", 0), "check": chk})
     for d in cfg["disks"]:
@@ -552,6 +554,13 @@ def cmd_lib_add(req: dict, runner: Runner) -> dict:
     return {"ok": True, "id": lib["id"], "path": f"{CONTAINER_ROOT}/{lib['id']}"}
 
 
+def cmd_lib_retry(req: dict, runner: Runner) -> dict:
+    """Ещё раз подключить добавленную медиатеку и показать её Jellyfin."""
+    lib = lib_of(load(), req.get("id"))
+    start_job("_libadd", {"lib": lib["id"]}, "libadd", ["mount", "jellyfin"])
+    return {"ok": True, "id": lib["id"]}
+
+
 @_locked
 def _new_lib(req: dict) -> dict:
     cfg = load()
@@ -739,13 +748,71 @@ def publish(cfg: dict | None = None) -> dict:
     for lib in cfg["libs"]:
         s = names.get(lib["storage"]) or {}
         libs.append({"id": lib["id"], "name": lib["name"], "kind": lib["kind"], "jf": lib.get("jf"), "storage": lib["storage"],
-                     "previews": bool(lib.get("previews")),
+                     "previews": bool(lib.get("previews")), "ts": lib.get("ts") or 0,
                      "storageName": s.get("name") or "", "storageKind": s.get("kind") or "", "folder": lib["folder"],
                      "path": f"{CONTAINER_ROOT}/{lib['id']}", **lib_state(lib)})
     pub = {"libs": libs, "storages": len(names), "conflicts": pending().count(), "ts": time.time()}
     ensure_run()
     write_json(RUN / "public.json", pub, 0o644)
+    keep_list(cfg)
     return pub
+
+
+def keep_list(cfg: dict) -> None:
+    """Список хранилищ и медиатек для резервной копии (backupctl.py): без паролей, ключей и токенов."""
+    data = {"disks": [{k: d.get(k) for k in ("id", "uuid", "name", "fstype")} for d in cfg["disks"]],
+            "libs": [{k: x.get(k) for k in ("id", "storage", "folder", "kind", "name", "previews")} for x in cfg["libs"]],
+            "clouds": [{k: c.get(k) for k in ("id", "kind", "name", "path", "root")} for c in cloud.list_clouds(True)],
+            "cache": cfg["cache"]}
+    if (data["disks"] or data["libs"] or data["clouds"] or list_file().exists()) and read_json(list_file()) != data:
+        write_json(list_file(), data)
+
+
+def list_file() -> Path:
+    return cloud.ETC / cloud.LIST_NAME
+
+
+@_locked
+def cmd_import(req: dict, runner: Runner) -> dict:
+    """Хранилища из резервной копии (вызывает только slimhub-backup): недостающее добавляется, имеющееся не меняется.
+    Входов в облака в копии нет: такие хранилища попросят войти снова. Медиатеки свяжутся с Jellyfin сами (jf пуст).
+    dest — облако, из которого восстановили: в него уже вошли, и прежняя запись того же облака заменяется им."""
+    cfg, data = load(), req.get("list")
+    if not isinstance(data, dict):
+        raise StoreError("bad_request")
+    rows = lambda k: [x for x in data.get(k) or [] if isinstance(x, dict)]      # noqa: E731
+    here, n, renamed = {c["id"]: c for c in cloud.list_clouds(True)}, 0, {}
+    src = here.get(req.get("dest"))
+    if src and src["id"] not in {c.get("id") for c in rows("clouds")}:
+        twins = [c for c in rows("clouds") if c.get("kind") == src["kind"] and c.get("id") not in here]
+        pick = next((c for c in twins if c.get("name") == src["name"]), twins[0] if len(twins) == 1 else None)
+        if pick:
+            renamed[pick["id"]] = src["id"]
+    for c in rows("clouds"):
+        if cloud.is_cloud(c.get("id")) and c["id"] not in here and c["id"] not in renamed and c.get("kind") in cloud.KINDS:
+            name = check_name(c.get("name") or c["kind"])
+            write_json(cloud.cloud_file(c["id"], "json"), {"kind": c["kind"], "name": name, "label": name, "path": check_rel(c.get("path")),
+                                                           "root": check_rel(c.get("root")), "login_ts": 0, "ts": time.time()})
+            os.chmod(cloud.cloud_file(c["id"], "json").parent, 0o700)
+            n += 1
+    for d in rows("disks"):
+        uuid = str(d.get("uuid") or "")
+        if re.fullmatch(r"[A-Za-z0-9-]{1,64}", uuid) and not disk_of(cfg, "disk-" + uuid):
+            cfg["disks"].append({"id": "disk-" + uuid, "uuid": uuid, "name": check_name(d.get("name") or uuid), "fstype": str(d.get("fstype") or "")[:16]})
+            n += 1
+    known = {s["id"] for s in storages(cfg)}
+    for x in rows("libs"):
+        sid = renamed.get(x.get("storage"), x.get("storage"))
+        if LIB_RE.match(str(x.get("id") or "")) and x["id"] not in {y["id"] for y in cfg["libs"]} and sid in known and x.get("kind") in KINDS:
+            cfg["libs"].append({"id": x["id"], "storage": sid, "folder": check_rel(x.get("folder")), "kind": x["kind"], "name": check_name(x.get("name")),
+                                "previews": bool(x.get("previews")), "jf": None, "ts": time.time()})
+            n += 1
+    old = data.get("cache")
+    if isinstance(old, dict) and not cfg["cache"]["set"] and old.get("place") in ("system", "media") and old.get("gb") in CACHE_GB:
+        cfg["cache"] = {"place": old["place"], "gb": old["gb"], "set": bool(old.get("set"))}
+    save(cfg)
+    _ensure(cfg, runner)
+    return {"ok": True, "added": n}
 
 
 def cmd_ensure(req: dict, runner: Runner) -> dict:
@@ -952,20 +1019,29 @@ def spawn(command: str, params: dict, unit: str | None = None) -> None:
     subprocess.Popen(me, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
+def still_wanted(lid: str) -> dict:
+    """Медиатека, которую добавляем. Пользователь нажал «Отменить» (она удалена из настроек) — _Cancelled."""
+    lib = next((x for x in load()["libs"] if x["id"] == lid), None)
+    if not lib:
+        raise _Cancelled()
+    return lib
+
+
 def run_libadd(params: dict, runner: Runner, wait_manual: float = 30 * 60) -> None:
     """Подключить медиатеку и убедиться, что Jellyfin её видит (при первой медиатеке — перезапуск Jellyfin)."""
     job = Job.__new__(Job)
     job.path, job.data = RUN / "job.json", read_json(RUN / "job.json") or {"steps": [], "state": "running"}
     beat = lambda: (job.data.__setitem__("beat", time.time()), job.save())  # noqa: E731
     try:
-        cfg = load()
-        lib = lib_of(cfg, params["lib"])
         job.step("mount", "run")
         with Lock("storage"):
+            cfg = load()
+            lib = still_wanted(params["lib"])
             mount_lib(lib, cfg, runner)
         deadline = time.time() + MOUNT_WAIT
         while time.time() < deadline and lib_state(lib)["state"] not in ("ok", "login", "offline", "error"):
             time.sleep(1)
+            still_wanted(lib["id"])
             beat()
         st = lib_state(lib)
         if st["state"] != "ok":
@@ -983,17 +1059,21 @@ def run_libadd(params: dict, runner: Runner, wait_manual: float = 30 * 60) -> No
             job.step("jellyfin", "run", restart=True)
             if not restart_jellyfin(jf["store"], runner):
                 job.step("jellyfin", "run", restart=True, manual=True)     # перезапустить в Runtipi вручную
+            still_wanted(lib["id"])
             deadline = time.time() + wait_manual
             while time.time() < deadline:
                 jf = jellyfin(runner)
                 if jf and jf["running"] and has_volume(jf):
                     break
                 time.sleep(3)
+                still_wanted(lib["id"])
                 beat()
             else:
                 raise StoreError("jellyfin_restart")
         job.step("jellyfin", "ok")
         job.end("done", lib=lib["id"], path=f"{CONTAINER_ROOT}/{lib['id']}")
+    except _Cancelled:
+        job.end("cancelled")
     except StoreError as e:
         for s in job.data["steps"]:
             if s["status"] == "run":
@@ -1106,16 +1186,71 @@ def lib_base(lib: dict, cfg: dict, runner: Runner) -> str:
     return str(safe_join(root, lib["folder"]))
 
 
-def copy_plan(rel: str, kind: str) -> tuple[str, str, str | None]:
-    """(папка внутри медиатеки, имя папки на сервере, начало имён файлов или None — вся папка).
-    Сериал и фильм в своей папке копируются папкой; фильм в корне медиатеки — файл и файлы с тем же именем
-    (субтитры, описание) в новую папку с именем фильма."""
+VIDEO = {"mkv", "mp4", "m4v", "avi", "mov", "wmv", "ts", "m2ts", "mts", "mpg", "mpeg", "webm", "flv", "divx", "ogv", "vob", "iso",
+         "3gp", "asf", "strm"}
+# Папки внутри папки фильма, которые не бывают отдельным фильмом (названия — как у Jellyfin)
+EXTRAS = {"behind the scenes", "deleted scenes", "interviews", "scenes", "samples", "sample", "shorts", "featurettes", "clips", "other",
+          "extras", "trailers", "theme-music", "backdrops", "bdmv", "video_ts", "audio_ts", "certificate", "subs", "subtitles"}
+EXTRA_END = re.compile(r"[-. _](?:trailer|sample|behindthescenes|deleted|deletedscene|featurette|interview|scene|short|clip|other|extra)\d*$", re.I)
+PART_END = re.compile(r"[-. _]+(?:cd|dvd|disc|disk|part|pt)[-. _]*(?:\d+|[a-d])$", re.I)
+IMAGE = r"-(?:poster|fanart|backdrop|banner|logo|thumb|landscape|clearart|disc)\d*\."
+
+
+def _stem(name: str) -> str:
+    return name.rsplit(".", 1)[0]
+
+
+def _is_video(name: str) -> bool:
+    return "." in name and name.rsplit(".", 1)[1].lower() in VIDEO
+
+
+def own_folder(rels: list[str], main: str, folder: str) -> bool:
+    """В папке folder только этот фильм (его версии, части и дополнения) или она общая: «Боевики» с десятком фильмов."""
+    own, top = _stem(main).casefold(), folder.casefold()
+    version = re.compile(re.escape(top) + r"\s*(?:$|[-\[(.])")       # «Фильм (1999) - 4K»: правило версий Jellyfin
+    for rel in rels:
+        parts = rel.split("/")
+        if rel == main or not _is_video(parts[-1]):
+            continue
+        if len(parts) > 1:
+            if parts[0].casefold() in EXTRAS or PART_END.search(" " + parts[0]):
+                continue
+            return False
+        s = _stem(rel).casefold()
+        if EXTRA_END.search(s) or (version.match(s) and version.match(own)) \
+                or (PART_END.search(s) and PART_END.sub("", s) == PART_END.sub("", own)):
+            continue
+        return False
+    return True
+
+
+def companions(rels: list[str], main: str) -> list[str]:
+    """Файлы одного фильма из общей папки: он сам, его части, субтитры, описание, картинки и трейлер. Файл принадлежит
+    фильму с самым длинным подходящим именем: «Матрица.Перезагрузка.srt» — не к «Матрица.mkv»."""
+    films = [_stem(r) for r in rels if "/" not in r and _is_video(r) and not EXTRA_END.search(_stem(r))]
+    own = {s for s in films if s == _stem(main) or (PART_END.search(s) and PART_END.search(_stem(main))
+                                                   and PART_END.sub("", s) == PART_END.sub("", _stem(main)))} | {_stem(main)}
+
+    def film_of(name: str) -> str | None:
+        fits = [s for s in {*films, *own} if name.startswith(s + ".") or re.match(re.escape(s) + IMAGE, name)
+                or (EXTRA_END.search(_stem(name)) and EXTRA_END.sub("", _stem(name)) == s)]
+        return max(fits, key=len, default=None)
+    return [r for r in rels if "/" not in r and film_of(r) in own]
+
+
+def copy_plan(rel: str, kind: str, base: str, runner: Runner, env: dict) -> tuple[str, str, list[dict]]:
+    """(папка внутри медиатеки, имя папки на сервере, файлы). Сериал, фильм-папка (DVD, Blu-ray) и фильм в своей папке копируются
+    папкой; фильм в общей папке или в корне — только его файлы, в новую папку с именем фильма."""
     parts = rel.split("/")
-    if kind == "series" or len(parts) > 1:
-        folder = "/".join(parts if kind == "series" else parts[:-1])
-        return folder, folder.split("/")[-1], None
-    stem = parts[0].rsplit(".", 1)[0]
-    return "", stem, stem
+    parent, main = "/".join(parts[:-1]), parts[-1]
+    if kind == "series" or is_folder(join_path(base, rel), runner, env):
+        return rel, main, source_files(join_path(base, rel), True, runner, env)
+    files = source_files(join_path(base, parent), bool(parent), runner, env)
+    rels = [x["rel"] for x in files]
+    if parent and own_folder(rels, main, parts[-2]):
+        return parent, parts[-2], files
+    keep = set(companions(rels, main))
+    return parent, _stem(main), [x for x in files if x["rel"] in keep]
 
 
 def join_path(base: str, rel: str) -> str:
@@ -1132,9 +1267,17 @@ def _mtime(text) -> float:
         return 0.0
 
 
-def source_files(src: str, stem: str | None, runner: Runner, env: dict) -> list[dict]:
-    """Файлы источника: [{rel, size, mtime}]. stem — только файлы этого фильма, без вложенных папок."""
-    r = runner.run(["rclone", "lsjson", "--files-only", "--no-mimetype", *(["--max-depth", "1"] if stem else ["-R"]), src],
+def is_folder(src: str, runner: Runner, env: dict) -> bool:
+    r = runner.run(["rclone", "lsjson", "--stat", "--no-mimetype", src], check=False, timeout=120, env=env)
+    try:
+        return r.returncode == 0 and bool((json.loads(r.stdout or "null") or {}).get("IsDir"))
+    except (ValueError, AttributeError):
+        return False
+
+
+def source_files(src: str, deep: bool, runner: Runner, env: dict) -> list[dict]:
+    """Файлы источника: [{rel, size, mtime}]. deep — вместе с вложенными папками."""
+    r = runner.run(["rclone", "lsjson", "--files-only", "--no-mimetype", *(["-R"] if deep else ["--max-depth", "1"]), src],
                    check=False, timeout=600, env=env)
     if r.returncode != 0:
         raise StoreError(cloud.classify(r.stderr or "") or "copy_failed", output=(r.stderr or "").strip()[-200:])
@@ -1142,8 +1285,7 @@ def source_files(src: str, stem: str | None, runner: Runner, env: dict) -> list[
         rows = json.loads(r.stdout or "[]") or []
     except ValueError:
         raise StoreError("copy_failed", output="lsjson")
-    out = [{"rel": x["Path"], "size": max(0, int(x.get("Size") or 0)), "mtime": _mtime(x.get("ModTime"))} for x in rows]
-    return [x for x in out if not stem or x["rel"] == stem or x["rel"].startswith(stem + ".")]
+    return [{"rel": x["Path"], "size": max(0, int(x.get("Size") or 0)), "mtime": _mtime(x.get("ModTime"))} for x in rows]
 
 
 class Into:
@@ -1311,15 +1453,14 @@ def run_copy(params: dict, runner: Runner) -> None:
     def body():
         cfg = load()
         lib = lib_of(cfg, params["lib"])
-        folder, name, stem = copy_plan(params["rel"], params["kind"])
-        name = cloud.clean(name, 255).replace("/", " ")
-        src = join_path(lib_base(lib, cfg, runner), folder)
+        base = lib_base(lib, cfg, runner)
         with _source(lib) as r, Into(params["dest"], runner) as point:
             env = {"LC_ALL": "C", **(r.env if isinstance(r, cloud.Remote) else {})}
-            target = point / name
+            folder, name, files = copy_plan(params["rel"], params["kind"], base, runner, env)
+            name = cloud.clean(name, 255).replace("/", " ")
+            src, target = join_path(base, folder), point / name
             if os.path.islink(target):
                 raise StoreError("unsafe_link")
-            files = source_files(src, stem, runner, env)
             odd = [x for x in files if re.search(r"[\x00-\x1f]", x["rel"])]        # такие имена список rclone не передаёт
             fresh, clash, skipped = [], [], 0
             for x in files:
@@ -1467,7 +1608,7 @@ COMMANDS = {"scan": cmd_scan, "check": cmd_check, "cloud-keys": _cloud(cloud.cmd
             "cloud-start": cloud.cmd_cloud_start, "cloud-poll": _cloud(cloud.cmd_cloud_poll),
             "cloud-form": _cloud(cloud.cmd_cloud_form), "disk-add": cmd_disk_add, "rename": cmd_rename,
             "remove": cmd_remove, "browse": cmd_browse, "cache": cmd_cache, "lib-add": cmd_lib_add,
-            "lib-set": cmd_lib_set, "lib-remove": cmd_lib_remove, "ensure": cmd_ensure, "copy": cmd_copy,
+            "lib-set": cmd_lib_set, "lib-remove": cmd_lib_remove, "lib-retry": cmd_lib_retry, "import": cmd_import, "ensure": cmd_ensure, "copy": cmd_copy,
             "copy-cancel": cmd_copy_cancel, "conflicts": cmd_conflicts, "resolve": cmd_resolve, "boot": cmd_boot, "tick": cmd_tick}
 
 

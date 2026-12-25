@@ -100,6 +100,8 @@ class Collector(threading.Thread):
                     self.cache["storage"] = storage.storage_info(self.cfg["storage"])
                 if self.due("usb", iv["stats"], now):
                     files.WATCH.tick(self.cfg.get("files") or {}, self.app.pool.submit)
+                if self.due("stores", 15, now) and storages.installed():
+                    storages.ADDING.tick({}, self.app.pool.submit)
                 if self.due("stats", iv["stats"], now):
                     st = self.cache["storage"]
                     cpu = self.cpu.percent()
@@ -735,7 +737,7 @@ class SlimhubApp(Gtk.Application):
         if not isinstance(action, str) or (data is not None and not isinstance(data, dict)):
             return {"ok": False, "error": i18n.t("error.bad_args")}
         res = storages.call({}, action, data)
-        if action in ("disk-add", "remove", "lib-add", "lib-remove", "rename"):
+        if action in ("disk-add", "remove", "lib-add", "lib-retry", "lib-remove", "rename"):
             self.collector.kick("stats")
         return res
 

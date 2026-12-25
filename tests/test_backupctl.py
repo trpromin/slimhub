@@ -354,6 +354,25 @@ class TestWithRestic(Case):
         st = b.load_status()["dests"]["fs-aaaa-bbbb"]
         self.assertEqual((sorted(st["last"]), st.get("error")), (["photo", "rest", "sys"], None))
 
+    def test_storages_travel_with_the_backup(self):
+        """Список «Хранилищ» возвращается через их помощника, файл на место файла не ставится."""
+        self.fill()
+        _, r = self.configure()
+        data = {"disks": [{"id": "disk-1", "uuid": "1", "name": "D"}], "libs": [], "clouds": []}
+        put(b.storage_list(), json.dumps(data))
+        put(b.cloud.ETC / "clouds" / "cloud-0000000a.conf", "pass = SECRET")
+        b.run_backup(b.load_config(), [("fs-aaaa-bbbb", "sys")], r)
+        with b.Place("fs-aaaa-bbbb", r) as place:
+            run = max(s["run"] for s in place.restic().snapshots())
+            names = place.restic()("ls", "latest", "--tag", "item=slim", check=False).stdout + place.restic()("ls", "latest").stdout
+        self.assertNotIn("clouds", names)
+        put(b.storage_list(), "{}")                              # список нового сервера
+        got = []
+        with self.foreground(r), mock.patch.object(b, "import_storages", lambda *a: got.append(a)):
+            b.cmd_restore({"dest": "fs-aaaa-bbbb", "run": run, "mode": "slim"}, r)
+        self.assertEqual([(x[0], x[1]) for x in got], [(data, "fs-aaaa-bbbb")])
+        self.assertEqual(b.storage_list().read_text(), "{}")
+
     def test_restore_does_not_write_media_under_mount_point(self):
         self.fill()
         _, r = self.configure()

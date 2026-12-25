@@ -197,9 +197,10 @@
     app.setState({ stOpen: true, stAsk: false, st: lib ? { step: 'lsrc', flow: 'lib', direct: true, cinema: true } : { step: 'home', flow: '' } }, () => refresh(app, true));
     app.stTimer = setInterval(() => tick(app), 2000);
   }
+  // Добавление медиатеки идёт в лаунчере (storages.py, Adding): окно показывает ход, и его можно закрыть
   const running = st => st.step === 'lrun' && st.phase !== 'scan';
   function close(app) {
-    if (running(app.state.st || {})) return app.notify(T('Дождитесь окончания операции'));
+    if (running(app.state.st || {})) app.notify(T('Медиатека добавляется в фоне и появится в Фильмотеке сама'));
     stop(app);
     app.setState({ stOpen: false, stAsk: false });
   }
@@ -219,7 +220,6 @@
   function back(app) {
     if (app.state.stAsk) return app.setState({ stAsk: false });
     const st = app.state.st || {}, up = parent(st);
-    if (running(st)) return app.notify(T('Дождитесь окончания операции'));
     if (up === 'up') return browse(app, st.path.split('/').slice(0, -1).join('/'));
     if (up === 'login') return LG.start(app, st.login.kind, st.login.id);
     if (up) set(app, { step: up, err: '', busy: false }); else close(app);
@@ -287,26 +287,29 @@
   function startAdd(app) {
     const st = app.state.st, s = storageOf(st.info, st.sid) || {};
     const go = () => act(app, 'lib-add', { storage: st.sid, folder: st.folder, kind: st.kind, name: st.name.trim(), previews: !!st.previews },
-      r => set(app, { step: 'lrun', lib: r.id, phase: 'job', job: null, jfErr: '', scan: null, since: Date.now() / 1000, sawRun: false }));
+      r => watch(app, r.id));
     if (s.cloud && !(st.info.cache || {}).set) act(app, 'cache', { place: st.cachePlace, gb: st.cacheGb }, go); else go();
   }
+  const watch = (app, id, extra) => set(app, Object.assign({ step: 'lrun', lib: id, phase: 'job', job: null, kept: false, scan: null, err: '', since: Date.now() / 1000, sawRun: false }, extra || {}));
+  function cancelAdd(app) {
+    act(app, 'lib-remove', { id: app.state.st.lib }, () => { app.notify(T('Добавление отменено')); set(app, { step: 'home', flow: '' }); refresh(app); });
+  }
+  const retryAdd = (app, id, extra) => act(app, 'lib-retry', { id }, () => watch(app, id, extra));
   // Ход: задача помощника (подключение, Jellyfin) → медиатека в Jellyfin → сканирование.
   function runTick(app) {
     const st = app.state.st;
     if (app.stRunBusy) return;
     app.stRunBusy = true;
     const done = () => { app.stRunBusy = false; };
-    if (st.phase === 'job') {
+    if (st.phase === 'job' || st.phase === 'jf') {
       call('job').then(r => {
         done();
-        const j = r && r.job, now = app.state.st;
-        if (!app.state.stOpen || now.step !== 'lrun' || !j || j.lib !== now.lib) return;
-        if (j.state === 'running') return set(app, { job: j });
-        if (j.state === 'error') {
-          call('lib-remove', { id: now.lib });          // недоделанная медиатека не остаётся в настройках
-          return set(app, { job: j, step: 'lfail', err: j.message || T('ошибка') });
-        }
-        set(app, { job: j, phase: 'jf' }, () => jfAdd(app));
+        const j = r && r.job, now = app.state.st, a = ((r && r.add) || {})[now.lib];
+        if (!app.state.stOpen || now.step !== 'lrun' || !a || now.busy) return;
+        const job = j && j.lib === now.lib ? j : now.job;
+        if (a.phase === 'error') return set(app, { job, step: 'lfail', kept: !!a.kept, jfFail: !j || j.state !== 'error', err: a.error || T('ошибка') });
+        if (a.phase === 'done') return set(app, { job, phase: 'scan', since: Math.max(now.since, a.ts || 0) - 2 });
+        set(app, { job, phase: a.phase });
       });
     } else if (st.phase === 'scan') {
       call('jf-scan', { id: st.lib, since: st.since }).then(r => {
@@ -319,14 +322,6 @@
         if (!r.running && (saw || age > 20)) set(app, { step: 'ldone', count: r.count }, () => refresh(app));
       });
     } else done();
-  }
-  function jfAdd(app) {
-    const st = app.state.st;
-    call('jf-add', { id: st.lib }).then(r => {
-      if (!app.state.stOpen || app.state.st.step !== 'lrun') return;
-      if (r && r.ok) return set(app, { phase: 'scan', since: Date.now() / 1000 - 2 });
-      set(app, { step: 'lfail', jfFail: true, err: (r && r.error) || T('ошибка') });
-    });
   }
   // Обратно в Фильмотеку (её стол — 3, как у ярлыка «Кинотеатр»): запущенная просто покажется
   function openCinema(app) {
@@ -358,7 +353,8 @@
     const kv = (k, v) => html`<div class="rkv"><span style="color: #8B98A7">${k}</span><span style="font-weight: 600; text-align: right">${v}</span></div>`;
     const stateOf = s => ({ ok: [GREEN, T('подключено')], offline: [YELLOW, s.cloud ? T('нет связи') : T('диск не подключён')], login: [YELLOW, T('нужен вход')],
       error: [YELLOW, T('ошибка')], unknown: [GREY, T('проверяю…')] })[s.state] || [GREY, '—'];
-    const libState = l => ({ ok: [GREEN, T('доступна')], connecting: [GREY, T('подключается…')], offline: [YELLOW, T('недоступна')], login: [YELLOW, T('нужен вход')],
+    const adding = l => { const a = ((info || {}).add || {})[l.id]; return !l.jf && a && ['job', 'jf'].includes(a.phase) ? a : null; };
+    const libState = l => adding(l) ? [GREY, T('добавляется…')] : l.state === 'ok' && !l.jf ? [YELLOW, T('ждёт Jellyfin')] : ({ ok: [GREEN, T('доступна')], connecting: [GREY, T('подключается…')], offline: [YELLOW, T('недоступна')], login: [YELLOW, T('нужен вход')],
       error: [YELLOW, l.message || T('ошибка')], off: [GREY, T('отключена')] })[l.state] || [GREY, '—'];
     const typeName = k => (k === 'tvshows' ? T('Сериалы') : T('Фильмы'));
     const where = l => (l.storageName || '') + (l.folder ? ' · ' + l.folder : '');
@@ -374,13 +370,12 @@
     const title = () => st.flow === 'lib' ? T('Медиатека из хранилища') : step === 'cache' ? T('Кэш облаков')
       : step === 'edit' ? ((storageOf(info, st.sid) || {}).name || T('Хранилище')) : step === 'libedit' ? ((((info || {}).libs || []).find(l => l.id === st.lid) || {}).name || T('Медиатека'))
       : ['kind', 'login', 'typed'].includes(step) ? T('Подключить хранилище') : T('Хранилища');
-    const locked = running(st);
     const wrap = body => html`
   <div class="rwiz" data-modal="stOpen" role="dialog" aria-label=${title()}>
     <div class="rtop"><h2>${title()}</h2>${stepper()}</div>
     <div class="rbody">${body}</div>
     <div class="rfoot"><span><kbd>← → ↑ ↓</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('подтвердить')}</span>
-      ${locked ? null : html`<span><kbd>Back</kbd>${T('назад')}</span>`}</div>
+      <span><kbd>Back</kbd>${running(st) ? T('закрыть') : T('назад')}</span></div>
   </div>
   ${app.state.stAsk ? askModal() : null}`;
 
@@ -440,7 +435,7 @@
             <span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${l.name}</span>
             <span style="font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${where(l)}</span><span>${typeName(l.kind)}</span>
             <span style="display: flex; align-items: center; gap: 8px"><span class="rled" style=${'background: ' + c[0]}></span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap" title=${c[1]}>${c[1]}</span></span>
-            <button class="btn" onClick=${() => go('libedit', { lid: l.id })}>${T('Изменить')}</button>
+            <button class="btn" onClick=${() => (adding(l) ? watch(app, l.id, { flow: 'lib', name: l.name }) : go('libedit', { lid: l.id }))}>${adding(l) ? T('Ход') : T('Изменить')}</button>
           </div>`; })}</div>` : null}
         ${err}
         ${nav([btn(T('Подключить хранилище'), 'btn', () => go('kind', { flow: 'add', pick: null }), false, !stores.length),
@@ -619,13 +614,18 @@
           : fail ? strip(YELLOW, st.err || T('ошибка'))
           : ph === 'scan' ? strip(GREEN, T('Медиатека добавлена. Jellyfin сканирует папку: окно можно закрыть, медиатека появится в Фильмотеке сама.'))
           : strip(GREY, jfs.status === 'run' ? (jfs.restart ? T('Перезапуск Jellyfin') : T('Jellyfin видит хранилище')) + '…' : T('Подключаю хранилище…'))}
+        ${!done && !fail && ph !== 'scan' ? sub(T('Окно можно закрыть: медиатека появится в Фильмотеке сама.')) : null}
+        ${fail && st.kept ? sub(T('Медиатека сохранена. Slimhub повторит попытку сам, как только Jellyfin будет готов.')) : null}
+        ${err && !fail ? err : null}
         <div class="rpanel" style="flex: none; gap: 16px">
           ${rows.map(r => html`<div style="display: flex; gap: 14px; align-items: flex-start">${icon(r[1])}
             <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">${r[0]}</span>${r[2] ? sub(r[2], r[2].startsWith(T('Не получилось')) ? YELLOW : null) : null}</div></div>`)}
         </div>
         ${nav(null, done ? [st.cinema ? btn(T('Открыть Фильмотеку'), 'btn go', () => openCinema(app), false, true) : null, btn(T('Готово'), st.cinema ? 'btn' : 'btn go', () => (st.direct ? close(app) : go('home', { flow: '' })), false, !st.cinema)]
-          : fail ? [cancel, st.jfFail ? btn(T('Повторить'), 'btn go', () => set(app, { step: 'lrun', phase: 'jf', err: '', jfFail: false }, () => jfAdd(app)), false, true) : prev]
-          : ph === 'scan' ? [btn(T('Закрыть'), 'btn', () => close(app), false, true)] : [])}`);
+          : fail && st.kept ? [btn(T('Убрать'), 'btn', () => cancelAdd(app), st.busy), btn(T('Повторить'), 'btn', () => retryAdd(app, st.lib), st.busy), btn(T('Закрыть'), 'btn', () => close(app), false, true)]
+          : fail ? [cancel, prev]
+          : ph === 'scan' ? [btn(T('Закрыть'), 'btn', () => close(app), false, true)]
+          : [btn(T('Отменить'), 'btn', () => cancelAdd(app), st.busy), btn(T('Закрыть'), 'btn', () => close(app), false, true)])}`);
     }
 
     // ---------- медиатека ----------
@@ -645,6 +645,8 @@
           ${radio(T('Включить'), prevOn, () => act(app, 'lib-previews', { id: l.id, on: true }, () => set(app, { prevOn: true })), false)}
           ${radio(T('Не делать'), !prevOn, () => act(app, 'lib-previews', { id: l.id, on: false }, () => set(app, { prevOn: false })), false)}
         </div>
+        ${!l.jf && l.state === 'ok' ? strip(YELLOW, (((info.add || {})[l.id] || {}).error) || T('Медиатека ещё не появилась в Jellyfin.'),
+          html`<button class="btn" disabled=${!!st.busy} onClick=${() => retryAdd(app, l.id, { flow: 'lib', name: l.name })} style="flex: none; height: 40px">${T('Повторить')}</button>`) : null}
         ${err}
         ${nav([btn(T('Убрать из Фильмотеки'), 'btn', () => ask('libremove'))], [prev])}`);
     }

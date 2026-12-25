@@ -44,6 +44,10 @@
     const raidDisks = () => {
       // Диск выпал из массива, заменить пока нечем: виден только оставшийся
       if (st.fault === 'raidnodisk' || st.fault === 'raidstop') return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') })];
+      if (st.fault === 'raidpick') {
+        return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }),
+          dDisk('sdb', 2, 'Verbatim Vi550', 'DEMO-NEW', 1000 * GB9), dDisk('sdc', 3, 'WDC WD10SPZX', 'WX21A5R4K7QN', 1000 * GB9, { has_data: ['ntfs'] })];
+      }
       if (st.fault === 'raid') {
         return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }),
           dDisk('sdb', 2, 'TOSHIBA MQ01ABD1', '787GCPXKT7JE', 1000 * GB9, { smart: ['reallocated', 'pending'], smart_text: T('переназначенные сектора') + ', ' + T('нестабильные сектора') }),
@@ -56,17 +60,17 @@
         .map(d => (members.includes(d.name) ? Object.assign(d, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }) : d));
     };
     const raidInfo = () => {
-      const disks = raidDisks(), faulty = st.fault === 'raid' || st.fault === 'raidnodisk', added = raid.added && st.fault === 'raid';
+      const disks = raidDisks(), faulty = ['raid', 'raidnodisk', 'raidpick'].includes(st.fault), added = raid.added && st.fault === 'raid';
       const stopped = st.fault === 'raidstop';
       const arrays = faulty || stopped ? [] : arraysNow().map(a => Object.assign({}, a));
       if (faulty) arrays.push({ name: 'md0', level: 'raid1', size: 1000 * GB9, raid_disks: 2, active: added ? 2 : 1, degraded: !added,
         recovering: added, progress: added ? 37 : null, eta: added ? 4800 : null, mount: '/opt/runtipi/media', members: [mem('sda')] });
       if (stopped) arrays.push({ name: 'md0', level: '', size: 1000 * GB9, raid_disks: 0, active: 0, degraded: false, stopped: true, offline: true, recovering: false, mount: null, members: [mem('sda')] });
       const free = disks.filter(d => d.eligible).map(d => d.name);
-      return { ok: true, mdadm: true, installed: true, media_offline: stopped, mount: '/opt/runtipi/media', disks, arrays, free,
-        replace: st.fault === 'raid' && !added ? [{ array: 'md0', disk: 'sdc' }] : [], job: raid.job };
+      return { ok: true, mdadm: true, installed: true, media_offline: stopped || st.fault === 'raidlost', fstab_stale: st.fault === 'raidlost', mount: '/opt/runtipi/media', disks, arrays, free,
+        replace: st.fault === 'raidpick' ? ['sdb', 'sdc'].map(disk => ({ array: 'md0', disk })) : st.fault === 'raid' && !added ? [{ array: 'md0', disk: 'sdc' }] : [], job: raid.job };
     };
-    const raidHint = () => { const i = raidInfo(); return { arrays: i.arrays.length, stopped: i.media_offline, offline: i.media_offline, degraded: i.arrays.some(a => a.degraded), replace: i.replace.length, free: i.free.length,
+    const raidHint = () => { const i = raidInfo(); return { arrays: i.arrays.length, stopped: st.fault === 'raidstop', offline: i.media_offline, degraded: i.arrays.some(a => a.degraded), replace: i.replace.length, free: i.free.length,
       rebuilding: (i.arrays.find(a => a.recovering) || {}).progress ?? null, busy: !!(raid.job && raid.job.state === 'running'), installed: true }; };
     const raidRun = (kind, ids, result) => {
       raid.job = { kind, state: 'running', steps: ids.map(id => ({ id, status: 'wait' })), result: null, error: null };
@@ -115,7 +119,7 @@
     const bgOf = (groups, net, nat) => groups.map(g => ({ id: g, unit: 'B', total: bkSizes[g], net, nat }));
     const bkWords = ['lake', 'orbit', 'maple', 'violin', 'copper', 'harbor'];
     // «Хранилища» в демо: облака общие с копиями (bk.clouds), USB-диск, медиатека подключается и сканируется за ~15 с
-    const stor = { list: [], libs: [], disks: [{ uuid: 'DEMO-0001', name: 'FILMS', fstype: 'exfat', size: 1000 * GBn, usb: true, device: 'sdc' }],
+    const stor = { add: {}, added: null, list: [], libs: [], disks: [{ uuid: 'DEMO-0001', name: 'FILMS', fstype: 'exfat', size: 1000 * GBn, usb: true, device: 'sdc' }],
       cache: { place: 'system', gb: 15, set: false, used: 0, low: false, places: [{ id: 'system', free: 80 * GBn }, { id: 'media', free: 640 * GBn }] }, volume: false, job: null, scanAt: 0 };
     const storTree = { '': ['Видео', 'Фото', 'Документы'], 'Видео': ['Фильмы', 'Сериалы', 'Мультфильмы'], 'Видео/Фильмы': ['Классика', 'Новые'] };
     const storage = (action, d) => {
@@ -126,30 +130,35 @@
       if (['phone-start', 'phone-poll', 'phone-stop', 'fields', 'cloud-keys', 'cloud-start', 'cloud-poll', 'cloud-form'].includes(action)) return backup(action, d);
       if (action === 'scan') return { ok: true, storages: all(), libs: stor.libs.map(pubLib), disks: stor.disks.filter(x => !stor.list.some(s => s.uuid === x.uuid)),
         cloud: { rclone: true, kinds: ['google', 'onedrive', 'yandex', 'webdav', 'sftp', 's3', 'b2', 'other'], keys: bk.keys }, cache: stor.cache,
-        jellyfin: { installed: true, running: true, volume: stor.volume, custom: false }, job: stor.job, copy: null };
+        jellyfin: { installed: true, running: true, volume: stor.volume, custom: false }, job: stor.job, copy: null, add: stor.add };
       if (action === 'check') { const s = all().find(x => x.id === d.id) || {}; return new Promise(res => setTimeout(() => res({ ok: true, id: d.id, state: 'ok', free: s.free }), 700)); }
       if (action === 'disk-add') { const x = stor.disks.find(k => k.uuid === d.uuid); stor.list.push({ id: 'disk-' + x.uuid, uuid: x.uuid, kind: 'disk', name: x.name, cloud: false, state: 'ok', free: 380 * GBn, backup: false }); return { ok: true, id: 'disk-' + x.uuid, name: x.name }; }
       if (action === 'rename') { const s = stor.list.find(x => x.id === d.id) || bk.clouds.find(x => x.id === d.id); if (s) s.name = d.name; return { ok: true, name: d.name }; }
       if (action === 'remove') { const gone = stor.libs.filter(l => l.storage === d.id); stor.libs = stor.libs.filter(l => l.storage !== d.id); stor.list = stor.list.filter(x => x.id !== d.id); bk.clouds = bk.clouds.filter(x => x.id !== d.id); return { ok: true, removed: gone }; }
       if (action === 'browse') return new Promise(res => setTimeout(() => res({ ok: true, path: d.path || '', dirs: storTree[d.path || ''] || [] }), 400));
       if (action === 'cache') { Object.assign(stor.cache, { place: d.place, gb: d.gb, set: true }); return { ok: true, cache: stor.cache }; }
-      if (action === 'lib-add') {
-        const id = 'lib-' + Math.floor(Math.random() * 1e8).toString(16).padStart(8, '0');
-        stor.libs.push({ id, storage: d.storage, folder: d.folder, kind: d.kind, name: d.name, previews: d.previews, jf: null });
+      if (action === 'lib-add' || action === 'lib-retry') {
+        const id = d.id || 'lib-' + Math.floor(Math.random() * 1e8).toString(16).padStart(8, '0');
+        if (!d.id) stor.libs.push({ id, storage: d.storage, folder: d.folder, kind: d.kind, name: d.name, previews: d.previews, jf: null });
         const restart = !stor.volume, t0 = Date.now();
+        stor.add[id] = { phase: 'job' };
         stor.job = { kind: 'libadd', state: 'running', lib: id, steps: [{ id: 'mount', status: 'run' }, { id: 'jellyfin', status: 'wait', restart }] };
         const step = () => {
-          const t = (Date.now() - t0) / 1000, j = stor.job;
+          const t = (Date.now() - t0) / 1000, j = stor.job, lib = stor.libs.find(l => l.id === id);
+          if (!lib) { j.state = 'cancelled'; delete stor.add[id]; return; }
           j.steps[0].status = t > 2 ? 'ok' : 'run';
           j.steps[1].status = t > 2 ? (t > (restart ? 8 : 3) ? 'ok' : 'run') : 'wait';
-          if (t > (restart ? 8 : 3)) { j.state = 'done'; stor.volume = true; } else setTimeout(step, 500);
+          if (t > (restart ? 8 : 3)) {
+            j.state = 'done'; stor.volume = true;
+            if (st.fault === 'jfwait') { stor.add[id] = { phase: 'error', kept: true, error: T('Jellyfin пока не видит хранилище. Перезапустите Jellyfin в Runtipi («Остановить», затем «Запустить»): медиатека появится сама.') }; return; }
+            lib.jf = 'demo'; stor.scanAt = Date.now(); stor.added = { id, name: lib.name }; stor.add[id] = { phase: 'done', ts: Date.now() / 1000 };
+          } else setTimeout(step, 500);
         };
         setTimeout(step, 500);
         return { ok: true, id, path: '/media/storage/' + id };
       }
-      if (action === 'job') return { ok: true, job: stor.job, copy: cf.job.storage ? Object.assign({}, cf.job.storage) : null };
+      if (action === 'job') return { ok: true, job: stor.job, copy: cf.job.storage ? Object.assign({}, cf.job.storage) : null, add: stor.add };
       if (action === 'jf-check') return new Promise(res => setTimeout(() => res({ ok: true, state: 'ok', user: 'admin', server: 'http://localhost:8091' }), 500));
-      if (action === 'jf-add') { stor.scanAt = Date.now(); return { ok: true, jf: 'demo' }; }
       if (action === 'jf-scan') { const t = (Date.now() - stor.scanAt) / 1000; return { ok: true, running: t < 6, progress: Math.min(100, t * 17), count: Math.min(42, Math.round(t * 7)) }; }
       if (action === 'lib-remove') { stor.libs = stor.libs.filter(l => l.id !== d.id); return { ok: true }; }
       if (action === 'lib-previews') { const l = stor.libs.find(x => x.id === d.id); if (l) l.previews = !!d.on; return { ok: true, lib: l }; }
@@ -482,7 +491,8 @@
         backup: { configured: !!bk.config, notify: !bk.config ? 'none' : bk.config.notify.url ? 'on' : bk.config.notify.ever ? 'off' : 'none', blocked: false, failed: false, missed: f === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null, busy: null },
         shares: shrHint(),
         files: flHint(),
-        stores: { count: stor.list.length + bk.clouds.length, libs: stor.libs.length, problems: 0, conflicts: cfCount('storage') },
+        stores: { count: stor.list.length + bk.clouds.length, libs: stor.libs.length, problems: 0, conflicts: cfCount('storage'), added: stor.added,
+          waiting: stor.libs.filter(l => (stor.add[l.id] || {}).phase === 'error').map(l => ({ id: l.id, name: l.name, error: stor.add[l.id].error })) },
         energy: en,
         vpn: f === 'vpnlogin' || !st.logged
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }
@@ -678,6 +688,7 @@
     return {
       saved, handlers, weather,
       setFault(f) {
+        if (st.fault === 'jfwait') stor.libs.forEach(l => { if ((stor.add[l.id] || {}).phase === 'error') { l.jf = 'demo'; stor.add[l.id] = { phase: 'done', ts: Date.now() / 1000 }; stor.added = { id: l.id, name: l.name }; } });
         if (f === 'clash') { cf.files = cfSome('files'); cf.storage = cfSome('storage'); } else if (st.fault === 'clash') { cf.files = []; cf.storage = []; }
         st.fault = f; fl.out = false; emit('stats', stats());
         const off = c => (f === 'ctstop' && c.name === 'immich-server') || (f === 'rtdown' && c.app === 'Runtipi');

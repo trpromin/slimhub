@@ -255,6 +255,55 @@ class TestLibraries(Case):
             self.add_disk()
         self.assertEqual(e.exception.code, "disk_backup")
 
+    def test_adding_can_be_cancelled_while_waiting_for_jellyfin(self):
+        self.r.cli_rc = 1                                     # автоматически Jellyfin не перезапустился: ждём пользователя
+        s.cmd_disk_add({"uuid": "AAAA-BBBB"}, self.r)
+        waits = []
+
+        def sleep(sec):
+            waits.append(sec)
+            self.assertLess(len(waits), 5, "отмена не замечена")
+            if len(waits) == 2:
+                s.cmd_lib_remove({"id": s.load()["libs"][0]["id"]}, self.r)
+        with mock.patch.object(s.time, "sleep", sleep):
+            s.cmd_lib_add({"storage": "disk-AAAA-BBBB", "folder": "Фильмы", "kind": "movies", "name": "Кино"}, self.r)
+        self.assertEqual((self.job()["state"], s.load()["libs"]), ("cancelled", []))
+
+    def test_storages_move_to_a_new_server_without_logins(self):
+        """Список из резервной копии: диски и медиатеки возвращаются, облако просит войти снова."""
+        c.save_cloud("cloud-0000000a", {"type": "webdav", "pass": "SECRET"}, {"kind": "webdav", "name": "nas", "path": "p", "root": "", "login_ts": 1})
+        c.save_cloud("cloud-0000000b", {"type": "onedrive", "token": "SECRET"}, {"kind": "onedrive", "name": "OneDrive", "path": "q", "root": "", "login_ts": 1})
+        s.cmd_disk_add({"uuid": "AAAA-BBBB"}, self.r)
+        disk = s.cmd_lib_add({"storage": "disk-AAAA-BBBB", "folder": "Фильмы", "kind": "movies", "name": "Диск"}, self.r)["id"]
+        s.cmd_lib_set({"id": disk, "jf": "0" * 32}, self.r)
+        with mock.patch.object(s, "probe_clouds", lambda cfg, r: {}):
+            one = s._new_lib({"storage": "cloud-0000000b", "folder": "Кино", "kind": "movies", "name": "Облако"})["id"]
+            nas = s._new_lib({"storage": "cloud-0000000a", "folder": "", "kind": "tvshows", "name": "NAS"})["id"]
+        s.publish()
+        text = s.list_file().read_text(encoding="utf-8")
+        self.assertNotIn("SECRET", text)
+        self.assertEqual(s.list_file().stat().st_mode & 0o777, 0o600)
+        # новый сервер: вошли в OneDrive (из него и восстановили), остального нет
+        shutil.rmtree(self.tmp / "etc")
+        shutil.rmtree(self.tmp / "run")
+        c.save_cloud("cloud-0000000c", {"type": "onedrive"}, {"kind": "onedrive", "name": "OneDrive", "path": "q", "root": "", "login_ts": 1})
+        req = {"list": json.loads(text), "dest": "cloud-0000000c"}
+        self.assertEqual(s.cmd_import(req, self.r)["added"], 5)
+        cfg = s.load()
+        self.assertEqual({x["id"]: (x["storage"], x["jf"]) for x in cfg["libs"]},
+                         {disk: ("disk-AAAA-BBBB", None), one: ("cloud-0000000c", None), nas: ("cloud-0000000a", None)})
+        states = {x["id"]: x["state"] for x in s.cmd_scan({}, self.r)["storages"]}
+        self.assertEqual(states["cloud-0000000a"], "login")
+        self.assertNotIn("cloud-0000000b", states)
+        self.assertEqual([x["id"] for x in c.list_clouds()], ["cloud-0000000c"])         # копиям облако без входа не предлагается
+        self.assertEqual(s.lib_state(s.lib_of(cfg, nas))["state"], "login")
+        self.assertEqual(s.cmd_import(req, self.r)["added"], 0)                           # второй раз ничего не меняет
+
+    def test_import_checks_the_list(self):
+        for bad in ({"disks": [{"uuid": "../x"}]}, {"clouds": [{"id": "../../x", "kind": "webdav", "name": "a"}]},
+                    {"libs": [{"id": "../x", "storage": "disk-1", "kind": "movies", "name": "a"}]}):
+            self.assertEqual(s.cmd_import({"list": bad}, self.r)["added"], 0)
+
     def test_busy_leaves_no_library_behind(self):
         self.add_disk()
         c.write_json(s.RUN / "job.json", {"state": "running", "started": time.time()})
@@ -412,12 +461,42 @@ class TestCopy(Case):
     def test_movie_in_a_folder_is_copied_with_the_folder_and_alone_with_its_subtitles(self):
         lid = self.lib()
         self.assertEqual(s.lib_base(s.lib_of(s.load(), lid), s.load(), self.r), str(self.disk / "Фильмы"))
-        self.assertEqual(s.copy_plan("Matrix (1999)/Matrix.mkv", "movie"), ("Matrix (1999)", "Matrix (1999)", None))
-        self.assertEqual(s.copy_plan("Alien.mkv", "movie"), ("", "Alien", "Alien"))
-        self.assertEqual(s.copy_plan("Кино/Сериал", "series"), ("Кино/Сериал", "Сериал", None))
         for bad in ("../x.mkv", ""):
             with self.assertRaises(s.StoreError):
                 s.cmd_copy({"lib": lid, "rel": bad, "kind": "movie", "dest": "/media/data/movies"}, self.r)
+
+    def test_shared_folder_is_told_from_the_folder_of_one_movie(self):
+        for rels, main, folder, own in (
+                (["Matrix.mkv", "Matrix.srt", "poster.jpg", "Subs/ru.srt"], "Matrix.mkv", "Matrix (1999)", True),
+                (["Дюна (2021) - 4K.mkv", "Дюна (2021) - 1080p.mkv"], "Дюна (2021) - 4K.mkv", "Дюна (2021)", True),
+                (["Дюна cd1.avi", "Дюна cd2.avi"], "Дюна cd1.avi", "Кино", True),
+                (["Дюна.mkv", "Дюна-trailer.mp4", "extras/Съёмки.mkv"], "Дюна.mkv", "Дюна", True),
+                (["Чужой.mkv", "Чужие.mkv"], "Чужой.mkv", "Боевики", False),
+                (["Матрица.mkv", "Матрица 2.mkv"], "Матрица.mkv", "Матрица", False),
+                (["Чужой.mkv", "Дюна (2021)/Дюна.mkv"], "Чужой.mkv", "Боевики", False)):
+            with self.subTest(rels):
+                self.assertEqual(s.own_folder(rels, main, folder), own)
+
+    def test_files_of_one_movie(self):
+        rels = ["Матрица.mkv", "Матрица.ru.srt", "Матрица.nfo", "Матрица-poster.jpg", "Матрица-trailer.mp4", "Матрица.Перезагрузка.mkv",
+                "Матрица.Перезагрузка.srt", "Матрица 2.mkv", "folder.jpg", "Дюна cd1.avi", "Дюна cd2.avi", "Дюна cd2.srt", "Дюна cd1/x.srt"]
+        self.assertEqual(s.companions(rels, "Матрица.mkv"), rels[:5])
+        self.assertEqual(s.companions(rels, "Матрица.Перезагрузка.mkv"), rels[5:7])
+        self.assertEqual(s.companions(rels, "Дюна cd1.avi"), rels[9:12])
+
+    @unittest.skipUnless(shutil.which("rclone"), "нужен rclone")
+    def test_only_the_chosen_movie_leaves_a_shared_folder(self):
+        box = self.disk / "Фильмы" / "Боевики"
+        (box / "Диск" / "BDMV").mkdir(parents=True)
+        for n in ("A.mkv", "A.srt", "B.mkv", "Диск/BDMV/index.bdmv"):
+            (box / n).write_text(n)
+        lid = self.lib()
+        out = self.tipi / "media" / "data" / "movies"
+        self.assertEqual(self.copy(lid, "Боевики/A.mkv")["state"], "done")
+        self.assertEqual(sorted(p.name for p in (out / "A").iterdir()), ["A.mkv", "A.srt"])
+        self.assertEqual(self.copy(lid, "Боевики/Диск")["state"], "done")              # фильм-папка (Blu-ray)
+        self.assertEqual([str(p.relative_to(out)) for p in out.rglob("*") if p.is_file() and "Диск" in str(p)], ["Диск/BDMV/index.bdmv"])
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["A", "Диск"])
 
     @unittest.skipUnless(shutil.which("rclone"), "нужен rclone")
     def test_copy_with_rclone(self):

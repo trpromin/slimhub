@@ -413,6 +413,7 @@
   "storage.err.no_jellyfin": "Jellyfin ist in Runtipi nicht installiert",
   "storage.err.jellyfin_custom": "Jellyfin hat eine eigene user-config in Runtipi. Fügen Sie das Volume aus system/runtipi/user-config-jellyfin.yml hinzu und starten Sie Jellyfin neu.",
   "storage.err.jellyfin_restart": "Jellyfin wurde nicht neu gestartet. Starten Sie es in Runtipi neu (Stoppen, dann Starten) und versuchen Sie es erneut.",
+  "storage.err.jellyfin_wait": "Jellyfin sieht den Speicher noch nicht. Starten Sie Jellyfin in Runtipi neu („Stoppen“, dann „Starten“): Die Mediathek erscheint von selbst.",
   "storage.err.copy_target": "Die Haupt-Mediathek von Jellyfin wurde auf dem Server nicht gefunden",
   "storage.err.copy_failed": "Kopieren fehlgeschlagen: {output}",
   "storage.err.no_space": "Nicht genug Platz in der Server-Mediathek: {need} nötig, {free} frei",

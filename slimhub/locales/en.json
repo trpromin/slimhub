@@ -413,6 +413,7 @@
   "storage.err.no_jellyfin": "Jellyfin is not installed in Runtipi",
   "storage.err.jellyfin_custom": "Jellyfin has its own user-config in Runtipi. Add the volume from system/runtipi/user-config-jellyfin.yml and restart Jellyfin.",
   "storage.err.jellyfin_restart": "Jellyfin did not restart. Restart it in Runtipi (Stop, then Start) and try again.",
+  "storage.err.jellyfin_wait": "Jellyfin does not see the storage yet. Restart Jellyfin in Runtipi (“Stop”, then “Start”): the library will appear by itself.",
   "storage.err.copy_target": "The main Jellyfin library was not found on the server",
   "storage.err.copy_failed": "Copying failed: {output}",
   "storage.err.no_space": "Not enough space in the server library: {need} needed, {free} free",
