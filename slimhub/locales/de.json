@@ -117,6 +117,12 @@
   "raid.err.layout_unsupported": "Array {array} besteht aus Partitionen statt ganzen Laufwerken: bitte manuell ersetzen (mdadm)",
   "raid.err.smart_bad": "Laufwerk {disk} zeigt Verschleiß (SMART: {problems})",
   "raid.err.busy": "ein anderer Laufwerksvorgang läuft bereits",
+  "raid.err.nothing_to_start": "der Verbund läuft bereits, die Mediathek ist eingehängt",
+  "raid.err.array_not_started": "Verbund {array} ist nicht gestartet: Es fehlen Laufwerke oder deren Daten unterscheiden sich. Prüfen Sie, ob alle Laufwerke angeschlossen sind. {output}",
+  "raid.err.array_stopped": "Verbund {array} läuft nicht: Starten Sie ihn zuerst",
+  "raid.err.media_not_mounted": "{mount} konnte nicht eingehängt werden: {output}",
+  "raid.err.apps_busy": "Dienste ließen sich nicht anhalten: {output}. Starten Sie den Server neu und versuchen Sie es erneut",
+  "raid.err.internal": "interner Fehler: {output}",
   "raid.err.need_root": "Root-Rechte erforderlich",
   "raid.reason.usb": "USB-Laufwerk",
   "raid.reason.readonly": "schreibgeschützt",
@@ -407,6 +413,7 @@
   "storage.err.no_jellyfin": "Jellyfin ist in Runtipi nicht installiert",
   "storage.err.jellyfin_custom": "Jellyfin hat eine eigene user-config in Runtipi. Fügen Sie das Volume aus system/runtipi/user-config-jellyfin.yml hinzu und starten Sie Jellyfin neu.",
   "storage.err.jellyfin_restart": "Jellyfin wurde nicht neu gestartet. Starten Sie es in Runtipi neu (Stoppen, dann Starten) und versuchen Sie es erneut.",
+  "storage.err.jellyfin_wait": "Jellyfin sieht den Speicher noch nicht. Starten Sie Jellyfin in Runtipi neu („Stoppen“, dann „Starten“): Die Mediathek erscheint von selbst.",
   "storage.err.copy_target": "Die Haupt-Mediathek von Jellyfin wurde auf dem Server nicht gefunden",
   "storage.err.copy_failed": "Kopieren fehlgeschlagen: {output}",
   "storage.err.no_space": "Nicht genug Platz in der Server-Mediathek: {need} nötig, {free} frei",
@@ -414,5 +421,10 @@
   "storage.err.jf_none": "Die Filmothek ist nicht bei Jellyfin dieses Servers angemeldet. Öffnen Sie die Filmothek und melden Sie sich an.",
   "storage.err.jf_admin": "Die Filmothek ist nicht als Jellyfin-Administrator angemeldet. Melden Sie sich als Administrator an, um Mediatheken hinzuzufügen.",
   "storage.err.jf_offline": "Jellyfin antwortet nicht",
-  "storage.err.jf_failed": "Jellyfin hat die Mediathek nicht angenommen: {output}"
+  "storage.err.jf_failed": "Jellyfin hat die Mediathek nicht angenommen: {output}",
+  "files.err.disk_needed": "Laufwerk „{name}“ einstecken: Die Dateien werden davon kopiert.",
+  "storage.err.disk_backup": "Auf dieses Laufwerk gehen Sicherungen. Als Speicher wäre es nur lesbar verbunden, Sicherungen könnten nicht mehr geschrieben werden.",
+  "storage.err.unsafe_link": "An dieser Stelle der Server-Mediathek liegt eine Verknüpfung statt eines Ordners. Kopieren ist hier unsicher: bitte löschen und erneut versuchen.",
+  "backup.err.media_offline": "Die Mediathek ist nicht eingehängt, es gibt nichts zu sichern. Frühere Sicherungen bleiben erhalten. Prüfen Sie Einstellungen → System → Laufwerke & RAID.",
+  "backup.err.dest_storage": "Das Laufwerk ist unter „Speicher“ nur lesbar verbunden, eine Sicherung lässt sich nicht darauf schreiben. Entfernen Sie diesen Speicher oder wählen Sie ein anderes Laufwerk."
 }

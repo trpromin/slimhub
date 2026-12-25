@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 DEFAULT_HELPER = "/usr/local/sbin/slimhub-files"
 TIMEOUT = 27.0          # интерфейс ждёт ответа 30 секунд
 JOBS = ("copy", "move", "delete")
+PENDING = filesctl.pending()        # совпадающие файлы, о которых пользователь ещё не решил
 PLAYER_KEYS = ("play", "rewind", "forward", "back", "menu")
 POS_KEEP = 200          # для скольких файлов помнится место, где остановились
 
@@ -46,7 +47,7 @@ def message(err: dict | None) -> str:
     if not err:
         return ""
     code = str(err.get("error") or "unknown")
-    p = {"strerror": "", "path": "", "output": "", "need": 0, "free": 0, **{k: v for k, v in err.items() if k not in ("ok", "error")}}
+    p = {"strerror": "", "name": "", "path": "", "output": "", "need": 0, "free": 0, **{k: v for k, v in err.items() if k not in ("ok", "error")}}
     for k in ("need", "free"):
         p[k] = _gb(p[k]) if isinstance(p[k], (int, float)) else ""
     key = "files.err." + code
@@ -167,7 +168,7 @@ class Watch:
         keep = ("id", "name", "size", "used", "total", "storage")
         return {"disks": [{k: d.get(k) for k in keep} for d in ds if d["state"] == "ok"],
                 "failed": [{"id": d["id"], "name": d["name"], "error": d["error"]} for d in ds if d["state"] == "failed"],
-                "job": job()}
+                "job": job(), "conflicts": PENDING.count()}
 
 
 # ---------- плеер ----------
@@ -291,6 +292,24 @@ def call(cfg: dict, action: str, data: dict | None = None) -> dict:
         return _fail("os_error", strerror=e.strerror or str(e))
 
 
+def _resolve(cfg: dict, data: dict) -> dict:
+    """Решение о совпадающих файлах. Окно «Файлы» может быть закрыто, поэтому USB-диск подключается здесь; отключит его
+    наблюдение за дисками, когда копирование закончится."""
+    try:
+        todo = filesctl.conflicts.picked(PENDING, data.get("picks"))
+    except ValueError:
+        return _fail("bad_args")
+    for b, rows in todo:
+        place = b["from"]["place"]
+        if filesctl.is_usb(place) and any(c != "keep" for _, c in rows):
+            if not any(d["id"] == place for d in filesctl.candidates(filesctl.lsblk())):
+                return _fail("disk_needed", name=b.get("name") or "USB")
+            r = _sudo(cfg, "open", {"id": place})
+            if not r.get("ok"):
+                return r
+    return _sudo(cfg, "resolve", data)
+
+
 def _call(cfg: dict, action: str, data: dict) -> dict:
     place, path = data.get("place"), data.get("path")
     if action == "open":
@@ -340,6 +359,10 @@ def _call(cfg: dict, action: str, data: dict) -> dict:
         return {"ok": True, "job": job()}
     if action == "play":
         return PLAY.play(place, filesctl.check_parts(path))
+    if action == "conflicts":
+        return {"ok": True, "batches": PENDING.batches()}
+    if action == "resolve":
+        return _resolve(cfg, data)
     if action in JOBS or action in ("rename", "cancel"):
         return _sudo(cfg, action, data)
     return _fail("bad_args")

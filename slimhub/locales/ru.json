@@ -117,6 +117,12 @@
   "raid.err.layout_unsupported": "массив {array} собран на разделах, а не на целых дисках: замену выполните вручную (mdadm)",
   "raid.err.smart_bad": "диск {disk} с признаками износа (SMART: {problems})",
   "raid.err.busy": "другая операция с дисками уже идёт",
+  "raid.err.nothing_to_start": "массив уже работает, медиатека подключена",
+  "raid.err.array_not_started": "массив {array} не запустился: не хватает дисков или на них разные данные. Проверьте, что все диски подключены. {output}",
+  "raid.err.array_stopped": "массив {array} остановлен: сначала запустите его",
+  "raid.err.media_not_mounted": "не удалось подключить {mount}: {output}",
+  "raid.err.apps_busy": "не удалось остановить службы: {output}. Перезагрузите сервер и повторите",
+  "raid.err.internal": "внутренняя ошибка: {output}",
   "raid.err.need_root": "нужны права root",
   "raid.reason.usb": "USB-накопитель",
   "raid.reason.readonly": "только для чтения",
@@ -407,6 +413,7 @@
   "storage.err.no_jellyfin": "Jellyfin не установлен в Runtipi",
   "storage.err.jellyfin_custom": "У Jellyfin свой user-config в Runtipi. Добавьте в него том из system/runtipi/user-config-jellyfin.yml и перезапустите Jellyfin.",
   "storage.err.jellyfin_restart": "Jellyfin не перезапустился. Перезапустите его в Runtipi («Остановить», затем «Запустить») и повторите.",
+  "storage.err.jellyfin_wait": "Jellyfin пока не видит хранилище. Перезапустите Jellyfin в Runtipi («Остановить», затем «Запустить»): медиатека появится сама.",
   "storage.err.copy_target": "Основная медиатека Jellyfin не найдена на сервере",
   "storage.err.copy_failed": "Копирование не удалось: {output}",
   "storage.err.no_space": "Не хватает места в медиатеке сервера: нужно {need}, свободно {free}",
@@ -414,5 +421,10 @@
   "storage.err.jf_none": "В Фильмотеке нет входа в Jellyfin этого сервера. Откройте Фильмотеку и войдите.",
   "storage.err.jf_admin": "В Фильмотеке вход не под администратором Jellyfin. Войдите администратором, чтобы добавлять медиатеки.",
   "storage.err.jf_offline": "Jellyfin не отвечает",
-  "storage.err.jf_failed": "Jellyfin не принял медиатеку: {output}"
+  "storage.err.jf_failed": "Jellyfin не принял медиатеку: {output}",
+  "files.err.disk_needed": "Вставьте диск «{name}»: файлы копируются с него.",
+  "storage.err.disk_backup": "На этот диск идут резервные копии. Хранилище подключило бы его только для чтения, и копии перестали бы записываться.",
+  "storage.err.unsafe_link": "В медиатеке сервера на этом месте лежит ссылка, а не папка. Копировать по ней небезопасно: удалите её и повторите.",
+  "backup.err.media_offline": "Медиатека не подключена, копировать нечего. Прежние копии сохранены. Проверьте Настройки → Система → «Диски и RAID».",
+  "backup.err.dest_storage": "Диск подключён в «Хранилищах» только для чтения, копия на него не запишется. Удалите это хранилище или выберите другой диск."
 }

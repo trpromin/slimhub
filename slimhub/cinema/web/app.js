@@ -551,7 +551,7 @@
           const was = this.state.copy;
           this.setState({ copy: j && j.state === 'running' ? j : null, stItem: {} });
           if (was && j && j.id === was.id) {
-            if (j.state === 'done') { this.toast(T('Скопировано на сервер: «{x}»', { x: j.title })); if (j.target) C.call('storageRefresh', { target: j.target }); }
+            if (j.state === 'done') { this.toast(j.conflicts && j.kind !== 'resolve' ? T('«{x}»: на сервере уже есть другие файлы с такими именами ({n}). Решите в лаунчере: Настройки → Система → «Требует внимания».', { x: j.title, n: j.conflicts }) : T('Скопировано на сервер: «{x}»', { x: j.title }), !!(j.conflicts && j.kind !== 'resolve')); if (j.target) C.call('storageRefresh', { target: j.target }); }
             else if (j.state === 'cancelled') this.toast(T('Копирование отменено'));
             else if (j.state === 'error') this.toast(j.message || T('Копирование не удалось'), true);
           }

@@ -1,0 +1,19 @@
+# Диск массива не появился при загрузке: через 30 с запустить массив без него, пока systemd ещё ждёт медиатеку (120 с в fstab).
+# mdadm-last-resort этого не делает, если остальные диски определились ещё в initramfs — массив остался бы остановленным.
+# Загрузку служба не задерживает: её ждёт только само подключение медиатеки (через появление /dev/disk/by-uuid/…).
+[Unit]
+Description=Slimhub: запуск массива RAID без недостающего диска
+Documentation=https://github.com/trpromin/slimhub/blob/main/docs/05-integrations.md
+DefaultDependencies=no
+After=systemd-udevd.service systemd-udev-trigger.service
+Conflicts=shutdown.target
+Before=shutdown.target
+ConditionPathExists=/etc/mdadm/mdadm.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/slimhub-raid boot
+TimeoutStartSec=150
+
+[Install]
+WantedBy=local-fs.target

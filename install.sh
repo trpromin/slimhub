@@ -632,7 +632,7 @@ fi
 # Медиатека Runtipi на отдельном диске или RAID (строка /opt/runtipi/media в /etc/fstab, см. docs/05-integrations.md):
 # Docker должен стартовать после подключения, иначе приложения запишут файлы на системный диск под точкой подключения.
 if findmnt --fstab /opt/runtipi/media >/dev/null 2>&1; then
-  # Деградированный RAID1 (один диск неисправен) запускается только через 30 с (mdadm-last-resort). Таймаут устройства в fstab
+  # Деградированный RAID1 (один диск неисправен) запускается только через 30 с (slimhub-raid-boot, mdadm-last-resort). Таймаут устройства в fstab
   # не меньше этого, иначе монтирование отменяется за секунду до запуска массива и приложения пишут на системный диск.
   if grep -qE '^[^#]*[[:space:]]/opt/runtipi/media[[:space:]].*x-systemd\.device-timeout=([0-9]|[12][0-9]|30)s' /etc/fstab; then
     cp -a /etc/fstab /etc/fstab.slimhub-bak
@@ -727,7 +727,7 @@ fi
 
 # ---------- мастер RAID ----------
 # Лаунчер читает состояние дисков сам, а создание массива и замену диска выполняет только помощник slimhub-raid
-# от root через sudo (правило ниже — на два действия). Помощник копируется в каталог root: пользователь его не изменит.
+# от root через sudo (правило ниже). Помощник копируется в каталог root: пользователь его не изменит.
 if [ "$RAID" -eq 1 ]; then
   say "Мастер RAID: помощник slimhub-raid и правило sudo для $USER_NAME"
   [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
@@ -741,9 +741,14 @@ if [ "$RAID" -eq 1 ]; then
     warn "visudo отклонил правило sudo для мастера RAID — мастер сможет только показывать диски"
   fi
   rm -f "$RAID_SUDO"
+  # При загрузке: диск массива не нашёлся — запустить массив без него, пока systemd ещё ждёт медиатеку
+  install -D -m 0644 "$REPO/system/raid/slimhub-raid-boot.service" /etc/systemd/system/slimhub-raid-boot.service
+  [ -d /run/systemd/system ] && systemctl daemon-reload
+  systemctl enable slimhub-raid-boot.service >/dev/null 2>&1 || warn "не удалось включить slimhub-raid-boot.service"
   command -v mdadm >/dev/null 2>&1 || warn "mdadm не установлен — мастер RAID не сможет создавать массивы (sudo apt install mdadm)"
 else
-  rm -f /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid
+  systemctl disable slimhub-raid-boot.service >/dev/null 2>&1 || true
+  rm -f /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid /etc/systemd/system/slimhub-raid-boot.service
   rm -rf /usr/local/lib/slimhub-raid
 fi
 
@@ -822,6 +827,7 @@ if [ "$FILES" -eq 1 ]; then
   [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
   install -D -m 0644 -o root -g root "$REPO/slimhub/filesctl.py" /usr/local/lib/slimhub-files/filesctl.py
   install -D -m 0644 -o root -g root "$REPO/slimhub/sharesctl.py" /usr/local/lib/slimhub-files/sharesctl.py
+  install -D -m 0644 -o root -g root "$REPO/slimhub/conflicts.py" /usr/local/lib/slimhub-files/conflicts.py
   install -D -m 0755 -o root -g root "$REPO/system/files/slimhub-files" /usr/local/sbin/slimhub-files
   FILES_SUDO="$(mktemp)"
   sed "s/@USER@/$USER_NAME/" "$REPO/system/files/sudoers" > "$FILES_SUDO"
@@ -845,6 +851,7 @@ if [ "$STORAGE" -eq 1 ]; then
   [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
   install -D -m 0644 -o root -g root "$REPO/slimhub/storagectl.py" /usr/local/lib/slimhub-storage/storagectl.py
   install -D -m 0644 -o root -g root "$REPO/slimhub/cloudstore.py" /usr/local/lib/slimhub-storage/cloudstore.py
+  install -D -m 0644 -o root -g root "$REPO/slimhub/conflicts.py" /usr/local/lib/slimhub-storage/conflicts.py
   install -D -m 0644 -o root -g root "$REPO/system/runtipi/user-config-jellyfin.yml" /usr/local/lib/slimhub-storage/user-config-jellyfin.yml
   install -D -m 0755 -o root -g root "$REPO/system/storage/slimhub-storage" /usr/local/sbin/slimhub-storage
   install -D -m 0644 "$REPO/system/storage/tmpfiles.conf" /etc/tmpfiles.d/slimhub-storage.conf

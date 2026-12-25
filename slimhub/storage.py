@@ -174,7 +174,7 @@ def mdadm_info(name: str = "", mount: str = "") -> dict | None:
     ok = arr["active"] and arr["working"] == arr["total"]
     return {
         "kind": "mdadm", "name": arr["name"],
-        "used": used, "total": total, "ok": ok,
+        "used": used, "total": total, "ok": ok, "stopped": not arr["active"],
         "devices": arr["working"], "devicesTotal": arr["total"],
         "describe": describe("mdadm " + arr["level"].upper(), arr["total"], sizes, arr["name"]),
     }

@@ -71,6 +71,14 @@ sudo bash tests/integration/shares-samba.sh
 sudo python3 tests/integration/files-usb.py
 ```
 
+**Хранилища**: `tests/integration/storage-disk.py` подключает диск-образ и облако (`rclone serve webdav` на этом же компьютере)
+и проверяет помощника на настоящих подключениях: медиатека не отключается сама, вынутый диск и пропавшая сеть, совпадающие
+файлы, символические ссылки. Нужны `rclone` и `mkfs.ext4`.
+
+```bash
+sudo python3 tests/integration/storage-disk.py
+```
+
 ## Как устроен интерфейс
 
 - `app.js` — один компонент `App` (Preact). Методы повторяют логику прототипа: `openTile`, `addInstalled`,

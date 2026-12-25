@@ -10,5 +10,6 @@ Cmnd_Alias SLIMHUB_FILES = /usr/local/sbin/slimhub-files probe, \
                            /usr/local/sbin/slimhub-files move, \
                            /usr/local/sbin/slimhub-files delete, \
                            /usr/local/sbin/slimhub-files rename, \
-                           /usr/local/sbin/slimhub-files cancel
+                           /usr/local/sbin/slimhub-files cancel, \
+                           /usr/local/sbin/slimhub-files resolve
 @USER@ ALL=(root) NOPASSWD: SLIMHUB_FILES

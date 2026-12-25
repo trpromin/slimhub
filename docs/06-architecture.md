@@ -155,6 +155,7 @@ Python выполняет команду в пуле потоков и отве�
 | `raidPlan` | `{disks: [имя, …]}` | Какие уровни RAID доступны для выбранных дисков |
 | `raidCreate` | `{level, disks}` | Создать массив: помощник `slimhub-raid create` через sudo |
 | `raidAdd` | `{array, disk, ignoreSmart?}` | Добавить диск в массив (замена): помощник `slimhub-raid add` |
+| `raidStart` | — | Запустить остановленный массив и подключить медиатеку: помощник `slimhub-raid start` |
 | `raidJob` | — | Ход текущей операции мастера (`/run/slimhub-raid/job.json`) |
 
 ### События (Python → JS)
@@ -286,7 +287,7 @@ slimhub/
 │   ├── slimhub-autopause         пауза фильма (mpv), когда он ушёл с экрана
 │   ├── slimhub-health*           журнал нагрузки раз в 30 с (служба и таймер), journald-slimhub.conf
 │   ├── smart/                    контроль здоровья дисков: slimhub-smart (служба и таймер), код — slimhub/smart.py
-│   ├── raid/                     помощник slimhub-raid и правило sudo
+│   ├── raid/                     помощник slimhub-raid, правило sudo, служба запуска массива при загрузке
 │   ├── backup/                   помощник slimhub-backup, правило sudo, служба и таймер расписания
 │   ├── shares/                   помощник slimhub-shares, правило sudo, служба и таймер очистки корзин
 │   ├── files/                    помощник slimhub-files и правило sudo
@@ -328,6 +329,7 @@ slimhub/
 │   ├── sharesctl.py              slimhub-shares (от root): smb.conf, пользователи Samba, службы, корзины
 │   ├── files.py                  USB-диски и окно «Файлы»: клиент помощника slimhub-files, плеер, снимки
 │   ├── filesctl.py               slimhub-files (от root): подключение USB только для чтения, копирование
+│   ├── conflicts.py              совпадающие файлы (общее для slimhub-files и slimhub-storage): список и решения
 │   ├── raid.py                   мастер RAID: клиент помощника slimhub-raid, состояние дисков и операций
 │   ├── raidctl.py                slimhub-raid: сканирование дисков и (от root) создание массива, замена диска
 │   ├── remotes.py                slimhub-remote: радиопульты, привязка кодов кнопок к клавишам (udev hwdb)
@@ -354,6 +356,7 @@ slimhub/
 │       ├── backup.js             окно «Резервные копии»
 │       ├── shares.js             окно «Сетевые папки»
 │       ├── files.js              «Обнаружен USB-диск» и окно «Файлы»
+│       ├── conflicts.js          окно «Совпадающие файлы»
 │       ├── qrlogin.js, qrlogin.css   единый экран «QR-код и телефон» для лаунчера, Фотографий и Фильмотеки
 │       ├── defaults.js           заводские настройки и ярлыки
 │       ├── icons.js              SVG-иконки

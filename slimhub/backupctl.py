@@ -317,7 +317,31 @@ def media_dir() -> Path:
 
 
 MOUNTINFO = Path("/proc/self/mountinfo")
+STORAGE_HELPER = "/usr/local/sbin/slimhub-storage"
+STORAGE_RUN = "/run/slimhub-storage/"       # здесь диск постоянно подключён «Хранилищами» только для чтения (storagectl.py)
 FILES_MNT = "/run/slimhub-files/mnt/"      # здесь USB-диск подключён окном «Файлы» только для чтения (filesctl.py)
+
+
+FSTAB = Path("/etc/fstab")
+
+
+def require_online(paths: list[Path], excl: list[Path] = ()) -> None:
+    """Диск из fstab, на котором лежат эти папки, должен быть подключён. Иначе вместо медиатеки скопировалась бы почти
+    пустая папка под точкой подключения, а хорошие копии со временем вытеснились бы такими."""
+    try:
+        rows = [ln.split() for ln in FSTAB.read_text(encoding="utf-8", errors="replace").splitlines()]
+    except OSError:
+        return
+    under = lambda p, top: p == top or top in p.parents      # noqa: E731
+    mounted = mount_roots()                                  # не ismount: bind-подключение того же диска он не видит
+    for f in rows:
+        if len(f) < 4 or f[0].startswith("#") or not f[1].startswith("/") or f[1] == "/" or "noauto" in f[3].split(","):
+            continue
+        m = Path(re.sub(r"\\([0-7]{3})", lambda x: chr(int(x.group(1), 8)), f[1]))
+        if any(under(m, x) for x in excl) or str(m) in mounted:
+            continue
+        if any(under(p, m) or under(m, p) for p in paths):
+            raise BackupError("media_offline", mount=str(m))
 
 
 def mount_roots() -> dict[str, str]:
@@ -350,7 +374,7 @@ def candidates(nodes: list[dict]) -> list[dict]:
             continue
         # Копию кладём в корень файловой системы: подпапки (bind-монтирования) не годятся, при их отсутствии
         # дальше смонтируем всю ФС во временную папку
-        whole = [m for m in mounts if roots.get(m, "/") == "/" and not m.startswith(FILES_MNT)]
+        whole = [m for m in mounts if roots.get(m, "/") == "/" and not m.startswith((FILES_MNT, STORAGE_RUN))]
         md = str(n.get("type") or "").startswith("raid")
         if md:
             kind = "raid" if str(media_dir()) in mounts else "raid2"
@@ -364,7 +388,8 @@ def candidates(nodes: list[dict]) -> list[dict]:
         out.append({"id": "fs-" + uuid, "uuid": uuid, "kind": kind, "path": n.get("path"), "fstype": fs,
                     "size": int(n.get("size") or 0), "name": (n.get("label") or n.get("model") or n.get("name") or "").strip(),
                     "device": n.get("name"), "mount": whole[0] if whole else None,
-                    **({"viewed": viewed} if (viewed := [m for m in mounts if m.startswith(FILES_MNT)]) else {})})
+                    **({"viewed": viewed} if (viewed := [m for m in mounts if m.startswith(FILES_MNT)]) else {}),
+                    **({"storage": True} if any(m.startswith(STORAGE_RUN) for m in mounts) else {})})
     order = {"raid": 0, "raid2": 1, "usb": 2}
     out.sort(key=lambda d: (order[d["kind"]], d["device"] or ""))
     return out
@@ -384,6 +409,8 @@ class Mounted:
     def __enter__(self) -> Path:
         if self.cand["mount"]:
             return Path(self.cand["mount"])
+        if self.cand.get("storage"):                  # хранилище Фильмотеки: ядро держит диск только для чтения
+            raise BackupError("dest_storage")
         for m in self.cand.get("viewed") or []:      # открыт в «Файлах» только для чтения: копия так не запишется
             if self.runner.run(["umount", m], check=False, timeout=60).returncode != 0:
                 raise BackupError("dest_viewed")
@@ -517,7 +544,27 @@ def slim_paths(cfg: dict | None) -> list[Path]:
     if home:
         paths.append(home / ".config" / "slimhub")
     paths += [TIPI / x for x in (".env", "VERSION", "state", "data", "traefik", "user-config")]
+    paths.append(storage_list())
     return paths
+
+
+def storage_list() -> Path:
+    """Список «Хранилищ» без паролей и ключей (его ведёт slimhub-storage). Входы в облака в копию не попадают."""
+    return cloud.ETC / cloud.LIST_NAME
+
+
+def import_storages(data, dest: str, runner: Runner) -> int:
+    """Хранилища из копии добавляет их помощник: в облака останется войти снова. Сколько добавлено."""
+    if not isinstance(data, dict) or not os.access(STORAGE_HELPER, os.X_OK):
+        return 0
+    try:
+        r = runner.run([STORAGE_HELPER, "import"], check=False, timeout=120, input=json.dumps({"list": data, "dest": dest}))
+        res = json.loads((r.stdout or "").strip().splitlines()[-1])
+    except (BackupError, ValueError, IndexError):
+        res = {}
+    if not res.get("ok"):
+        print(f"<4>хранилища из копии не добавлены: {res.get('error') or 'нет ответа'}", file=sys.stderr)
+    return int(res.get("added") or 0)
 
 
 def item_paths(item: str, cfg: dict | None) -> tuple[list[Path], list[Path]]:
@@ -1353,6 +1400,8 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
             raise BackupError("no_space", need=need, free=free)
 
     def copy(did: str, group: str, meter: Meter | None = None):
+        for i in group_items(group):
+            require_online(*item_paths(i, cfg))
         with Place(did, runner, cands) as place:
             restic = place.restic(limit=limit)
             restic.init()
@@ -1752,6 +1801,8 @@ def swap_in(staging: Path, previous: Path, items: list[str], cfg: dict) -> None:
     for item in items:
         paths, _ = item_paths(item, cfg)
         for dst in paths:
+            if dst == storage_list():
+                continue                                    # не файл на место файла, а добавить недостающее: import_storages
             src = Path(str(staging) + str(dst))
             if home and dst == home / ".config" / "slimhub" and not os.path.lexists(src):
                 # на новой установке пользователя могли назвать иначе: берём настройки из его прежней папки
@@ -1824,6 +1875,8 @@ def run_restore(req: dict, runner: Runner) -> dict:
                 raise BackupError("nothing_selected")
             sys_items = [i for i in items if i in chosen and item_group(i) == "sys"]
             media_items = [i for i in items if i in chosen and item_group(i) != "sys"]
+            for i in media_items:
+                require_online(item_paths(i, cfg)[0])        # иначе файлы легли бы на системный диск
             TIPI.mkdir(parents=True, exist_ok=True)
             media_dir().mkdir(parents=True, exist_ok=True)
             size = {i: restic.size_of(chosen[i]) for i in sys_items + media_items}
@@ -1862,7 +1915,9 @@ def run_restore(req: dict, runner: Runner) -> dict:
             shutil.rmtree(previous.parent, ignore_errors=True)        # хранится только одно прежнее состояние
             previous.mkdir(parents=True, mode=0o700)
             os.chmod(previous.parent, 0o700)
+            stores = read_json(Path(str(staging) + str(storage_list()))) if "slim" in sys_items else None
             swap_in(staging, previous, sys_items, cfg)
+            import_storages(stores, req["dest"], runner)
             job.step("start")
             failed = start_apps(runner)
             stopped = False
@@ -1957,7 +2012,7 @@ def _dest_report(c: dict, runner: Runner) -> dict:
             info["has_repo"] = (repo_path(mnt) / "config").is_file()
     except BackupError as e:
         info["error"] = e.code
-    for k in ("mount", "path", "viewed"):
+    for k in ("mount", "path", "viewed", "storage"):
         info.pop(k, None)
     return info
 

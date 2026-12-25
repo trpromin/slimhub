@@ -101,17 +101,33 @@ def info(cfg: dict) -> dict:
     return st
 
 
+BOOT_GRACE = 150.0        # столько после загрузки неподключённый массив — ещё не авария
+
+
+def uptime() -> float:
+    try:
+        with open("/proc/uptime") as f:
+            return float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return 1e9
+
+
 def hint(cfg: dict) -> dict:
     """Короткая сводка для строки состояния: деградация, есть ли новый диск для замены, идёт ли перестройка."""
     st = _scan(cfg)
     j = raidctl.read_job()
+    busy = bool(j and j.get("state") == "running")
+    # Сразу после загрузки диски ещё ищутся (slimhub-raid-boot ждёт 30 с), а во время операции массив не подключён намеренно
+    sure = not busy and uptime() > BOOT_GRACE
     return {
+        "stopped": sure and any(a["offline"] for a in st["arrays"]),
+        "offline": sure and st["media_offline"],
         "arrays": len(st["arrays"]),
         "degraded": any(a["degraded"] for a in st["arrays"]),
         "replace": len(st["replace"]),
         "free": len(st["free"]),
         "rebuilding": next((a["progress"] if a["progress"] is not None else 0 for a in st["arrays"] if a["recovering"]), None),
-        "busy": bool(j and j.get("state") == "running"),
+        "busy": busy,
         "installed": installed(cfg),
     }
 
@@ -178,3 +194,8 @@ def add(cfg: dict, array: str, disk: str, ignore_smart: bool = False) -> dict:
     if ignore_smart:
         args.append("--ignore-smart")
     return _start(cfg, args)
+
+
+def start(cfg: dict) -> dict:
+    """Запустить остановленный массив и подключить медиатеку."""
+    return _start(cfg, ["start"])

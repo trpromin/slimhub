@@ -27,7 +27,7 @@ DEFAULT_HELPER = "/usr/local/sbin/slimhub-storage"
 RUN = Path(os.environ.get("SLIMHUB_STORAGE_RUN") or "/run/slimhub-storage")
 TIMEOUT = 27.0          # интерфейс ждёт ответа 30 секунд; долгие операции помощник запускает отдельно
 ACTIONS = ("scan", "check", "cloud-keys", "cloud-start", "cloud-poll", "cloud-form", "disk-add", "rename", "remove", "browse",
-           "cache", "lib-add", "lib-set", "lib-remove", "ensure", "copy", "copy-cancel")
+           "cache", "lib-add", "lib-set", "lib-remove", "lib-retry", "ensure", "copy", "copy-cancel", "conflicts", "resolve")
 CONTAINER_ROOT = "/media/storage"
 DEFAULT_DEST = {"movies": "/media/data/movies", "tvshows": "/media/data/tv"}
 
@@ -127,7 +127,8 @@ def hint() -> dict:
     """Для строки «Хранилища» в настройках: сколько подключено и есть ли недоступные медиатеки."""
     p = public()
     libs = p.get("libs") or []
-    return {"count": int(p.get("storages") or 0), "libs": len(libs),
+    return {"count": int(p.get("storages") or 0), "libs": len(libs), "conflicts": int(p.get("conflicts") or 0),
+            "waiting": ADDING.waiting(), "added": ADDING.last,
             "problems": sum(1 for x in libs if x.get("state") in ("offline", "login", "error"))}
 
 
@@ -288,6 +289,8 @@ def _jf_error(e) -> dict:
     code = getattr(e, "code", "")
     if code == "auth":
         return {"ok": False, "code": "jf_none", "error": i18n.t("storage.err.jf_none")}
+    if code == "forbidden":
+        return {"ok": False, "code": "jf_admin", "error": i18n.t("storage.err.jf_admin")}
     if code in ("network", "timeout"):
         return {"ok": False, "code": "jf_offline", "error": i18n.t("storage.err.jf_offline")}
     return {"ok": False, "code": "jf_failed", "error": i18n.t("storage.err.jf_failed", output=str(e)[:200])}
@@ -325,7 +328,7 @@ def jf_folders(c) -> list[dict]:
     return c.get("/Library/VirtualFolders") or []
 
 
-def jf_add(cfg: dict, lib_id: str) -> dict:
+def jf_add(cfg: dict, lib_id: str, tries: int = 30) -> dict:
     """Медиатека в Jellyfin для подключённой медиатеки хранилища (после задачи lib-add) и запуск сканирования."""
     lib = next((x for x in public().get("libs") or [] if x["id"] == lib_id), None)
     if not lib:
@@ -339,14 +342,14 @@ def jf_add(cfg: dict, lib_id: str) -> dict:
         found = next((f for f in jf_folders(c) if path in (f.get("Locations") or [])), None)
         if not found:
             # Jellyfin начинает с первого запроса после перезапуска: даём ему подняться
-            for i in range(30):
+            for i in range(tries):
                 try:
                     c.post("/Library/VirtualFolders", {"LibraryOptions": lib_options(prev, path)},
                            params={"name": lib["name"], "collectionType": lib["kind"], "paths": path, "refreshLibrary": "true"},
                            timeout=60)
                     break
                 except Exception as e:  # noqa: BLE001
-                    if getattr(e, "code", "") != "network" or i == 29:
+                    if getattr(e, "code", "") != "network" or i == tries - 1:
                         raise
                     time.sleep(3)
             found = next((f for f in jf_folders(c) if path in (f.get("Locations") or [])), None)
@@ -354,8 +357,107 @@ def jf_add(cfg: dict, lib_id: str) -> dict:
             return {"ok": False, "code": "jf_failed", "error": i18n.t("storage.err.jf_failed", output="VirtualFolders")}
     except Exception as e:  # noqa: BLE001
         return _jf_error(e)
-    sudo(cfg, "lib-set", {"id": lib_id, "jf": found.get("ItemId")})
+    if sudo(cfg, "lib-set", {"id": lib_id, "jf": found.get("ItemId")}).get("code") == "lib_missing":
+        jf_remove(None, lib_id)                              # тем временем добавление отменили
+        return {"ok": False, "code": "lib_missing", "error": message({"error": "lib_missing"})}
     return {"ok": True, "jf": found.get("ItemId"), "started": time.time()}
+
+
+class Adding:
+    """Добавление медиатеки до конца — без участия окна: помощник подключает хранилище и показывает его Jellyfin (job.json),
+    затем здесь создаётся медиатека в Jellyfin. Окно только показывает ход; его можно закрыть.
+
+    Не вышло у Jellyfin (не перезапустился, нет входа) — медиатека остаётся в настройках, попытки повторяются раз в две
+    минуты. Так же связываются с Jellyfin медиатеки из резервной копии и те, чьё добавление прервал перезапуск лаунчера."""
+    RETRY = 120.0
+    STUCK = 25 * 60.0                                        # помощник молчит столько — его задача оборвалась
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.items: dict[str, dict] = {}                     # медиатека → {phase: job | jf | done | error, error, code, kept, ts}
+        self.last: dict | None = None                        # последняя добавленная — для уведомления, если окно закрыто
+        self.next = 0.0
+
+    def view(self) -> dict:
+        with self.lock:
+            return {k: dict(v) for k, v in self.items.items()}
+
+    def put(self, lid: str, **kw) -> None:
+        with self.lock:
+            self.items[lid] = {"ts": time.time(), **kw}
+
+    def forget(self, lid: str) -> None:
+        with self.lock:
+            self.items.pop(lid, None)
+
+    def busy(self, lid: str) -> bool:
+        with self.lock:
+            return (self.items.get(lid) or {}).get("phase") in ("job", "jf")
+
+    def start(self, cfg: dict, lid: str, fresh: bool) -> None:
+        """fresh — медиатека только что создана: если хранилище не подключилось, она не остаётся в настройках."""
+        self.put(lid, phase="job")
+        threading.Thread(target=self.finish, args=(cfg, lid, fresh), daemon=True, name="storage-add").start()
+
+    def finish(self, cfg: dict, lid: str, fresh: bool, every: float = 1.0) -> None:
+        try:
+            while True:
+                j = job("job") or {}
+                if j.get("lib") != lid or j.get("state") == "done":
+                    break
+                if j.get("state") == "running":
+                    if time.time() - j.get("beat", j.get("started", 0)) < self.STUCK:
+                        time.sleep(every)
+                        continue
+                    j = {"error": {"error": "mount_failed"}, "message": message({"error": "mount_failed"})}
+                if j.get("state") == "cancelled":
+                    return self.forget(lid)
+                code = (j.get("error") or {}).get("error")
+                kept = not fresh or code == "jellyfin_restart"
+                if not kept:
+                    sudo(cfg, "lib-remove", {"id": lid})
+                return self.put(lid, phase="error", code=code, error=j.get("message") or "", kept=kept)
+            self.put(lid, phase="jf")
+            self.connect(cfg, lid)
+        except Exception:  # noqa: BLE001 — ход не должен остаться «идёт»
+            log.exception("добавление медиатеки %s", lid)
+            self.put(lid, phase="error", code="internal", error=message({"error": "internal"}), kept=True)
+
+    def connect(self, cfg: dict, lid: str, tries: int = 30) -> None:
+        r = jf_add(cfg, lid, tries)
+        if r.get("ok"):
+            lib = next((x for x in public().get("libs") or [] if x["id"] == lid), {})
+            self.last = {"id": lid, "name": lib.get("name") or ""}
+            return self.put(lid, phase="done", jf=r["jf"])
+        if r.get("code") == "lib_missing":
+            return self.forget(lid)
+        # Jellyfin отвечает, но папки хранилища не видит: ему нужен перезапуск
+        text = message({"error": "jellyfin_wait"}) if r.get("code") == "jf_failed" else r.get("error")
+        self.put(lid, phase="error", code=r.get("code"), error=text or "", kept=True)
+
+    def tick(self, cfg: dict, submit) -> None:
+        """Раз в RETRY секунд — медиатеки, которые подключены, но ещё не созданы в Jellyfin."""
+        if time.monotonic() < self.next:
+            return
+        self.next = time.monotonic() + self.RETRY
+        j = job("job") or {}
+        running = j.get("lib") if j.get("state") == "running" and time.time() - j.get("beat", j.get("started", 0)) < self.STUCK else None
+        for lib in public().get("libs") or []:
+            if lib.get("jf") or lib.get("state") != "ok" or self.busy(lib["id"]) or time.time() - (lib.get("ts") or 0) < 30:
+                continue
+            if lib["id"] == running:                         # лаунчер перезапустился посреди добавления
+                self.start(cfg, lib["id"], False)
+            else:
+                submit(self.connect, cfg, lib["id"], 1)
+
+    def waiting(self) -> list[dict]:
+        """Подключены, но в Jellyfin не появились: для «Требует внимания»."""
+        items = self.view()
+        return [{"id": x["id"], "name": x["name"], "error": items[x["id"]].get("error") or ""} for x in public().get("libs") or []
+                if not x.get("jf") and x.get("state") == "ok" and (items.get(x["id"]) or {}).get("phase") == "error"]
+
+
+ADDING = Adding()
 
 
 def jf_scan(lib_id: str, since: float = 0) -> dict:
@@ -381,12 +483,15 @@ def jf_scan(lib_id: str, since: float = 0) -> dict:
     return {"ok": True, "running": bool(running), "progress": progress, "count": count}
 
 
-def jf_remove(jf_id: str | None, name: str | None) -> dict:
+def jf_remove(jf_id: str | None, lib_id: str | None) -> dict:
+    """Убрать медиатеку хранилища из Jellyfin. Ищется по идентификатору или по своей папке /media/storage/<id>, но не по
+    названию: так же может называться основная медиатека сервера."""
+    path = f"{CONTAINER_ROOT}/{lib_id}" if lib_id else None
     c = jf_client()
     if c is None:
         return {"ok": False, "code": "jf_none", "error": i18n.t("storage.err.jf_none")}
     try:
-        f = next((x for x in jf_folders(c) if (jf_id and x.get("ItemId") == jf_id) or (not jf_id and x.get("Name") == name)), None)
+        f = next((x for x in jf_folders(c) if (jf_id and x.get("ItemId") == jf_id) or (path and path in (x.get("Locations") or []))), None)
         if f:
             c.call("DELETE", "/Library/VirtualFolders", {"name": f["Name"], "refreshLibrary": "false"})
     except Exception as e:  # noqa: BLE001
@@ -437,7 +542,13 @@ def copy_info(c, item_id: str) -> dict:
         return {"ok": True, "storage": False}
     rel = path[len(f"{CONTAINER_ROOT}/{lib['id']}/"):]
     ctype = "movies" if kind == "Movie" else "tvshows"
-    mains = [f for f in jf_folders(c) if f.get("CollectionType") == ctype
+    try:
+        folders = jf_folders(c)
+    except Exception as e:  # noqa: BLE001
+        if getattr(e, "code", "") == "forbidden":     # не администратор: медиатек сервера он не видит, пункта в меню нет
+            return {"ok": True, "storage": False}
+        raise
+    mains = [f for f in folders if f.get("CollectionType") == ctype
              and not any(str(p).startswith(CONTAINER_ROOT + "/") for p in f.get("Locations") or [])]
     main = mains[0] if mains else None
     dup = None
@@ -467,29 +578,56 @@ def copy_start(cfg: dict, c, item_id: str) -> dict:
                               "title": info["title"], "item": item_id, "target": info["target"]})
 
 
+def _scan_after_copy(every: float = 3.0, limit: float = 24 * 3600) -> None:
+    """Решение о совпадающих файлах выполнено: Jellyfin сразу сканирует медиатеку, даже если окно уже закрыли."""
+    end = time.monotonic() + limit
+    while time.monotonic() < end:
+        time.sleep(every)
+        j = job("copy") or {}
+        if j.get("state") == "running":
+            continue
+        c = jf_client()
+        if j.get("kind") == "resolve" and j.get("files") and re.fullmatch(r"[0-9a-fA-F-]{16,64}", str(j.get("target") or "")) and c:
+            try:
+                c.post(f"/Items/{j['target']}/Refresh", params={"Recursive": "true", "MetadataRefreshMode": "Default", "ImageRefreshMode": "Default"})
+            except Exception as e:  # noqa: BLE001 — найдёт при обычном сканировании
+                log.info("сканирование после копирования: %s", e)
+        return
+
+
 # ---------------------------------------------------------------- команды окна «Хранилища»
 
 def call(cfg: dict, action: str, data: dict | None = None) -> dict:
     d = dict(data or {})
     if action == "job":
-        return {"ok": True, "job": job("job"), "copy": job("copy")}
+        return {"ok": True, "job": job("job"), "copy": job("copy"), "add": ADDING.view()}
     if action in ("phone-start", "phone-poll", "phone-stop", "fields"):
         return phone(cfg, action, d)
     if action == "jf-check":
         return jf_check()
-    if action == "jf-add":
-        return jf_add(cfg, str(d.get("id") or ""))
+    if action in ("lib-add", "lib-retry"):
+        r = sudo(cfg, action, d)
+        if r.get("ok"):
+            ADDING.start(cfg, r["id"], fresh=action == "lib-add")
+        return r
     if action == "jf-scan":
         return jf_scan(str(d.get("id") or ""), float(d.get("since") or 0))
-    if action == "lib-remove":
+    if action == "lib-remove":                               # и отмена добавления: помощник и ADDING заметят, что медиатеки нет
         r = sudo(cfg, "lib-remove", d)
-        if r.get("ok") and (r.get("jf") or r.get("name")):
-            r["jfRemoved"] = jf_remove(r.get("jf"), r.get("name")).get("ok")
+        if r.get("ok") or r.get("code") == "lib_missing":
+            ADDING.forget(str(d.get("id") or ""))
+        if r.get("ok"):
+            r["jfRemoved"] = jf_remove(r.get("jf"), str(d.get("id") or "")).get("ok")
         return r
     if action == "remove":
         r = sudo(cfg, "remove", d)
         for x in r.get("removed") or [] if r.get("ok") else []:
-            jf_remove(x.get("jf"), x.get("name"))
+            jf_remove(x.get("jf"), x.get("id"))
+        return r
+    if action == "resolve":
+        r = sudo(cfg, "resolve", d)
+        if r.get("ok") and r.get("started"):
+            threading.Thread(target=_scan_after_copy, daemon=True, name="storage-resolve").start()
         return r
     if action == "lib-previews":
         r = sudo(cfg, "lib-set", {"id": d.get("id"), "previews": bool(d.get("on"))})
@@ -498,6 +636,7 @@ def call(cfg: dict, action: str, data: dict | None = None) -> dict:
         return r
     r = sudo(cfg, action, d, timeout=60 if action in ("browse", "check") else TIMEOUT)
     if action == "scan" and r.get("ok"):
+        r["add"] = ADDING.view()
         for k in ("job", "copy"):
             if r.get(k) and r[k].get("error"):
                 r[k]["message"] = message(r[k]["error"])

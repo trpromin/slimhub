@@ -46,6 +46,7 @@ ETC = Path(os.environ.get("SLIMHUB_STORAGE_ETC") or "/etc/slimhub-storage")
 OLD_ETC = Path("/etc/slimhub-backup")       # здесь входы в облака лежали до появления «Хранилищ»
 
 FOLDER = "Slimhub/slimhub-backup"           # папка копии в облаке со входом по коду
+LIST_NAME = "list.json"                     # список хранилищ без секретов: он входит в резервную копию
 BACKUP_DIR = "slimhub-backup"               # папка копии на сервере и в хранилищах с адресом и паролем
 # login: device — код на телефоне (нужны свои ключи приложения), form — адрес и пароль, import — раздел rclone.conf
 KINDS = {
@@ -420,13 +421,17 @@ def cloud_file(cid: str, ext: str) -> Path:
     return ETC / "clouds" / f"{cid}.{ext}"
 
 
-def list_clouds() -> list[dict]:
-    """Облака, в которые выполнен вход. path — папка резервной копии, root — откуда начинаются папки облака."""
+def list_clouds(lost: bool = False) -> list[dict]:
+    """Облака, в которые выполнен вход. path — папка резервной копии, root — откуда начинаются папки облака.
+    lost — вместе с восстановленными из копии: описание есть, а входа нет (поле lost)."""
     out = []
     for p in sorted((ETC / "clouds").glob("cloud-*.json")):
         d = read_json(p)
-        if isinstance(d, dict) and is_cloud(p.stem) and d.get("kind") in KINDS and cloud_file(p.stem, "conf").is_file():
-            out.append({"id": p.stem, "kind": d["kind"], "name": d.get("name") or d["kind"], "cloud": True, "mount": None,
+        if isinstance(d, dict) and is_cloud(p.stem) and d.get("kind") in KINDS:
+            gone = not cloud_file(p.stem, "conf").is_file()
+            if gone and not lost:
+                continue
+            out.append({"id": p.stem, "lost": gone, "kind": d["kind"], "name": d.get("name") or d["kind"], "cloud": True, "mount": None,
                         "path": d.get("path"), "root": d.get("root") or "", "free": d.get("free"),
                         "has_repo": bool(d.get("has_repo")), "ts": d.get("ts", 0), "login_ts": d.get("login_ts", 0)})
     return out

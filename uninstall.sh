@@ -75,11 +75,13 @@ rm -f /etc/systemd/system/slimhub-storage.timer /etc/systemd/system/slimhub-stor
       /usr/local/sbin/slimhub-storage /etc/sudoers.d/slimhub-storage /etc/tmpfiles.d/slimhub-storage.conf
 rm -rf --one-file-system /usr/local/lib/slimhub-storage /run/slimhub-storage
 if [ "$PURGE" -eq 1 ]; then
-  rm -rf /etc/slimhub-storage /var/lib/slimhub-storage
+  rm -rf /etc/slimhub-storage /var/lib/slimhub-storage /var/lib/slimhub-files
 elif [ -d /etc/slimhub-storage ]; then
   echo "Входы в облака оставлены в /etc/slimhub-storage."
 fi
 # Мастер RAID: удаляются только помощник и правило sudo. Созданные массивы, fstab и mdadm.conf не трогаются.
+systemctl disable slimhub-raid-boot.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/slimhub-raid-boot.service
 rm -f /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid /usr/local/sbin/slimhub-dmi /etc/sudoers.d/slimhub-dmi
 rm -rf /usr/local/lib/slimhub-raid
 if [ -f /etc/systemd/resolved.conf.d/slimhub-no-stub.conf ]; then

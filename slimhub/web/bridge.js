@@ -43,7 +43,11 @@
       recovering: false, progress: null, eta: null, mount: '/opt/runtipi/media', members: [mem('sdb'), mem('sdc')] }] : raid.arrays);
     const raidDisks = () => {
       // Диск выпал из массива, заменить пока нечем: виден только оставшийся
-      if (st.fault === 'raidnodisk') return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') })];
+      if (st.fault === 'raidnodisk' || st.fault === 'raidstop') return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') })];
+      if (st.fault === 'raidpick') {
+        return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }),
+          dDisk('sdb', 2, 'Verbatim Vi550', 'DEMO-NEW', 1000 * GB9), dDisk('sdc', 3, 'WDC WD10SPZX', 'WX21A5R4K7QN', 1000 * GB9, { has_data: ['ntfs'] })];
+      }
       if (st.fault === 'raid') {
         return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }),
           dDisk('sdb', 2, 'TOSHIBA MQ01ABD1', '787GCPXKT7JE', 1000 * GB9, { smart: ['reallocated', 'pending'], smart_text: T('переназначенные сектора') + ', ' + T('нестабильные сектора') }),
@@ -56,15 +60,17 @@
         .map(d => (members.includes(d.name) ? Object.assign(d, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }) : d));
     };
     const raidInfo = () => {
-      const disks = raidDisks(), faulty = st.fault === 'raid' || st.fault === 'raidnodisk', added = raid.added && st.fault === 'raid';
-      const arrays = faulty ? [] : arraysNow().map(a => Object.assign({}, a));
+      const disks = raidDisks(), faulty = ['raid', 'raidnodisk', 'raidpick'].includes(st.fault), added = raid.added && st.fault === 'raid';
+      const stopped = st.fault === 'raidstop';
+      const arrays = faulty || stopped ? [] : arraysNow().map(a => Object.assign({}, a));
       if (faulty) arrays.push({ name: 'md0', level: 'raid1', size: 1000 * GB9, raid_disks: 2, active: added ? 2 : 1, degraded: !added,
         recovering: added, progress: added ? 37 : null, eta: added ? 4800 : null, mount: '/opt/runtipi/media', members: [mem('sda')] });
+      if (stopped) arrays.push({ name: 'md0', level: '', size: 1000 * GB9, raid_disks: 0, active: 0, degraded: false, stopped: true, offline: true, recovering: false, mount: null, members: [mem('sda')] });
       const free = disks.filter(d => d.eligible).map(d => d.name);
-      return { ok: true, mdadm: true, installed: true, mount: '/opt/runtipi/media', disks, arrays, free,
-        replace: st.fault === 'raid' && !added ? [{ array: 'md0', disk: 'sdc' }] : [], job: raid.job };
+      return { ok: true, mdadm: true, installed: true, media_offline: stopped || st.fault === 'raidlost', fstab_stale: st.fault === 'raidlost', mount: '/opt/runtipi/media', disks, arrays, free,
+        replace: st.fault === 'raidpick' ? ['sdb', 'sdc'].map(disk => ({ array: 'md0', disk })) : st.fault === 'raid' && !added ? [{ array: 'md0', disk: 'sdc' }] : [], job: raid.job };
     };
-    const raidHint = () => { const i = raidInfo(); return { arrays: i.arrays.length, degraded: i.arrays.some(a => a.degraded), replace: i.replace.length, free: i.free.length,
+    const raidHint = () => { const i = raidInfo(); return { arrays: i.arrays.length, stopped: st.fault === 'raidstop', offline: i.media_offline, degraded: i.arrays.some(a => a.degraded), replace: i.replace.length, free: i.free.length,
       rebuilding: (i.arrays.find(a => a.recovering) || {}).progress ?? null, busy: !!(raid.job && raid.job.state === 'running'), installed: true }; };
     const raidRun = (kind, ids, result) => {
       raid.job = { kind, state: 'running', steps: ids.map(id => ({ id, status: 'wait' })), result: null, error: null };
@@ -113,40 +119,46 @@
     const bgOf = (groups, net, nat) => groups.map(g => ({ id: g, unit: 'B', total: bkSizes[g], net, nat }));
     const bkWords = ['lake', 'orbit', 'maple', 'violin', 'copper', 'harbor'];
     // «Хранилища» в демо: облака общие с копиями (bk.clouds), USB-диск, медиатека подключается и сканируется за ~15 с
-    const stor = { list: [], libs: [], disks: [{ uuid: 'DEMO-0001', name: 'FILMS', fstype: 'exfat', size: 1000 * GBn, usb: true, device: 'sdc' }],
+    const stor = { add: {}, added: null, list: [], libs: [], disks: [{ uuid: 'DEMO-0001', name: 'FILMS', fstype: 'exfat', size: 1000 * GBn, usb: true, device: 'sdc' }],
       cache: { place: 'system', gb: 15, set: false, used: 0, low: false, places: [{ id: 'system', free: 80 * GBn }, { id: 'media', free: 640 * GBn }] }, volume: false, job: null, scanAt: 0 };
     const storTree = { '': ['Видео', 'Фото', 'Документы'], 'Видео': ['Фильмы', 'Сериалы', 'Мультфильмы'], 'Видео/Фильмы': ['Классика', 'Новые'] };
     const storage = (action, d) => {
+      if (action === 'conflicts' || action === 'resolve') return cfCall('storage', action, d);
       const all = () => bk.clouds.map(c => ({ id: c.id, kind: c.kind, name: c.name, cloud: true, free: c.free, state: 'ok', backup: !!(bk.config && bk.config.dests.some(x => x.id === c.id)) }))
         .concat(stor.list).map(s => Object.assign({}, s, { libs: stor.libs.filter(l => l.storage === s.id).map(l => l.id) }));
       const pubLib = l => { const s = all().find(x => x.id === l.storage) || {}; return Object.assign({}, l, { storageName: s.name, storageKind: s.kind, path: '/media/storage/' + l.id, state: 'ok' }); };
       if (['phone-start', 'phone-poll', 'phone-stop', 'fields', 'cloud-keys', 'cloud-start', 'cloud-poll', 'cloud-form'].includes(action)) return backup(action, d);
       if (action === 'scan') return { ok: true, storages: all(), libs: stor.libs.map(pubLib), disks: stor.disks.filter(x => !stor.list.some(s => s.uuid === x.uuid)),
         cloud: { rclone: true, kinds: ['google', 'onedrive', 'yandex', 'webdav', 'sftp', 's3', 'b2', 'other'], keys: bk.keys }, cache: stor.cache,
-        jellyfin: { installed: true, running: true, volume: stor.volume, custom: false }, job: stor.job, copy: null };
+        jellyfin: { installed: true, running: true, volume: stor.volume, custom: false }, job: stor.job, copy: null, add: stor.add };
       if (action === 'check') { const s = all().find(x => x.id === d.id) || {}; return new Promise(res => setTimeout(() => res({ ok: true, id: d.id, state: 'ok', free: s.free }), 700)); }
       if (action === 'disk-add') { const x = stor.disks.find(k => k.uuid === d.uuid); stor.list.push({ id: 'disk-' + x.uuid, uuid: x.uuid, kind: 'disk', name: x.name, cloud: false, state: 'ok', free: 380 * GBn, backup: false }); return { ok: true, id: 'disk-' + x.uuid, name: x.name }; }
       if (action === 'rename') { const s = stor.list.find(x => x.id === d.id) || bk.clouds.find(x => x.id === d.id); if (s) s.name = d.name; return { ok: true, name: d.name }; }
       if (action === 'remove') { const gone = stor.libs.filter(l => l.storage === d.id); stor.libs = stor.libs.filter(l => l.storage !== d.id); stor.list = stor.list.filter(x => x.id !== d.id); bk.clouds = bk.clouds.filter(x => x.id !== d.id); return { ok: true, removed: gone }; }
       if (action === 'browse') return new Promise(res => setTimeout(() => res({ ok: true, path: d.path || '', dirs: storTree[d.path || ''] || [] }), 400));
       if (action === 'cache') { Object.assign(stor.cache, { place: d.place, gb: d.gb, set: true }); return { ok: true, cache: stor.cache }; }
-      if (action === 'lib-add') {
-        const id = 'lib-' + Math.floor(Math.random() * 1e8).toString(16).padStart(8, '0');
-        stor.libs.push({ id, storage: d.storage, folder: d.folder, kind: d.kind, name: d.name, previews: d.previews, jf: null });
+      if (action === 'lib-add' || action === 'lib-retry') {
+        const id = d.id || 'lib-' + Math.floor(Math.random() * 1e8).toString(16).padStart(8, '0');
+        if (!d.id) stor.libs.push({ id, storage: d.storage, folder: d.folder, kind: d.kind, name: d.name, previews: d.previews, jf: null });
         const restart = !stor.volume, t0 = Date.now();
+        stor.add[id] = { phase: 'job' };
         stor.job = { kind: 'libadd', state: 'running', lib: id, steps: [{ id: 'mount', status: 'run' }, { id: 'jellyfin', status: 'wait', restart }] };
         const step = () => {
-          const t = (Date.now() - t0) / 1000, j = stor.job;
+          const t = (Date.now() - t0) / 1000, j = stor.job, lib = stor.libs.find(l => l.id === id);
+          if (!lib) { j.state = 'cancelled'; delete stor.add[id]; return; }
           j.steps[0].status = t > 2 ? 'ok' : 'run';
           j.steps[1].status = t > 2 ? (t > (restart ? 8 : 3) ? 'ok' : 'run') : 'wait';
-          if (t > (restart ? 8 : 3)) { j.state = 'done'; stor.volume = true; } else setTimeout(step, 500);
+          if (t > (restart ? 8 : 3)) {
+            j.state = 'done'; stor.volume = true;
+            if (st.fault === 'jfwait') { stor.add[id] = { phase: 'error', kept: true, error: T('Jellyfin пока не видит хранилище. Перезапустите Jellyfin в Runtipi («Остановить», затем «Запустить»): медиатека появится сама.') }; return; }
+            lib.jf = 'demo'; stor.scanAt = Date.now(); stor.added = { id, name: lib.name }; stor.add[id] = { phase: 'done', ts: Date.now() / 1000 };
+          } else setTimeout(step, 500);
         };
         setTimeout(step, 500);
         return { ok: true, id, path: '/media/storage/' + id };
       }
-      if (action === 'job') return { ok: true, job: stor.job, copy: null };
+      if (action === 'job') return { ok: true, job: stor.job, copy: cf.job.storage ? Object.assign({}, cf.job.storage) : null, add: stor.add };
       if (action === 'jf-check') return new Promise(res => setTimeout(() => res({ ok: true, state: 'ok', user: 'admin', server: 'http://localhost:8091' }), 500));
-      if (action === 'jf-add') { stor.scanAt = Date.now(); return { ok: true, jf: 'demo' }; }
       if (action === 'jf-scan') { const t = (Date.now() - stor.scanAt) / 1000; return { ok: true, running: t < 6, progress: Math.min(100, t * 17), count: Math.min(42, Math.round(t * 7)) }; }
       if (action === 'lib-remove') { stor.libs = stor.libs.filter(l => l.id !== d.id); return { ok: true }; }
       if (action === 'lib-previews') { const l = stor.libs.find(x => x.id === d.id); if (l) l.previews = !!d.on; return { ok: true, lib: l }; }
@@ -386,16 +398,39 @@
     const fl = { job: null, tree: {
       [FL]: fD('', [fD('DCIM', [2041, 2042, 2043, 2044, 2046, 2048].map(n => fF('IMG_' + n + '.jpg', n * 2100, 'photo')).concat([fF('IMG_2045.heic', 2.1e6, 'no'), fF('VID_2047.mp4', 480e6, 'video')])),
         fD('Музыка', [fF('01 Утро.mp3', 8e6, 'music'), fF('02 Дорога.mp3', 9e6, 'music')]), fD('Фильмы', [fF('Концерт.mkv', 6.8e9, 'video'), fF('Отпуск на озере.mp4', 2.3e9, 'video')]), fF('Инструкция.pdf', 1.4e6, 'other')]),
-      downloads: fD('', []), media: fD('', ['images', 'movies', 'music', 'tv'].map(n => fD(n))) } };
+      downloads: fD('', [fD(flDisk, [fD('DCIM', [fF('IMG_2041.jpg', 1.2e6, 'photo'), fF('IMG_2042.jpg', 1.3e6, 'photo')])])]), media: fD('', ['images', 'movies', 'music', 'tv'].map(n => fD(n))) } };
     const flUsb = () => st.fault === 'usb' && !fl.out;
     const flAt = (place, path) => (path || []).reduce((n, p) => n && n.items.find(i => i.name === p && i.dir), place === FL && !flUsb() ? null : fl.tree[place]);
     const flSum = n => (n.dir ? n.items.reduce((s, i) => s + flSum(i), 0) : n.size);
     const flMerge = (to, list) => list.forEach(i => {
       const have = to.items.find(x => x.name === i.name);
-      if (!have) to.items.push(JSON.parse(JSON.stringify(i))); else if (have.dir && i.dir) flMerge(have, i.items); else fl.job.skipped++;
+      if (!have) to.items.push(JSON.parse(JSON.stringify(i))); else if (have.dir && i.dir) flMerge(have, i.items);
+      else if (have.size === i.size) fl.job.skipped++; else fl.clash.push({ n: fl.clash.length, rel: i.name, new: i, old: { size: have.size, mtime: have.mtime - 40 * 86400 }, have });
     });
-    const flHint = () => ({ disks: flUsb() ? [{ id: FL, name: flDisk, size: 1000e9, used: flSum(fl.tree[FL]), total: 1000e9 }] : [], failed: [], job: fl.job });
+    // «Совпадающие файлы» в демо: после копирования диска ещё раз или пункт «Совпадающие файлы» (вкладка демо)
+    const cf = { files: [], storage: [], job: {}, timer: null };
+    const cfSome = src => (src === 'files' ? [{ id: 'demo-f', kind: 'copy', name: flDisk, from: { place: FL, path: ['DCIM'] }, to: { place: 'downloads', path: [flDisk, 'DCIM'] },
+      items: [['IMG_2041.jpg', 3.4e6, 2.9e6, 5], ['IMG_2042.jpg', 3.1e6, 3.1e6, -3], ['VID_2047.mp4', 480e6, 212e6, 5]].map((x, n) => ({ n, rel: x[0], new: { size: x[1], mtime: 1765300000 }, old: { size: x[2], mtime: 1765300000 - x[3] * 86400 } })) }]
+      : [{ id: 'demo-s', title: T('Концерт'), from: 'OneDrive', to: T('Концерт') + ' (2024)', items: [{ n: 0, rel: T('Концерт') + '.mkv', new: { size: 8.4e9, mtime: 1762300000 }, old: { size: 6.8e9, mtime: 1754300000 } }] }]);
+    const cfCount = src => cf[src].reduce((s, b) => s + b.items.length, 0);
+    const cfCall = (src, action, d) => {
+      if (action === 'conflicts') return { ok: true, batches: cf[src] };
+      let total = 0;
+      d.picks.forEach(p => { const b = cf[src].find(x => x.id === p.id); b.items = b.items.filter(x => { const c = (p.choices || {})[x.n] || p.all;
+        if (c && c !== 'keep') total += x.new.size;
+        if (c === 'replace' && x.have) x.have.size = x.new.size;
+        return !c || (c === 'replace' && x.old.dir); }); });
+      cf[src] = cf[src].filter(b => b.items.length);
+      if (total) {
+        const j = cf.job[src] = { id: Date.now(), kind: 'resolve', state: 'running', done: 0, total, failed: 0 };
+        const t = setInterval(() => { j.done += total / 8; if (j.done >= total * 0.999) { clearInterval(t); j.state = 'done'; emit('stats', stats()); } }, 300);
+      }
+      return { ok: true, started: !!total };
+    };
+    const flHint = () => ({ disks: flUsb() ? [{ id: FL, name: flDisk, size: 1000e9, used: flSum(fl.tree[FL]), total: 1000e9 }] : [], failed: [], job: fl.job, conflicts: cfCount('files') });
     const files = (action, d) => {
+      if (action === 'conflicts' || action === 'resolve') return cfCall('files', action, d);
+      if (action === 'job' && cf.job.files && cf.job.files.state) { const j = cf.job.files; if (j.state !== 'running') cf.job.files = null; return { ok: true, job: Object.assign({}, j) }; }
       const no = { ok: false, error: T('Диск отключён'), code: 'disk_gone' }, at = flAt(d.place, d.path);
       if (action === 'open') return flUsb() ? { ok: true } : no;
       if (action === 'eject') { fl.out = true; setTimeout(() => emit('stats', stats()), 50); return { ok: true }; }
@@ -418,6 +453,7 @@
       const dest = action === 'delete' ? null : usb ? { place: 'downloads', path: [flDisk].concat(d.path) } : d.dest;
       const total = list.reduce((s, i) => s + flSum(i), 0);
       fl.job = { id: Date.now(), kind: action, state: 'running', phase: 'copy', done: 0, total, files: 0, filesTotal: list.length, skipped: 0, failed: 0, dest, disk: usb ? FL : null };
+      fl.clash = [];
       fl.timer = setInterval(() => {
         const j = fl.job;
         j.done = Math.min(total, j.done + total / 12);
@@ -430,6 +466,8 @@
         }
         if (action !== 'copy') at.items = at.items.filter(i => !list.includes(i));
         j.state = 'done'; j.files = list.length;
+        if (fl.clash.length) { j.conflicts = fl.clash.length; cf.files.push({ id: 'c' + j.id, kind: action, name: usb ? flDisk : '', from: { place: d.place, path: d.path }, to: dest, items: fl.clash }); }
+        emit('stats', stats());
       }, 250);
       return { ok: true, started: true, job: fl.job.id };
     };
@@ -443,7 +481,7 @@
         cpu: st.cpu, cpuTemp: f === 'crit' ? 87 : (f === 'hot' ? 78 : Math.round(38 + st.cpu * 0.32)),
         ram: { used: (f === 'ram' ? 14.4 : st.ram) * 2 ** 30, total: 16 * 2 ** 30 },
         sys: { used: (full ? 106 : 21) * 2 ** 30, total: 128 * 2 ** 30 },
-        storage: raidInfo().arrays.length ? { kind: 'mdadm', name: 'md0', used: (full || f === 'raidfull' ? 884 : 576) * 2 ** 30, total: 931 * 2 ** 30, ok: !raidInfo().arrays[0].degraded, devices: raidInfo().arrays[0].active, devicesTotal: raidInfo().arrays[0].raid_disks } : { kind: 'none' },
+        storage: raidInfo().arrays.length ? { kind: 'mdadm', name: 'md0', used: (full || f === 'raidfull' ? 884 : 576) * 2 ** 30, total: 931 * 2 ** 30, ok: !raidInfo().arrays[0].degraded && !raidInfo().media_offline, stopped: raidInfo().media_offline, devices: raidInfo().arrays[0].active, devicesTotal: raidInfo().arrays[0].raid_disks } : { kind: 'none' },
         lan: { up: lan, wireless: f === 'wifi', speed: f === 'wifi' ? null : 1000, ip: lan ? '192.168.1.20' : null },
         inet,
         wifi: wifiState(),
@@ -453,7 +491,8 @@
         backup: { configured: !!bk.config, notify: !bk.config ? 'none' : bk.config.notify.url ? 'on' : bk.config.notify.ever ? 'off' : 'none', blocked: false, failed: false, missed: f === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null, busy: null },
         shares: shrHint(),
         files: flHint(),
-        stores: { count: stor.list.length + bk.clouds.length, libs: stor.libs.length, problems: 0 },
+        stores: { count: stor.list.length + bk.clouds.length, libs: stor.libs.length, problems: 0, conflicts: cfCount('storage'), added: stor.added,
+          waiting: stor.libs.filter(l => (stor.add[l.id] || {}).phase === 'error').map(l => ({ id: l.id, name: l.name, error: stor.add[l.id].error })) },
         energy: en,
         vpn: f === 'vpnlogin' || !st.logged
           ? { state: 'not_logged_in', installed: true, logged_in: false, connected: false, location: null, error: null }
@@ -603,7 +642,7 @@
         return { ok: true, levels, uneven: n > 0 && (Math.max(...sizes) - m) / Math.max(...sizes) > 0.05, has_data: ds.filter(d => d.has_data.length).map(d => d.name), wasted: sizes.reduce((x, y) => x + y, 0) - m * n };
       },
       raidCreate: a => {
-        raidRun('create', ['wipe', 'array', 'format', 'copy', 'config', 'initramfs', 'mount', 'docker'], () => {
+        raidRun('create', ['wipe', 'array', 'format', 'copy', 'config', 'initramfs', 'stop', 'mount', 'docker'], () => {
           const cap = a.level === '1' ? 1000 * GB9 : 2000 * GB9;
           raid.arrays = [{ name: 'md0', level: 'raid' + a.level, size: cap, raid_disks: a.disks.length, active: a.disks.length, degraded: false, recovering: true, progress: 2, mount: '/opt/runtipi/media', members: a.disks.map(mem) }];
           return { array: 'md0', level: a.level, mount: '/opt/runtipi/media', capacity: cap, disks: a.disks };
@@ -615,6 +654,7 @@
         raidRun('add', ['check', 'clean', 'add'], () => { raid.added = true; return { array: a.array, disk: a.disk }; });
         return { ok: true };
       },
+      raidStart: () => { raidRun('start', ['assemble', 'stop', 'mount', 'docker'], () => { st.fault = 'raidnodisk'; return { arrays: ['md0'], mount: '/opt/runtipi/media' }; }); return { ok: true }; },
       raidJob: () => ({ ok: true, job: raid.job }),
       weather: a => { setTimeout(() => emit('weather', weather(a)), 200); return { ok: true }; },
       // Дата и время (sysclock.py): пояс браузера, синхронизация включена; ручное время в демо не меняет часы
@@ -648,6 +688,8 @@
     return {
       saved, handlers, weather,
       setFault(f) {
+        if (st.fault === 'jfwait') stor.libs.forEach(l => { if ((stor.add[l.id] || {}).phase === 'error') { l.jf = 'demo'; stor.add[l.id] = { phase: 'done', ts: Date.now() / 1000 }; stor.added = { id: l.id, name: l.name }; } });
+        if (f === 'clash') { cf.files = cfSome('files'); cf.storage = cfSome('storage'); } else if (st.fault === 'clash') { cf.files = []; cf.storage = []; }
         st.fault = f; fl.out = false; emit('stats', stats());
         const off = c => (f === 'ctstop' && c.name === 'immich-server') || (f === 'rtdown' && c.app === 'Runtipi');
         emit('containers', { ok: true, runtipiDown: f === 'rtdown', list: containers.map(c => (off(c) ? { name: c.name, app: c.app, state: 'down', uptime: '' } : c)), runtipi });
