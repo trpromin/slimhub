@@ -38,6 +38,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -958,15 +959,35 @@ def jellyfin_info(runner: Runner) -> dict:
 
 
 def restart_jellyfin(store: str, runner: Runner) -> bool:
-    """Перезапуск через Runtipi: только так он заново собирает docker-compose с user-config."""
+    """Перезапуск через Runtipi: только так он заново собирает docker-compose с user-config.
+    runtipi-cli ходит в API Runtipi по INTERNAL_IP из .env рядом с собой, а этот адрес бывает недоступен (кабель
+    отключён, сервер в сети по Wi-Fi): «no route to host». Поэтому сначала — временная копия CLI с .env, где
+    INTERNAL_IP=127.0.0.1 (API на этом же сервере), затем сам CLI. Код выхода CLI 4.x при ошибке — 0: смотрим вывод."""
     cli = TIPI / "runtipi-cli"
     if not cli.exists():
         return False
-    for what in ("stop", "start"):
-        r = runner.run([str(cli), "app", what, f"jellyfin:{store}"], check=False, timeout=600)
-        if r.returncode != 0:
-            return False
-    return True
+    tmp = Path(tempfile.mkdtemp(prefix="slimhub-tipi-"))            # 0700, только root: в .env секрет JWT
+    try:
+        clis = [cli]
+        env = TIPI / ".env"
+        if env.is_file():
+            text = re.sub(r"(?m)^INTERNAL_IP=.*$", "INTERNAL_IP=127.0.0.1", env.read_text(encoding="utf-8"))
+            (tmp / ".env").write_text(text, encoding="utf-8")
+            os.chmod(tmp / ".env", 0o600)
+            shutil.copy2(cli, tmp / "runtipi-cli")
+            clis.insert(0, tmp / "runtipi-cli")
+        for what in ("stop", "start"):
+            if not any(_tipi_ok(runner.run([str(x), "app", what, f"jellyfin:{store}"], check=False, timeout=600))
+                       for x in clis):
+                return False
+        return True
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _tipi_ok(r: subprocess.CompletedProcess) -> bool:
+    out = f"{r.stdout or ''}{r.stderr or ''}"
+    return r.returncode == 0 and not re.search(r"✗|Failed|Error:", out)
 
 
 # ---------------------------------------------------------------- фоновые задачи

@@ -31,6 +31,9 @@ class FakeRunner(c.Runner):
                 {"name": "sda1", "path": "/dev/sda1", "type": "part", "fstype": "ext4", "uuid": "root-uuid", "mountpoints": ["/"]}]}]
         self.jf_mounts = [{"Source": "/opt/runtipi/media/data", "Destination": "/media/data"}]
         self.cli_rc = 0
+        self.cli_out = ""
+        self.cli_env = []
+        self.cli_local_only = False
         self.active = set()
 
     def run(self, cmd, check=True, timeout=600, input=None, env=None):
@@ -74,8 +77,12 @@ class FakeRunner(c.Runner):
         elif cmd[:2] == ["docker", "inspect"]:
             out = json.dumps(self.jf_mounts)
         elif cmd[0].endswith("runtipi-cli"):
-            rc = self.cli_rc
-            if rc == 0 and cmd[2] == "start":
+            env = Path(cmd[0]).parent / ".env"                # CLI берёт адрес API из .env рядом с собой
+            self.cli_env.append(env.read_text() if env.is_file() else None)
+            rc, out = self.cli_rc, self.cli_out
+            if self.cli_local_only and "INTERNAL_IP=127.0.0.1" not in (self.cli_env[-1] or ""):
+                rc, out = 0, "✗ Failed to start app\nError: dial tcp 192.168.1.110:80: connect: no route to host\n"
+            if rc == 0 and cmd[2] == "start" and not out:
                 self.jf_mounts = self.jf_mounts + [{"Source": str(s.RUN / "lib"), "Destination": "/media/storage", "Propagation": "rslave"}]
         elif cmd[0] == "systemctl" and cmd[1] == "is-active":
             rc = 0 if cmd[-1] in self.active else 3
@@ -207,6 +214,28 @@ class TestLibraries(Case):
         j = self.job()
         self.assertEqual(j["error"]["error"], "jellyfin_restart")
         self.assertTrue(j["steps"][1].get("manual"))
+
+    def test_runtipi_cli_error_with_exit_code_zero_is_a_failure(self):
+        """runtipi-cli 4.x печатает «✗ Failed…» и выходит с 0: это не успех, окно просит перезапустить вручную."""
+        self.r.cli_out = "✗ Failed to stop app jellyfin:migrated. See logs/error.log for more details.\n"
+        orig = s.run_libadd
+        with mock.patch.object(s.time, "sleep", lambda x: None), \
+                mock.patch.object(s, "run_libadd", lambda p, r: orig(p, r, wait_manual=0.01)):
+            self.add_lib()
+        j = self.job()
+        self.assertEqual(j["error"]["error"], "jellyfin_restart")
+        self.assertTrue(j["steps"][1].get("manual"))
+
+    def test_runtipi_cli_goes_to_api_on_localhost(self):
+        """INTERNAL_IP в .env Runtipi недоступен (кабель отключён): CLI запускается из копии с INTERNAL_IP=127.0.0.1."""
+        (self.tipi / ".env").write_text("JWT_SECRET=x\nINTERNAL_IP=192.168.1.110\nNGINX_PORT=80\n")
+        self.r.cli_local_only = True
+        self.add_lib()
+        self.assertEqual(self.job()["state"], "done")
+        self.assertTrue(self.r.cli_env)
+        self.assertTrue(all(e and "INTERNAL_IP=127.0.0.1" in e and "JWT_SECRET=x" in e for e in self.r.cli_env))
+        self.assertIn("INTERNAL_IP=192.168.1.110", (self.tipi / ".env").read_text())     # настоящий .env не тронут
+        self.assertFalse([p for p in Path(tempfile.gettempdir()).glob("slimhub-tipi-*") if p.is_dir()])
 
     def test_names_and_folders_are_checked(self):
         self.add_lib()
