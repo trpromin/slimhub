@@ -319,7 +319,7 @@
   function renderAlbum() {
     const a = ALB[S.album];
     topbar($('#atop'), a.n, rangeDay(a.from, a.to));
-    $('#afoot').innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>OK</b>${T('открыть')}</span><span><b>OK</b>${T('удержать — скрыть фото или вернуть')}</span><span><b>Back</b>${T('назад')}</span><span><b>Home</b>${T('главная')}</span><span class="fc"><b>${CUR.length}</b> ${T('фото')}</span>`;
+    $('#afoot').innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>OK</b>${T('открыть')}</span><span><b>OK</b>${T('удержать — скрыть/вернуть')}</span><span><b>Back</b>${T('назад')}</span><span><b>Home</b>${T('главная')}</span><span class="fc"><b>${CUR.length}</b> ${T('фото')}</span>`;
     $('#agrid').hidden = true; $('#aempty').hidden = true;
     const sc = $('#alscroll'); sc.hidden = false;
     if (!CUR.length) { sc.hidden = true; emptyBlock($('#aempty'), T('В альбоме пусто'), ''); grid = null; return; }
@@ -453,7 +453,7 @@
   function markCtl() { CTLS.forEach((sel, i) => $(sel).classList.toggle('f', !S.hide && i === S.ctl)); }
   function vHints() {
     const h = S.hide
-      ? [['←→', 'листать'], ['PgUp', 'приблизить'], ['PgDn', 'отдалить'], ['↑', 'панель'], ['OK', 'удержать — скрыть фото или вернуть'], ['Back', 'назад']].concat(S.vFrom === 'album' ? [['⏪⏩', 'другой альбом']] : [])
+      ? [['←→', 'листать'], ['PgUp', 'приблизить'], ['PgDn', 'отдалить'], ['↑', 'панель'], ['OK', 'удержать — скрыть/вернуть'], ['Back', 'назад']].concat(S.vFrom === 'album' ? [['⏪⏩', 'другой альбом']] : [])
       : [['←→', 'выбор'], ['OK', 'нажать'], ['↓', 'скрыть панель'], ['Back', 'скрыть']];
     $('#vhints').innerHTML = h.map(x => `<span><b>${x[0]}</b>${esc(T(x[1]))}</span>`).join('');
   }
@@ -479,9 +479,9 @@
       const t = $('#almount .tile[data-i="' + CUR.indexOf(p) + '"]');
       if (t) { t.classList.toggle('hid', want); const tag = t.querySelector('.hidtag'); if (want && !tag) t.insertAdjacentHTML('beforeend', `<span class="hidtag">${esc(T('Скрыт'))}</span>`); else if (!want && tag) tag.remove(); }
     }
-    toast(want ? T(r.commented === true ? 'Фото скрыто из «Все фото», добавлен комментарий с запросом на удаление'
-      : r.commented === false ? 'Фото скрыто из «Все фото», но комментарий добавить не удалось'
-      : 'Фото скрыто из «Все фото» (комментарий возможен только к фото из альбома)')
+    toast(want ? T(r.commented === true ? 'Фото скрыто, запрошено удаление'
+      : r.commented === false ? 'Фото скрыто, комментарий не добавлен'
+      : 'Фото скрыто (вне альбома, без комментария)')
       : T('Фото снова видно в «Все фото»'));
   }
   function sheetInfo() {
