@@ -47,6 +47,8 @@
     info: ico('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8h.01'),
     eye: ico('M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'),
     eyeoff: ico('M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.7C3.9 8.4 2 12 2 12s4 7 10 7a9.7 9.7 0 0 0 4-.9M9.9 9.9a3 3 0 0 0 4.2 4.2'),
+    sortdesc: ico('M3 6h10M3 12h7M3 18h4M17 5v14M13 15l4 4 4-4'),
+    sortasc: ico('M3 6h4M3 12h7M3 18h10M17 19V5M13 9l4-4 4 4'),
     photo: ico('M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 16l-5-5-8 8')
   };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -277,12 +279,21 @@
   }
 
   // ================= альбомы =================
+  // Порядок фото внутри альбома: от нового к старому или наоборот; выбор хранится между запусками. «Все фото» не затрагивает.
+  S.asc = store.get('sortAsc') === '1';
+  function sortAlb(l) { const d = S.asc ? 1 : -1; return l.slice().sort((a, b) => a.t < b.t ? -d : a.t > b.t ? d : 0); }
+  function sortAct() {
+    const cur = CUR[S.albumSel]; S.asc = !S.asc; store.set('sortAsc', S.asc ? '1' : '0');
+    CUR = sortAlb(CUR); S.albumSel = Math.max(0, cur ? CUR.findIndex(x => x.id === cur.id) : 0);
+    renderAlbum(); gearFocus();
+  }
   function topbar(el, title, sub) {
     el.innerHTML = '';
     if (title == null) {
       el.innerHTML = `<button class="pill" data-tab="photos">${I.photos}${esc(T('Все фото'))}</button><button class="pill on" data-tab="albums">${I.albums}${esc(T('Альбомы'))}</button><span class="sp"></span><button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
     } else {
-      el.innerHTML = `<button class="pill" id="aback">${I.back}${esc(T('Альбомы'))}</button><div class="atitle"><h2>${esc(title)}</h2><span>${esc(sub)}</span></div><span class="sp"></span><button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
+      el.innerHTML = `<button class="pill" id="aback">${I.back}${esc(T('Альбомы'))}</button><div class="atitle"><h2>${esc(title)}</h2><span>${esc(sub)}</span></div><span class="sp"></span><button class="tb" id="asort" aria-label="${esc(T(S.asc ? 'Сначала старые' : 'Сначала новые'))}">${S.asc ? I.sortasc : I.sortdesc}</button><button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
+      $('#asort').onclick = sortAct;
       $('#aback').onclick = () => show('albums');
     }
     el.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => show(b.dataset.tab); });
@@ -323,7 +334,7 @@
     const r = await P.call('album', { id: ALB[k].id });
     loading(false);
     if (!r.ok) { if (r.code === 'auth') return; toast(errText(r), true); return; }
-    CUR = (r.photos || []).map(prep);
+    CUR = sortAlb((r.photos || []).map(prep));
     show('album');
   }
   function renderAlbum() {
@@ -444,7 +455,7 @@
     switching = false;
     if (!r.ok) { toast(errText(r), true); return; }
     if (S.screen !== 'viewer') return;
-    CUR = (r.photos || []).map(prep);
+    CUR = sortAlb((r.photos || []).map(prep));
     if (!CUR.length) { toast(T('В альбоме пусто'), true); return; }
     S.album = idx; S.albSel = idx; S.albumSel = 0; S.vlist = CUR; S.vi = 0;
     if (SS.on) { SS.end = false; $('#vend').classList.remove('on'); }
