@@ -36,6 +36,38 @@ class TestDisks(unittest.TestCase):
         self.assertEqual(smart.degraded_arrays(MD_BAD), ["md0"])
 
 
+class TestStoppedArray(unittest.TestCase):
+    TEXT = "Personalities : [raid1]\nmd0 : inactive sda[0](S)\n      9427968 blocks super 1.2\n\nunused devices: <none>\n"
+
+    def test_stopped(self):
+        self.assertEqual(smart.stopped_arrays(self.TEXT, {"a:b"}, lambda n: "a:b"), ["md0"])
+        self.assertEqual(smart.stopped_arrays(self.TEXT, {"a:b"}, lambda n: "c:d"), [])                  # диск из чужого NAS
+        self.assertEqual(smart.stopped_arrays(self.TEXT.replace("1.2", "external:imsm"), set(), lambda n: ""), [])
+        self.assertEqual(smart.stopped_arrays("md0 : active raid1 sda[0]\n      1 blocks super 1.2 [2/1] [U_]\n", set(), lambda n: ""), [])
+
+    def test_message_once_until_fixed(self):
+        collect = lambda prev, **kw: smart.collect([], None, smart.DEFAULTS, prev, "", 1000, **kw)       # noqa: E731
+        st = collect({}, stopped=["md0"], offline=True)
+        lines, level, after = smart.new_messages(st, "ru")
+        self.assertEqual((len(lines), level, st["level"]), (1, "crit", "crit"))
+        self.assertIn("md0 не запущен", lines[0])
+        st["notified"] = after
+        self.assertEqual(smart.new_messages(collect(st, stopped=["md0"], offline=True), "ru")[0], [])
+        fixed = collect(st)
+        fixed["notified"] = smart.new_messages(fixed, "ru")[2]
+        self.assertEqual(fixed["notified"], {})
+        self.assertIn("Медиатека не подключена", smart.new_messages(collect(fixed, offline=True), "ru")[0][0])
+
+    def test_media_offline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f, m = Path(tmp) / "fstab", Path(tmp) / "mounts"
+            f.write_text("UUID=1 /opt/runtipi/media ext4 defaults,nofail 0 2\n")
+            m.write_text("/dev/vda / ext4 rw 0 0\n")
+            self.assertTrue(smart.media_offline(f, m))
+            m.write_text("/dev/md0 /opt/runtipi/media ext4 rw 0 0\n")
+            self.assertFalse(smart.media_offline(f, m))
+
+
 class TestEvaluate(unittest.TestCase):
     def ev(self, data, prev=None, kind="ssd", now=1000.0):
         return smart.evaluate(data, kind, CFG, prev or {}, now)

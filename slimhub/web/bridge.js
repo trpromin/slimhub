@@ -43,7 +43,7 @@
       recovering: false, progress: null, eta: null, mount: '/opt/runtipi/media', members: [mem('sdb'), mem('sdc')] }] : raid.arrays);
     const raidDisks = () => {
       // Диск выпал из массива, заменить пока нечем: виден только оставшийся
-      if (st.fault === 'raidnodisk') return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') })];
+      if (st.fault === 'raidnodisk' || st.fault === 'raidstop') return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') })];
       if (st.fault === 'raid') {
         return [dDisk('sda', 1, 'TOSHIBA MQ01ABD1', 'Z89JCI6VT7JE', 1000 * GB9, { eligible: false, reason: 'md_member', reason_text: T('уже входит в массив RAID') }),
           dDisk('sdb', 2, 'TOSHIBA MQ01ABD1', '787GCPXKT7JE', 1000 * GB9, { smart: ['reallocated', 'pending'], smart_text: T('переназначенные сектора') + ', ' + T('нестабильные сектора') }),
@@ -57,14 +57,16 @@
     };
     const raidInfo = () => {
       const disks = raidDisks(), faulty = st.fault === 'raid' || st.fault === 'raidnodisk', added = raid.added && st.fault === 'raid';
-      const arrays = faulty ? [] : arraysNow().map(a => Object.assign({}, a));
+      const stopped = st.fault === 'raidstop';
+      const arrays = faulty || stopped ? [] : arraysNow().map(a => Object.assign({}, a));
       if (faulty) arrays.push({ name: 'md0', level: 'raid1', size: 1000 * GB9, raid_disks: 2, active: added ? 2 : 1, degraded: !added,
         recovering: added, progress: added ? 37 : null, eta: added ? 4800 : null, mount: '/opt/runtipi/media', members: [mem('sda')] });
+      if (stopped) arrays.push({ name: 'md0', level: '', size: 1000 * GB9, raid_disks: 0, active: 0, degraded: false, stopped: true, offline: true, recovering: false, mount: null, members: [mem('sda')] });
       const free = disks.filter(d => d.eligible).map(d => d.name);
-      return { ok: true, mdadm: true, installed: true, mount: '/opt/runtipi/media', disks, arrays, free,
+      return { ok: true, mdadm: true, installed: true, media_offline: stopped, mount: '/opt/runtipi/media', disks, arrays, free,
         replace: st.fault === 'raid' && !added ? [{ array: 'md0', disk: 'sdc' }] : [], job: raid.job };
     };
-    const raidHint = () => { const i = raidInfo(); return { arrays: i.arrays.length, degraded: i.arrays.some(a => a.degraded), replace: i.replace.length, free: i.free.length,
+    const raidHint = () => { const i = raidInfo(); return { arrays: i.arrays.length, stopped: i.media_offline, offline: i.media_offline, degraded: i.arrays.some(a => a.degraded), replace: i.replace.length, free: i.free.length,
       rebuilding: (i.arrays.find(a => a.recovering) || {}).progress ?? null, busy: !!(raid.job && raid.job.state === 'running'), installed: true }; };
     const raidRun = (kind, ids, result) => {
       raid.job = { kind, state: 'running', steps: ids.map(id => ({ id, status: 'wait' })), result: null, error: null };
@@ -470,7 +472,7 @@
         cpu: st.cpu, cpuTemp: f === 'crit' ? 87 : (f === 'hot' ? 78 : Math.round(38 + st.cpu * 0.32)),
         ram: { used: (f === 'ram' ? 14.4 : st.ram) * 2 ** 30, total: 16 * 2 ** 30 },
         sys: { used: (full ? 106 : 21) * 2 ** 30, total: 128 * 2 ** 30 },
-        storage: raidInfo().arrays.length ? { kind: 'mdadm', name: 'md0', used: (full || f === 'raidfull' ? 884 : 576) * 2 ** 30, total: 931 * 2 ** 30, ok: !raidInfo().arrays[0].degraded, devices: raidInfo().arrays[0].active, devicesTotal: raidInfo().arrays[0].raid_disks } : { kind: 'none' },
+        storage: raidInfo().arrays.length ? { kind: 'mdadm', name: 'md0', used: (full || f === 'raidfull' ? 884 : 576) * 2 ** 30, total: 931 * 2 ** 30, ok: !raidInfo().arrays[0].degraded && !raidInfo().media_offline, stopped: raidInfo().media_offline, devices: raidInfo().arrays[0].active, devicesTotal: raidInfo().arrays[0].raid_disks } : { kind: 'none' },
         lan: { up: lan, wireless: f === 'wifi', speed: f === 'wifi' ? null : 1000, ip: lan ? '192.168.1.20' : null },
         inet,
         wifi: wifiState(),
@@ -630,7 +632,7 @@
         return { ok: true, levels, uneven: n > 0 && (Math.max(...sizes) - m) / Math.max(...sizes) > 0.05, has_data: ds.filter(d => d.has_data.length).map(d => d.name), wasted: sizes.reduce((x, y) => x + y, 0) - m * n };
       },
       raidCreate: a => {
-        raidRun('create', ['wipe', 'array', 'format', 'copy', 'config', 'initramfs', 'mount', 'docker'], () => {
+        raidRun('create', ['wipe', 'array', 'format', 'copy', 'config', 'initramfs', 'stop', 'mount', 'docker'], () => {
           const cap = a.level === '1' ? 1000 * GB9 : 2000 * GB9;
           raid.arrays = [{ name: 'md0', level: 'raid' + a.level, size: cap, raid_disks: a.disks.length, active: a.disks.length, degraded: false, recovering: true, progress: 2, mount: '/opt/runtipi/media', members: a.disks.map(mem) }];
           return { array: 'md0', level: a.level, mount: '/opt/runtipi/media', capacity: cap, disks: a.disks };
@@ -642,6 +644,7 @@
         raidRun('add', ['check', 'clean', 'add'], () => { raid.added = true; return { array: a.array, disk: a.disk }; });
         return { ok: true };
       },
+      raidStart: () => { raidRun('start', ['assemble', 'stop', 'mount', 'docker'], () => { st.fault = 'raidnodisk'; return { arrays: ['md0'], mount: '/opt/runtipi/media' }; }); return { ok: true }; },
       raidJob: () => ({ ok: true, job: raid.job }),
       weather: a => { setTimeout(() => emit('weather', weather(a)), 200); return { ok: true }; },
       // Дата и время (sysclock.py): пояс браузера, синхронизация включена; ручное время в демо не меняет часы

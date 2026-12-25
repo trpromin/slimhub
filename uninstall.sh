@@ -80,6 +80,8 @@ elif [ -d /etc/slimhub-storage ]; then
   echo "Входы в облака оставлены в /etc/slimhub-storage."
 fi
 # Мастер RAID: удаляются только помощник и правило sudo. Созданные массивы, fstab и mdadm.conf не трогаются.
+systemctl disable slimhub-raid-boot.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/slimhub-raid-boot.service
 rm -f /usr/local/sbin/slimhub-raid /etc/sudoers.d/slimhub-raid /usr/local/sbin/slimhub-dmi /etc/sudoers.d/slimhub-dmi
 rm -rf /usr/local/lib/slimhub-raid
 if [ -f /etc/systemd/resolved.conf.d/slimhub-no-stub.conf ]; then

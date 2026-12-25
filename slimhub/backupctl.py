@@ -321,6 +321,28 @@ STORAGE_RUN = "/run/slimhub-storage/"       # здесь диск постоян
 FILES_MNT = "/run/slimhub-files/mnt/"      # здесь USB-диск подключён окном «Файлы» только для чтения (filesctl.py)
 
 
+FSTAB = Path("/etc/fstab")
+
+
+def require_online(paths: list[Path], excl: list[Path] = ()) -> None:
+    """Диск из fstab, на котором лежат эти папки, должен быть подключён. Иначе вместо медиатеки скопировалась бы почти
+    пустая папка под точкой подключения, а хорошие копии со временем вытеснились бы такими."""
+    try:
+        rows = [ln.split() for ln in FSTAB.read_text(encoding="utf-8", errors="replace").splitlines()]
+    except OSError:
+        return
+    under = lambda p, top: p == top or top in p.parents      # noqa: E731
+    mounted = mount_roots()                                  # не ismount: bind-подключение того же диска он не видит
+    for f in rows:
+        if len(f) < 4 or f[0].startswith("#") or not f[1].startswith("/") or f[1] == "/" or "noauto" in f[3].split(","):
+            continue
+        m = Path(re.sub(r"\\([0-7]{3})", lambda x: chr(int(x.group(1), 8)), f[1]))
+        if any(under(m, x) for x in excl) or str(m) in mounted:
+            continue
+        if any(under(p, m) or under(m, p) for p in paths):
+            raise BackupError("media_offline", mount=str(m))
+
+
 def mount_roots() -> dict[str, str]:
     """{точка монтирования: корень внутри файловой системы}. «/» — смонтирована вся ФС, иначе это bind-монтирование
     подпапки (например, папка фильмов того же RAID): lsblk их не различает, а копия в такой подпапке оказалась бы
@@ -1357,6 +1379,8 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
             raise BackupError("no_space", need=need, free=free)
 
     def copy(did: str, group: str, meter: Meter | None = None):
+        for i in group_items(group):
+            require_online(*item_paths(i, cfg))
         with Place(did, runner, cands) as place:
             restic = place.restic(limit=limit)
             restic.init()
@@ -1828,6 +1852,8 @@ def run_restore(req: dict, runner: Runner) -> dict:
                 raise BackupError("nothing_selected")
             sys_items = [i for i in items if i in chosen and item_group(i) == "sys"]
             media_items = [i for i in items if i in chosen and item_group(i) != "sys"]
+            for i in media_items:
+                require_online(item_paths(i, cfg)[0])        # иначе файлы легли бы на системный диск
             TIPI.mkdir(parents=True, exist_ok=True)
             media_dir().mkdir(parents=True, exist_ok=True)
             size = {i: restic.size_of(chosen[i]) for i in sys_items + media_items}

@@ -155,6 +155,7 @@ Python выполняет команду в пуле потоков и отве�
 | `raidPlan` | `{disks: [имя, …]}` | Какие уровни RAID доступны для выбранных дисков |
 | `raidCreate` | `{level, disks}` | Создать массив: помощник `slimhub-raid create` через sudo |
 | `raidAdd` | `{array, disk, ignoreSmart?}` | Добавить диск в массив (замена): помощник `slimhub-raid add` |
+| `raidStart` | — | Запустить остановленный массив и подключить медиатеку: помощник `slimhub-raid start` |
 | `raidJob` | — | Ход текущей операции мастера (`/run/slimhub-raid/job.json`) |
 
 ### События (Python → JS)
@@ -286,7 +287,7 @@ slimhub/
 │   ├── slimhub-autopause         пауза фильма (mpv), когда он ушёл с экрана
 │   ├── slimhub-health*           журнал нагрузки раз в 30 с (служба и таймер), journald-slimhub.conf
 │   ├── smart/                    контроль здоровья дисков: slimhub-smart (служба и таймер), код — slimhub/smart.py
-│   ├── raid/                     помощник slimhub-raid и правило sudo
+│   ├── raid/                     помощник slimhub-raid, правило sudo, служба запуска массива при загрузке
 │   ├── backup/                   помощник slimhub-backup, правило sudo, служба и таймер расписания
 │   ├── shares/                   помощник slimhub-shares, правило sudo, служба и таймер очистки корзин
 │   ├── files/                    помощник slimhub-files и правило sudo

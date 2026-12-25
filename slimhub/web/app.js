@@ -1007,6 +1007,12 @@
         else this.setState({ raidErr: (r && r.error) || T('ошибка') });
       });
     }
+    raidStart() {
+      S.call('raidStart', {}).then(r => {
+        if (r && r.ok) this.setState({ raidStep: 'run', raidJob: null, raidErr: '' }, () => this.raidRefresh());
+        else this.setState({ raidErr: (r && r.error) || T('ошибка') });
+      });
+    }
     raidAskAdd(array, disk) { this.setState({ raidStep: 'addConfirm', raidTarget: { array, disk }, raidErr: '', raidForce: false }); }
     raidStartAdd(force) {
       const t = this.state.raidTarget;
@@ -1619,7 +1625,9 @@
       // Настроен = есть пул ZFS или массив mdadm. Без него это не «в норме» и не проблема: серый «не настроен».
       const rhs = st.raid || {};
       const raidOn = hasSto || rhs.arrays > 0;
-      if (!raidOn) { raidStatus = T('не настроен'); raidText = T('не настроен'); raidColor = GREY; }
+      if (sto.stopped || rhs.stopped) { raidStatus = raidText = T('не запущен'); raidColor = YELLOW; }
+      else if (rhs.offline) { raidStatus = raidText = T('не подключён'); raidColor = YELLOW; }
+      else if (!raidOn) { raidStatus = T('не настроен'); raidText = T('не настроен'); raidColor = GREY; }
       else if (!hasSto) {
         raidStatus = rhs.degraded ? T('деградирован') : T('в норме'); raidText = raidStatus; raidColor = rhs.degraded ? YELLOW : GREEN;
       } else if (sto.ok) {
@@ -1650,14 +1658,17 @@
       // Сначала неполадки массива, иначе: здоровье дисков и есть ли свободные.
       const smLevel = sm && !sm.stale ? sm.level : null;
       const health = !sm ? '' : sm.stale ? T('нет свежих данных') : smLevel === 'crit' ? T('опасно') : smLevel === 'warn' ? T('внимание') : smLevel === 'ok' ? T('в норме') : T('нет данных');
-      const diskText = rh.rebuilding != null ? T('RAID: перестройка {p} %', { p: Math.round(rh.rebuilding) })
+      const raidDown = !!(rh.stopped || rh.offline);
+      const diskText = rh.stopped ? T('RAID не запущен') : rh.offline ? T('Медиатека не подключена') : rh.rebuilding != null ? T('RAID: перестройка {p} %', { p: Math.round(rh.rebuilding) })
         : rh.degraded ? (rh.replace > 0 ? T('RAID: есть диск для замены') : T('RAID деградирован'))
         : health ? T('Диски: {x}', { x: health }) : T('Диски и RAID');
-      const diskFree = rh.rebuilding == null && !rh.degraded && rh.free > 0 ? T('есть свободные') : '';
-      const diskColor = rh.degraded || rh.rebuilding != null ? YELLOW : smartColor;
-      const raidAttn = !!(rh.degraded && rh.replace > 0) || !!(sm && sm.level === 'crit');
+      const diskFree = !raidDown && rh.rebuilding == null && !rh.degraded && rh.free > 0 ? T('есть свободные') : '';
+      const diskColor = raidDown || rh.degraded || rh.rebuilding != null ? YELLOW : smartColor;
+      const raidAttn = raidDown || !!(rh.degraded && rh.replace > 0) || !!(sm && sm.level === 'crit');
       // «Требует внимания»: только то, что решается действием пользователя
       const attn = [];
+      if (raidDown) attn.push({ title: rh.stopped ? T('Массив RAID не запущен') : T('Медиатека не подключена'),
+        sub: T('Фото и фильмы недоступны, новые файлы попадают на системный диск.'), btn: T('Диски и RAID'), act: 'raid' });
       const bh = st.backup || {};
       if (bh.blocked && !bh.busy) attn.push({ title: T('Интернет заблокирован'), sub: T('VPN не подключился после копии.'), btn: T('Резервные копии'), act: 'backup' });
       else if (bh.failed) attn.push({ title: T('Копия не удалась'), sub: T('Подробности в окне «Резервные копии».'), btn: T('Резервные копии'), act: 'backup' });
@@ -3257,7 +3268,7 @@ ${s.toasts.length > 0 ? html`
       const err = s.raidErr ? html`<span style="font-size: 15px; color: #FCA5A5">${s.raidErr}</span>` : null;
       const bar = p => html`<div class="rbar"><i style=${'width: ' + Math.max(2, Math.min(100, p || 0)) + '%'}></i></div>`;
       const stepNames = { wipe: T('Очистка дисков'), array: T('Создание массива'), format: T('Форматирование ext4'), copy: T('Перенос файлов медиатеки'),
-        config: T('Запись настроек (fstab, mdadm)'), initramfs: T('Обновление загрузчика'), mount: T('Подключение массива'), docker: T('Перезапуск приложений'),
+        config: T('Запись настроек (fstab, mdadm)'), initramfs: T('Обновление загрузчика'), stop: T('Остановка приложений'), assemble: T('Запуск массива'), mount: T('Подключение массива'), docker: T('Перезапуск приложений'),
         check: T('Проверка диска'), clean: T('Подготовка диска'), add: T('Добавление в массив') };
       const CREATE = [T('Диски'), T('Уровень'), T('Подтверждение'), T('Выполнение')], ADD = [T('Диск'), T('Подтверждение'), T('Выполнение')];
       const wrap = (title, stepperEl, body) => html`
@@ -3276,9 +3287,12 @@ ${s.toasts.length > 0 ? html`
         const replArr = repl && arrays.find(a => a.name === repl.array), replDisk = repl && byName(repl.disk);
         const srcM = replArr && (replArr.members || []).find(m => m.in_sync);
         const canCreate = free.length >= 2 && info.mdadm && info.installed;
-        const strip = deg ? [YELLOW, T('Массив {a} ({l}, {s}) работает на {x} из {y} дисков. Данные без защиты.', { a: deg.name, l: lvlName(deg.level), s: hdd(deg.size), x: deg.active, y: deg.raid_disks })]
+        const down = arrays.find(a => a.offline), offline = !!(down || info.media_offline), works = arrays.filter(a => !a.stopped);
+        const strip = down ? [YELLOW, T('Массив {a} не запущен: при загрузке не нашёлся один из дисков. Фото и фильмы недоступны.', { a: down.name })]
+          : offline ? [YELLOW, T('Медиатека {m} не подключена. Фото и фильмы недоступны, новые файлы попадают на системный диск.', { m: info.mount })]
+          : deg ? [YELLOW, T('Массив {a} ({l}, {s}) работает на {x} из {y} дисков. Данные без защиты.', { a: deg.name, l: lvlName(deg.level), s: hdd(deg.size), x: deg.active, y: deg.raid_disks })]
           : reb ? [YELLOW, T('Массив {a} перестраивается: {p} %', { a: reb.name, p: Math.round(reb.progress || 0) }) + (reb.eta ? ' · ' + T('осталось около {t}', { t: etaText(reb.eta) }) : '')]
-          : arrays.length ? [GREEN, T('Все массивы в порядке: {n}', { n: arrays.map(a => a.name + ' (' + lvlName(a.level) + ', ' + hdd(a.size) + ')').join(', ') })]
+          : works.length ? [GREEN, T('Все массивы в порядке: {n}', { n: works.map(a => a.name + ' (' + lvlName(a.level) + ', ' + hdd(a.size) + ')').join(', ') })]
           : [GREY, T('Массивов RAID пока нет.')];
         const sm = (s.stats || {}).smart || null;
         const smBad = ((sm && sm.disks) || []).filter(d => d.problems.length);
@@ -3299,6 +3313,14 @@ ${s.toasts.length > 0 ? html`
             <span class="rled" style=${'background: ' + strip[0] + '; width: 12px; height: 12px'}></span><span>${strip[1]}</span>
           </div>
           <div data-nav-row style=${'display: grid; grid-template-columns: repeat(' + (sm ? 3 : 2) + ', minmax(0, 1fr)); gap: 20px; flex: none'}>
+            ${offline ? html`
+            <button class="rcard sel" disabled=${!info.installed} data-autofocus="true" onClick=${() => this.raidStart()} style="min-height: 190px">
+              <span class="rbadge">${T('РЕКОМЕНДУЕМ')}</span>
+              <span style="font: 800 24px Manrope, sans-serif">${down ? T('Запустить массив') : T('Подключить медиатеку')}</span>
+              <span style="font-size: 16px">${down ? T('Массив заработает без недостающего диска, медиатека подключится.') : T('Проверьте, что диски подключены, и повторите подключение.')}</span>
+              ${sub(T('Приложения перезапустятся. На дисках ничего не стирается.'))}
+              ${err}
+            </button>` : html`
             <button class=${'rcard' + (repl ? ' sel' : '')} disabled=${!repl || !info.installed} data-autofocus=${repl ? 'true' : null} onClick=${() => repl && this.raidAskAdd(repl.array, repl.disk)} style="min-height: 190px">
               ${repl ? html`<span class="rbadge">${T('РЕКОМЕНДУЕМ')}</span>` : null}
               <span style="font: 800 24px Manrope, sans-serif">${T('Заменить диск')}</span>
@@ -3311,8 +3333,8 @@ ${s.toasts.length > 0 ? html`
                 </div>
                 ${sub(T('Данные скопируются с {s}, сервером можно пользоваться.', { s: srcM ? srcM.disk : '' }))}`
               : html`${sub(deg ? T('Нового диска пока нет. Вставьте диск (без горячей замены сначала выключите сервер), он появится здесь.') : arrays.length ? T('Все массивы работают нормально, заменять нечего.') : T('Массива RAID пока нет, заменять нечего.'))}`}
-            </button>
-            <button class="rcard" disabled=${!canCreate} data-autofocus=${!repl && canCreate && !arrays.length ? 'true' : null} onClick=${() => this.setState({ raidStep: 'pick', raidSel: [], raidErr: '' })} style="min-height: 190px">
+            </button>`}
+            <button class="rcard" disabled=${!canCreate} data-autofocus=${!offline && !repl && canCreate && !arrays.length ? 'true' : null} onClick=${() => this.setState({ raidStep: 'pick', raidSel: [], raidErr: '' })} style="min-height: 190px">
               <span style="font: 800 24px Manrope, sans-serif">${T('Создать новый массив')}</span>
               <span style="font-size: 16px">${T('RAID 1, 5, 6 или 10 на свободных дисках')}</span>
               ${canCreate ? sub(T('Свободных дисков: {n}', { n: free.length }), BLUE) : html`<span style="font-size: 14px; line-height: 1.4; color: #FFE600">${T('Нужно минимум 2 свободных диска, сейчас свободно: {n}', { n: free.length })}</span>`}
@@ -3338,7 +3360,7 @@ ${s.toasts.length > 0 ? html`
                 <span style=${'color: ' + healthColor((healthOf(d.name) || {}).level)}>${healthOf(d.name) ? healthWord(healthOf(d.name).level) : '—'}</span>
               </div>`; })}
           </div>
-          <div data-nav-row style="display: flex; justify-content: flex-end; margin: auto 0 14px">${btn(T('Закрыть'), 'btn', close, false, arrays.length > 0 && !repl)}</div>`);
+          <div data-nav-row style="display: flex; justify-content: flex-end; margin: auto 0 14px">${btn(T('Закрыть'), 'btn', close, false, arrays.length > 0 && !repl && !offline)}</div>`);
       }
 
       // ---------- создание: выбор дисков ----------
@@ -3454,13 +3476,25 @@ ${s.toasts.length > 0 ? html`
 
       // ---------- выполнение и результат (общий для создания и замены) ----------
       const isAdd = job ? job.kind === 'add' : s.raidFlow === 'add';
+      const isStart = !!job && job.kind === 'start';
       const names = isAdd ? ADD : CREATE, steps = (job && job.steps) || [];
       const done = steps.filter(x => x.status === 'ok').length, total = steps.length || 1;
       const cur = steps.find(x => x.status === 'run');
       const finished = job && job.state === 'done', failed = job && job.state === 'error';
       const stIdx = finished ? names.length : names.length - 1;
       const res = (job && job.result) || {}, arr = arrays.find(a => a.name === res.array);
-      const title = isAdd ? T('Замена диска') : T('Новый массив');
+      const title = isStart ? T('Запуск массива') : isAdd ? T('Замена диска') : T('Новый массив'), top = isStart ? null : stepper(names, stIdx);
+      if (finished && isStart) {
+        const left = arrays.find(a => a.degraded && !a.recovering);
+        return wrap(title, null, html`
+          <div style="display: flex; align-items: center; gap: 20px; flex: none">
+            <span style="flex: none; width: 60px; height: 60px; border-radius: 50%; background: #4ADE80; color: #06210F; display: flex; align-items: center; justify-content: center; font: 800 32px Manrope, sans-serif">✓</span>
+            <div><div style="font: 800 28px Manrope, sans-serif">${T('Медиатека подключена')}</div>
+              <div style="color: #8B98A7; font-size: 16px; margin-top: 4px">${T('Приложения Runtipi перезапущены и видят файлы.')}</div></div>
+          </div>
+          ${left ? html`<div class="rpanel">${sub(T('Массив {a} работает на {x} из {y} дисков, данные без защиты. Проверьте кабель недостающего диска или вставьте новый.', { a: left.name, x: left.active, y: left.raid_disks }), YELLOW)}</div>` : null}
+          <div data-nav-row style="display: flex; justify-content: flex-end; margin: auto 0 14px">${btn(T('Готово'), 'btn', close, false, true)}</div>`);
+      }
       if (finished) {
         const rebuild = arr && arr.recovering, starting = !rebuild && arr && arr.degraded;
         return wrap(title, stepper(names, stIdx), html`
@@ -3485,17 +3519,18 @@ ${s.toasts.length > 0 ? html`
           <div data-nav-row style="display: flex; justify-content: flex-end; margin: auto 0 14px">${btn(T('Готово'), 'btn', close, false, true)}</div>`);
       }
       if (failed) {
-        return wrap(title, stepper(names, stIdx), html`
+        return wrap(title, top, html`
           <div style="display: flex; align-items: center; gap: 20px; flex: none">
             <span style="flex: none; width: 60px; height: 60px; border-radius: 50%; border: 2px solid #F87171; color: #F87171; display: flex; align-items: center; justify-content: center; font: 800 30px Manrope, sans-serif">✕</span>
             <div style="font: 800 26px Manrope, sans-serif">${T('Не получилось')}</div>
           </div>
-          <div class="rpanel" style="border-color: rgba(248,113,113,.4)"><span style="font-size: 16px; color: #FCA5A5; line-height: 1.5">${job.message || T('ошибка')}</span></div>
+          <div class="rpanel" style="border-color: rgba(248,113,113,.4)"><span style="font-size: 16px; color: #FCA5A5; line-height: 1.5">${job.message || T('ошибка')}</span>
+            ${job.kind === 'create' ? sub(T('Создание отменено. Файлы медиатеки остались на прежнем месте, приложения работают.')) : null}</div>
           <div class="rpanel" style="gap: 0">${steps.map(x => html`<div class="rrow" style=${'opacity: ' + (x.status === 'wait' ? '.55' : '1')}><span class=${'rdot ' + (x.status === 'ok' ? 'ok' : x.status === 'error' ? 'err' : x.status === 'run' ? 'run' : '')}>${x.status === 'ok' ? '✓' : x.status === 'error' ? '✕' : ''}</span>${stepNames[x.id] || x.id}</div>`)}</div>
           <div data-nav-row style="display: flex; justify-content: flex-end; margin: auto 0 14px">${btn(T('Закрыть'), 'btn', close, false, true)}</div>`);
       }
       // идёт выполнение
-      return wrap(title, stepper(names, stIdx), html`
+      return wrap(title, top, html`
         <div style="display: flex; gap: 64px; align-items: flex-start; padding-top: 6px; flex: none">
           <div style="flex: none; width: 280px; display: flex; flex-direction: column; align-items: center; gap: 18px">
             <div style="position: relative; width: 240px; height: 240px">
@@ -3507,10 +3542,10 @@ ${s.toasts.length > 0 ? html`
           </div>
           <div style="flex: 1; display: flex; flex-direction: column">
             ${steps.map(x => html`<div class="rrow" style=${'font-weight: ' + (x.status === 'run' ? 600 : 400) + '; opacity: ' + (x.status === 'wait' ? '.55' : '1')}><span class=${'rdot ' + (x.status === 'ok' ? 'ok' : x.status === 'run' ? 'run' : '')}>${x.status === 'ok' ? '✓' : ''}</span>${stepNames[x.id] || x.id}</div>`)}
-            <div class="rpanel" style="margin-top: 18px; gap: 10px">
+            ${isStart ? null : html`<div class="rpanel" style="margin-top: 18px; gap: 10px">
               <span style="font-weight: 600; font-size: 16px">${isAdd ? T('Копирование данных на новый диск') : T('Синхронизация дисков')}</span>
               ${bar(0)}${sub(T('Начнётся после подключения и пойдёт в фоне.'))}
-            </div>
+            </div>`}
           </div>
         </div>
 `);
@@ -3834,7 +3869,7 @@ ${s.toasts.length > 0 ? html`
         </section>
         ${!S.native ? html`
         <section class="grp"><span class="gh">${T('Проверить оповещения (только в демо-режиме)')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['usb', T('USB-диск вставлен')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')], ['clash', T('Совпадающие файлы')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
+          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['raidstop', T('RAID не запущен')], ['usb', T('USB-диск вставлен')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')], ['clash', T('Совпадающие файлы')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
         </section>` : null}` : null}
     </div>
   </div>`;

@@ -117,6 +117,12 @@
   "raid.err.layout_unsupported": "Array {array} besteht aus Partitionen statt ganzen Laufwerken: bitte manuell ersetzen (mdadm)",
   "raid.err.smart_bad": "Laufwerk {disk} zeigt Verschleiß (SMART: {problems})",
   "raid.err.busy": "ein anderer Laufwerksvorgang läuft bereits",
+  "raid.err.nothing_to_start": "der Verbund läuft bereits, die Mediathek ist eingehängt",
+  "raid.err.array_not_started": "Verbund {array} ist nicht gestartet: Es fehlen Laufwerke oder deren Daten unterscheiden sich. Prüfen Sie, ob alle Laufwerke angeschlossen sind. {output}",
+  "raid.err.array_stopped": "Verbund {array} läuft nicht: Starten Sie ihn zuerst",
+  "raid.err.media_not_mounted": "{mount} konnte nicht eingehängt werden: {output}",
+  "raid.err.apps_busy": "Dienste ließen sich nicht anhalten: {output}. Starten Sie den Server neu und versuchen Sie es erneut",
+  "raid.err.internal": "interner Fehler: {output}",
   "raid.err.need_root": "Root-Rechte erforderlich",
   "raid.reason.usb": "USB-Laufwerk",
   "raid.reason.readonly": "schreibgeschützt",
@@ -418,5 +424,6 @@
   "files.err.disk_needed": "Laufwerk „{name}“ einstecken: Die Dateien werden davon kopiert.",
   "storage.err.disk_backup": "Auf dieses Laufwerk gehen Sicherungen. Als Speicher wäre es nur lesbar verbunden, Sicherungen könnten nicht mehr geschrieben werden.",
   "storage.err.unsafe_link": "An dieser Stelle der Server-Mediathek liegt eine Verknüpfung statt eines Ordners. Kopieren ist hier unsicher: bitte löschen und erneut versuchen.",
+  "backup.err.media_offline": "Die Mediathek ist nicht eingehängt, es gibt nichts zu sichern. Frühere Sicherungen bleiben erhalten. Prüfen Sie Einstellungen → System → Laufwerke & RAID.",
   "backup.err.dest_storage": "Das Laufwerk ist unter „Speicher“ nur lesbar verbunden, eine Sicherung lässt sich nicht darauf schreiben. Entfernen Sie diesen Speicher oder wählen Sie ein anderes Laufwerk."
 }

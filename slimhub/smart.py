@@ -28,6 +28,7 @@ STATE_DIR = Path("/var/lib/slimhub-smart")
 STATUS_FILE = STATE_DIR / "status.json"
 CONFIG_FILE = Path("/etc/slimhub/smart.json")
 MDSTAT = Path("/proc/mdstat")
+MEDIA = "/opt/runtipi/media"
 
 DEFAULTS = {
     "notify_url": "",        # например https://ntfy.sh/<своя-тема>; пусто — только экран телевизора и журнал
@@ -54,6 +55,8 @@ TEXT = {
         "spare_low": "spare blocks are running out", "media_errors": "media errors: {n}",
         "wear": "wear: {n}%", "temp": "temperature {n} °C", "temp_high": "overheating: {n} °C",
         "degraded": "RAID array {name} is degraded: data is not protected",
+        "stopped": "RAID array {name} is not running: photos and videos are unavailable. Start it in Slimhub: Settings, System, Disks & RAID",
+        "media": "Media library is not mounted: photos and videos are unavailable. Check the drives in Slimhub: Settings, System, Disks & RAID",
         "system": "system disk", "raid": "RAID disk", "other": "disk",
         "advice": "Back up important data and plan a replacement.", "test": "Test notification from Slimhub.",
     },
@@ -65,6 +68,8 @@ TEXT = {
         "spare_low": "заканчиваются резервные блоки", "media_errors": "ошибки носителя: {n}",
         "wear": "износ: {n} %", "temp": "температура {n} °C", "temp_high": "перегрев: {n} °C",
         "degraded": "Массив RAID {name} деградирован: данные без защиты",
+        "stopped": "Массив RAID {name} не запущен: фото и фильмы недоступны. Запустите его в Slimhub: Настройки, Система, Диски и RAID",
+        "media": "Медиатека не подключена: фото и фильмы недоступны. Проверьте диски в Slimhub: Настройки, Система, Диски и RAID",
         "system": "системный диск", "raid": "диск RAID", "other": "диск",
         "advice": "Сделайте копию важных данных и запланируйте замену.", "test": "Пробное уведомление Slimhub.",
     },
@@ -76,6 +81,8 @@ TEXT = {
         "spare_low": "Reserveblöcke gehen zur Neige", "media_errors": "Medienfehler: {n}",
         "wear": "Verschleiß: {n} %", "temp": "Temperatur {n} °C", "temp_high": "Überhitzung: {n} °C",
         "degraded": "RAID-Verbund {name} ist degradiert: Daten sind ungeschützt",
+        "stopped": "RAID-Verbund {name} läuft nicht: Fotos und Filme sind nicht verfügbar. In Slimhub starten: Einstellungen, System, Laufwerke & RAID",
+        "media": "Mediathek nicht eingehängt: Fotos und Filme sind nicht verfügbar. Laufwerke in Slimhub prüfen: Einstellungen, System, Laufwerke & RAID",
         "system": "Systemlaufwerk", "raid": "RAID-Laufwerk", "other": "Laufwerk",
         "advice": "Wichtige Daten sichern und Austausch einplanen.", "test": "Testnachricht von Slimhub.",
     },
@@ -162,6 +169,47 @@ def degraded_arrays(text: str) -> list[str]:
     return out
 
 
+def stopped_arrays(text: str, known: set[str], uuid_of) -> list[str]:
+    """Массивы сервера (UUID есть в mdadm.conf), которые ядро не запустило: «md0 : inactive …». Контейнеры IMSM и DDF
+    (super external) неактивны всегда; массив с чужого диска — не авария."""
+    out, lines = [], text.splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(r"^(md\S+)\s*:\s*inactive\b", line)
+        if m and "external:" not in (lines[i + 1] if i + 1 < len(lines) else ""):
+            uuid = uuid_of(m.group(1))
+            if not uuid or uuid in known:
+                out.append(m.group(1))
+    return out
+
+
+def md_uuid(name: str) -> str:
+    try:
+        r = subprocess.run(["mdadm", "--detail", "--export", "/dev/" + name], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.search(r"^MD_UUID=(\S+)", r.stdout, re.M)
+    return m.group(1).lower() if m else ""
+
+
+def known_uuids(path: Path = Path("/etc/mdadm/mdadm.conf")) -> set[str]:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return set()
+    return {u.lower() for ln in lines if not ln.lstrip().startswith("#") for u in re.findall(r"\bUUID=([0-9A-Fa-f:]+)", ln)}
+
+
+def media_offline(fstab: Path = Path("/etc/fstab"), mounts: Path = Path("/proc/self/mounts"), media: str = MEDIA) -> bool:
+    """Медиатека есть в fstab, но не подключена."""
+    try:
+        rows = [ln.split() for ln in fstab.read_text(encoding="utf-8", errors="replace").splitlines()]
+        now = [ln.split() for ln in mounts.read_text(encoding="utf-8", errors="replace").splitlines()]
+    except OSError:
+        return False
+    wanted = any(len(f) > 3 and not f[0].startswith("#") and f[1] == media and "noauto" not in f[3].split(",") for f in rows)
+    return wanted and not any(len(f) > 1 and f[1] == media for f in now)
+
+
 # ---------- SMART ----------
 def read_smart(path: str) -> dict | None:
     """JSON от smartctl; {"asleep": True} для уснувшего диска; None — SMART недоступен."""
@@ -241,7 +289,8 @@ def evaluate(data: dict, kind: str, cfg: dict, prev: dict, now: float) -> dict:
             "temp": temp, "wear": wear, "hours": hours, "crc": crc, "crc_at": crc_at}
 
 
-def collect(disks: list[dict], reader, cfg: dict, previous: dict, mdstat: str, now: float) -> dict:
+def collect(disks: list[dict], reader, cfg: dict, previous: dict, mdstat: str, now: float,
+            stopped: list[str] = (), offline: bool = False) -> dict:
     old = {d.get("id"): d for d in previous.get("disks") or []}
     out = []
     for d in disks:
@@ -257,8 +306,8 @@ def collect(disks: list[dict], reader, cfg: dict, previous: dict, mdstat: str, n
             res, asleep = evaluate(data, d["kind"], cfg, prev, now), False
         out.append({**{k: d[k] for k in ("name", "model", "size", "kind", "role")}, "id": ident, "asleep": asleep, **res})
     arrays = degraded_arrays(mdstat)
-    levels = [d["level"] for d in out] + (["crit"] if arrays else [])
-    return {"checked": int(now), "disks": out, "degraded": arrays,
+    levels = [d["level"] for d in out] + (["crit"] if arrays or stopped or offline else [])
+    return {"checked": int(now), "disks": out, "degraded": arrays, "stopped": list(stopped), "media_offline": bool(offline),
             "level": max(levels, key=RANK.__getitem__, default="unknown"),
             "notified": previous.get("notified") or {}}
 
@@ -288,6 +337,15 @@ def new_messages(status: dict, lang: str) -> tuple[list[str], str, dict]:
         if "array:" + name not in before:
             lines.append(t["degraded"].format(name=name))
             level = "crit"
+    # Ключи «array:…» забываются, как только беда прошла: повторится — сообщим снова
+    broken = {"array:" + n + ":stopped": t["stopped"].format(name=n) for n in status.get("stopped") or []}
+    if not broken and status.get("media_offline"):
+        broken["array::media"] = t["media"]
+    for key, line in broken.items():
+        after[key] = {"stopped": None}
+        if key not in before:
+            lines.append(line)
+            level = "crit"
     # диск, который сейчас не виден, не забывается: вернётся — повторного сообщения не будет
     present = {d["id"] for d in status["disks"]}
     for key, value in before.items():
@@ -313,13 +371,15 @@ def send(url: str, text: str, level: str) -> bool:
 
 def check(cfg: dict, status_file: Path = STATUS_FILE, disks=None, reader=read_smart, mdstat: str | None = None,
           sender=send, now: float | None = None) -> dict:
-    if mdstat is None:
+    live = mdstat is None
+    if live:
         try:
             mdstat = MDSTAT.read_text()
         except OSError:
             mdstat = ""
     status = collect(list_disks() if disks is None else disks, reader, cfg, _read_json(status_file), mdstat,
-                     time.time() if now is None else now)
+                     time.time() if now is None else now,
+                     stopped_arrays(mdstat, known_uuids(), md_uuid) if live else [], live and media_offline())
     lines, level, after = new_messages(status, cfg["language"])
     delivered = True
     if lines:
@@ -341,7 +401,8 @@ def summary(status_file: Path = STATUS_FILE, now: float | None = None) -> dict |
     now = time.time() if now is None else now
     keys = ("name", "model", "size", "kind", "role", "level", "problems", "temp", "wear", "hours", "asleep")
     return {"level": st.get("level") or "unknown", "disks": [{k: d.get(k) for k in keys} for d in st["disks"]],
-            "degraded": st.get("degraded") or [], "age": max(0, int(now - _int(st.get("checked")))),
+            "degraded": st.get("degraded") or [], "stopped": st.get("stopped") or [], "mediaOffline": bool(st.get("media_offline")),
+            "age": max(0, int(now - _int(st.get("checked")))),
             "stale": now - _int(st.get("checked")) > STALE_AFTER}
 
 
@@ -362,6 +423,10 @@ def main(argv=None) -> int:
             print(f"{d['name']:8} {d['role']:7} {d['level']:8} {d['temp'] if d['temp'] is not None else '-'}°C  {d['model']}: {what}")
         for name in st["degraded"]:
             print(TEXT[cfg["language"]]["degraded"].format(name=name))
+        for name in st["stopped"]:
+            print(TEXT[cfg["language"]]["stopped"].format(name=name))
+        if st["mediaOffline"]:
+            print(TEXT[cfg["language"]]["media"])
         print(f"проверено {st['age'] // 60} мин назад")
         return 0
     if cmd == "test-notify":

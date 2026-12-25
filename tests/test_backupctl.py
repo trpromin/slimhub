@@ -70,7 +70,7 @@ class Case(unittest.TestCase):
         t = self.tmp
         self.tipi, self.usb = t / "runtipi", t / "usb"
         self.usb.mkdir()
-        patches = {"ETC": t / "etc", "STATE": t / "state", "RUN": t / "run", "TIPI": self.tipi,
+        patches = {"FSTAB": t / "fstab", "ETC": t / "etc", "STATE": t / "state", "RUN": t / "run", "TIPI": self.tipi,
                    "SLIMHUB_CONFIG": t / "slimhub" / "config.json"}
         for k, v in patches.items():
             p = mock.patch.object(b, k, v)
@@ -292,6 +292,20 @@ class TestRules(Case):
             b.cmd_restore({"dest": "x", "run": 1, "mode": "pick", "items": ["../etc"]}, FakeRunner(self.usb))
 
 
+class TestRequireOnline(Case):
+    def test_only_missing_mounts_that_matter(self):
+        m = Path("/srv/x/media")
+        b.FSTAB.write_text("UUID=1 /srv/x/media ext4 defaults 0 2\nUUID=2 /srv/usb ext4 noauto 0 0\nUUID=3 none swap sw 0 0\n#UUID=4 /srv/old ext4 defaults 0 0\n")
+        for paths, excl, ok in (([m / "data"], [], False), ([m.parent], [m], True), ([m.parent], [], False),
+                                ([Path("/srv/usb/a")], [], True), ([Path("/srv/old")], [], True), ([Path("/srv/x/app")], [], True)):
+            with self.subTest(paths=paths, excl=excl), mock.patch.object(b, "mount_roots", lambda: {"/": "/"}):
+                if ok:
+                    b.require_online(paths, excl)
+                else:
+                    with self.assertRaises(b.BackupError):
+                        b.require_online(paths, excl)
+
+
 class TestNotifyState(Case):
     """Статус «Уведомления» в настройках и журнал отправленных."""
 
@@ -322,6 +336,42 @@ class TestNotifyState(Case):
 
 @unittest.skipUnless(shutil.which("restic"), "нет restic")
 class TestWithRestic(Case):
+    def test_unmounted_media_is_an_error_not_an_empty_copy(self):
+        """RAID не поднялся: под точкой подключения почти пусто. Копия медиатеки не делается, настройки копируются."""
+        self.fill()
+        _, r = self.configure()
+        cfg = b.load_config()
+        media = self.tipi / "media"
+        b.FSTAB.write_text(f"UUID=root / ext4 defaults 0 1\nUUID=1 {media} ext4 defaults,nofail 0 2\n")
+        b.run_backup(cfg, b.all_pairs(cfg), r)
+        st = b.load_status()["dests"]["fs-aaaa-bbbb"]
+        self.assertEqual((sorted(st["last"]), st["error"]["code"]), (["sys"], "media_offline"))
+        self.assertEqual(b.read_json(b.RUN / "job.json")["state"], "error")
+        with b.Place("fs-aaaa-bbbb", r) as place:
+            self.assertEqual({b.item_group(s["item"]) for s in place.restic().snapshots()}, {"sys"})
+        with mock.patch.object(b, "mount_roots", lambda: {str(media): "/"}):               # массив подключили
+            b.run_backup(cfg, b.all_pairs(cfg), r)
+        st = b.load_status()["dests"]["fs-aaaa-bbbb"]
+        self.assertEqual((sorted(st["last"]), st.get("error")), (["photo", "rest", "sys"], None))
+
+    def test_restore_does_not_write_media_under_mount_point(self):
+        self.fill()
+        _, r = self.configure()
+        cfg = b.load_config()
+        b.run_backup(cfg, b.all_pairs(cfg), r)
+        shutil.rmtree(self.tipi / "media")
+        (self.tipi / "media").mkdir()
+        b.FSTAB.write_text(f"UUID=1 {self.tipi / 'media'} ext4 defaults,nofail 0 2\n")
+        with b.Place("fs-aaaa-bbbb", r) as place:
+            run = max(s["run"] for s in place.restic().snapshots())
+        r.calls.clear()
+        with self.foreground(r), self.assertRaises(b.BackupError):
+            b.cmd_restore({"dest": "fs-aaaa-bbbb", "run": run, "mode": "full"}, r)
+        j = b.read_json(b.RUN / "job.json")
+        self.assertEqual((j["state"], j["error"]["error"]), ("error", "media_offline"))
+        self.assertEqual(list((self.tipi / "media").iterdir()), [])
+        self.assertNotIn(["docker", "stop"], [c[:2] for c in r.calls])
+
     def test_backup_change_and_restore(self):
         self.fill()
         key, r = self.configure()

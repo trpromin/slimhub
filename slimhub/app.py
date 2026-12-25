@@ -710,6 +710,11 @@ class SlimhubApp(Gtk.Application):
         self.collector.kick("raid", "storage", "stats")
         return res
 
+    def cmd_raidStart(self, a):
+        res = raid.start(self.cfg["raid"])
+        self.collector.kick("raid", "storage", "stats")
+        return res
+
     def cmd_raidJob(self, a):
         self.collector.kick("raid", "storage")
         return {"ok": True, "job": raid.job()}

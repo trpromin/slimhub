@@ -117,6 +117,12 @@
   "raid.err.layout_unsupported": "array {array} is built on partitions, not whole drives: replace the drive manually (mdadm)",
   "raid.err.smart_bad": "drive {disk} shows signs of wear (SMART: {problems})",
   "raid.err.busy": "another disk operation is already running",
+  "raid.err.nothing_to_start": "the array is already running and the media library is mounted",
+  "raid.err.array_not_started": "array {array} did not start: drives are missing or hold different data. Check that all drives are connected. {output}",
+  "raid.err.array_stopped": "array {array} is not running: start it first",
+  "raid.err.media_not_mounted": "could not mount {mount}: {output}",
+  "raid.err.apps_busy": "could not stop services: {output}. Restart the server and try again",
+  "raid.err.internal": "internal error: {output}",
   "raid.err.need_root": "root privileges are required",
   "raid.reason.usb": "USB drive",
   "raid.reason.readonly": "read-only",
@@ -418,5 +424,6 @@
   "files.err.disk_needed": "Insert the drive “{name}”: the files are copied from it.",
   "storage.err.disk_backup": "This drive is used for backups. As a storage it would be connected read-only, and backups could no longer be written.",
   "storage.err.unsafe_link": "There is a link instead of a folder at this place in the server library. Copying through it is unsafe: delete it and try again.",
+  "backup.err.media_offline": "The media library is not mounted, there is nothing to back up. Earlier copies are kept. Check Settings → System → Disks & RAID.",
   "backup.err.dest_storage": "The drive is connected read-only in “Storage”, so a backup cannot be written to it. Remove that storage or choose another drive."
 }

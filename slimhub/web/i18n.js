@@ -2719,3 +2719,45 @@ Object.assign(window.SlimhubI18n.dict.de || {}, {
   'На сервере уже есть другие файлы с такими именами: {n}. Они не тронуты — решите, что с ними делать.': 'Auf dem Server gibt es bereits andere Dateien mit gleichen Namen: {n}. Sie wurden nicht verändert – entscheiden Sie, was damit geschieht.',
   'Диск пока не вынимайте.': 'Laufwerk noch nicht entfernen.'
 });
+
+// Остановленный RAID и неподключённая медиатека
+Object.assign(window.SlimhubI18n.dict.en || {}, {
+  'RAID не запущен': 'RAID is not running',
+  'не запущен': 'not running',
+  'Медиатека не подключена': 'Media library is not mounted',
+  'Массив RAID не запущен': 'RAID array is not running',
+  'Фото и фильмы недоступны, новые файлы попадают на системный диск.': 'Photos and videos are unavailable, new files go to the system drive.',
+  'Остановка приложений': 'Stopping apps',
+  'Запуск массива': 'Starting the array',
+  'Запустить массив': 'Start the array',
+  'Подключить медиатеку': 'Mount the media library',
+  'Массив {a} не запущен: при загрузке не нашёлся один из дисков. Фото и фильмы недоступны.': 'Array {a} is not running: one of the drives was not found at startup. Photos and videos are unavailable.',
+  'Медиатека {m} не подключена. Фото и фильмы недоступны, новые файлы попадают на системный диск.': 'The media library {m} is not mounted. Photos and videos are unavailable, new files go to the system drive.',
+  'Массив заработает без недостающего диска, медиатека подключится.': 'The array will run without the missing drive and the media library will be mounted.',
+  'Проверьте, что диски подключены, и повторите подключение.': 'Check that the drives are connected and try again.',
+  'Приложения перезапустятся. На дисках ничего не стирается.': 'Apps will restart. Nothing is erased on the drives.',
+  'Медиатека подключена': 'Media library is mounted',
+  'Приложения Runtipi перезапущены и видят файлы.': 'Runtipi apps have restarted and can see the files.',
+  'Массив {a} работает на {x} из {y} дисков, данные без защиты. Проверьте кабель недостающего диска или вставьте новый.': 'Array {a} is running on {x} of {y} drives, the data is not protected. Check the cable of the missing drive or insert a new one.',
+  'Создание отменено. Файлы медиатеки остались на прежнем месте, приложения работают.': 'Creation was cancelled. The media files are still in their original place and apps are running.'
+});
+Object.assign(window.SlimhubI18n.dict.de || {}, {
+  'RAID не запущен': 'RAID läuft nicht',
+  'не запущен': 'läuft nicht',
+  'Медиатека не подключена': 'Mediathek ist nicht eingehängt',
+  'Массив RAID не запущен': 'RAID-Verbund läuft nicht',
+  'Фото и фильмы недоступны, новые файлы попадают на системный диск.': 'Fotos und Filme sind nicht verfügbar, neue Dateien landen auf dem Systemlaufwerk.',
+  'Остановка приложений': 'Anwendungen anhalten',
+  'Запуск массива': 'Verbund starten',
+  'Запустить массив': 'Verbund starten',
+  'Подключить медиатеку': 'Mediathek einhängen',
+  'Массив {a} не запущен: при загрузке не нашёлся один из дисков. Фото и фильмы недоступны.': 'Verbund {a} läuft nicht: Beim Start wurde eines der Laufwerke nicht gefunden. Fotos und Filme sind nicht verfügbar.',
+  'Медиатека {m} не подключена. Фото и фильмы недоступны, новые файлы попадают на системный диск.': 'Die Mediathek {m} ist nicht eingehängt. Fotos und Filme sind nicht verfügbar, neue Dateien landen auf dem Systemlaufwerk.',
+  'Массив заработает без недостающего диска, медиатека подключится.': 'Der Verbund läuft ohne das fehlende Laufwerk, die Mediathek wird eingehängt.',
+  'Проверьте, что диски подключены, и повторите подключение.': 'Prüfen Sie, ob die Laufwerke angeschlossen sind, und versuchen Sie es erneut.',
+  'Приложения перезапустятся. На дисках ничего не стирается.': 'Die Anwendungen starten neu. Auf den Laufwerken wird nichts gelöscht.',
+  'Медиатека подключена': 'Mediathek ist eingehängt',
+  'Приложения Runtipi перезапущены и видят файлы.': 'Die Runtipi-Anwendungen wurden neu gestartet und sehen die Dateien.',
+  'Массив {a} работает на {x} из {y} дисков, данные без защиты. Проверьте кабель недостающего диска или вставьте новый.': 'Verbund {a} läuft mit {x} von {y} Laufwerken, die Daten sind ungeschützt. Prüfen Sie das Kabel des fehlenden Laufwerks oder setzen Sie ein neues ein.',
+  'Создание отменено. Файлы медиатеки остались на прежнем месте, приложения работают.': 'Das Erstellen wurde abgebrochen. Die Mediendateien sind am bisherigen Ort, die Anwendungen laufen.'
+});

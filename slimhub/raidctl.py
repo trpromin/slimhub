@@ -12,6 +12,8 @@
         slimhub-raid smart --disks sdb,sdc              (только чтение: признаки износа по SMART)
         slimhub-raid create --level 1|5|6|10 --disks sdb,sdc[,...] [--mount /opt/runtipi/media] [--owner-uid 1000]
         slimhub-raid add --array md0 --disk sdc [--ignore-smart]
+        slimhub-raid start                              (запустить остановленный массив и подключить медиатеку)
+        slimhub-raid boot                               (служба slimhub-raid-boot при загрузке; через sudo не вызывается)
 
 Помощник не доверяет вызывающему: перед любым действием он сам заново читает состояние дисков и отказывается
 работать с системным диском, смонтированным, входящим в другой массив, LVM, ZFS, USB-накопителем и т. п.
@@ -48,12 +50,14 @@ MD_TYPES = ("raid0", "raid1", "raid4", "raid5", "raid6", "raid10", "linear", "md
 
 # Пути можно переопределить переменными окружения: так работают тесты и проверка на loop-устройствах.
 SYS_BLOCK = Path(os.environ.get("SLIMHUB_RAID_SYS", "/sys/block"))
+PROC_MOUNTS = Path(os.environ.get("SLIMHUB_RAID_MOUNTS", "/proc/self/mounts"))
 STATE_DIR = Path(os.environ.get("SLIMHUB_RAID_STATE", "/run/slimhub-raid"))
 FSTAB = Path(os.environ.get("SLIMHUB_RAID_FSTAB", "/etc/fstab"))
 MDADM_CONF = Path(os.environ.get("SLIMHUB_RAID_MDADM_CONF", "/etc/mdadm/mdadm.conf"))
 DOCKER_DROPIN = Path(os.environ.get("SLIMHUB_RAID_DOCKER_DROPIN", "/etc/systemd/system/docker.service.d/slimhub-media.conf"))
 DEV_DIR = Path(os.environ.get("SLIMHUB_RAID_DEV", "/dev"))
 ALLOW_LOOP = os.environ.get("SLIMHUB_RAID_ALLOW_LOOP") == "1"
+BOOT_WAIT = float(os.environ.get("SLIMHUB_RAID_BOOT_WAIT") or 30)       # столько же ждёт mdadm-last-resort
 SKIP_INITRAMFS = os.environ.get("SLIMHUB_RAID_SKIP_INITRAMFS") == "1"      # только для проверки; sudo сбрасывает окружение
 
 DOCKER_AFTER_MEDIA = """# Slimhub: Docker запускается после подключения медиатеки Runtipi (/opt/runtipi/media — RAID или отдельный диск).
@@ -120,7 +124,7 @@ def _run_text(cmd: list[str], timeout: float = 15.0) -> str | None:
 
 
 def lsblk_tree() -> list[dict]:
-    out = _run_text(["lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,ROTA,RM,RO,FSTYPE,MOUNTPOINTS"])
+    out = _run_text(["lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,ROTA,RM,RO,FSTYPE,UUID,MOUNTPOINTS"])
     if not out:
         return []
     try:
@@ -243,6 +247,32 @@ def sata_port(name: str, sys_block: Path | None = None) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def _uuid(text) -> str:
+    """UUID массива без разделителей: mdadm пишет его через «:», lsblk — через «-»."""
+    return re.sub(r"[^0-9a-f]", "", str(text or "").lower())
+
+
+def known_arrays() -> set[str]:
+    """UUID массивов из mdadm.conf: это массивы сервера, а не случайный диск из чужого NAS."""
+    text = "\n".join(ln for ln in _read(MDADM_CONF).splitlines() if not ln.lstrip().startswith("#"))
+    return {_uuid(x) for x in re.findall(r"\bUUID=([0-9A-Fa-f:]+)", text)}
+
+
+def mounted_at(mount: str) -> bool:
+    """Подключено ли что-нибудь в эту папку. Не ismount: лаунчеру родительская папка может быть недоступна."""
+    return any(len(f) > 1 and f[1].replace("\\040", " ") == mount for f in (ln.split() for ln in _read(PROC_MOUNTS).splitlines()))
+
+
+def media_offline(mount: str | None = None) -> bool:
+    """Медиатека записана в fstab, но не подключена: приложения пишут на системный диск под точкой подключения."""
+    mount = mount or DEFAULT_MOUNT
+    for ln in _read(FSTAB).splitlines():
+        f = ln.split()
+        if len(f) > 3 and not f[0].startswith("#") and f[1] == mount and "noauto" not in f[3].split(","):
+            return not mounted_at(mount)
+    return False
+
+
 def read_arrays(sys_block: Path | None = None, mounts_text: str | None = None) -> list[dict]:
     sys_block = sys_block or SYS_BLOCK
     if mounts_text is None:
@@ -290,7 +320,11 @@ def read_arrays(sys_block: Path | None = None, mounts_text: str | None = None) -
             eta = int((int(mm.group(2)) - int(mm.group(1))) / 2 / int(speed))        # сектора по 512 Б → КиБ → секунды
         size = int(_read(sys_block / name / "size", "0") or 0) * 512
         comp = int(_read(md / "component_size", "0") or 0) * 1024
+        # Остановленный массив: диски найдены, но запускать его ядро не стало (не хватает диска). Число дисков оно
+        # тогда не сообщает (0). Контейнеры IMSM и DDF «inactive» всегда — это не поломка.
+        stopped = _read(md / "array_state") == "inactive" and not _read(md / "metadata_version").startswith("external")
         arrays.append({
+            "stopped": stopped, "offline": stopped,
             "name": name, "path": "/dev/" + name, "level": _read(md / "level"), "state": _read(md / "array_state"),
             "raid_disks": raid_disks, "active": active, "missing": max(0, raid_disks - active),
             "degraded": raid_disks > 0 and active < raid_disks,
@@ -308,15 +342,24 @@ def scan(tree: list[dict] | None = None, sys_block: Path | None = None, smart: d
     smart — {имя диска: [признаки износа]} от команды `smart` (нужен root, поэтому его передаёт вызывающий):
     такие диски помечаются и не предлагаются для замены.
     """
-    disks = analyze_disks(tree if tree is not None else lsblk_tree())
+    tree = tree if tree is not None else lsblk_tree()
+    disks = analyze_disks(tree)
+    uuids = {n.get("name"): _uuid(n.get("uuid")) for top in tree for n in _walk(top) if n.get("fstype") == "linux_raid_member"}
     for d in disks:
         d["port"] = sata_port(d["name"], sys_block)
         d["smart"] = list((smart or {}).get(d["name"]) or [])
     arrays = read_arrays(sys_block)
     members = {m["disk"] for a in arrays for m in a["members"]}
+    known = known_arrays()
+    for a in arrays:
+        a["uuid"] = next((uuids[m["name"]] for m in a["members"] if uuids.get(m["name"])), "")
+        a["offline"] = a["stopped"] and (a["uuid"] in known or not a["uuid"])      # чужой остановленный массив — не авария
+    waiting = known - {a["uuid"] for a in arrays if not a["stopped"]}              # массивы сервера, которые не работают
     for d in disks:
         if d["name"] in members and d["eligible"]:   # на случай, если lsblk не показал md-потомка
             d["eligible"], d["reason"] = False, "md_member"
+        elif d["eligible"] and waiting & {uuids.get(d["name"]), *(uuids.get(Path(p).name) for p in d["partitions"])}:
+            d["eligible"], d["reason"] = False, "md_member"      # массив сервера не собран: на диске могут быть единственные данные
     free = [d for d in disks if d["eligible"]]
     healthy = [d for d in free if not d["smart"]]
     broken = [a for a in arrays if a["degraded"] and not a["recovering"] and a["whole_disk_members"]]
@@ -329,7 +372,7 @@ def scan(tree: list[dict] | None = None, sys_block: Path | None = None, smart: d
         if fits:
             replace.append({"array": max(fits, key=lambda a: a["component_size"])["name"], "disk": d["name"]})
     return {"ok": True, "mdadm": shutil.which("mdadm") is not None, "disks": disks, "arrays": arrays,
-            "free": [d["name"] for d in free], "replace": replace}
+            "free": [d["name"] for d in free], "replace": replace, "media_offline": media_offline()}
 
 
 # ---------------------------------------------------------------- выполнение
@@ -493,12 +536,54 @@ def _append_once(path: Path, line: str, key: str):
     os.replace(tmp, path)
 
 
-CREATE_STEPS = ["wipe", "array", "format", "copy", "config", "initramfs", "mount", "docker"]
+def _drop_line(path: Path, line: str):
+    """Убирает строку, которую дописал _append_once."""
+    text = path.read_text() if path.exists() else ""
+    kept = "".join(ln for ln in text.splitlines(keepends=True) if ln.rstrip("\n") != line)
+    if kept != text:
+        tmp = path.with_name(path.name + ".slimhub-new")
+        tmp.write_text(kept)
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+
+
+# Программы, которые пишут в медиатеку. docker.socket — тоже: иначе Docker запустится от первого же обращения лаунчера.
+APPS = ("docker.socket", "docker.service", "smbd.service")
+
+
+def _is_active(runner: Runner, unit: str) -> bool:
+    return runner.run(["systemctl", "is-active", unit], check=False, timeout=30).stdout.strip() == "active"
+
+
+def pause_apps(runner: Runner, units: list[str]) -> None:
+    """Останавливает службы из units. Не остановились — ошибка: записанное ими осталось бы под точкой подключения."""
+    if not units:
+        return
+    runner.run(["systemctl", "stop", *units], check=False, timeout=600)
+    still = [u for u in units if _is_active(runner, u)]
+    if still:
+        raise RaidError("apps_busy", output=", ".join(still))
+
+
+def resume_apps(runner: Runner, units: list[str]) -> None:
+    if units:
+        try:
+            runner.run(["systemctl", "start", *units], check=False, timeout=600)
+        except RaidError:
+            pass                                             # массив подключён; о программах скажет «Требует внимания»
+
+
+CREATE_STEPS = ["wipe", "array", "format", "copy", "config", "initramfs", "stop", "mount", "docker"]
 
 
 def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Runner, state: dict | None = None,
            job: Job | None = None, restart_docker: bool = True) -> dict:
-    """Создаёт массив на новых дисках, форматирует в ext4, подключает в mount. Диски будут стёрты."""
+    """Создаёт массив на новых дисках, форматирует в ext4, подключает в mount. Диски будут стёрты.
+
+    Файлы, которые уже лежат в mount, переносятся в два приёма: основная часть — пока приложения работают, затем приложения
+    останавливаются и переносится то, что изменилось. Массив подключается до их запуска, поэтому ничего не остаётся
+    под точкой подключения. fstab пишется последним. Ошибка до подключения отменяет всё: исходные файлы на месте,
+    диски снова свободны, приложения запущены."""
     state = state or scan()
     bad = level_check(level, len(names))
     if bad:
@@ -511,7 +596,10 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
     dev = "/dev/" + md
     job = job or Job("create", CREATE_STEPS)
     cur = None
-    samba = False
+    created = mounted = False
+    paused: list[str] = []
+    added: list[tuple[Path, str]] = []                       # строки, дописанные в файлы настроек
+    dropin = False
 
     def step(sid):
         nonlocal cur
@@ -520,12 +608,19 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
         cur = sid
         job.step(sid, "run")
 
+    def append(path: Path, line: str, key: str):
+        before = path.read_text() if path.exists() else ""
+        _append_once(path, line, key)
+        if key not in before:
+            added.append((path, line))
+
     try:
         step("wipe")
         for d in disks:
             _wipe(runner, d)
         runner.run(["udevadm", "settle"], check=False, timeout=60)
         step("array")
+        created = True
         runner.run(["mdadm", "--create", dev, "--run", "--level=" + level, f"--raid-devices={len(disks)}",
                     "--metadata=1.2"] + [d["path"] for d in disks], timeout=300)
         runner.run(["udevadm", "settle"], check=False, timeout=60)
@@ -535,65 +630,98 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
         if not uuid:
             raise RaidError("no_uuid")
         step("copy")
-        # Сетевые папки: пока файлы переносятся, по сети в них не пишут (служба вернётся после подключения массива).
-        samba = mount == DEFAULT_MOUNT and runner.run(["systemctl", "is-active", "smbd"], check=False).stdout.strip() == "active"
-        if samba:
-            runner.run(["systemctl", "stop", "smbd"], check=False, timeout=60)
-        _copy_existing(runner, dev, mount, owner_uid)
+        _copy_existing(runner, dev, mount, owner_uid, last=False)
         step("config")
-        _append_once(FSTAB, f"UUID={uuid} {mount} ext4 defaults,nofail,x-systemd.device-timeout=120s 0 2", f"UUID={uuid}")
         scan_line = runner.run(["mdadm", "--detail", "--scan", dev]).stdout.strip()
         if scan_line:
             m = re.search(r"UUID=(\S+)", scan_line)
-            _append_once(MDADM_CONF, scan_line, m.group(1) if m else scan_line)
-        if mount == DEFAULT_MOUNT:
+            append(MDADM_CONF, scan_line, m.group(1) if m else scan_line)
+        if mount == DEFAULT_MOUNT and not DOCKER_DROPIN.exists():
             DOCKER_DROPIN.parent.mkdir(parents=True, exist_ok=True)
             DOCKER_DROPIN.write_text(DOCKER_AFTER_MEDIA)
+            dropin = True
         step("initramfs")
         if shutil.which("update-initramfs") and not SKIP_INITRAMFS:
             runner.run(["update-initramfs", "-u"], timeout=900)
+        step("stop")
+        if restart_docker and mount == DEFAULT_MOUNT:
+            paused = [u for u in APPS if _is_active(runner, u)]
+            pause_apps(runner, paused)
+        _copy_existing(runner, dev, mount, owner_uid, last=True)
         step("mount")
+        append(FSTAB, f"UUID={uuid} {mount} ext4 defaults,nofail,x-systemd.device-timeout=120s 0 2", f"UUID={uuid}")
         runner.run(["systemctl", "daemon-reload"], check=False, timeout=60)
         Path(mount).mkdir(parents=True, exist_ok=True)
-        # Обычный случай — /etc/fstab. -T нужен только при проверке с подменённым файлом (SLIMHUB_RAID_FSTAB).
-        runner.run(["mount", *(["-T", str(FSTAB)] if str(FSTAB) != "/etc/fstab" else []), mount])
+        _mount(runner, mount)
+        mounted = True
         step("docker")
-        restarted = False
-        if restart_docker and mount == DEFAULT_MOUNT:
-            active = runner.run(["systemctl", "is-active", "docker"], check=False).stdout.strip() == "active"
-            if active:
-                runner.run(["systemctl", "restart", "docker"], check=False, timeout=300)
-                restarted = True
+        resume_apps(runner, paused)
         job.step("docker", "ok")
-    except RaidError as e:
-        job.fail(e)
-        raise
-    finally:
-        if samba:
-            runner.run(["systemctl", "start", "smbd"], check=False, timeout=60)
+    except Exception as e:  # noqa: BLE001 — ход операции не должен остаться «идёт», а приложения — остановленными
+        err = e if isinstance(e, RaidError) else RaidError("internal", output=str(e)[:300])
+        if not mounted:
+            if created:
+                _rollback(runner, dev, disks, added, dropin)
+            resume_apps(runner, paused)
+        job.fail(err)
+        raise err from None
     if os.path.exists(SHARES_HELPER):
         # массив появился в fstab: настройка сетевых папок должна проверять, что он подключён
         runner.run([SHARES_HELPER, "apply"], check=False, timeout=60)
     result = {"array": md, "level": level, "mount": mount, "capacity": capacity(level, [d["size"] for d in disks]),
-              "disks": [d["name"] for d in disks], "docker_restarted": restarted}
+              "disks": [d["name"] for d in disks], "docker_restarted": "docker.service" in paused}
     job.done(result)
     return result
 
 
-def _copy_existing(runner: Runner, dev: str, mount: str, owner_uid: int):
-    """Переносит то, что уже лежит в каталоге подключения (структура папок Runtipi, файлы), на новый массив."""
+def _mount(runner: Runner, mount: str):
+    # Обычный случай — /etc/fstab. -T нужен только при проверке с подменённым файлом (SLIMHUB_RAID_FSTAB).
+    runner.run(["mount", *(["-T", str(FSTAB)] if str(FSTAB) != "/etc/fstab" else []), mount], timeout=300)
+
+
+def _rollback(runner: Runner, dev: str, disks: list[dict], added: list[tuple[Path, str]], dropin: bool):
+    """Отменяет неудавшееся создание: массив ещё не подключён, на нём только копия, исходные файлы целы."""
+    for path, line in added:
+        try:
+            _drop_line(path, line)
+        except OSError:
+            pass
+    if dropin:
+        DOCKER_DROPIN.unlink(missing_ok=True)
+    todo = [["mdadm", "--stop", dev]] + [["mdadm", "--zero-superblock", "--force", d["path"]] for d in disks]
+    if any(path == MDADM_CONF for path, _ in added) and shutil.which("update-initramfs") and not SKIP_INITRAMFS:
+        todo.append(["update-initramfs", "-u"])
+    for cmd in [["systemctl", "daemon-reload"], *todo, ["udevadm", "settle"]]:
+        try:
+            runner.run(cmd, check=False, timeout=900)
+        except RaidError:
+            pass                                             # отменяем, что получится; причина сбоя важнее
+
+
+def _copy_existing(runner: Runner, dev: str, mount: str, owner_uid: int, last: bool):
+    """Переносит то, что уже лежит в каталоге подключения (структура папок Runtipi, файлы), на новый массив.
+
+    last=False — основная часть, приложения работают: исчезнувшие и меняющиеся файлы не ошибка (коды rsync 24 и 23).
+    last=True — приложения остановлены: переносятся изменения, удалённое за это время удаляется и на массиве."""
+    src = Path(mount)
+    full = src.is_dir() and any(src.iterdir())
+    rsync = shutil.which("rsync")
+    if not last and not (full and rsync):
+        return                                               # без rsync — всё за один раз, когда приложения остановлены
     tmp = tempfile.mkdtemp(prefix="slimhub-raid-")
     try:
         runner.run(["mount", dev, tmp])
         try:
-            src = Path(mount)
-            if src.is_dir() and any(src.iterdir()):
-                if shutil.which("rsync"):
-                    runner.run(["rsync", "-a", str(src) + "/", tmp + "/"], timeout=7200)
-                else:
-                    runner.run(["cp", "-a", str(src) + "/.", tmp + "/"], timeout=7200)
-            runner.run(["chown", "-R", f"{owner_uid}:{owner_uid}", tmp])
-            runner.run(["chown", "root:root", tmp + "/lost+found"], check=False)
+            if full and rsync:
+                cmd = ["rsync", "-a", *(["--delete", "--exclude=/lost+found"] if last else []), str(src) + "/", tmp + "/"]
+                r = runner.run(cmd, check=False, timeout=7200)
+                if r.returncode not in ((0, 24) if last else (0, 23, 24)):
+                    raise RaidError("command_failed", command="rsync", rc=r.returncode, output=(r.stderr or "").strip()[-400:])
+            elif full:
+                runner.run(["cp", "-a", str(src) + "/.", tmp + "/"], timeout=7200)
+            if last:
+                runner.run(["chown", "-R", f"{owner_uid}:{owner_uid}", tmp])
+                runner.run(["chown", "root:root", tmp + "/lost+found"], check=False)
         finally:
             runner.run(["umount", tmp], check=False)
     finally:
@@ -601,6 +729,92 @@ def _copy_existing(runner: Runner, dev: str, mount: str, owner_uid: int):
             os.rmdir(tmp)
         except OSError:
             pass
+
+
+# ---------------------------------------------------------------- запуск остановленного массива
+
+START_STEPS = ["assemble", "stop", "mount", "docker"]
+
+
+def check_start(state: dict) -> list[dict]:
+    """Остановленные массивы сервера. RaidError — запускать и подключать нечего."""
+    arrays = [a for a in state["arrays"] if a["offline"]]
+    if not arrays and not state["media_offline"]:
+        raise RaidError("nothing_to_start")
+    return arrays
+
+
+def _run_array(runner: Runner, arr: dict) -> str:
+    """Запускает массив без недостающего диска. '' — работает, иначе объяснение mdadm (например, дисков слишком мало)."""
+    r = runner.run(["mdadm", "--run", arr["path"]], check=False, timeout=120)
+    state = _read(SYS_BLOCK / arr["name"] / "md" / "array_state")
+    return "" if state not in ("inactive", "clear", "") else (r.stderr or r.stdout or "").strip()[-300:] or "inactive"
+
+
+def start(runner: Runner, state: dict | None = None, job: Job | None = None) -> dict:
+    """Запускает остановленные массивы сервера и подключает медиатеку. Приложения на время подключения останавливаются."""
+    arrays = check_start(state or scan())
+    job = job or Job("start", START_STEPS)
+    paused: list[str] = []
+    try:
+        job.step("assemble", "run")
+        for a in arrays:
+            why = _run_array(runner, a)
+            if why:
+                raise RaidError("array_not_started", array=a["name"], output=why)
+        if not arrays and known_arrays():                    # массив не собран вовсе: диски появились после загрузки
+            runner.run(["mdadm", "--assemble", "--scan", "--run"], check=False, timeout=120)
+        runner.run(["udevadm", "settle"], check=False, timeout=60)
+        job.step("assemble", "ok")
+        if media_offline():
+            job.step("stop", "run")
+            paused = [u for u in APPS if _is_active(runner, u)]
+            pause_apps(runner, paused)
+            job.step("stop", "ok")
+            job.step("mount", "run")
+            try:
+                _mount(runner, DEFAULT_MOUNT)
+            except RaidError as e:
+                raise RaidError("media_not_mounted", mount=DEFAULT_MOUNT, output=e.detail.get("output") or e.code)
+        for s in ("stop", "mount"):
+            job.step(s, "ok")
+        job.step("docker", "run")
+        resume_apps(runner, paused)
+        job.step("docker", "ok")
+    except Exception as e:  # noqa: BLE001 — приложения не должны остаться остановленными
+        err = e if isinstance(e, RaidError) else RaidError("internal", output=str(e)[:300])
+        resume_apps(runner, paused)
+        job.fail(err)
+        raise err from None
+    result = {"arrays": [a["name"] for a in arrays], "mount": DEFAULT_MOUNT}
+    job.done(result)
+    return result
+
+
+def boot(runner: Runner, wait: float = BOOT_WAIT, sleep=time.sleep, clock=time.monotonic, look=scan) -> list[str]:
+    """При загрузке: диск массива не появился — запустить массив без него, пока systemd ещё ждёт медиатеку (120 с).
+
+    Обычно это делает mdadm-last-resort, но его таймер создаёт udev, а если диск определился ещё в initramfs, этого не
+    происходит, и массив остаётся остановленным (https://bugs.launchpad.net/ubuntu/+source/mdadm/+bug/1825075)."""
+    known = known_arrays()
+    end = clock() + wait
+    while known:
+        arrays = look()["arrays"]
+        if known <= {a["uuid"] for a in arrays if not a["stopped"]}:
+            return []                                        # все массивы сервера работают
+        if clock() >= end:
+            break
+        sleep(1)
+    else:
+        return []
+    started = []
+    for a in arrays:
+        if a["offline"]:
+            why = _run_array(runner, a)
+            print(f"<3>{a['name']}: не запущен: {why}" if why else f"<4>{a['name']}: запущен без недостающего диска", flush=True)
+            if not why:
+                started.append(a["name"])
+    return started
 
 
 ADD_STEPS = ["check", "clean", "add"]
@@ -613,6 +827,8 @@ def check_add(array: str, name: str, state: dict) -> tuple[dict, dict]:
     arr = next((a for a in state["arrays"] if a["name"] == array), None)
     if not arr:
         raise RaidError("array_unknown", array=array)
+    if arr.get("stopped"):
+        raise RaidError("array_stopped", array=array)
     if not arr["degraded"]:
         raise RaidError("array_healthy", array=array)
     if arr["recovering"]:
@@ -709,6 +925,8 @@ def main(argv=None) -> int:
     a.add_argument("--array", required=True)
     a.add_argument("--disk", required=True)
     a.add_argument("--ignore-smart", action="store_true")
+    sub.add_parser("start")
+    sub.add_parser("boot")
     args = p.parse_args(argv)
     try:
         if args.cmd == "scan":
@@ -724,6 +942,9 @@ def main(argv=None) -> int:
             return 0
         if os.geteuid() != 0:
             raise RaidError("need_root")
+        if args.cmd == "boot":
+            boot(Runner())
+            return 0
         lock = _Lock()
         lock.acquire()
         state = scan()
@@ -745,6 +966,12 @@ def main(argv=None) -> int:
                 if job.data["state"] == "running":
                     job.fail(e)
                 raise
+        elif args.cmd == "start":
+            check_start(state)
+            job = Job("start", START_STEPS)
+            _emit({"ok": True, "started": True})
+            _detach_stdout()
+            start(Runner(), state, job)
         else:
             check_add(args.array, args.disk, state)          # отказ — сразу в ответе, а не в журнале задачи
             job = Job("add", ADD_STEPS)

@@ -7,10 +7,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from slimhub import raidctl  # noqa: E402
+from slimhub import raid, raidctl  # noqa: E402
 
 GB = 10 ** 9
 
@@ -34,10 +35,14 @@ def by_name(tree):
 class FakeRunner(raidctl.Runner):
     """Записывает команды и отвечает как настоящие mdadm/blkid."""
 
-    def __init__(self, fail_on=None):
+    def __init__(self, fail_on=None, rsync_rc=(), stubborn=False):
         super().__init__()
         self.calls = []
         self.fail_on = fail_on
+        self.active = set(raidctl.APPS)                  # работающие службы
+        self.rsync_rc = list(rsync_rc)
+        self.stubborn = stubborn                         # службы не останавливаются
+        self.hook = None
 
     def run(self, cmd, check=True, timeout=600.0, quiet_fail=False):
         self.calls.append(cmd)
@@ -47,7 +52,15 @@ class FakeRunner(raidctl.Runner):
         elif cmd[:2] == ["mdadm", "--detail"]:
             out = "ARRAY /dev/md0 metadata=1.2 name=slimhub:0 UUID=aaaa:bbbb:cccc:dddd\n"
         elif cmd[:2] == ["systemctl", "is-active"]:
-            out = "active\n"
+            out = "active\n" if cmd[2] in self.active else "inactive\n"
+        elif cmd[:2] == ["systemctl", "stop"] and not self.stubborn:
+            self.active -= set(cmd[2:])
+        elif cmd[:2] == ["systemctl", "start"]:
+            self.active |= set(cmd[2:])
+        elif cmd[0] == "rsync" and self.rsync_rc:
+            return subprocess.CompletedProcess(cmd, self.rsync_rc.pop(0), stdout="", stderr="")
+        if self.hook:
+            self.hook(cmd)
         if self.fail_on and cmd[0] == self.fail_on:
             raise raidctl.RaidError("command_failed", command=cmd[0], rc=1, output="boom")
         return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
@@ -331,10 +344,185 @@ class CreateTest(unittest.TestCase):
         self.assertEqual([s["status"] for s in job["steps"]][:3], ["ok", "ok", "error"])
         self.assertFalse(any("UUID=1234" in l for l in raidctl.FSTAB.read_text().splitlines()), "fstab не тронут после сбоя")
 
-    def test_docker_restart_only_for_default_mount(self):
+    def test_docker_is_paused_only_for_default_mount(self):
         r = FakeRunner()
         raidctl.create("1", ["sdb", "sdc"], self.mount, 1000, r, self.state)
-        self.assertNotIn(["systemctl", "restart", "docker"], r.calls)
+        self.assertFalse([c for c in r.calls if c[:2] in (["systemctl", "stop"], ["systemctl", "start"])])
+
+    def default(self, **kw):
+        """Папка медиатеки с файлом: приложения работают и пишут в неё."""
+        p = mock.patch.object(raidctl, "DEFAULT_MOUNT", self.mount)
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(raidctl.shutil, "which", lambda n: "/usr/bin/" + n if n == "rsync" else None)
+        p.start()
+        self.addCleanup(p.stop)
+        Path(self.mount).mkdir()
+        (Path(self.mount) / "film").write_text("x")
+        return FakeRunner(**kw)
+
+    def test_last_changes_are_copied_and_mounted_while_apps_are_stopped(self):
+        r = self.default(rsync_rc=[24, 0])                       # 24 — приложение удалило временный файл: не ошибка
+        res = raidctl.create("1", ["sdb", "sdc"], self.mount, 1000, r, self.state)
+        c = [" ".join(x) for x in r.calls]
+        at = lambda start, n=0: [i for i, x in enumerate(c) if x.startswith(start)][n]      # noqa: E731
+        order = [at("rsync -a " + self.mount), at("systemctl stop docker.socket docker.service smbd.service"), at("rsync -a --delete"),
+                 at("mount -T"), at("systemctl start docker.socket docker.service smbd.service")]
+        self.assertEqual(order, sorted(order))
+        self.assertTrue(res["docker_restarted"])
+        self.assertEqual(r.active, set(raidctl.APPS))
+
+    def test_fstab_is_written_after_the_last_copy(self):
+        r = self.default()
+        seen = []
+        r.hook = lambda cmd: seen.append("UUID=1234" in raidctl.FSTAB.read_text()) if cmd[0] == "rsync" else None
+        raidctl.create("1", ["sdb", "sdc"], self.mount, 1000, r, self.state)
+        self.assertEqual(seen, [False, False])
+
+    def test_failure_before_mount_is_undone(self):
+        for kw in ({"rsync_rc": [0, 11]}, {"fail_on": "chown"}, {"stubborn": True}):
+            with self.subTest(kw):
+                Path(self.mount).exists() and __import__("shutil").rmtree(self.mount)
+                raidctl.MDADM_CONF.write_text("MAILADDR root\n")
+                fstab = raidctl.FSTAB.read_text()
+                r = self.default(**kw)
+                with self.assertRaises(raidctl.RaidError):
+                    raidctl.create("1", ["sdb", "sdc"], self.mount, 1000, r, self.state)
+                self.assertEqual(raidctl.read_job()["state"], "error")
+                self.assertEqual((raidctl.FSTAB.read_text(), raidctl.MDADM_CONF.read_text()), (fstab, "MAILADDR root\n"))
+                self.assertFalse(raidctl.DOCKER_DROPIN.exists())
+                for cmd in (["mdadm", "--stop", "/dev/md0"], ["mdadm", "--zero-superblock", "--force", "/dev/sdc"]):
+                    self.assertIn(cmd, r.calls)                  # диски свободны: создание можно повторить
+                self.assertEqual(r.active, set(raidctl.APPS))
+                self.assertEqual((Path(self.mount) / "film").read_text(), "x")
+
+    def test_unexpected_error_does_not_leave_job_running(self):
+        r = self.default()
+        with mock.patch.object(raidctl, "_append_once", side_effect=OSError("нет места")), self.assertRaises(raidctl.RaidError) as cm:
+            raidctl.create("1", ["sdb", "sdc"], self.mount, 1000, r, self.state)
+        self.assertEqual((cm.exception.code, raidctl.read_job()["state"]), ("internal", "error"))
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "нужны симлинки /sys")
+class StoppedArrayTest(unittest.TestCase):
+    """После отказа диска и перезагрузки ядро может не запустить массив: «md0 : inactive sda[0](S)»."""
+    U = "836cffa8:64ba6cb0:f2748c29:4296a825"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        t = Path(self.tmp.name)
+        self.sys = t / "block"
+        self.mount = str(t / "media")
+        for k, v in {"FSTAB": t / "fstab", "MDADM_CONF": t / "mdadm.conf", "PROC_MOUNTS": t / "mounts", "STATE_DIR": t / "state",
+                     "SYS_BLOCK": self.sys, "DEFAULT_MOUNT": self.mount}.items():
+            p = mock.patch.object(raidctl, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        raidctl.FSTAB.write_text(f"UUID=1 {self.mount} ext4 defaults,nofail 0 2\n")
+        raidctl.MDADM_CONF.write_text(f"ARRAY /dev/md0 metadata=1.2 UUID={self.U}\n")
+        raidctl.PROC_MOUNTS.write_text("/dev/vda / ext4 rw 0 0\n")
+        self.md("md0", "sda", "inactive")
+        self.tree = [disk("sda", fstype="linux_raid_member", uuid="836cffa8-64ba-6cb0-f274-8c294296a825")]
+
+    def md(self, name, dev, state, meta="1.2", raid_disks=""):
+        md = self.sys / name / "md"
+        (md / ("dev-" + dev)).mkdir(parents=True, exist_ok=True)
+        (self.sys / dev).mkdir(exist_ok=True)
+        if not (md / ("dev-" + dev) / "block").is_symlink():
+            (md / ("dev-" + dev) / "block").symlink_to(self.sys / dev)
+        (md / ("dev-" + dev) / "state").write_text("spare\n" if state == "inactive" else "in_sync\n")
+        for k, v in {"array_state": state, "metadata_version": meta, "raid_disks": raid_disks, "level": "" if state == "inactive" else "raid1"}.items():
+            (md / k).write_text(f"{v}\n")
+
+    def scan(self, tree=None):
+        return raidctl.scan(tree or self.tree, self.sys)
+
+    def runner(self, starts=True):
+        r = FakeRunner()
+
+        def hook(cmd):
+            if cmd[:2] == ["mdadm", "--run"] and starts:
+                self.md("md0", "sda", "clean", raid_disks=2)
+        r.hook = hook
+        return r
+
+    def test_stopped_array_is_reported(self):
+        st = self.scan()
+        self.assertEqual([(a["stopped"], a["offline"]) for a in st["arrays"]], [(True, True)])
+        self.assertTrue(st["media_offline"])
+        raidctl.PROC_MOUNTS.write_text(f"/dev/md0 {self.mount} ext4 rw 0 0\n")
+        self.assertFalse(self.scan()["media_offline"])
+
+    def test_foreign_array_and_container_are_not_an_alarm(self):
+        raidctl.MDADM_CONF.write_text("ARRAY /dev/md5 UUID=1:2:3:4\n")
+        self.assertEqual([(a["stopped"], a["offline"]) for a in self.scan()["arrays"]], [(True, False)])
+        self.md("md0", "sda", "inactive", meta="external:imsm")
+        self.assertEqual([(a["stopped"], a["offline"]) for a in self.scan()["arrays"]], [(False, False)])
+
+    def test_disk_of_unassembled_array_cannot_be_erased(self):
+        import shutil
+        shutil.rmtree(self.sys / "md0")
+        d = self.scan()["disks"][0]
+        self.assertEqual((d["eligible"], d["reason"]), (False, "md_member"))
+        self.md("md0", "sdb", "clean", raid_disks=2)             # массив работает без него: прежний диск можно вернуть
+        tree = [*self.tree, disk("sdb", fstype="linux_raid_member", uuid="836cffa8-64ba-6cb0-f274-8c294296a825")]
+        self.assertTrue(self.scan(tree)["disks"][0]["eligible"])
+
+    def test_start_runs_array_and_mounts_media_with_apps_stopped(self):
+        r = self.runner()
+        raidctl.start(r, self.scan())
+        c = [" ".join(x) for x in r.calls if x[:2] != ["systemctl", "is-active"]]
+        self.assertEqual([x.split()[:2] for x in c], [["mdadm", "--run"], ["udevadm", "settle"], ["systemctl", "stop"], ["mount", "-T"], ["systemctl", "start"]])
+        self.assertEqual((raidctl.read_job()["kind"], raidctl.read_job()["state"], r.active), ("start", "done", set(raidctl.APPS)))
+
+    def test_start_failures(self):
+        with self.assertRaises(raidctl.RaidError) as cm:
+            raidctl.start(self.runner(starts=False), self.scan())
+        self.assertEqual(cm.exception.code, "array_not_started")
+        r = self.runner()
+        r.fail_on = "mount"
+        with self.assertRaises(raidctl.RaidError) as cm:
+            raidctl.start(r, self.scan())
+        self.assertEqual((cm.exception.code, r.active), ("media_not_mounted", set(raidctl.APPS)))
+        raidctl.PROC_MOUNTS.write_text(f"/dev/md0 {self.mount} ext4 rw 0 0\n")
+        with self.assertRaises(raidctl.RaidError) as cm:         # массив уже запущен предыдущей попыткой
+            raidctl.start(self.runner(), self.scan())
+        self.assertEqual(cm.exception.code, "nothing_to_start")
+
+    def boot(self, look, r):
+        now = [0.0]
+        res = raidctl.boot(r, 30, sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0], look=look)
+        return res, now[0]
+
+    def test_boot_waits_for_disk_then_starts_without_it(self):
+        r = self.runner()
+        self.assertEqual(self.boot(self.scan, r), (["md0"], 30.0))
+        self.assertEqual(r.calls, [["mdadm", "--run", "/dev/md0"]])
+
+    def test_boot_does_nothing_when_disk_appears(self):
+        r, n = self.runner(), [0]
+
+        def look():
+            n[0] += 1
+            if n[0] == 5:
+                self.md("md0", "sda", "clean", raid_disks=2)
+            return self.scan()
+        self.assertEqual(self.boot(look, r), ([], 4.0))
+        self.assertEqual(r.calls, [])
+
+    def test_boot_without_own_arrays_does_not_wait(self):
+        raidctl.MDADM_CONF.unlink()
+        self.assertEqual(self.boot(self.scan, self.runner()), ([], 0.0))
+
+    def test_hint_is_quiet_during_boot_and_operations(self):
+        st = self.scan()
+        with mock.patch.object(raid, "_scan", lambda cfg: st):
+            for up, state, want in ((60, None, False), (600, "running", False), (600, "done", True)):
+                with mock.patch.object(raid, "uptime", lambda up=up: up), \
+                        mock.patch.object(raidctl, "read_job", lambda state=state: state and {"state": state}):
+                    h = raid.hint({})
+                    self.assertEqual((h["stopped"], h["offline"]), (want, want))
 
 
 class AddTest(unittest.TestCase):
