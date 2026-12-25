@@ -309,10 +309,15 @@ def save_picture(names: list[str] | None) -> None:
 def effective_picture(videos: list[dict], saved: list[str] | None) -> list[str]:
     """Какие подключённые выходы показывают картинку. Нет ни одного (защита 4) — первый подключённый."""
     names = [v["name"] for v in videos]
+    # Выбор не сохранён или сохранённых выходов нет: остаёмся там, где картинка уже есть (активный выход с обычным
+    # столом), а не прыгаем на новый выход, у которого разъём просто раньше по порядку.
+    shown = [v["name"] for v in videos
+             if v.get("active") and v.get("workspace") and not v["workspace"].startswith(BLANK_PREFIX)]
+    fallback = shown[:1] or names[:1]
     if saved is None:
-        return names[:1]
+        return fallback
     pic = [n for n in names if n in saved]
-    return pic or names[:1]
+    return pic or fallback
 
 
 def settings() -> dict:
@@ -509,7 +514,13 @@ def apply(picture: list[str] | None = None, power: bool = True) -> dict:
     if not sway_ok():
         return {"ok": False, "error": "sway"}
     videos = video_outputs()
-    pic = effective_picture(videos, load_picture() if picture is None else picture)
+    saved = load_picture() if picture is None else picture
+    pic = effective_picture(videos, saved)
+    if picture is None and saved is None and pic:
+        try:                # запомнить, где картинка, чтобы подключённое позже устройство её не забрало
+            save_picture(pic)
+        except OSError:
+            log.warning("выходы: не удалось сохранить выбор картинки")
     for c in plan_commands(videos, pic, sway_json("get_workspaces"), power):
         rc, msg = swaymsg(c)
         if rc != 0:

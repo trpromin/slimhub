@@ -146,6 +146,13 @@ class PictureTest(unittest.TestCase):
         self.assertEqual(outputs.effective_picture(self.videos, ["HDMI-A-2"]), ["HDMI-A-2"])
         self.assertEqual(outputs.effective_picture([], ["HDMI-A-1"]), [])
 
+    def test_new_output_does_not_steal_picture(self):
+        # картинка на HDMI-A-2, подключили HDMI-A-1 (разъём раньше по порядку) — картинка остаётся на HDMI-A-2
+        v = [{"name": "HDMI-A-1", "active": True, "workspace": "slimhub-blank-HDMI-A-1"},
+             {"name": "HDMI-A-2", "active": True, "workspace": "1"}]
+        self.assertEqual(outputs.effective_picture(v, None), ["HDMI-A-2"])
+        self.assertEqual(outputs.effective_picture(v, ["DP-9"]), ["HDMI-A-2"])
+
     def test_steady_state_touches_nothing(self):
         ws = [{"name": "1", "output": "HDMI-A-1", "focused": True},
               {"name": "slimhub-blank-HDMI-A-2", "output": "HDMI-A-2"}]
