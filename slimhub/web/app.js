@@ -1715,6 +1715,10 @@
       const rtDown = isDown('#rt');
       const stopped = ((s.containers && s.containers.ok && s.containers.list) || []).filter(c => c.app !== 'Runtipi' && isDown(c.name));
       if (rtDown) attn.push({ title: T('Runtipi не работает'), sub: T('Приложения сервера могут быть недоступны. Рекомендуем перезагрузить сервер.'), btn: T('Перезагрузка'), act: 'reboot' });
+      // Runtipi помнит прежний адрес сервера (slimhub-tipi-ip не смог поставить новый сам)
+      const tip = st.tipiIp;
+      if (tip && !rtDown) attn.push({ title: T('Runtipi настроен на старый адрес сети'),
+        sub: T('Сервер теперь {new}, а Runtipi помнит {old}: ссылки на приложения в Runtipi не открываются.', { new: tip.new || '—', old: tip.old || '—' }), btn: T('Исправить'), act: 'tipiip' });
       if (stopped.length) attn.push({ title: T('Остановлены контейнеры: {n}', { n: stopped.length }), sub: stopped.slice(0, 4).map(c => c.name).join(', ') + (stopped.length > 4 ? ' …' : ''), btn: T('Контейнеры'), act: 'ct' });
       const tcrit = over('tempC', st.cpuTemp, 85), twarn = over('tempW', st.cpuTemp, 75);
       if (tcrit) attn.push({ title: T('Температура процессора близка к критической'), sub: st.cpuTemp + ' °C. ' + T('Снизьте нагрузку и проверьте вентиляцию.') });
@@ -2303,6 +2307,16 @@
 
     // ---------- здоровье дисков (SMART) ----------
     openSmart() { this.setState({ smartOpen: true }); }
+    // «Требует внимания» → «Исправить»: Runtipi перезапускается с текущим адресом (приложения не трогаются), до двух минут
+    fixTipiIp() {
+      if (this.tipiFixing) return;
+      this.tipiFixing = true;
+      this.notify(T('Ставлю в Runtipi текущий адрес сервера…'));
+      S.call('tipiIpFix', {}).then(r => {
+        this.tipiFixing = false;
+        this.notify(r && r.ok ? T('Адрес Runtipi исправлен: {x}', { x: r.new || '' }) : T('Не удалось исправить адрес Runtipi. Перезагрузите сервер.'));
+      });
+    }
     smartRole(d) { return d.role === 'system' ? T('системный диск') : d.role === 'raid' ? T('диск RAID') : T('другой диск'); }
     smartProblem(p) {
       const text = {
@@ -3824,7 +3838,7 @@ ${s.toasts.length > 0 ? html`
           ${sys.attn.map((a, i) => html`
             <div data-nav-row style=${'display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0;' + (i ? ' border-top: 1px solid rgba(255,255,255,.08)' : '')}>
               <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600; font-size: 15px">${a.title}</span><span style="font-size: 13px; color: #8B98A7">${a.sub}</span></div>
-              ${a.btn ? html`<button class="btn" onClick=${() => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'storage' ? window.SlimhubStorage.open(this) : a.act === 'conflicts' ? window.SlimhubConflicts.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
+              ${a.btn ? html`<button class="btn" onClick=${() => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'storage' ? window.SlimhubStorage.open(this) : a.act === 'conflicts' ? window.SlimhubConflicts.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : a.act === 'tipiip' ? this.fixTipiIp() : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
             </div>`)}
         </section>` : null}
         <section class="grp"><span class="gh">${T('Ресурсы')}</span>
@@ -3919,7 +3933,7 @@ ${s.toasts.length > 0 ? html`
         </section>
         ${!S.native ? html`
         <section class="grp"><span class="gh">${T('Проверить оповещения (только в демо-режиме)')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['raidstop', T('RAID не запущен')], ['raidlost', T('RAID: оба диска новые')], ['raidpick', T('RAID: выбор диска')], ['raidtwo', T('RAID: второй массив')], ['jfwait', T('Медиатека ждёт Jellyfin')], ['usb', T('USB-диск вставлен')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')], ['clash', T('Совпадающие файлы')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
+          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['raidstop', T('RAID не запущен')], ['raidlost', T('RAID: оба диска новые')], ['raidpick', T('RAID: выбор диска')], ['raidtwo', T('RAID: второй массив')], ['jfwait', T('Медиатека ждёт Jellyfin')], ['usb', T('USB-диск вставлен')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['tipiip', T('Runtipi: старый адрес')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')], ['clash', T('Совпадающие файлы')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
         </section>` : null}` : null}
     </div>
   </div>`;

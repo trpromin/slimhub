@@ -31,7 +31,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -96,6 +96,7 @@ class Collector(threading.Thread):
                 if self.due("raid", iv["raid"], now):
                     self.cache["raid"] = raid.hint(self.cfg["raid"])
                     self.cache["smart"] = smart.summary()
+                    self.cache["tipiIp"] = tipiip.summary()
                 if self.due("storage", max(iv["stats"], 15), now):
                     self.cache["storage"] = storage.storage_info(self.cfg["storage"])
                 if self.due("usb", iv["stats"], now):
@@ -119,6 +120,7 @@ class Collector(threading.Thread):
                         "bt": self.cache["bt"],
                         "raid": self.cache["raid"],
                         "smart": self.cache["smart"],
+                        "tipiIp": self.cache.get("tipiIp"),
                         "backup": backup.hint(),
                         "shares": shares.hint(),
                         "files": files.WATCH.hint(),
@@ -559,6 +561,17 @@ class SlimhubApp(Gtk.Application):
         self.preloader.resume()
         self.collector.kick()
         return {"ok": True}
+
+    def cmd_tipiIpFix(self, a):
+        """«Требует внимания» → «Исправить»: поставить в Runtipi текущий адрес сервера (помощник slimhub-tipi-ip, root)."""
+        try:
+            r = subprocess.run(["sudo", "-n", "/usr/local/sbin/slimhub-tipi-ip", "fix"], capture_output=True, text=True, timeout=240)
+            res = json.loads(r.stdout.strip().splitlines()[-1])
+        except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+            res = {"ok": False, "error": "helper"}
+        self.collector.cache["tipiIp"] = tipiip.summary()
+        self.collector.kick("stats")
+        return {"ok": bool(res.get("ok")), "error": res.get("error"), "new": res.get("addr") or res.get("new")}
 
     def cmd_vpn(self, a):
         loc = a.get("location")

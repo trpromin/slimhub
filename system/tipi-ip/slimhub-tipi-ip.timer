@@ -1,0 +1,10 @@
+[Unit]
+Description=Slimhub: проверка адреса Runtipi раз в минуту
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

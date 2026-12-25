@@ -1,0 +1,11 @@
+[Unit]
+Description=Slimhub: адрес сервера в настройках Runtipi
+After=docker.service network-online.target
+ConditionPathExists=/opt/runtipi/state/settings.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/slimhub-tipi-ip check
+StateDirectory=slimhub-tipi-ip
+StateDirectoryMode=0755
+Nice=10

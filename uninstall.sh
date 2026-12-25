@@ -31,6 +31,10 @@ rm -f /etc/chromium-browser/policies/managed/slimhub.json /etc/chromium/policies
 systemctl disable --now slimhub-smart.timer >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/slimhub-smart.timer /etc/systemd/system/slimhub-smart.service /usr/local/sbin/slimhub-smart
 rm -rf /usr/local/lib/slimhub-smart /var/lib/slimhub-smart
+systemctl disable --now slimhub-tipi-ip.timer >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/slimhub-tipi-ip.timer /etc/systemd/system/slimhub-tipi-ip.service /usr/local/sbin/slimhub-tipi-ip \
+      /etc/sudoers.d/slimhub-tipi-ip /etc/NetworkManager/dispatcher.d/90-slimhub-tipi-ip
+rm -rf /usr/local/lib/slimhub-tipi-ip /var/lib/slimhub-tipi-ip
 systemctl disable --now slimhub-health.timer >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/slimhub-health.timer /etc/systemd/system/slimhub-health.service /usr/local/sbin/slimhub-health
 rm -f /etc/systemd/journald.conf.d/slimhub.conf

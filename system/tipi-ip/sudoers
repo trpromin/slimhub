@@ -1,0 +1,3 @@
+# Slimhub: пользователь лаунчера может от root только исправить адрес сервера в настройках Runtipi
+# (кнопка «Исправить» в «Требует внимания»). Устанавливается в /etc/sudoers.d/slimhub-tipi-ip (0440) после visudo -c.
+@USER@ ALL=(root) NOPASSWD: /usr/local/sbin/slimhub-tipi-ip fix
