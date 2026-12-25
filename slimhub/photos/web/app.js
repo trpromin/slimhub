@@ -507,7 +507,7 @@
   function markCtl() { CTLS.forEach((sel, i) => $(sel).classList.toggle('f', !S.hide && i === S.ctl)); }
   function vHints() {
     const h = S.hide
-      ? [['← →', 'листать'], ['PgUp/Dn', 'масштаб'], ['↑', 'панель'], ['OK·удерж.', 'скрыть фото'], ['Back', 'выход']].concat(S.vFrom === 'album' ? [['⏪⏩', 'другой альбом']] : [])
+      ? [['← →', 'листать'], ['PgUp/Dn', 'масштаб'], ['↑', 'панель'], ['OK·удерж.', 'скрыть фото'], ['Back', 'выход']].concat(S.vFrom === 'album' ? [['« »', 'другой альбом']] : [])
       : [['← →', 'выбор'], ['OK', 'нажать'], ['↓', 'скрыть'], ['Back', 'скрыть']];
     $('#vhints').innerHTML = h.map(x => `<span><b>${x[0]}</b>${esc(T(x[1]))}</span>`).join('');
   }
