@@ -109,6 +109,7 @@ input{font:inherit}
 .vbot{position:absolute;left:0;right:0;bottom:0;padding:60px 48px 28px;display:flex;align-items:center;gap:14px;background:linear-gradient(transparent,rgba(0,0,0,.85));transition:opacity .3s,transform .3s}
 .hide .vtop{opacity:0;transform:translateY(-12px)}
 .hide .vbot{opacity:0;transform:translateY(12px)}
+.hide.hints-on .vbot{opacity:1;transform:none}
 .vinfo{display:flex;flex-direction:column;gap:4px;min-width:0}
 .vinfo b{font:700 22px var(--head);letter-spacing:-.01em}
 .vinfo span{font-size:15px;color:var(--soft)}
@@ -118,7 +119,7 @@ input{font:inherit}
 .zlvl,#ssdelay{flex:none;font-variant-numeric:tabular-nums;justify-content:center;text-align:center}
 .zlvl{width:92px}
 #ssdelay{width:76px}
-#ssbtn{flex:none;width:190px;justify-content:center}
+#ssbtn{flex:none;justify-content:center}
 .vnav{position:absolute;top:50%;width:56px;height:56px;margin-top:-28px;border-radius:50%;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;color:#fff;transition:opacity .3s;border:1px solid transparent}
 .vnav.l{left:28px}.vnav.r{right:28px}
 
@@ -132,8 +133,8 @@ input{font:inherit}
 .vsheet{position:absolute;left:48px;bottom:84px;z-index:22;width:340px;padding:18px 20px;border-radius:18px;background:rgba(0,0,0,.62);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:0;display:none;flex-direction:column;gap:10px;transition:bottom .3s}
 .hide .vsheet{bottom:32px}
 .vsheet.on{display:flex}
-.vtop .cb.on,.vtop .cb.f{background:rgba(0,0,0,.62);border-color:transparent;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
-.vtop .cb.f{border-color:var(--acc)}
+.vtop .cb.on{background:rgba(0,0,0,.62);border-color:transparent;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.vtop .cb.f{background:#000;border-color:var(--acc)}
 .vsheet .row{display:flex;justify-content:space-between;gap:12px;font-size:15px}
 .vsheet .row span:first-child{color:var(--muted)}
 .vsheet .row span:last-child{font-weight:500;text-align:right}
@@ -151,7 +152,7 @@ input{font:inherit}
 [hidden]{display:none!important}
 
 /* подсказки в просмотре (слева внизу) */
-.hints{display:flex;gap:20px;flex-wrap:wrap;font-size:14px;color:var(--soft)}
+.hints{display:flex;gap:20px;flex-wrap:nowrap;white-space:nowrap;font-size:14px;color:var(--soft)}
 .hints b{color:var(--soft);font-weight:500;border:1px solid #2A3644;border-radius:6px;padding:2px 7px;margin-right:6px}
 
 /* выбранный снимок или альбом, пока фокус на верхней панели или в меню: рамка серая */

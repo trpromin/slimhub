@@ -47,6 +47,8 @@
     info: ico('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8h.01'),
     eye: ico('M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'),
     eyeoff: ico('M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.7C3.9 8.4 2 12 2 12s4 7 10 7a9.7 9.7 0 0 0 4-.9M9.9 9.9a3 3 0 0 0 4.2 4.2'),
+    sortdesc: ico('M3 6h10M3 12h7M3 18h4M17 5v14M13 15l4 4 4-4'),
+    sortasc: ico('M3 6h4M3 12h7M3 18h10M17 19V5M13 9l4-4 4 4'),
     photo: ico('M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 16l-5-5-8 8')
   };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -93,6 +95,12 @@
     else if (name === 'album') renderAlbum();
     else if (name === 'login') renderLogin();
     else if (name === 'viewer') { panels(false); renderViewer(true); }
+  }
+  // при входе в просмотр строка подсказок видна 4 секунды, потом прячется вместе с панелью
+  let hintT = 0;
+  function showHints() {
+    const v = $('#viewer'); v.classList.add('hints-on'); clearTimeout(hintT);
+    hintT = setTimeout(() => v.classList.remove('hints-on'), 4000);
   }
 
   // ================= вход с телефона =================
@@ -157,7 +165,7 @@
       if (r.code === 'auth') { loading(false); return startLogin(); }
       PH = []; ALB = []; S.loadErr = errText(r); loading(false); show('photos'); toast(S.loadErr, true); return;
     }
-    PH = (r.photos || []).map(prep); ALB = r.albums || [];
+    PH = (r.photos || []).map(prep); ALB = sortAlbums(r.albums || []);
     S.sel = 0; S.albSel = 0; S.album = null;
     loading(false); show('photos');
     if (refresh) toast(T('Библиотека обновлена'));
@@ -271,16 +279,58 @@
   }
 
   // ================= альбомы =================
+  // Порядок: от нового к старому или наоборот — и для фото внутри альбома, и для списка альбомов («Все фото» не затрагивает).
+  // Пока кнопку не нажимали, остаётся порядок сервера; после нажатия выбор хранится между запусками.
+  S.asc = store.get('sortAsc') === '1'; S.sortSet = store.get('sortAsc') !== null;
+  function sortBy(l, key) {
+    if (!S.sortSet) return l;
+    const d = S.asc ? 1 : -1; return l.slice().sort((a, b) => key(a) < key(b) ? -d : key(a) > key(b) ? d : 0);
+  }
+  const sortAlb = l => sortBy(l, x => x.t);
+  const sortAlbums = l => sortBy(l, x => x.to || '');
+  const sortBtn = () => `<button class="tb" id="asort" aria-label="${esc(T(S.asc ? 'Сначала старые' : 'Сначала новые'))}">${S.asc ? I.sortasc : I.sortdesc}</button>`;
+  // Плавная перестановка (FLIP): плитки, что были на экране, едут на новое место, новые — появляются; ~0,4 с
+  function flipFrom(before, pairs) {
+    pairs.forEach(([id, el], n) => {
+      const old = before.get(id), r = el.getBoundingClientRect(), delay = Math.min(n * 7, 140);
+      const opt = { duration: 420, delay, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' };
+      if (old && (Math.abs(old.left - r.left) > 1 || Math.abs(old.top - r.top) > 1)) {
+        const dx = old.left - r.left, dy = old.top - r.top;
+        el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: `translate(${dx / 2}px,${dy / 2}px) scale(.9)`, offset: .5 }, { transform: 'none' }], opt);
+      } else if (!old) el.animate([{ opacity: 0, transform: 'scale(.85)' }, { opacity: 1, transform: 'none' }], opt);
+    });
+  }
+  function sortAct() {
+    S.asc = !S.asc; S.sortSet = true; store.set('sortAsc', S.asc ? '1' : '0');
+    if (S.screen === 'albums') {
+      const g = $('#agrid'), els = $$('.alb');
+      const before = new Map(); els.forEach((e, k) => before.set(ALB[k].id, e.getBoundingClientRect()));
+      // после смены порядка — в начало списка: выбран первый альбом, лента наверху
+      ALB = sortAlbums(ALB); S.albSel = 0;
+      renderAlbums(); gearFocus();
+      g.scrollTop = 0; const ne = $$('.alb');
+      flipFrom(before, ne.map((e, k) => [ALB[k].id, e]));
+    } else {
+      const sc = $('#alscroll');
+      const before = new Map(); $$('#almount .tile').forEach(e => before.set(CUR[+e.dataset.i].id, e.getBoundingClientRect()));
+      // в альбоме после смены порядка — всегда в начало списка: выбран первый снимок, лента наверху
+      CUR = sortAlb(CUR); S.albumSel = 0;
+      renderAlbum(); gearFocus();
+      sc.scrollTop = 0; if (grid) { grid.render(); grid.mark(); }
+      flipFrom(before, $$('#almount .tile').map(e => [CUR[+e.dataset.i].id, e]));
+    }
+  }
   function topbar(el, title, sub) {
     el.innerHTML = '';
     if (title == null) {
-      el.innerHTML = `<button class="pill" data-tab="photos">${I.photos}${esc(T('Все фото'))}</button><button class="pill on" data-tab="albums">${I.albums}${esc(T('Альбомы'))}</button><span class="sp"></span><button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
+      el.innerHTML = `<button class="pill" data-tab="photos">${I.photos}${esc(T('Все фото'))}</button><button class="pill on" data-tab="albums">${I.albums}${esc(T('Альбомы'))}</button><span class="sp"></span>${sortBtn()}<button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
     } else {
-      el.innerHTML = `<button class="pill" id="aback">${I.back}${esc(T('Альбомы'))}</button><div class="atitle"><h2>${esc(title)}</h2><span>${esc(sub)}</span></div><span class="sp"></span><button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
+      el.innerHTML = `<button class="pill" id="aback">${I.back}${esc(T('Альбомы'))}</button><div class="atitle"><h2>${esc(title)}</h2><span>${esc(sub)}</span></div><span class="sp"></span>${sortBtn()}<button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
       $('#aback').onclick = () => show('albums');
     }
     el.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => show(b.dataset.tab); });
     el.querySelectorAll('[data-gear]').forEach(b => { b.onclick = openMenu; });
+    $('#asort').onclick = sortAct;
   }
   function albCols() { return $('#albums').clientWidth > 1500 ? 5 : 4; }
   function renderAlbums() {
@@ -306,7 +356,7 @@
     const want = !a.hidden;
     const r = await P.call('setHidden', { id: a.id, hidden: want });
     if (!r.ok) { toast(errText(r), true); return; }
-    if (r.photos) { PH = r.photos.map(prep); ALB = r.albums || ALB; S.sel = Math.min(S.sel, Math.max(0, PH.length - 1)); }
+    if (r.photos) { PH = r.photos.map(prep); ALB = sortAlbums(r.albums || ALB); S.sel = Math.min(S.sel, Math.max(0, PH.length - 1)); }
     else a.hidden = want;
     if (S.screen === 'albums') renderAlbums();
     toast(T(want ? 'Альбом «{n}» скрыт из «Все фото»' : 'Альбом «{n}» снова виден в «Все фото»', { n: a.n }));
@@ -317,7 +367,7 @@
     const r = await P.call('album', { id: ALB[k].id });
     loading(false);
     if (!r.ok) { if (r.code === 'auth') return; toast(errText(r), true); return; }
-    CUR = (r.photos || []).map(prep);
+    CUR = sortAlb((r.photos || []).map(prep));
     show('album');
   }
   function renderAlbum() {
@@ -438,7 +488,7 @@
     switching = false;
     if (!r.ok) { toast(errText(r), true); return; }
     if (S.screen !== 'viewer') return;
-    CUR = (r.photos || []).map(prep);
+    CUR = sortAlb((r.photos || []).map(prep));
     if (!CUR.length) { toast(T('В альбоме пусто'), true); return; }
     S.album = idx; S.albSel = idx; S.albumSel = 0; S.vlist = CUR; S.vi = 0;
     if (SS.on) { SS.end = false; $('#vend').classList.remove('on'); }
@@ -452,19 +502,19 @@
   function panels(on) {
     S.hide = !on; S.ctl = on ? 0 : -1;
     $('#viewer').classList.toggle('hide', S.hide);
-    markCtl(); vHints();
+    markCtl(); vHints(); showHints();
   }
   function markCtl() { CTLS.forEach((sel, i) => $(sel).classList.toggle('f', !S.hide && i === S.ctl)); }
   function vHints() {
     const h = S.hide
-      ? [['←→', 'листать'], ['PgUp', 'приблизить'], ['PgDn', 'отдалить'], ['↑', 'панель'], ['OK', 'удержать — скрыть/вернуть'], ['Back', 'назад']].concat(S.vFrom === 'album' ? [['⏪⏩', 'другой альбом']] : [])
-      : [['←→', 'выбор'], ['OK', 'нажать'], ['↓', 'скрыть панель'], ['Back', 'скрыть']];
+      ? [['← →', 'листать'], ['PgUp/Dn', 'масштаб'], ['↑', 'панель'], ['OK·удерж.', 'скрыть фото'], ['Back', 'выход']].concat(S.vFrom === 'album' ? [['« »', 'другой альбом']] : [])
+      : [['← →', 'выбор'], ['OK', 'нажать'], ['↓', 'скрыть'], ['Back', 'скрыть']];
     $('#vhints').innerHTML = h.map(x => `<span><b>${x[0]}</b>${esc(T(x[1]))}</span>`).join('');
   }
   // Скрыть снимок из «Все фото» (с комментарием-запросом на удаление в Immich) или вернуть — повторное нажатие откатывает.
   function hideBtn() {
     const p = S.vlist && S.vlist[S.vi], b = $('#vhidebtn'); if (!p) return;
-    b.innerHTML = (p.hidden ? I.eye : I.eyeoff) + esc(T(p.hidden ? 'Вернуть' : 'Скрыть фото')); b.classList.toggle('on', !!p.hidden);
+    b.innerHTML = p.hidden ? I.eye : I.eyeoff; b.setAttribute('aria-label', T(p.hidden ? 'Вернуть' : 'Скрыть фото')); b.classList.toggle('on', !!p.hidden);
   }
   let hideBusy = false;
   // p, al — снимок и его альбом; по умолчанию текущий снимок просмотра
@@ -524,7 +574,7 @@
     if (!ms) return; void b.offsetWidth; b.style.transition = 'width ' + ms + 'ms linear'; b.style.width = '100%';
   }
   function ssLabel() {
-    $('#sslbl').textContent = SS.on ? T('Остановить') : T('Слайдшоу');
+    $('#ssbtn').setAttribute('aria-label', SS.on ? T('Остановить') : T('Слайдшоу'));
     $('#ssico').innerHTML = SS.on ? I.stop : I.play;
     $('#ssbtn').classList.toggle('on', SS.on);
     $('#ssdelay').textContent = T('{n} с', { n: SS.delay });
@@ -562,8 +612,9 @@
   $('#ssdelay').onclick = () => { SS.delay = DELAYS[(DELAYS.indexOf(SS.delay) + 1) % DELAYS.length]; store.set('ssDelay', SS.delay); ssLabel(); if (SS.on && !SS.end) ssSchedule(); };
 
   // кнопки просмотра
-  $('#zout').innerHTML = I.zout + esc(T('Отдалить')); $('#zin').innerHTML = I.zin + esc(T('Приблизить'));
-  $('#vinfobtn').innerHTML = I.info + esc(T('Сведения'));
+  $('#zout').innerHTML = I.zout; $('#zin').innerHTML = I.zin;
+  $('#zout').setAttribute('aria-label', T('Отдалить')); $('#zin').setAttribute('aria-label', T('Приблизить'));
+  $('#vinfobtn').innerHTML = I.info; $('#vinfobtn').setAttribute('aria-label', T('Сведения'));
   $('#vprev').innerHTML = I.left; $('#vnext').innerHTML = I.right;
   $('#vprev').setAttribute('aria-label', T('Назад')); $('#vnext').setAttribute('aria-label', T('Вперёд'));
   $('#zin').onclick = () => zoom(1); $('#zout').onclick = () => zoom(-1);
