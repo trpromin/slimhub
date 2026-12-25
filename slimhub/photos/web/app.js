@@ -165,7 +165,7 @@
       if (r.code === 'auth') { loading(false); return startLogin(); }
       PH = []; ALB = []; S.loadErr = errText(r); loading(false); show('photos'); toast(S.loadErr, true); return;
     }
-    PH = (r.photos || []).map(prep); ALB = r.albums || [];
+    PH = (r.photos || []).map(prep); ALB = sortAlbums(r.albums || []);
     S.sel = 0; S.albSel = 0; S.album = null;
     loading(false); show('photos');
     if (refresh) toast(T('Библиотека обновлена'));
@@ -279,25 +279,58 @@
   }
 
   // ================= альбомы =================
-  // Порядок фото внутри альбома: от нового к старому или наоборот; выбор хранится между запусками. «Все фото» не затрагивает.
-  S.asc = store.get('sortAsc') === '1';
-  function sortAlb(l) { const d = S.asc ? 1 : -1; return l.slice().sort((a, b) => a.t < b.t ? -d : a.t > b.t ? d : 0); }
+  // Порядок: от нового к старому или наоборот — и для фото внутри альбома, и для списка альбомов («Все фото» не затрагивает).
+  // Пока кнопку не нажимали, остаётся порядок сервера; после нажатия выбор хранится между запусками.
+  S.asc = store.get('sortAsc') === '1'; S.sortSet = store.get('sortAsc') !== null;
+  function sortBy(l, key) {
+    if (!S.sortSet) return l;
+    const d = S.asc ? 1 : -1; return l.slice().sort((a, b) => key(a) < key(b) ? -d : key(a) > key(b) ? d : 0);
+  }
+  const sortAlb = l => sortBy(l, x => x.t);
+  const sortAlbums = l => sortBy(l, x => x.to || '');
+  const sortBtn = () => `<button class="tb" id="asort" aria-label="${esc(T(S.asc ? 'Сначала старые' : 'Сначала новые'))}">${S.asc ? I.sortasc : I.sortdesc}</button>`;
+  // Плавная перестановка (FLIP): плитки, что были на экране, едут на новое место, новые — появляются; ~0,4 с
+  function flipFrom(before, pairs) {
+    pairs.forEach(([id, el], n) => {
+      const old = before.get(id), r = el.getBoundingClientRect(), delay = Math.min(n * 7, 140);
+      const opt = { duration: 420, delay, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' };
+      if (old && (Math.abs(old.left - r.left) > 1 || Math.abs(old.top - r.top) > 1)) {
+        const dx = old.left - r.left, dy = old.top - r.top;
+        el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: `translate(${dx / 2}px,${dy / 2}px) scale(.9)`, offset: .5 }, { transform: 'none' }], opt);
+      } else if (!old) el.animate([{ opacity: 0, transform: 'scale(.85)' }, { opacity: 1, transform: 'none' }], opt);
+    });
+  }
   function sortAct() {
-    const cur = CUR[S.albumSel]; S.asc = !S.asc; store.set('sortAsc', S.asc ? '1' : '0');
-    CUR = sortAlb(CUR); S.albumSel = Math.max(0, cur ? CUR.findIndex(x => x.id === cur.id) : 0);
-    renderAlbum(); gearFocus();
+    S.asc = !S.asc; S.sortSet = true; store.set('sortAsc', S.asc ? '1' : '0');
+    if (S.screen === 'albums') {
+      const g = $('#agrid'), cur = ALB[S.albSel], els = $$('.alb');
+      const before = new Map(); els.forEach((e, k) => before.set(ALB[k].id, e.getBoundingClientRect()));
+      const off = els[S.albSel] ? els[S.albSel].offsetTop - g.scrollTop : 0;
+      ALB = sortAlbums(ALB); S.albSel = Math.max(0, ALB.findIndex(a => a.id === cur.id));
+      renderAlbums(); gearFocus();
+      const ne = $$('.alb'); if (ne[S.albSel]) g.scrollTop = ne[S.albSel].offsetTop - off;
+      flipFrom(before, ne.map((e, k) => [ALB[k].id, e]));
+    } else {
+      const sc = $('#alscroll'), cur = CUR[S.albumSel], row = grid && grid.rows[grid.rowOf[S.albumSel]];
+      const before = new Map(); $$('#almount .tile').forEach(e => before.set(CUR[+e.dataset.i].id, e.getBoundingClientRect()));
+      const off = row ? row.top - sc.scrollTop : 0;
+      CUR = sortAlb(CUR); S.albumSel = Math.max(0, cur ? CUR.findIndex(x => x.id === cur.id) : 0);
+      renderAlbum(); gearFocus();
+      const nr = grid && grid.rows[grid.rowOf[S.albumSel]]; if (nr) { sc.scrollTop = Math.max(0, nr.top - off); grid.render(); grid.mark(); }
+      flipFrom(before, $$('#almount .tile').map(e => [CUR[+e.dataset.i].id, e]));
+    }
   }
   function topbar(el, title, sub) {
     el.innerHTML = '';
     if (title == null) {
-      el.innerHTML = `<button class="pill" data-tab="photos">${I.photos}${esc(T('Все фото'))}</button><button class="pill on" data-tab="albums">${I.albums}${esc(T('Альбомы'))}</button><span class="sp"></span><button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
+      el.innerHTML = `<button class="pill" data-tab="photos">${I.photos}${esc(T('Все фото'))}</button><button class="pill on" data-tab="albums">${I.albums}${esc(T('Альбомы'))}</button><span class="sp"></span>${sortBtn()}<button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
     } else {
-      el.innerHTML = `<button class="pill" id="aback">${I.back}${esc(T('Альбомы'))}</button><div class="atitle"><h2>${esc(title)}</h2><span>${esc(sub)}</span></div><span class="sp"></span><button class="tb" id="asort" aria-label="${esc(T(S.asc ? 'Сначала старые' : 'Сначала новые'))}">${S.asc ? I.sortasc : I.sortdesc}</button><button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
-      $('#asort').onclick = sortAct;
+      el.innerHTML = `<button class="pill" id="aback">${I.back}${esc(T('Альбомы'))}</button><div class="atitle"><h2>${esc(title)}</h2><span>${esc(sub)}</span></div><span class="sp"></span>${sortBtn()}<button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
       $('#aback').onclick = () => show('albums');
     }
     el.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => show(b.dataset.tab); });
     el.querySelectorAll('[data-gear]').forEach(b => { b.onclick = openMenu; });
+    $('#asort').onclick = sortAct;
   }
   function albCols() { return $('#albums').clientWidth > 1500 ? 5 : 4; }
   function renderAlbums() {
@@ -323,7 +356,7 @@
     const want = !a.hidden;
     const r = await P.call('setHidden', { id: a.id, hidden: want });
     if (!r.ok) { toast(errText(r), true); return; }
-    if (r.photos) { PH = r.photos.map(prep); ALB = r.albums || ALB; S.sel = Math.min(S.sel, Math.max(0, PH.length - 1)); }
+    if (r.photos) { PH = r.photos.map(prep); ALB = sortAlbums(r.albums || ALB); S.sel = Math.min(S.sel, Math.max(0, PH.length - 1)); }
     else a.hidden = want;
     if (S.screen === 'albums') renderAlbums();
     toast(T(want ? 'Альбом «{n}» скрыт из «Все фото»' : 'Альбом «{n}» снова виден в «Все фото»', { n: a.n }));
