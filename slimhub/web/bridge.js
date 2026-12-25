@@ -488,6 +488,7 @@
         bt: btState(),
         raid: raidHint(),
         smart: smartState(),
+        tipiIp: f === 'tipiip' ? { state: 'failed', old: '192.168.1.110', new: '192.168.1.20', error: 'not_applied' } : null,
         backup: { configured: !!bk.config, notify: !bk.config ? 'none' : bk.config.notify.url ? 'on' : bk.config.notify.ever ? 'off' : 'none', blocked: false, failed: false, missed: f === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null, busy: null },
         shares: shrHint(),
         files: flHint(),
@@ -543,6 +544,7 @@
         { name: 'Bluetooth', sub: 'blueman', icon: 'apps', target: 'blueman-manager' }
       ] }),
       power: a => ({ ok: true, demo: true }),
+      tipiIpFix: () => new Promise(res => setTimeout(() => { if (st.fault === 'tipiip') st.fault = 'none'; emit('stats', stats()); res({ ok: true, new: '192.168.1.20' }); }, 1500)),
       // Громкость в демо: шаг 5 %, «без звука» запоминается (на сервере — wpctl, actions.volume)
       volume: a => {
         if (a.action === 'mute') st.muted = !st.muted;

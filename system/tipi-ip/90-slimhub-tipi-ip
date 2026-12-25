@@ -1,0 +1,9 @@
+#!/bin/sh
+# NetworkManager: сеть сменилась — проверить адрес в настройках Runtipi сразу, не дожидаясь таймера.
+# Сам помощник меняет адрес, только когда старого нет дольше трёх минут.
+# Устанавливается в /etc/NetworkManager/dispatcher.d (root:root 0755).
+case "$2" in
+  up|down|dhcp4-change|connectivity-change)
+    systemctl start --no-block slimhub-tipi-ip.service >/dev/null 2>&1 || true ;;
+esac
+exit 0

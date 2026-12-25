@@ -725,6 +725,41 @@ else
   rm -rf /usr/local/lib/slimhub-smart /var/lib/slimhub-smart
 fi
 
+# ---------- адрес сервера в Runtipi ----------
+# Runtipi запоминает адрес сервера при установке; сервер переехал (кабель → Wi-Fi, новый адрес от роутера) —
+# ссылки на панели Runtipi и runtipi-cli перестают работать. slimhub-tipi-ip (root, таймер раз в минуту и
+# NetworkManager при смене сети) ставит текущий адрес сам; не вышло — «Требует внимания» с кнопкой «Исправить».
+TIPI_IP_FILES=(/etc/systemd/system/slimhub-tipi-ip.timer /etc/systemd/system/slimhub-tipi-ip.service
+               /usr/local/sbin/slimhub-tipi-ip /etc/sudoers.d/slimhub-tipi-ip /etc/NetworkManager/dispatcher.d/90-slimhub-tipi-ip)
+if [ "$RUNTIPI" -eq 1 ] && [ -d /opt/runtipi ]; then
+  say "Адрес сервера в Runtipi: slimhub-tipi-ip.timer"
+  [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
+  install -D -m 0644 -o root -g root "$REPO/slimhub/tipiip.py" /usr/local/lib/slimhub-tipi-ip/tipiip.py
+  install -D -m 0755 -o root -g root "$REPO/system/tipi-ip/slimhub-tipi-ip" /usr/local/sbin/slimhub-tipi-ip
+  install -D -m 0644 "$REPO/system/tipi-ip/slimhub-tipi-ip.service" /etc/systemd/system/slimhub-tipi-ip.service
+  install -D -m 0644 "$REPO/system/tipi-ip/slimhub-tipi-ip.timer" /etc/systemd/system/slimhub-tipi-ip.timer
+  if [ -d /etc/NetworkManager/dispatcher.d ]; then
+    install -m 0755 -o root -g root "$REPO/system/tipi-ip/90-slimhub-tipi-ip" /etc/NetworkManager/dispatcher.d/90-slimhub-tipi-ip
+  fi
+  TIPI_SUDO="$(mktemp)"
+  sed "s/@USER@/$USER_NAME/" "$REPO/system/tipi-ip/sudoers" > "$TIPI_SUDO"
+  if visudo -cf "$TIPI_SUDO" >/dev/null 2>&1; then
+    install -m 0440 -o root -g root "$TIPI_SUDO" /etc/sudoers.d/slimhub-tipi-ip
+  else
+    warn "visudo отклонил правило sudo для slimhub-tipi-ip — кнопка «Исправить» не заработает"
+  fi
+  rm -f "$TIPI_SUDO"
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl enable --now slimhub-tipi-ip.timer >/dev/null 2>&1 || warn "не удалось включить slimhub-tipi-ip.timer"
+    systemctl start --no-block slimhub-tipi-ip.service 2>/dev/null || true
+  fi
+else
+  systemctl disable --now slimhub-tipi-ip.timer >/dev/null 2>&1 || true
+  rm -f "${TIPI_IP_FILES[@]}"
+  rm -rf /usr/local/lib/slimhub-tipi-ip /var/lib/slimhub-tipi-ip
+fi
+
 # ---------- мастер RAID ----------
 # Лаунчер читает состояние дисков сам, а создание массива и замену диска выполняет только помощник slimhub-raid
 # от root через sudo (правило ниже). Помощник копируется в каталог root: пользователь его не изменит.

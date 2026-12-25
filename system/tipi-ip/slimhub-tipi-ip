@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+# slimhub-tipi-ip — адрес сервера в настройках Runtipi (код — slimhub/tipiip.py, скопированный в каталог root).
+# Устанавливается в /usr/local/sbin (root:root 0755).
+import sys
+
+sys.path.insert(0, "/usr/local/lib/slimhub-tipi-ip")
+import tipiip  # noqa: E402
+
+sys.exit(tipiip.main())
