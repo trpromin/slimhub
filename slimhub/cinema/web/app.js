@@ -55,7 +55,8 @@
     puzzle: s => svg('M4 7h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4H4z', s),
     sort: s => svg('M4 6h16M7 12h10M10 18h4', s),
     right: s => svg('M9 5l7 7-7 7', s),
-    layers: s => svg('M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', s)
+    layers: s => svg('M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', s),
+    down: s => svg('M12 4v11M7 10l5 5 5-5M5 20h14', s)
   };
   const srcIcon = (src, size) => (I[src && src.icon] || I.server)(size);
 
@@ -149,7 +150,9 @@
       C.on('menu', () => this.onMenuKey());
       C.on('auth', d => { if (mine(d) && this.state.phase !== 'settings') this.toLogin(T(ERR.auth), d && d.account); });
       C.on('playback', d => this.onPlayback(d));
-      C.on('activated', () => { this.winActive = true; this.pulse('activated'); });
+      // состояние хранилищ и идущее копирование — при каждом возврате в Фильмотеку
+      C.on('activated', () => { this.winActive = true; this.pulse('activated'); if (C.boot.storage) this.watchCopy(); });
+      if (C.boot.storage) this.watchCopy();
       C.on('deactivated', () => { this.winActive = false; this.holdNext(); });
       this.pulseTimer = setInterval(() => this.pulse('timer'), 5 * 60 * 1000);
       if (this.state.phase === 'lib') this.loadViews(); else this.startLogin();
@@ -494,6 +497,7 @@
     open(it) {
       if (!it) return;
       if (it.type === 'BoxSet') return this.openCollection(it);
+      this.storageItem(it);
       if (it.type === 'Series') {
         this.setState({ sheet: { kind: 'item', it }, panel: null, opt: 0, zone: 'sheet' });
         C.call('seasons', { seriesId: it.id }).then(r => {
@@ -503,6 +507,60 @@
       }
       this.fetchDetail(it.id);
       this.setState({ sheet: { kind: 'item', it }, panel: null, opt: 0, zone: 'sheet' });
+    }
+
+    // ---------- медиатеки из «Хранилищ»: копирование в основную медиатеку сервера ----------
+    curView() { return (this.state.views || []).find(v => v.id === this.viewId) || null; }
+    storageItem(it) {
+      const v = this.curView();
+      if (!v || !v.storage || !it || !['Movie', 'Series'].includes(it.type)) return;
+      C.call('storageItem', { id: it.id }).then(r => {
+        if (r && r.ok && r.storage) this.setState(s => ({ stItem: Object.assign({}, s.stItem, { [it.id]: r }) }));
+      });
+    }
+    copyOpts(it) {
+      const info = (this.state.stItem || {})[it.id], job = this.state.copy;
+      if (!info) return [];
+      if (job && job.state === 'running') {
+        if (job.item === it.id) return [{ id: 'copyCancel', icon: I.x, label: T('Отменить копирование'), sub: this.copyText(job) }];
+        return [{ id: 'copyBusy', icon: I.down, label: T('Скопировать на сервер'), sub: T('идёт другое копирование') }];
+      }
+      if (info.dup) return [{ id: 'copyDup', icon: I.check, label: T('Уже есть на сервере'), sub: (info.dup.library ? info.dup.library + ': ' : '') + info.dup.name }];
+      return [{ id: 'copy', icon: I.down, label: T('Скопировать на сервер'), sub: T('в медиатеку «{x}»', { x: info.targetName || (it.type === 'Series' ? T('Сериалы') : T('Фильмы')) }) }];
+    }
+    copyText(j) {
+      const pct = j.total ? Math.min(99, Math.floor(100 * (j.done || 0) / j.total)) : 0;
+      return j.total ? T('{p} % · {a} из {b}', { p: pct, a: gb(j.done || 0) || '0 ' + T('ГБ'), b: gb(j.total) }) : T('считаю размер…');
+    }
+    async startCopy(it) {
+      const r = await C.call('storageCopy', { id: it.id });
+      if (!r.ok) return this.toast(r.code === 'dup' ? T('Уже есть на сервере') : errText(r), true);
+      this.toast(T('Копирование началось: «{x}»', { x: it.name }));
+      this.closeSheet();
+      this.watchCopy();
+    }
+    // Ход копирования — раз в 2 с, пока идёт; в конце медиатека сервера сканируется сразу.
+    watchCopy() {
+      if (this.copyTimer) return;
+      const step = async () => {
+        const r = await C.call('storageState');
+        const j = r && r.ok ? r.copy : null;
+        if (r && r.ok && r.libs) this.setState(s => ({ views: (s.views || []).map(v => (v.storage && r.libs[v.id] ? Object.assign({}, v, { storage: Object.assign({}, v.storage, r.libs[v.id]) }) : v)) }));
+        if (!j || j.state !== 'running') {
+          clearInterval(this.copyTimer); this.copyTimer = null;
+          const was = this.state.copy;
+          this.setState({ copy: j && j.state === 'running' ? j : null, stItem: {} });
+          if (was && j && j.id === was.id) {
+            if (j.state === 'done') { this.toast(T('Скопировано на сервер: «{x}»', { x: j.title })); if (j.target) C.call('storageRefresh', { target: j.target }); }
+            else if (j.state === 'cancelled') this.toast(T('Копирование отменено'));
+            else if (j.state === 'error') this.toast(j.message || T('Копирование не удалось'), true);
+          }
+          return;
+        }
+        this.setState({ copy: j });
+      };
+      this.copyTimer = setInterval(step, 2000);
+      step();
     }
 
     sheetOpts() {
@@ -527,7 +585,7 @@
         if (nu) o.push({ id: 'seasons', icon: I.list, label: T('Сезоны и серии'), sub: it.children ? plural(it.children, 'сезон') : '' });
         o.push({ id: 'autoplay', icon: I.next, label: T('Автозапуск'), sub: this.autoplay() ? T('следующая серия: вкл.') : T('следующая серия: выкл.') });
         o.push({ id: 'cast', icon: I.people, label: T('Создатели'), sub: T('в ролях и создатели'), toggle: true });
-        return o;
+        return o.concat(this.copyOpts(it));
       }
       const hasProg = it.progress > 0 && it.positionTicks > 0;
       o.push({ id: 'play', icon: I.play, label: hasProg ? T('Продолжить') : T('Смотреть'), sub: hasProg ? T('с {t}', { t: hms(it.positionTicks / TICKS) }) : T('с начала') });
@@ -535,7 +593,7 @@
       o.push({ id: 'cast', icon: I.people, label: T('Создатели'), sub: T('в ролях и создатели'), toggle: true });
       const m = it.media;
       if (caps.fileInfo) o.push({ id: 'file', icon: I.file, label: T('О файле'), sub: m ? [m.video.split(' · ').slice(0, 2).join(' '), gb(m.size)].filter(Boolean).join(' · ') : '…', toggle: true });
-      return o;
+      return o.concat(this.copyOpts(it));
     }
 
     async sheetAct(id) {
@@ -558,6 +616,10 @@
         return this.openSeries(sh.it);
       }
       if (id === 'play' || id === 'restart') return this.play(sh.it.id, id === 'restart');
+      if (id === 'copy') return this.startCopy(sh.it);
+      if (id === 'copyCancel') { await C.call('storageCancel'); return this.toast(T('Копирование останавливается…')); }
+      if (id === 'copyDup') return this.toast(T('Этот фильм уже есть в медиатеке сервера — копировать не нужно.'));
+      if (id === 'copyBusy') return this.toast(T('Дождитесь окончания копирования'));
     }
 
     async play(id, fromStart) {
@@ -833,7 +895,7 @@
     }
 
     pickerItems() {
-      return this.state.sources.map(src => ({ id: 'src', src })).concat([{ id: 'settings' }]);
+      return this.state.sources.map(src => ({ id: 'src', src })).concat([{ id: 'settings' }], C.boot.storage ? [{ id: 'storage' }] : []);
     }
 
     pickerAct(item) {
@@ -843,6 +905,7 @@
         return;
       }
       this.setState({ picker: null });
+      if (item.id === 'storage') return C.call('openStorages');   // мастер в лаунчере: облако, диск, папка
       return this.openSettings();
     }
 
@@ -1078,8 +1141,8 @@
           <div class="cap" style="padding:4px 6px 10px">${T('Источники')}</div>
           ${items.map((it, i) => it.id === 'src' ? this.renderPickRow(it.src, i === pf)
             : html`<button class=${'prow2' + (i === pf ? ' f' : '')} onClick=${() => this.pickerAct(it)}>
-                <span class="pi">${I.gear(20)}</span>
-                <span class="pt">${T('Настройки источников')}</span></button>`)}
+                <span class="pi">${it.id === 'storage' ? I.plus(20) : I.gear(20)}</span>
+                <span class="pt">${it.id === 'storage' ? T('Добавить хранилище') : T('Настройки источников')}</span></button>`)}
         </div>` : null}
       </span>`;
     }
@@ -1330,6 +1393,9 @@
       return html`
         ${s.phase === 'login' ? this.renderLogin() : s.phase === 'settings' ? this.renderSettings() : this.renderLib()}
         ${s.offline ? html`<div class="toast err" style="top:148px;bottom:auto" role="alert">${T('Нет связи с сервером')}</div>` : null}
+        ${!s.offline && s.phase === 'lib' && this.curView() && this.curView().storage && !['ok', 'connecting'].includes(this.curView().storage.state)
+          ? html`<div class="toast err" style="top:148px;bottom:auto" role="alert">${T('Хранилище «{x}» недоступно: фильмы из него не откроются, пока оно не вернётся.', { x: this.curView().storage.name })}</div>` : null}
+        ${s.copy && s.copy.state === 'running' && s.phase === 'lib' && !s.toast ? html`<div class="toast" role="status">${T('Копирование «{x}» на сервер: {y}', { x: s.copy.title, y: this.copyText(s.copy) })}</div>` : null}
         ${s.toast ? html`<div class=${'toast' + (s.toast.err ? ' err' : '')} role="status">${s.toast.text}</div>` : null}`;
     }
 
@@ -1400,7 +1466,7 @@
               onInput=${e => this.setQuery(e.target.value, null, () => this.setScreen({ sel: 0 }))}
               onFocus=${() => this.setState({ zone: 'top', topIdx: this.searchIdx() })}/>
           </label>
-          ${top.map((t, i) => t.id === 'view' ? html`<button class=${'pill' + (t.v.id === s.viewId ? ' on' : '') + (tf === i ? ' f' : '')} onClick=${() => this.topAct(t)}>${t.v.name}</button>`
+          ${top.map((t, i) => t.id === 'view' ? html`<button class=${'pill' + (t.v.id === s.viewId ? ' on' : '') + (tf === i ? ' f' : '')} onClick=${() => this.topAct(t)}>${t.v.name}${t.v.storage && t.v.storage.state !== 'ok' ? html` <span style="color:#FFE600" aria-label=${T('хранилище недоступно')}>●</span>` : null}</button>`
             : t.id === 'season' ? html`<button class=${'pill' + (t.se.id === scr.season ? ' on' : '') + (tf === i ? ' f' : '')} onClick=${() => this.topAct(t)}>${t.se.season != null ? T('Сезон {n}', { n: t.se.season }) : t.se.name}</button>`
             : t.id === 'sort' ? this.renderFilt(tf === i)
             : t.id === 'user' ? html`<button class=${'tb' + (tf === i ? ' f' : '')} title=${T('Настройки') + (account.userName ? ' · ' + account.userName : '')} aria-label=${T('Настройки')} onClick=${() => this.topAct(t)}>${I.gear(24)}</button>` : null)}

@@ -19,7 +19,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from slimhub import phonepage
+from slimhub import phonepage, storages
 
 from . import jellyfin as jf
 from .providers import Context, Provider, next_episode
@@ -266,7 +266,49 @@ class JellyfinSource(Provider):
     def cmd_views(self, a) -> dict:
         c = self._need()
         views = [v for v in (jf.view_summary(x) for x in c.views()) if v]
+        self._mark_storage(views)
         return {"ok": True, "views": views, "account": self.account_public()}
+
+    # ---------- медиатеки из «Хранилищ» (облака и диски, slimhub/storages.py) ----------
+    def _mark_storage(self, views: list[dict]) -> None:
+        """Медиатеки из хранилищ: состояние для точки на кнопке; отключившиеся подключаются заново в фоне."""
+        if not storages.installed():
+            return
+        libs = {x.get("jf"): x for x in storages.public().get("libs") or [] if x.get("jf")}
+        if not libs:
+            return
+        for v in views:
+            lib = libs.get(v["id"])
+            if lib:
+                v["storage"] = {"lib": lib["id"], "state": lib.get("state"), "name": lib.get("storageName") or ""}
+        storages.ensure_async()
+
+    def cmd_storageState(self, a) -> dict:
+        libs = storages.public().get("libs") or []
+        return {"ok": True, "libs": {x["jf"]: {"state": x.get("state"), "name": x.get("storageName") or ""} for x in libs if x.get("jf")},
+                "copy": storages.job("copy")}
+
+    def cmd_storageItem(self, a) -> dict:
+        """Можно ли скопировать фильм или сериал из хранилища в основную медиатеку сервера (и нет ли его там уже)."""
+        if not isinstance(a.get("id"), str) or not storages.installed():
+            return {"ok": True, "storage": False}
+        return storages.copy_info(self._need(), a["id"])
+
+    def cmd_storageCopy(self, a) -> dict:
+        if not isinstance(a.get("id"), str):
+            return {"ok": False, "code": "bad_args"}
+        return storages.copy_start({}, self._need(), a["id"])
+
+    def cmd_storageCancel(self, a) -> dict:
+        return storages.sudo({}, "copy-cancel", {})
+
+    def cmd_storageRefresh(self, a) -> dict:
+        """Скопировано в основную медиатеку: Jellyfin сканирует её сразу, а не по расписанию."""
+        target = a.get("target")
+        if isinstance(target, str) and re.fullmatch(r"[0-9a-fA-F-]{16,64}", target):
+            self._need().post(f"/Items/{target}/Refresh", params={"Recursive": "true", "MetadataRefreshMode": "Default",
+                                                                  "ImageRefreshMode": "Default"})
+        return {"ok": True}
 
     def cmd_pulse(self, a) -> dict:
         """Пинг сервера и «отпечатки» медиатек для проверки обновлений: по одному лёгкому запросу на медиатеку —
