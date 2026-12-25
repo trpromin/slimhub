@@ -34,6 +34,7 @@ class FakeRunner(c.Runner):
         self.cli_out = ""
         self.cli_env = []
         self.cli_local_only = False
+        self.jf_running = True
         self.active = set()
 
     def run(self, cmd, check=True, timeout=600, input=None, env=None):
@@ -73,16 +74,23 @@ class FakeRunner(c.Runner):
             if os.path.islink(cmd[-1]):
                 os.unlink(cmd[-1])
         elif cmd[:2] == ["docker", "ps"]:
-            out = "c0ffee|jellyfin_migrated-jellyfin-1|jellyfin:migrated|running\n"
+            out = f"c0ffee|jellyfin_migrated-jellyfin-1|jellyfin:migrated|{'running' if self.jf_running else 'exited'}\n"
         elif cmd[:2] == ["docker", "inspect"]:
             out = json.dumps(self.jf_mounts)
         elif cmd[0].endswith("runtipi-cli"):
             env = Path(cmd[0]).parent / ".env"                # CLI берёт адрес API из .env рядом с собой
             self.cli_env.append(env.read_text() if env.is_file() else None)
             rc, out = self.cli_rc, self.cli_out
-            if self.cli_local_only and "INTERNAL_IP=127.0.0.1" not in (self.cli_env[-1] or ""):
-                rc, out = 0, "✗ Failed to start app\nError: dial tcp 192.168.1.110:80: connect: no route to host\n"
-            if rc == 0 and cmd[2] == "start" and not out:
+            works = rc == 0 and not out
+            if self.cli_local_only:                       # как runtipi-cli 4.12 при отключённом кабеле
+                if "INTERNAL_IP=127.0.0.1" in (self.cli_env[-1] or ""):
+                    works, rc, out = True, 1, "dial tcp 127.0.0.1:5672: connect: connection refused\n"
+                else:
+                    works, rc, out = False, 0, "✗ Failed\nError: dial tcp 192.168.1.110:80: connect: no route to host\n"
+            if works and cmd[2] == "stop":
+                self.jf_running = False
+            if works and cmd[2] == "start":
+                self.jf_running = True
                 self.jf_mounts = self.jf_mounts + [{"Source": str(s.RUN / "lib"), "Destination": "/media/storage", "Propagation": "rslave"}]
         elif cmd[0] == "systemctl" and cmd[1] == "is-active":
             rc = 0 if cmd[-1] in self.active else 3
@@ -230,7 +238,10 @@ class TestLibraries(Case):
         """INTERNAL_IP в .env Runtipi недоступен (кабель отключён): CLI запускается из копии с INTERNAL_IP=127.0.0.1."""
         (self.tipi / ".env").write_text("JWT_SECRET=x\nINTERNAL_IP=192.168.1.110\nNGINX_PORT=80\n")
         self.r.cli_local_only = True
-        self.add_lib()
+        with mock.patch.object(s.time, "sleep", lambda x: None):
+            self.add_lib()
+        self.assertTrue(self.r.jf_running)
+        self.assertFalse(self.job()["steps"][1].get("manual"))
         self.assertEqual(self.job()["state"], "done")
         self.assertTrue(self.r.cli_env)
         self.assertTrue(all(e and "INTERNAL_IP=127.0.0.1" in e and "JWT_SECRET=x" in e for e in self.r.cli_env))

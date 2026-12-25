@@ -958,11 +958,14 @@ def jellyfin_info(runner: Runner) -> dict:
             "custom": bool(cur) and "slimhub-managed" not in cur and CONTAINER_ROOT not in cur}
 
 
-def restart_jellyfin(store: str, runner: Runner) -> bool:
+def restart_jellyfin(store: str, runner: Runner, alive=lambda: None) -> bool:
     """Перезапуск через Runtipi: только так он заново собирает docker-compose с user-config.
     runtipi-cli ходит в API Runtipi по INTERNAL_IP из .env рядом с собой, а этот адрес бывает недоступен (кабель
     отключён, сервер в сети по Wi-Fi): «no route to host». Поэтому сначала — временная копия CLI с .env, где
-    INTERNAL_IP=127.0.0.1 (API на этом же сервере), затем сам CLI. Код выхода CLI 4.x при ошибке — 0: смотрим вывод."""
+    INTERNAL_IP=127.0.0.1 (API на этом же сервере), затем сам CLI.
+    Ответу CLI 4.x верить нельзя: при ошибке выходит с 0 («✗ Failed…»), а через 127.0.0.1 команду отдаёт, но затем
+    падает, ожидая событие из очереди (RabbitMQ :5672 наружу не открыт). Итог проверяем по контейнеру.
+    alive — между проверками: ход задачи и отмена добавления (исключение прерывает ожидание)."""
     cli = TIPI / "runtipi-cli"
     if not cli.exists():
         return False
@@ -976,9 +979,12 @@ def restart_jellyfin(store: str, runner: Runner) -> bool:
             os.chmod(tmp / ".env", 0o600)
             shutil.copy2(cli, tmp / "runtipi-cli")
             clis.insert(0, tmp / "runtipi-cli")
-        for what in ("stop", "start"):
-            if not any(_tipi_ok(runner.run([str(x), "app", what, f"jellyfin:{store}"], check=False, timeout=600))
-                       for x in clis):
+        for what, running in (("stop", False), ("start", True)):
+            for x in clis:
+                r = runner.run([str(x), "app", what, f"jellyfin:{store}"], check=False, timeout=600)
+                if _tipi_ok(r) or _jf_became(runner, running, alive):
+                    break
+            else:
                 return False
         return True
     finally:
@@ -988,6 +994,17 @@ def restart_jellyfin(store: str, runner: Runner) -> bool:
 def _tipi_ok(r: subprocess.CompletedProcess) -> bool:
     out = f"{r.stdout or ''}{r.stderr or ''}"
     return r.returncode == 0 and not re.search(r"✗|Failed|Error:", out)
+
+
+def _jf_became(runner: Runner, running: bool, alive=lambda: None, tries: int = 30) -> bool:
+    """Runtipi выполняет команду в фоне (остановка — секунды, запуск — до минуты): ждём, пока контейнер придёт к цели."""
+    for _ in range(tries):
+        jf = jellyfin(runner)
+        if bool(jf and jf["running"]) == running:
+            return True
+        time.sleep(3)
+        alive()
+    return False
 
 
 # ---------------------------------------------------------------- фоновые задачи
@@ -1078,7 +1095,7 @@ def run_libadd(params: dict, runner: Runner, wait_manual: float = 30 * 60) -> No
             if write_override(jf["store"]) == "custom":
                 raise StoreError("jellyfin_custom")
             job.step("jellyfin", "run", restart=True)
-            if not restart_jellyfin(jf["store"], runner):
+            if not restart_jellyfin(jf["store"], runner, lambda: (still_wanted(lib["id"]), beat())):
                 job.step("jellyfin", "run", restart=True, manual=True)     # перезапустить в Runtipi вручную
             still_wanted(lib["id"])
             deadline = time.time() + wait_manual
