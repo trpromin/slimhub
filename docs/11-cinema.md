@@ -116,7 +116,9 @@ cp /путь/к/slimhub/docs/examples/providers/folder.py ~/.config/slimhub/prov
 | `image(path, params)` | Картинки по путям из `poster`/`backdrop`: `(данные, тип)` или `None` |
 | `self.conf`, `self.save()` | Запись источника в `cinema.json` и её сохранение (например, позиции просмотра) |
 
-Ошибки — `ProviderError(code)`: `network`, `auth`, `not_found`, `bad_url`, `not_supported`… Модуль, который
+Ошибки — `ProviderError(code)`: `network`, `auth`, `not_found`, `bad_url`, `not_supported`… Для своей причины
+модуль задаёт свой код и текст на языке `self.ctx.lang` (`ProviderError("no_streams", "Источники не нашли фильм")`):
+код, которого интерфейс не знает, показывается этим текстом. Модуль, который
 не загрузился, в списке не появится; причина — в журнале и внизу экрана «Добавить источник». Если модуль удалён,
 источник остаётся в списке с пометкой «Модуль не установлен».
 

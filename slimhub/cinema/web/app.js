@@ -101,7 +101,13 @@
   const normQ = q => (q || '').trim().replace(/\s+/g, ' ');
   const SEARCH_MIN = 2, SEARCH_WAIT = 450;   // поиск у источника (CAPS search): от 2 символов, после паузы в наборе
   const needsLogin = src => !!(src && src.login && !(src.account || {}).loggedIn);
-  const errText = r => T(ERR[r && r.code] || 'Что-то пошло не так.') + (r && r.code === 'playback' && r.error ? ' (' + r.error + ')' : '');
+  // Код, которого интерфейс не знает (свой код модуля источника), показывается текстом ошибки — модуль пишет его на языке
+  // интерфейса. Внутренние ошибки и голые коды без текста — общей фразой.
+  const errText = r => {
+    const c = r && r.code;
+    if (ERR[c]) return T(ERR[c]) + (c === 'playback' && r.error ? ' (' + r.error + ')' : '');
+    return r && r.error && c !== 'internal' && r.error !== c ? r.error : T('Что-то пошло не так.');
+  };
 
   class App extends Component {
     constructor() {
