@@ -31,7 +31,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, outputs, pointers, power, preload, quitkey, raid, shares, sinkvol, smart, stats, storage, sysclock, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, outputs, pointers, power, preload, quitkey, raid, shares, sinkvol, smart, stats, storage, storages, sysclock, vpn, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -120,6 +120,7 @@ class Collector(threading.Thread):
                         "backup": backup.hint(),
                         "shares": shares.hint(),
                         "files": files.WATCH.hint(),
+                        "stores": storages.hint() if storages.installed() else None,
                         "energy": energy if self.energy_on else None,
                         # Часовой пояс сервера: часы лаунчера считают время в нём (смена пояса — без перезапуска)
                         "tz": sysclock.current_tz(),
@@ -723,6 +724,16 @@ class SlimhubApp(Gtk.Application):
             self.collector.kick("stats", "containers", "vpn")
         return res
 
+    # ---- хранилища (облака и диски для Фильмотеки и копий): помощник slimhub-storage (slimhub/storagectl.py) ----
+    def cmd_storage(self, a):
+        action, data = a.get("action"), a.get("data")
+        if not isinstance(action, str) or (data is not None and not isinstance(data, dict)):
+            return {"ok": False, "error": i18n.t("error.bad_args")}
+        res = storages.call({}, action, data)
+        if action in ("disk-add", "remove", "lib-add", "lib-remove", "rename"):
+            self.collector.kick("stats")
+        return res
+
     # ---- сетевые папки (SMB): всё, что требует прав, делает помощник slimhub-shares (slimhub/sharesctl.py) ----
     def cmd_shares(self, a):
         action, data = a.get("action"), a.get("data")
@@ -793,6 +804,10 @@ def main(argv=None) -> int:
     home = Gio.SimpleAction.new("home", None)
     home.connect("activate", lambda *_: app.push("home", {}))
     app.add_action(home)
+    # Фильмотека открывает окно «Хранилища» (кнопка «Добавить хранилище»): переключает стол и сообщает сюда
+    stores_act = Gio.SimpleAction.new("storages", None)
+    stores_act.connect("activate", lambda *_: app.push("storages", {}))
+    app.add_action(stores_act)
     # Кнопка питания (XF86PowerOff): logind её не обрабатывает (system/logind-slimhub.conf), sway переключает на стол 1
     # и сообщает сюда; что делать — окно «Питание», выключение или ничего — решает лаунчер по настройке «Управление».
     power_act = Gio.SimpleAction.new("power", None)

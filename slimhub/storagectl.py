@@ -601,6 +601,7 @@ def publish(cfg: dict | None = None) -> dict:
     for lib in cfg["libs"]:
         s = names.get(lib["storage"]) or {}
         libs.append({"id": lib["id"], "name": lib["name"], "kind": lib["kind"], "jf": lib.get("jf"), "storage": lib["storage"],
+                     "previews": bool(lib.get("previews")),
                      "storageName": s.get("name") or "", "storageKind": s.get("kind") or "", "folder": lib["folder"],
                      "path": f"{CONTAINER_ROOT}/{lib['id']}", **lib_state(lib)})
     pub = {"libs": libs, "storages": len(names), "ts": time.time()}

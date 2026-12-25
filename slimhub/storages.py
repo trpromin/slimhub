@@ -333,7 +333,7 @@ def jf_add(cfg: dict, lib_id: str) -> dict:
     c = jf_client()
     if c is None:
         return {"ok": False, "code": "jf_none", "error": i18n.t("storage.err.jf_none")}
-    prev = bool(next((x.get("previews") for x in (sudo(cfg, "scan").get("libs") or []) if x["id"] == lib_id), False))
+    prev = bool(lib.get("previews"))
     path = f"{CONTAINER_ROOT}/{lib_id}"
     try:
         found = next((f for f in jf_folders(c) if path in (f.get("Locations") or [])), None)
