@@ -223,7 +223,7 @@
   "vpnpick.title": "VPN",
   "vpnpick.now": "Jetzt: {name}",
   "vpnpick.off": "VPN ist aus",
-  "vpnpick.none": "Keine Favoriten. Im Launcher: Einstellungen → System → VPN-Land — „Menü“ auf einem Ort gedrückt halten.",
+  "vpnpick.none": "Keine Favoriten. Im Launcher: Einstellungen → System → VPN-Land — OK auf einem Ort gedrückt halten.",
   "vpnpick.turn_off": "VPN ausschalten",
   "vpnpick.hint_ok": "verbinden",
   "vpnpick.connecting": "Verbinde: {name}…",

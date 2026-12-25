@@ -4,6 +4,8 @@
  * пункт меню; ←/→ — только в своей строке. OK (Enter) нажимает выбранное, в том числе «кнопки» из div с обработчиком
  * клика. Если выше или ниже ничего нет, страница (или прокручиваемая панель под фокусом) прокручивается.
  * В поле ввода ←/→ двигают курсор, ↑/↓ уходят из поля; в выпадающем списке и ползунке стрелки остаются у них.
+ * Удержание OK (не в поле ввода) — быстрое меню VPN лаунчера: сообщение slimhub → webapp.py → D-Bus vpnPicker.
+ * Поэтому OK вне полей нажимает выбранное при отпускании, а не при нажатии.
  */
 (function () {
   'use strict';
@@ -104,9 +106,37 @@
     return false;
   }
 
+  const HOLD_MS = 650;      // как удержание OK в лаунчере и плеере
+  let okTimer = null, okEl = null;
+  const typing = el => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' ||
+    (el.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|image|file|color|range)$/.test(el.type || 'text')));
+  function press(el) {
+    if (!el || !el.isConnected) return;
+    if (el.matches('a[href],button,input,select,textarea,summary') || el.matches(SEL)) el.click();
+  }
+  function vpnMenu() {
+    try { window.webkit.messageHandlers.slimhub.postMessage('vpnPicker'); } catch (_) { /* не в окне slimhub */ }
+  }
+  window.addEventListener('keyup', e => {
+    if (e.key !== 'Enter' || !okTimer) return;
+    clearTimeout(okTimer);
+    okTimer = null;
+    e.preventDefault(); e.stopPropagation();
+    press(okEl);              // короткое OK — нажать выбранное
+    okEl = null;
+  }, true);
+
   window.addEventListener('keydown', e => {   // window, фаза перехвата: раньше обработчиков самого сайта
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const ae = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    // OK вне поля ввода: короткое — нажать (при отпускании), удержание — быстрое меню VPN
+    if (e.key === 'Enter' && !typing(ae)) {
+      e.preventDefault(); e.stopPropagation();
+      if (e.repeat || okTimer) return;
+      okEl = ae;
+      okTimer = setTimeout(() => { okTimer = null; okEl = null; vpnMenu(); }, HOLD_MS);
+      return;
+    }
     const dir = DIRS[e.key];
     if (dir) {
       if (ae && (ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && /^(range|date|time|number)$/.test(ae.type)) ||

@@ -532,8 +532,31 @@ local function bind(name, fn)
     end, { repeatable = (name == 'LEFT' or name == 'RIGHT' or name == 'UP' or name == 'DOWN') })
 end
 
+-- Удержание OK (или «Меню») — быстрое меню избранных мест VPN поверх плеера: лаунчер открывает его по действию D-Bus
+-- vpnPicker (slimhub/vpnpick.py). Поэтому OK срабатывает при отпускании, а не при нажатии.
+local VPN_HOLD_S = 0.65     -- как удержание OK в лаунчере и киоске (kiosknav.js) и долгое «Выкл. звук» (outputs.HOLD_MS)
+local function vpn_picker()
+    mp.command_native_async({ name = 'subprocess', playback_only = false, capture_stdout = true, capture_stderr = true,
+        args = { 'gdbus', 'call', '--session', '--dest', 'io.github.trpromin.slimhub',
+                 '--object-path', '/io/github/trpromin/slimhub',
+                 '--method', 'org.freedesktop.Application.ActivateAction', 'vpnPicker', '[]', '{}' } }, function() end)
+end
+local function bind_ok(name)
+    local timer
+    mp.add_forced_key_binding(name, 'slimhub-' .. name, function(t)
+        if t.event == 'down' then
+            if timer then timer:kill() end
+            timer = mp.add_timeout(VPN_HOLD_S, function() timer = nil; vpn_picker() end)
+        elseif t.event == 'up' then
+            if timer then timer:kill(); timer = nil; keys.ENTER(); show() end   -- короткое OK
+        elseif t.event == 'press' then          -- клавиша без отдельного отпускания
+            keys.ENTER(); show()
+        end
+    end, { complex = true })
+end
+
 for _, k in ipairs({ 'LEFT', 'RIGHT', 'UP', 'DOWN' }) do bind(k, keys[k]) end
-bind('ENTER', keys.ENTER); bind('KP_ENTER', keys.ENTER)
+bind_ok('ENTER'); bind_ok('KP_ENTER')
 bind('MBTN_BACK', keys.BACK)   -- кнопка «назад» мыши; клавиатура и пульт — ниже, по настройкам лаунчера
 bind('SPACE', keys.SPACE); bind('PLAYPAUSE', keys.SPACE); bind('PLAY', keys.SPACE); bind('PAUSE', keys.SPACE)
 bind('MBTN_LEFT', keys.SPACE)
@@ -561,15 +584,7 @@ else
     bind('ESC', keys.BACK); bind('BS', keys.BACK)
 end
 -- «Меню»: у mpv на ней (и на правой кнопке мыши) своё контекстное меню — его в плеере нет.
--- Удержание кнопки «Меню» (Настройки → Кнопки) — быстрое меню избранных мест VPN поверх плеера: лаунчер открывает его
--- по действию D-Bus vpnPicker (slimhub/vpnpick.py). Короткое нажатие ничего не делает.
-local VPN_HOLD_S = 0.65     -- как долгое «Меню» в киоске (webapp.py) и долгое «Выкл. звук» (outputs.HOLD_MS)
-local function vpn_picker()
-    mp.command_native_async({ name = 'subprocess', playback_only = false, capture_stdout = true, capture_stderr = true,
-        args = { 'gdbus', 'call', '--session', '--dest', 'io.github.trpromin.slimhub',
-                 '--object-path', '/io/github/trpromin/slimhub',
-                 '--method', 'org.freedesktop.Application.ActivateAction', 'vpnPicker', '[]', '{}' } }, function() end)
-end
+-- Удержание «Меню» — быстрое меню VPN (как удержание OK, см. bind_ok); короткое нажатие ничего не делает.
 do
     local used = {}
     for _, list in ipairs({ o.key_back, o.key_play, o.key_rewind, o.key_forward }) do
