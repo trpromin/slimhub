@@ -92,7 +92,7 @@
     else if (name === 'albums') renderAlbums();
     else if (name === 'album') renderAlbum();
     else if (name === 'login') renderLogin();
-    else if (name === 'viewer') { panels(false); renderViewer(true); showHints(); }
+    else if (name === 'viewer') { panels(false); renderViewer(true); }
   }
   // при входе в просмотр строка подсказок видна 4 секунды, потом прячется вместе с панелью
   let hintT = 0;
@@ -458,7 +458,7 @@
   function panels(on) {
     S.hide = !on; S.ctl = on ? 0 : -1;
     $('#viewer').classList.toggle('hide', S.hide);
-    markCtl(); vHints();
+    markCtl(); vHints(); showHints();
   }
   function markCtl() { CTLS.forEach((sel, i) => $(sel).classList.toggle('f', !S.hide && i === S.ctl)); }
   function vHints() {
