@@ -61,7 +61,7 @@
     return (n && known.find(l => [l.city, l.connect, l.country, l.iso].some(x => x && String(x).toLowerCase() === n))) || null;
   };
   const vpnName = l => countryRu(l.iso, l.country) + (l.city ? ', ' + l.city : '');
-  const VPN_HOLD_MS = 650;   // удержание «Меню» в окне «Страна VPN» — в избранное (как долгое «Выкл. звук», outputs.HOLD_MS)
+  const VPN_HOLD_MS = 650;   // удержание OK («Меню») в окне «Страна VPN» — в избранное (как долгое «Выкл. звук», outputs.HOLD_MS)
   const VPN_TXT = { connected: 'подключён', disconnected: 'выключен', not_logged_in: 'нет входа', not_installed: 'не установлен', error: 'ошибка' };   // русские ключи словаря: вывод через T(VPN_TXT[…])
   const VPN_COL = { connected: GREEN, disconnected: YELLOW, not_logged_in: YELLOW, not_installed: GREY, error: YELLOW };
 
@@ -558,7 +558,7 @@
       this.onKeyBound = e => this.onKey(e);
       this.wakeBound = () => this.wake();
       document.addEventListener('keydown', this.onKeyBound);
-      this.onKeyUpBound = e => { if (K.actionOf(this.state.keys, e) === 'menu') this.vpnMenuUp(); };
+      this.onKeyUpBound = e => { const a = K.actionOf(this.state.keys, e); if (a === 'menu') this.vpnMenuUp(); else if (a === 'ok') this.vpnOkUp(); };
       document.addEventListener('keyup', this.onKeyUpBound);
       this.onFocusInBound = e => this.onFocusIn(e);
       document.addEventListener('focusin', this.onFocusInBound);
@@ -980,6 +980,19 @@
       const key = el && el.getAttribute('data-vpn-key');
       if (!key) return;
       this.vpnHoldT = setTimeout(() => { this.vpnHoldT = null; this.toggleVpnFav(key); }, VPN_HOLD_MS);
+    }
+    vpnOkDown(row) {
+      clearTimeout(this.vpnOkT);
+      this.vpnOkRow = row;
+      this.vpnOkT = setTimeout(() => { this.vpnOkT = null; this.vpnOkRow = null; this.toggleVpnFav(row.getAttribute('data-vpn-key')); }, VPN_HOLD_MS);
+    }
+    vpnOkUp() {
+      if (!this.vpnOkT) return;                 // удержание уже сработало (или OK нажали не на месте)
+      clearTimeout(this.vpnOkT);
+      this.vpnOkT = null;
+      const row = this.vpnOkRow;
+      this.vpnOkRow = null;
+      if (row && row.isConnected) row.click();  // короткое OK — выбрать место
     }
     vpnMenuUp() {
       if (this.vpnHoldT) { clearTimeout(this.vpnHoldT); this.vpnHoldT = null; }   // короткое нажатие: ничего
@@ -1445,6 +1458,11 @@
       // «Закрыть приложение»: удержание закрывает программу (sway, quitkey.py), лаунчер не закрывается. Короткое нажатие
       // доходит и сюда; если у кнопки нет другого действия, оно ничего не делает
       if (act === 'quit') { e.preventDefault(); return; }
+      // Окно «Страна VPN»: OK на месте срабатывает при отпускании — удержание добавляет место в избранное или убирает
+      if (act === 'ok' && this.topModal() === 'vpnPick') {
+        const row = e.target && e.target.closest && e.target.closest('[data-vpn-key]');
+        if (row) { e.preventDefault(); if (!e.repeat) this.vpnOkDown(row); return; }
+      }
       // Esc и кнопки пульта работают как «Назад» везде, и из поля ввода тоже.
       // Backspace стирает символ, а не закрывает окно, пока фокус в поле.
       if (act === 'back' && !(inInput && e.key === 'Backspace')) {
@@ -3098,7 +3116,7 @@ ${s.toasts.length > 0 ? html`
     }
 
     // Диалог «Страна VPN»: места из adguardvpn-cli list-locations с пингом. Поиск — как в окне «Часовой пояс».
-    // Избранные места — сверху (звёздочка); удержание «Меню» на месте добавляет его в избранное или убирает.
+    // Избранные места — сверху (жёлтая звёздочка); удержание OK (или «Меню») на месте добавляет его в избранное или убирает.
     // Отмечено место, куда VPN подключён сейчас, а если он выключен — выбранное для следующего подключения.
     renderVpnPick() {
       const s = this.state, close = () => this.setState({ vpnPick: false });
@@ -3114,7 +3132,7 @@ ${s.toasts.length > 0 ? html`
       const row = (l, label) => html`
         <div key=${vpnKey(l) || label} data-nav-row style="display: flex"><button class="wrow" role="radio" data-vpn-key=${l ? vpnKey(l) : null}
           aria-checked=${(l ? vpnSame(l, mark) : !mark) ? 'true' : 'false'} onClick=${() => this.pickVpnLoc(l)}>
-          <span style="flex: 1; min-width: 0; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${l && isFav(l) ? html`<span aria-label=${T('в избранном')} style="color: var(--acc-text, var(--acc)); margin-right: 8px">★</span>` : null}${label || vpnName(l)}</span>
+          <span style="flex: 1; min-width: 0; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${l && isFav(l) ? html`<span aria-label=${T('в избранном')} style=${'color: ' + YELLOW + '; margin-right: 8px'}>★</span>` : null}${label || vpnName(l)}</span>
           ${l && l.ping !== undefined ? html`<span style=${'flex: none; font-size: 13px; font-variant-numeric: tabular-nums; color: ' + pingColor(l.ping)}>${l.ping == null ? '—' : l.ping + ' ' + T('мс')}</span>` : null}
         </button></div>`;
       const head = t => html`<span style="font-size: 13px; color: #8B98A7; padding: 4px 2px 0">${t}</span>`;
@@ -3135,7 +3153,7 @@ ${s.toasts.length > 0 ? html`
         ${favRows.length && rest.length ? head(T('Все места')) : null}
         ${rest.map(l => row(l))}
       </div>
-      <span style="font-size: 13px; color: #8B98A7; line-height: 1.45">${T('Удержите «Меню» на месте, чтобы добавить его в избранное или убрать. Избранные места — в быстром меню VPN: долгое «Меню» в киоске и плеере.')}${s.vpnLocs && s.vpnPremium ? ' ' + T('Ещё мест на платном тарифе: {n}.', { n: s.vpnPremium }) : ''}</span>
+      <span style="font-size: 13px; color: #8B98A7; line-height: 1.45">${T('Удержите OK на месте, чтобы добавить его в избранное или убрать. Избранные места — в быстром меню VPN: удержание OK в киоске и плеере.')}${s.vpnLocs && s.vpnPremium ? ' ' + T('Ещё мест на платном тарифе: {n}.', { n: s.vpnPremium }) : ''}</span>
     </div>
   </div>`;
     }

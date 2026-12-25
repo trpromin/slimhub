@@ -15,7 +15,7 @@ config.json → kiosk.zoom, kiosk.remote.
 предыдущая страница, а с первой — на главный экран; окно остаётся в фоне. Backspace и буквы «назад» здесь не
 работают, даже если назначены: они нужны для набора текста на страницах.
 
-Удержание «Меню» (кнопки из Настройки → Кнопки) — быстрое меню избранных мест VPN поверх окна (лаунчер открывает
+Удержание OK на странице (kiosknav.js) или «Меню» (кнопки из Настройки → Кнопки) — быстрое меню избранных мест VPN поверх окна (лаунчер открывает
 его по действию D-Bus vpnPicker, slimhub/vpnpick.py). Короткое нажатие странице не передаётся, как и раньше
 (у WebKit на ней только контекстное меню).
 
@@ -122,6 +122,10 @@ class WebApp(Gtk.Application):
         except (TypeError, ValueError):
             view.set_zoom_level(1.75)
         if kiosk.get("remote", True):
+            # Удержание OK на странице (kiosknav.js) — быстрое меню VPN лаунчера
+            ucm0 = view.get_user_content_manager()
+            ucm0.connect("script-message-received::slimhub", self.on_page_message)
+            ucm0.register_script_message_handler("slimhub", None)
             # Управление с пульта (kiosknav.js): стрелки ходят по ссылкам, кнопкам и полям, OK нажимает;
             # выбранный элемент обведён цветом темы лаунчера, даже если сайт прячет обводку фокуса.
             ucm = view.get_user_content_manager()
@@ -206,6 +210,16 @@ class WebApp(Gtk.Application):
     def web_key(keyval) -> str:
         name = Gdk.keyval_name(keyval) or ""
         return GDK_TO_WEB.get(name) or (name if name[:1] == "F" and name[1:].isdigit() else "")
+
+    def on_page_message(self, _ucm, value):
+        """Сообщение от kiosknav.js: только «vpnPicker» (удержание OK) — быстрое меню VPN."""
+        try:
+            msg = value.to_string()
+        except (AttributeError, TypeError):
+            return
+        if msg == "vpnPicker" and time.monotonic() - self.menu_fired > MENU_REARM_S:
+            self.menu_fired = time.monotonic()
+            _activate("vpnPicker")
 
     def on_key_up(self, _ctrl, keyval, _keycode, _state):
         if self.web_key(keyval) not in self.menu:

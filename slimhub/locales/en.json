@@ -223,7 +223,7 @@
   "vpnpick.title": "VPN",
   "vpnpick.now": "Now: {name}",
   "vpnpick.off": "VPN is off",
-  "vpnpick.none": "No favorite locations. In the launcher: Settings → System → VPN country — hold “Menu” on a location.",
+  "vpnpick.none": "No favorite locations. In the launcher: Settings → System → VPN country — hold OK on a location.",
   "vpnpick.turn_off": "Turn off VPN",
   "vpnpick.hint_ok": "connect",
   "vpnpick.connecting": "Connecting: {name}…",
