@@ -188,6 +188,8 @@ class Hold:
 class Picker:
     """Процесс окна выбора звука (python -m slimhub.outputs picker): один; повторное долгое нажатие его закрывает."""
     proc: subprocess.Popen | None = None
+    ARGS = ("slimhub.outputs", "picker")
+    WHAT = "окно выбора звука"
 
     @classmethod
     def toggle(cls) -> None:
@@ -196,7 +198,24 @@ class Picker:
             cls.proc = None
             return
         try:
-            cls.proc = subprocess.Popen([sys.executable, "-P", "-m", "slimhub.outputs", "picker"], env=os.environ.copy(),
+            cls.proc = subprocess.Popen([sys.executable, "-P", "-m", *cls.ARGS], env=os.environ.copy(),
                                         stdin=subprocess.DEVNULL)
         except OSError as e:
-            log.warning("окно выбора звука: %s", e)
+            log.warning("%s: %s", cls.WHAT, e)
+
+
+class VpnPicker(Picker):
+    """Быстрое меню VPN (python -m slimhub.vpnpick): долгое «Меню» в киоске и плеере."""
+    proc: subprocess.Popen | None = None
+    ARGS = ("slimhub.vpnpick",)
+    WHAT = "быстрое меню VPN"
+    opened = 0.0
+    GUARD_S = 1.5       # повторный вызов сразу после открытия (повтор клавиши в киоске или плеере) меню не закрывает
+
+    @classmethod
+    def toggle(cls) -> None:
+        if cls.proc and cls.proc.poll() is None and time.monotonic() - cls.opened < cls.GUARD_S:
+            return
+        super().toggle()
+        if cls.proc:
+            cls.opened = time.monotonic()

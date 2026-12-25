@@ -56,6 +56,9 @@ window.SLIMHUB_DEFAULTS = {
 
   // AdGuard VPN: выбранное место {iso, city, country, connect} или null — «как в прошлый раз»
   vpnLoc: null,
+  // Избранные места VPN [{iso, city, country, connect, label}]: в окне «Страна VPN» сверху и в быстром меню
+  // (долгое «Меню» в киоске и плеере, slimhub/vpnpick.py). label — название на языке интерфейса для окна вне лаунчера.
+  vpnFav: [],
 
   // Язык и регион
   // Раскладки экранной клавиатуры (ru | en | de), по кнопке языка на клавиатуре; служба slimhub-osk читает ключ сама.

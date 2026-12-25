@@ -300,6 +300,26 @@ class TestService(unittest.TestCase):
         finally:
             self.srv.RequestHandlerClass.keeper = None
 
+    def test_keeper_remembers_users_location(self):
+        """Подключились к месту из лаунчера — переподключение после обрыва идёт туда же, и после перезапуска службы."""
+        runner = vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False, status_timeout=3, action_timeout=3)
+        state = Path(self.tmp.name) / "location.json"
+        k = vpnd.Keeper(runner, None, sleep=lambda s: None, probe=lambda: True, state_file=state)
+        self.srv.RequestHandlerClass.keeper = k
+        try:
+            self.set_state("disconnected")
+            self.req("POST", {"action": "connect", "location": "Zurich"})
+            self.assertEqual(k.location, "Zurich")
+            self.set_state("disconnected")                   # обрыв
+            k.step()
+            self.assertEqual((self.wrapper.parent / "calls").read_text().splitlines()[-2], "connect -l Zurich")
+        finally:
+            self.srv.RequestHandlerClass.keeper = None
+        k2 = vpnd.Keeper(runner, "Frankfurt", probe=lambda: True, state_file=state)   # служба перезапущена
+        self.assertEqual(k2.location, "Zurich")
+        state.write_text('{"location": "a;b"}')               # испорченный файл — место по умолчанию
+        self.assertEqual(vpnd.Keeper(runner, "Frankfurt", probe=lambda: True, state_file=state).location, "Frankfurt")
+
     def test_launcher_client(self):
         self.set_state("connected")
         st = vpn.status(self.cfg)

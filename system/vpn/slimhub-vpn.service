@@ -13,6 +13,10 @@ ExecStart=/usr/bin/python3 -P /usr/local/lib/slimhub-vpn/vpnd.py --listen 127.0.
 Restart=on-failure
 RestartSec=2
 UMask=0077
+# Своё состояние службы (место, выбранное в лаунчере, — для переподключения после обрыва и перезагрузки):
+# /var/lib/slimhub-vpn-state, владелец — slimhub-vpn. Данные AdGuard в /var/lib/slimhub-vpn/adguard — только root.
+StateDirectory=slimhub-vpn-state
+StateDirectoryMode=0700
 # Туннель AdGuard VPN — процесс от root, запущенный через sudo из этой службы. KillMode=process:
 # перезапуск или остановка службы API не рвёт VPN. Отключение — только POST /api/vpn {"action":"disconnect"}.
 KillMode=process

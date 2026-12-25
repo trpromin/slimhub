@@ -15,6 +15,10 @@ config.json → kiosk.zoom, kiosk.remote.
 предыдущая страница, а с первой — на главный экран; окно остаётся в фоне. Backspace и буквы «назад» здесь не
 работают, даже если назначены: они нужны для набора текста на страницах.
 
+Удержание «Меню» (кнопки из Настройки → Кнопки) — быстрое меню избранных мест VPN поверх окна (лаунчер открывает
+его по действию D-Bus vpnPicker, slimhub/vpnpick.py). Короткое нажатие странице не передаётся, как и раньше
+(у WebKit на ней только контекстное меню).
+
 --preload <ключ> — скрытый старт («Улучшение быстродействия», preload.py): страница грузится без звука, окно
 появляется по SIGUSR1 от лаунчера, когда нажат ярлык.
 """
@@ -24,6 +28,7 @@ import argparse
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -42,6 +47,8 @@ from slimhub.cinema import themes  # noqa: E402
 
 NAV_JS = Path(__file__).with_name("kiosknav.js")
 MEDIA_JS = Path(__file__).with_name("kioskmedia.js")
+MENU_REARM_S = 2.0   # после срабатывания удержание снова работает через столько (или после отпускания)
+MENU_HOLD_MS = 650   # удержание «Меню» — быстрое меню VPN (как в плеере, slimhub-osc.lua, и долгое «Выкл. звук»)
 
 # Имя клавиши GDK → e.key браузера (как их хранит «Управление»)
 GDK_TO_WEB = {"Escape": "Escape", "Back": "BrowserBack", "BackSpace": "Backspace", "Delete": "Delete",
@@ -71,6 +78,20 @@ def back_keys(settings: dict | None) -> set[str]:
     held = {k for a, v in keys.items() if a != "back" for k in v if k}
     out = {k for k in keys["back"] if k} | {k for k in ("Escape", "BrowserBack") if k not in held}
     return {k for k in out if k != "Backspace" and len(k) > 1}
+
+
+def menu_keys(settings: dict | None) -> set[str]:
+    """Кнопки «Меню» (e.key) для удержания; буквы не берём — они нужны для набора текста."""
+    keys = keymap.normalize((settings or {}).get("keys"))
+    return {k for k in keys["menu"] if k and len(k) > 1} | {"ContextMenu"}
+
+
+def _activate(action: str) -> None:
+    """Действие лаунчера через D-Bus (как Home из sway), без ожидания ответа."""
+    if shutil.which("gdbus"):
+        subprocess.Popen(["gdbus", "call", "--session", "--dest", APP_ID, "--object-path", "/" + APP_ID.replace(".", "/"),
+                          "--method", "org.freedesktop.Application.ActivateAction", action, "[]", "{}"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def go_home():
@@ -121,6 +142,7 @@ class WebApp(Gtk.Application):
         win.set_default_size(1280, 720)
         win.set_child(view)
         self.view, self.back, self.media = view, back_keys(settings), media_keys(settings)
+        self.menu, self.menu_timer, self.menu_fired = menu_keys(settings), None, 0.0
         # Пуск/пауза и треки с пульта на музыкальных сайтах (kioskmedia.js): до скриптов сайта, чтобы перехватить
         # регистрацию Media Session. Воспроизведение по кнопке пульта — без требования «жеста» на странице.
         view.get_user_content_manager().add_script(WebKit.UserScript.new(
@@ -138,6 +160,7 @@ class WebApp(Gtk.Application):
         keys = Gtk.EventControllerKey()
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)   # раньше страницы: она не перехватит «назад»
         keys.connect("key-pressed", self.on_key)
+        keys.connect("key-released", self.on_key_up)
         win.add_controller(keys)
         if not self.windowed:
             win.fullscreen()
@@ -179,10 +202,34 @@ class WebApp(Gtk.Application):
             return False
         return not (self.start_redirects and len(bf.get_back_list()) == 1)
 
+    @staticmethod
+    def web_key(keyval) -> str:
+        name = Gdk.keyval_name(keyval) or ""
+        return GDK_TO_WEB.get(name) or (name if name[:1] == "F" and name[1:].isdigit() else "")
+
+    def on_key_up(self, _ctrl, keyval, _keycode, _state):
+        if self.web_key(keyval) not in self.menu:
+            return
+        self.menu_fired = 0.0
+        if self.menu_timer:                  # отпустили раньше срока — ничего
+            GLib.source_remove(self.menu_timer)
+            self.menu_timer = None
+
+    def _menu_held(self):
+        self.menu_timer = None
+        self.menu_fired = time.monotonic()
+        _activate("vpnPicker")
+        return False
+
     def on_key(self, _ctrl, keyval, _keycode, _state):
         self.acted = True
-        name = Gdk.keyval_name(keyval) or ""
-        web = GDK_TO_WEB.get(name) or (name if name[:1] == "F" and name[1:].isdigit() else "")
+        web = self.web_key(keyval)
+        if web in self.menu:
+            # повторы при удержании не перезапускают отсчёт; пока меню открывается (оно забирает клавиатуру
+            # не сразу), повторы не открывают его второй раз — иначе второе срабатывание закрыло бы его
+            if not self.menu_timer and time.monotonic() - self.menu_fired > MENU_REARM_S:
+                self.menu_timer = GLib.timeout_add(MENU_HOLD_MS, self._menu_held)
+            return True
         if web in self.media:
             self.view.evaluate_javascript(f"window.__slimhubMedia && window.__slimhubMedia('{self.media[web]}')",
                                           -1, None, None, None, None, None)
