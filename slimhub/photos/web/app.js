@@ -311,12 +311,12 @@
       const ne = $$('.alb'); if (ne[S.albSel]) g.scrollTop = ne[S.albSel].offsetTop - off;
       flipFrom(before, ne.map((e, k) => [ALB[k].id, e]));
     } else {
-      const sc = $('#alscroll'), cur = CUR[S.albumSel], row = grid && grid.rows[grid.rowOf[S.albumSel]];
+      const sc = $('#alscroll');
       const before = new Map(); $$('#almount .tile').forEach(e => before.set(CUR[+e.dataset.i].id, e.getBoundingClientRect()));
-      const off = row ? row.top - sc.scrollTop : 0;
-      CUR = sortAlb(CUR); S.albumSel = Math.max(0, cur ? CUR.findIndex(x => x.id === cur.id) : 0);
+      // в альбоме после смены порядка — всегда в начало списка: выбран первый снимок, лента наверху
+      CUR = sortAlb(CUR); S.albumSel = 0;
       renderAlbum(); gearFocus();
-      const nr = grid && grid.rows[grid.rowOf[S.albumSel]]; if (nr) { sc.scrollTop = Math.max(0, nr.top - off); grid.render(); grid.mark(); }
+      sc.scrollTop = 0; if (grid) { grid.render(); grid.mark(); }
       flipFrom(before, $$('#almount .tile').map(e => [CUR[+e.dataset.i].id, e]));
     }
   }
