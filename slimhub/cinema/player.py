@@ -1,7 +1,8 @@
 """Воспроизведение в mpv с отчётами в Jellyfin.
 
 mpv получает поток напрямую (/Videos/{id}/stream?static=true): файл играет как есть, без перекодирования,
-с аппаратным декодированием. Токен — заголовком Authorization (--http-header-fields), не в адресе.
+с аппаратным декодированием. Токен — заголовком Authorization (--http-header-fields), не в адресе, и только серверу Jellyfin:
+адрес удалённого файла (.strm) задаёт тот, кто его подложил, и токен по нему уходить не должен.
 Элементы управления рисует скрипт mpv/slimhub-osc.lua. Состояние mpv читается через JSON IPC
 (--input-ipc-server); в Jellyfin уходят начало, прогресс раз в 10 с и при паузе, остановка с позицией —
 так «Продолжить» работает и в других клиентах Jellyfin.
@@ -20,6 +21,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import themes
 from .jellyfin import TICKS, Client, JellyfinError
@@ -41,6 +43,17 @@ def track_ids(streams: list[dict]) -> tuple[dict, dict]:
         elif s.get("Type") == "Subtitle":
             sids[s.get("Index")] = len(sids) + 1
     return aids, sids
+
+
+def own_url(server: str, url: str) -> bool:
+    """Адрес ведёт на сам сервер Jellyfin (та же схема, имя и порт): только ему можно отдать токен."""
+    def origin(u):
+        p = urlsplit(u)
+        return p.scheme, (p.hostname or "").lower(), p.port or {"http": 80, "https": 443}.get(p.scheme)
+    try:
+        return origin(url) == origin(server)
+    except ValueError:              # порт не число
+        return False
 
 
 def external_subs(client: Client, item_id: str, src: dict) -> list[dict]:
@@ -344,7 +357,7 @@ class Player:
             sock = self.sock_path()
             prefs = prefs or {}
             argv = build_argv(self.mpv, url, sock, start_ticks / TICKS, item.get("name") or "", item.get("meta") or "",
-                              item.get("badge") or "", self.lang, client.auth_header(),
+                              item.get("badge") or "", self.lang, client.auth_header() if own_url(client.server, url) else "",
                               prefs.get("alang", ""), prefs.get("slang", ""), theme=self.theme, keys=self.keys)
             aids, sids = track_ids(src.get("MediaStreams") or [])
             self.session = Session(item, argv, sock, self._ended,

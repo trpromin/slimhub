@@ -317,6 +317,7 @@ def media_dir() -> Path:
 
 
 MOUNTINFO = Path("/proc/self/mountinfo")
+STORAGE_RUN = "/run/slimhub-storage/"       # здесь диск постоянно подключён «Хранилищами» только для чтения (storagectl.py)
 FILES_MNT = "/run/slimhub-files/mnt/"      # здесь USB-диск подключён окном «Файлы» только для чтения (filesctl.py)
 
 
@@ -350,7 +351,7 @@ def candidates(nodes: list[dict]) -> list[dict]:
             continue
         # Копию кладём в корень файловой системы: подпапки (bind-монтирования) не годятся, при их отсутствии
         # дальше смонтируем всю ФС во временную папку
-        whole = [m for m in mounts if roots.get(m, "/") == "/" and not m.startswith(FILES_MNT)]
+        whole = [m for m in mounts if roots.get(m, "/") == "/" and not m.startswith((FILES_MNT, STORAGE_RUN))]
         md = str(n.get("type") or "").startswith("raid")
         if md:
             kind = "raid" if str(media_dir()) in mounts else "raid2"
@@ -364,7 +365,8 @@ def candidates(nodes: list[dict]) -> list[dict]:
         out.append({"id": "fs-" + uuid, "uuid": uuid, "kind": kind, "path": n.get("path"), "fstype": fs,
                     "size": int(n.get("size") or 0), "name": (n.get("label") or n.get("model") or n.get("name") or "").strip(),
                     "device": n.get("name"), "mount": whole[0] if whole else None,
-                    **({"viewed": viewed} if (viewed := [m for m in mounts if m.startswith(FILES_MNT)]) else {})})
+                    **({"viewed": viewed} if (viewed := [m for m in mounts if m.startswith(FILES_MNT)]) else {}),
+                    **({"storage": True} if any(m.startswith(STORAGE_RUN) for m in mounts) else {})})
     order = {"raid": 0, "raid2": 1, "usb": 2}
     out.sort(key=lambda d: (order[d["kind"]], d["device"] or ""))
     return out
@@ -384,6 +386,8 @@ class Mounted:
     def __enter__(self) -> Path:
         if self.cand["mount"]:
             return Path(self.cand["mount"])
+        if self.cand.get("storage"):                  # хранилище Фильмотеки: ядро держит диск только для чтения
+            raise BackupError("dest_storage")
         for m in self.cand.get("viewed") or []:      # открыт в «Файлах» только для чтения: копия так не запишется
             if self.runner.run(["umount", m], check=False, timeout=60).returncode != 0:
                 raise BackupError("dest_viewed")
@@ -1957,7 +1961,7 @@ def _dest_report(c: dict, runner: Runner) -> dict:
             info["has_repo"] = (repo_path(mnt) / "config").is_file()
     except BackupError as e:
         info["error"] = e.code
-    for k in ("mount", "path", "viewed"):
+    for k in ("mount", "path", "viewed", "storage"):
         info.pop(k, None)
     return info
 

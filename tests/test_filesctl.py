@@ -44,6 +44,7 @@ class Case(unittest.TestCase):
         (self.run / "job").mkdir()
         self.patch(f.shr, "MEDIA", self.media)
         self.patch(f, "RUN_DIR", self.run)
+        self.patch(f, "STATE_DIR", t / "state")
         self.patch(f, "_online", lambda p: None)
         real = os.path.ismount
         self.patch(f.os.path, "ismount", lambda p: str(p) == str(self.stick) or real(p))
@@ -100,6 +101,16 @@ class Disks(Case):
         self.assertEqual(f.disk_name(None, "Kingston ", "DataTraveler"), "Kingston DataTraveler")
         self.assertEqual(f.disk_name("../..", "", ""), "USB")
         self.assertEqual(f.disk_name("slimhub-backup", "", ""), "slimhub-backup_")
+
+    def test_backup_refuses_storage_disk(self):
+        """«Хранилища» держат диск подключённым только для чтения: копия туда не запишется, и место это не её."""
+        node = {"name": "sdx1", "path": "/dev/sdx1", "type": "part", "tran": "usb", "fstype": "ext4", "uuid": "aaaa", "size": 1,
+                "mountpoints": ["/run/slimhub-storage/disk/aaaa", "/run/slimhub-storage/lib/lib-00000001"]}
+        c, = backupctl.candidates([node])
+        self.assertIsNone(c["mount"])
+        with self.assertRaises(backupctl.BackupError) as e:
+            backupctl.Mounted("fs-aaaa", mock.Mock(), [c]).__enter__()
+        self.assertEqual(e.exception.code, "dest_storage")
 
     def test_backup_ignores_viewer_mount(self):
         """Диск открыт в «Файлах» только для чтения: копия не должна писать в это подключение."""
@@ -171,8 +182,9 @@ class Copy(Case):
         self.assertFalse((self.media / "data/movies/a.txt").exists())
 
     def test_existing_file_is_not_overwritten(self):
-        self.put("a.txt", "new"), self.put("SAMSUNG T7/a.txt", "old", self.down)
-        self.assertEqual(self.do("copy", place=USB, path=[], names=["a.txt"])["skipped"], 1)
+        self.put("a.txt", "newer"), self.put("SAMSUNG T7/a.txt", "old", self.down)
+        j = self.do("copy", place=USB, path=[], names=["a.txt"])
+        self.assertEqual((j["state"], j["skipped"], j.get("conflicts")), ("done", 0, 1))
         self.assertEqual((self.down / "SAMSUNG T7/a.txt").read_text(), "old")
 
     def test_no_space(self):
@@ -232,6 +244,88 @@ class Copy(Case):
         self.assertFalse((self.down / "D").exists())
 
 
+class Conflicts(Case):
+    def setUp(self):
+        super().setUp()
+        self.put("DCIM/a.jpg", "new a"), self.put("DCIM/b.jpg", "new b"), self.put("DCIM/c.jpg", "same"), self.put("DCIM/d.jpg", "d")
+        self.put("SAMSUNG T7/DCIM/a.jpg", "old", self.down), self.put("SAMSUNG T7/DCIM/b.jpg", "old", self.down)
+        same = self.put("SAMSUNG T7/DCIM/c.jpg", "same", self.down)
+        for p in (same, self.stick / "DCIM/c.jpg"):
+            os.utime(p, (1000, 1000))
+        self.dir = self.down / "SAMSUNG T7/DCIM"
+
+    def resolve(self, **pick):
+        b = f.pending().batches()[0]
+        keep, work = f.resolve_plan({"picks": [{"id": b["id"], **pick}]})
+        for x, numbers in keep:
+            f.pending().settle(x["id"], numbers)
+        if work:
+            f.resolve_run(work, f.Job("resolve"))
+        return f.read_job()
+
+    def test_user_decides(self):
+        j = self.do("copy", place=USB, path=[], names=None)
+        self.assertEqual((j["state"], j["files"], j["skipped"], j["conflicts"]), ("done", 1, 1, 2))   # c.jpg тот же: не спрашиваем
+        self.assertEqual((self.dir / "a.jpg").read_text(), "old")
+        self.patch(files, "PENDING", f.pending())
+        self.assertEqual(files.Watch().hint()["conflicts"], 2)
+        b, = f.pending().batches()
+        self.assertEqual([(x["rel"], x["old"]["size"], x["new"]["size"]) for x in b["items"]], [("DCIM/a.jpg", 3, 5), ("DCIM/b.jpg", 3, 5)])
+        j = self.resolve(choices={"0": "replace"})
+        self.assertEqual((j["state"], j["files"], j["conflicts"]), ("done", 1, 1))
+        self.assertEqual((self.dir / "a.jpg").read_text(), "new a")
+        self.assertEqual((self.dir / "b.jpg").read_text(), "old")                                     # о нём ещё не решили
+        self.resolve(all="both")
+        self.assertEqual(((self.dir / "b.jpg").read_text(), (self.dir / "b (2).jpg").read_text()), ("old", "new b"))
+        self.assertEqual(f.pending().count(), 0)
+
+    def test_disk_must_be_there(self):
+        self.do("copy", place=USB, path=[], names=None)
+        self.patch(files, "PENDING", f.pending())
+        b = f.pending().batches()[0]
+        self.tree = []
+        r = files.call({}, "resolve", {"picks": [{"id": b["id"], "all": "replace"}]})
+        self.assertEqual(r["code"], "disk_needed")
+        self.assertIn("SAMSUNG T7", r["error"])
+        calls = []
+        self.patch(files, "_sudo", lambda c, a, d: calls.append(a) or {"ok": True})
+        files.call({}, "resolve", {"picks": [{"id": b["id"], "all": "keep"}]})                        # отказаться можно и без диска
+        self.tree = [usb(parts=[part()])]
+        files.call({}, "resolve", {"picks": [{"id": b["id"], "all": "replace"}]})
+        self.assertEqual(calls, ["resolve", "open", "resolve"])
+
+    def test_move_merges_folders_and_asks(self):
+        self.put("Кино/film.mkv", "new", self.down), self.put("Кино/extra.mkv", "e", self.down)
+        self.put("data/movies/Кино/film.mkv", "old", self.media)
+        j = self.do("move", place="downloads", path=[], names=["Кино"], dest={"place": "media", "path": ["movies"]})
+        self.assertEqual((j["state"], j["conflicts"]), ("done", 1))
+        there = self.media / "data/movies/Кино"
+        self.assertEqual(((there / "film.mkv").read_text(), (there / "extra.mkv").read_text()), ("old", "e"))
+        self.assertTrue((self.down / "Кино/film.mkv").exists())
+        self.assertEqual(self.resolve(all="replace")["state"], "done")
+        self.assertEqual((there / "film.mkv").read_text(), "new")
+        self.assertFalse((self.down / "Кино").exists())
+
+    def test_link_does_not_give_the_file_away(self):
+        """Каталог хода операции принадлежит пользователю: по его ссылке root не должен менять владельца чужого файла."""
+        victim = self.run / "victim"
+        victim.write_text("x")
+        os.symlink(victim, f.job_file())
+        got = []
+        me = mock.Mock(pw_uid=1234, pw_gid=1234, pw_name="tv")
+        self.patch(f.shr, "media_owner", lambda: "tv")
+        self.patch(f.pwd, "getpwnam", lambda n: me)
+        self.patch(f.os, "chown", lambda p, u, g, follow_symlinks=True: got.append((os.path.basename(p), follow_symlinks)))
+        for name in ("initgroups", "setgid", "setuid", "chdir"):
+            self.patch(f.os, name, lambda *a: None)
+        old = os.umask(0o022)
+        try:
+            f.become_owner()
+        finally:
+            os.umask(old)
+        self.assertIn(("job.json", False), got)
+
+
 class Client(Case):
     def test_watch(self):
         cfg, w, calls = {}, files.Watch(), []
@@ -271,7 +365,8 @@ class Client(Case):
 
     def test_window_is_translated(self):
         i18n_js = (WEB / "i18n.js").read_text(encoding="utf-8")
-        for key in set(re.findall(r"\bT\('([^']+)'", (WEB / "files.js").read_text(encoding="utf-8"))):
+        text = "".join((WEB / n).read_text(encoding="utf-8") for n in ("files.js", "conflicts.js"))
+        for key in set(re.findall(r"\bT\('([^']+)'", text)):
             self.assertGreaterEqual(i18n_js.count(f"'{key}':") + i18n_js.count(f'"{key}":'), 2, key)
 
 
@@ -279,7 +374,7 @@ class Files(unittest.TestCase):
     def test_sudoers_match_helper(self):
         root = WEB.parents[1]
         rules = set(re.findall(r"/usr/local/sbin/slimhub-files ([a-z]+)", (root / "system/files/sudoers").read_text(encoding="utf-8")))
-        self.assertEqual(rules, {*f.DISK_CMDS, "copy", "move", "delete", "rename", "cancel"})
+        self.assertEqual(rules, {*f.DISK_CMDS, "copy", "move", "delete", "rename", "cancel", "resolve"})
         self.assertTrue((root / "system/files/slimhub-files").stat().st_mode & stat.S_IXUSR)
 
 

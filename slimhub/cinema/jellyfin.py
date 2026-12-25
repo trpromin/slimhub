@@ -32,7 +32,7 @@ DETAIL_FIELDS = LIST_FIELDS + ",MediaSources,MediaStreams,Path,Studios"
 
 
 class JellyfinError(ProviderError):
-    """code: network | auth | not_found | qc_disabled | server | bad_url"""
+    """code: network | auth (токен не принят) | forbidden (вход есть, прав не хватает) | not_found | qc_disabled | server | bad_url"""
 
 
 def normalize_server(url: str) -> str:
@@ -93,8 +93,10 @@ class Client:
                 e.close()
             except OSError:
                 pass
-            if status == 401 or status == 403:
+            if status == 401:
                 raise JellyfinError("auth", f"HTTP {status}", status) from None
+            if status == 403:              # не повод выходить из учётной записи: просто не администратор
+                raise JellyfinError("forbidden", f"HTTP {status}", status) from None
             if status == 404 or status == 405:
                 raise JellyfinError("not_found", f"HTTP {status}", status) from None
             raise JellyfinError("server", f"HTTP {status}", status) from None
@@ -143,7 +145,7 @@ class Client:
         try:
             res = self.post("/QuickConnect/Initiate")
         except JellyfinError as e:
-            if e.code == "auth":
+            if e.code in ("auth", "forbidden"):
                 raise JellyfinError("qc_disabled", "Quick Connect is disabled") from None
             if e.code != "not_found":
                 raise

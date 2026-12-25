@@ -75,7 +75,7 @@ rm -f /etc/systemd/system/slimhub-storage.timer /etc/systemd/system/slimhub-stor
       /usr/local/sbin/slimhub-storage /etc/sudoers.d/slimhub-storage /etc/tmpfiles.d/slimhub-storage.conf
 rm -rf --one-file-system /usr/local/lib/slimhub-storage /run/slimhub-storage
 if [ "$PURGE" -eq 1 ]; then
-  rm -rf /etc/slimhub-storage /var/lib/slimhub-storage
+  rm -rf /etc/slimhub-storage /var/lib/slimhub-storage /var/lib/slimhub-files
 elif [ -d /etc/slimhub-storage ]; then
   echo "Входы в облака оставлены в /etc/slimhub-storage."
 fi

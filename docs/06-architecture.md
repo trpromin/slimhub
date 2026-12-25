@@ -328,6 +328,7 @@ slimhub/
 │   ├── sharesctl.py              slimhub-shares (от root): smb.conf, пользователи Samba, службы, корзины
 │   ├── files.py                  USB-диски и окно «Файлы»: клиент помощника slimhub-files, плеер, снимки
 │   ├── filesctl.py               slimhub-files (от root): подключение USB только для чтения, копирование
+│   ├── conflicts.py              совпадающие файлы (общее для slimhub-files и slimhub-storage): список и решения
 │   ├── raid.py                   мастер RAID: клиент помощника slimhub-raid, состояние дисков и операций
 │   ├── raidctl.py                slimhub-raid: сканирование дисков и (от root) создание массива, замена диска
 │   ├── remotes.py                slimhub-remote: радиопульты, привязка кодов кнопок к клавишам (udev hwdb)
@@ -354,6 +355,7 @@ slimhub/
 │       ├── backup.js             окно «Резервные копии»
 │       ├── shares.js             окно «Сетевые папки»
 │       ├── files.js              «Обнаружен USB-диск» и окно «Файлы»
+│       ├── conflicts.js          окно «Совпадающие файлы»
 │       ├── qrlogin.js, qrlogin.css   единый экран «QR-код и телефон» для лаунчера, Фотографий и Фильмотеки
 │       ├── defaults.js           заводские настройки и ярлыки
 │       ├── icons.js              SVG-иконки

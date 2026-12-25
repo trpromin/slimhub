@@ -13,6 +13,7 @@
     slimhub-storage lib-add|lib-set|lib-remove   медиатеки Фильмотеки из хранилищ
     slimhub-storage ensure                  подключить отключившееся (Фильмотека открывает список)
     slimhub-storage copy|copy-cancel        фильм или сериал из хранилища в основную медиатеку
+    slimhub-storage conflicts|resolve       совпадающие файлы: список и решение пользователя (conflicts.py)
     slimhub-storage boot|tick               загрузка и таймер: подключить медиатеки
     slimhub-storage _mount <id>             одна медиатека из облака (служба systemd: rclone mount)
 
@@ -25,7 +26,10 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
+import errno
 import fcntl
+import functools
 import json
 import os
 import re
@@ -36,13 +40,15 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 try:
-    from slimhub import cloudstore as cloud                        # лаунчер и тесты
-except ImportError:                                                # помощник: python3 -I, файл лежит рядом (каталог root)
+    from slimhub import cloudstore as cloud, conflicts             # лаунчер и тесты
+except ImportError:                                                # помощник: python3 -I, файлы лежат рядом (каталог root)
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import cloudstore as cloud
+    import conflicts
 
 StoreError = cloud.StoreError
 Runner = cloud.Runner
@@ -72,6 +78,9 @@ UUID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 NAME_MAX = 60
 RESERVE = 5 * 10 ** 9                          # столько остаётся свободным после копирования в медиатеку
 MOUNT_WAIT = 25                                # секунд ждём, пока rclone подключит облако
+PROBE_OK = 120                                 # облако, ответившее недавно, повторно не проверяем
+PROBE_PAUSE = 5                                # одна неудача ещё не обрыв связи: повтор через столько секунд
+PART = ".slimhub-part"                         # файл, который ещё копируется на замену имеющемуся
 FILES_RUN = "/run/slimhub-files/"
 BACKUP_RUN = "/run/slimhub-backup/"
 EFI_PART = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
@@ -102,6 +111,36 @@ def ensure_run() -> Path:
     (RUN / "disk").mkdir(mode=0o755, exist_ok=True)
     (RUN / "state").mkdir(mode=0o755, exist_ok=True)
     return RUN
+
+
+class Lock:
+    """Замок между процессами помощника (окно, Фильмотека, таймер). «storage» — настройки и подключения. Не вложенный."""
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def __enter__(self):
+        ensure_run()
+        self.f = open(RUN / f"{self.name}.lock", "w")
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *a):
+        self.f.close()
+
+
+def _locked(fn):
+    """Команда меняет настройки или подключения: таймер и другие окна ждут, пока она закончит."""
+    @functools.wraps(fn)
+    def run(*a, **k):
+        with Lock("storage"):
+            return fn(*a, **k)
+    return run
+
+
+def pending() -> conflicts.Store:
+    """Совпадающие файлы, о которых пользователь ещё не решил."""
+    return conflicts.Store(STATE / "conflicts.json")
 
 
 def load() -> dict:
@@ -210,9 +249,11 @@ def disk_name(label, vendor, model) -> str:
 
 def disk_nodes(runner: Runner) -> list[dict]:
     """Файловые системы, которые можно сделать хранилищем: не системный диск, не fstab, не RAID-участник.
-    mount — где подключил сам помощник; files — где открыто окном «Файлы»; backup — занят копией."""
+    mount — где подключил сам помощник; libs — папки медиатек с этого диска; files — где открыто окном «Файлы»;
+    backup — занят копией или назначен для копий."""
     out, seen = [], set()
-    ours = str(RUN / "disk") + "/"
+    ours, libs = str(RUN / "disk") + "/", str(RUN / "lib") + "/"
+    dests = backup_users()
     for disk in lsblk(runner):
         nodes = list(_tree(disk))
         mounts = [m for n, _ in nodes for m in n.get("mountpoints") or [] if m]
@@ -223,7 +264,8 @@ def disk_nodes(runner: Runner) -> list[dict]:
             if fs not in MOUNTS or not UUID_RE.match(uuid) or uuid in seen or str(n.get("parttype") or "").lower() == EFI_PART:
                 continue
             ms = [m for m in n.get("mountpoints") or [] if m]
-            foreign = [m for m in ms if not m.startswith((ours, FILES_RUN, BACKUP_RUN))]
+            # lsblk показывает и подключения папок этого диска (медиатеки): они тоже наши
+            foreign = [m for m in ms if not m.startswith((ours, libs, FILES_RUN, BACKUP_RUN))]
             if foreign:
                 continue                                             # подключён системой (fstab, медиатека Runtipi)
             seen.add(uuid)
@@ -231,8 +273,10 @@ def disk_nodes(runner: Runner) -> list[dict]:
                         "name": disk_name(n.get("label"), top.get("vendor"), top.get("model")),
                         "usb": top.get("tran") == "usb", "device": top.get("name"),
                         "mount": next((m for m in ms if m.startswith(ours)), None),
+                        "libs": [m for m in ms if m.startswith(libs)],
                         "files": next((m for m in ms if m.startswith(FILES_RUN)), None),
-                        "backup": any(m.startswith(BACKUP_RUN) for m in ms)})
+                        "backup": any(m.startswith(BACKUP_RUN) for m in ms),
+                        "backup_dest": "fs-" + uuid in dests})        # так диск называет помощник копий
     return out
 
 
@@ -247,9 +291,10 @@ def mount_disk(disk: dict, runner: Runner, nodes: list[dict] | None = None) -> P
     target = disk_dir(disk["uuid"])
     node = next((n for n in (nodes if nodes is not None else disk_nodes(runner)) if n["uuid"] == disk["uuid"]), None)
     if os.path.ismount(target):
-        if node:
+        if node and node["mount"] == str(target):
             return target
-        runner.run(["umount", "-l", str(target)], check=False, timeout=60)     # диск вынули: точка устарела
+        # диск вынули, а возможно, уже вставили снова: точка ведёт на исчезнувшее устройство
+        runner.run(["umount", "-l", str(target)], check=False, timeout=60)
         _rmdir(target)
     if not node:
         raise StoreError("disk_gone")
@@ -258,6 +303,7 @@ def mount_disk(disk: dict, runner: Runner, nodes: list[dict] | None = None) -> P
     if node.get("files"):                         # уже открыт в «Файлах» — подключаем то же самое
         r = runner.run(["mount", "--bind", node["files"], str(target)], check=False, timeout=60)
         if r.returncode == 0:
+            node["mount"] = str(target)           # список дисков общий на весь обход медиатек
             return target
     uid, gid = owner()
     err = ""
@@ -265,6 +311,7 @@ def mount_disk(disk: dict, runner: Runner, nodes: list[dict] | None = None) -> P
         o = ",".join(x for x in ("ro,nosuid,nodev,noexec", opts.format(uid=uid, gid=gid)) if x)
         r = runner.run(["mount", "-t", fstype, "-o", o, node["path"], str(target)], check=False, timeout=90)
         if r.returncode == 0:
+            node["mount"] = str(target)
             return target
         err = (r.stderr or r.stdout or "").strip()[-200:]
     _rmdir(target)
@@ -278,8 +325,17 @@ def _rmdir(path: Path) -> None:
         pass
 
 
+def dead(path: Path) -> bool:
+    """Подключение осталось, а программы за ним уже нет (rclone убит): ismount такую точку не узнаёт."""
+    try:
+        os.stat(path)
+        return False
+    except OSError as e:
+        return e.errno in (errno.ENOTCONN, errno.EIO, errno.ESTALE)
+
+
 def umount(path: Path, runner: Runner) -> None:
-    if os.path.ismount(path):
+    if os.path.ismount(path) or dead(path):
         r = runner.run(["umount", str(path)], check=False, timeout=60)
         if r.returncode != 0:
             runner.run(["umount", "-l", str(path)], check=False, timeout=60)
@@ -322,18 +378,22 @@ def cmd_check(req: dict, runner: Runner) -> dict:
         write_json(RUN / "state" / f"{s['id']}.json", {**res, "ts": time.time()}, 0o644)
         return {"ok": True, "id": s["id"], **res}
     try:
-        path = mount_disk(disk_of(cfg, s["id"]), runner)
+        with Lock("storage"):
+            path = mount_disk(disk_of(cfg, s["id"]), runner)
         return {"ok": True, "id": s["id"], "state": "ok", "free": free_bytes(path)}
     except StoreError as e:
         return {"ok": True, "id": s["id"], "state": "offline", "code": e.code}
 
 
+@_locked
 def cmd_disk_add(req: dict, runner: Runner) -> dict:
     cfg = load()
     uuid = str(req.get("uuid") or "")
     node = next((n for n in disk_nodes(runner) if n["uuid"] == uuid), None)
     if not node:
         raise StoreError("disk_gone")
+    if node["backup_dest"]:
+        raise StoreError("disk_backup")              # хранилище держало бы диск только для чтения: копия не записалась бы
     if node["backup"]:
         raise StoreError("disk_busy")
     did = "disk-" + uuid
@@ -347,6 +407,7 @@ def cmd_disk_add(req: dict, runner: Runner) -> dict:
     return {"ok": True, "id": did, "name": disk["name"], "free": free_bytes(path)}
 
 
+@_locked
 def cmd_rename(req: dict, runner: Runner) -> dict:
     cfg = load()
     s = storage_of(cfg, req.get("id"))
@@ -360,6 +421,7 @@ def cmd_rename(req: dict, runner: Runner) -> dict:
     return {"ok": True, "name": name}
 
 
+@_locked
 def cmd_remove(req: dict, runner: Runner) -> dict:
     """Удалить хранилище: его медиатеки отключаются и убираются, вход в облако забывается. Файлы в самом хранилище
     не трогаются. Хранилище с резервными копиями сначала убирают из копий."""
@@ -395,7 +457,8 @@ def cmd_browse(req: dict, runner: Runner) -> dict:
             raise StoreError("bad_path")
         names = [x.rstrip("/") for x in r.stdout.splitlines() if x.strip()]
     else:
-        root = mount_disk(disk_of(cfg, s["id"]), runner)
+        with Lock("storage"):
+            root = mount_disk(disk_of(cfg, s["id"]), runner)
         path = safe_join(root, rel)
         try:
             names = [e.name for e in os.scandir(path) if e.is_dir(follow_symlinks=False)]
@@ -416,19 +479,20 @@ def safe_join(root: Path, rel: str) -> Path:
     return Path(real)
 
 
+@_locked
 def cmd_cache(req: dict, runner: Runner) -> dict:
     cfg = load()
     place, gb = req.get("place"), req.get("gb")
     if place not in ("system", "media") or gb not in CACHE_GB:
         raise StoreError("bad_request")
-    old = cfg["cache"]
+    old, was = cfg["cache"], cache_root(cfg)
     cfg["cache"] = {"place": place, "gb": gb, "set": True}
     save(cfg)
     if (old["place"], old["gb"]) != (place, gb):             # облака переподключаются с новым кэшем
         for lib in cfg["libs"]:
             if cloud.is_cloud(lib["storage"]):
-                stop_lib(lib, runner, keep_cache=old["place"] == place)
-        ensure(cfg, runner)
+                stop_lib(lib, runner, None if old["place"] == place else was)      # с прежнего места кэш удаляется
+        _ensure(cfg, runner)
     return {"ok": True, "cache": cfg["cache"]}
 
 
@@ -476,6 +540,20 @@ def set_state(lib_id: str, state: str, code: str | None = None) -> None:
 
 def cmd_lib_add(req: dict, runner: Runner) -> dict:
     """Новая медиатека: запись в настройках, подключение и подготовка Jellyfin — фоновой задачей (ход в job.json)."""
+    lib = _new_lib(req)
+    try:
+        start_job("_libadd", {"lib": lib["id"]}, "libadd", ["mount", "jellyfin"])
+    except StoreError:                               # занято: запись без подключения мешала бы повторить
+        with Lock("storage"):
+            cfg = load()
+            cfg["libs"] = [x for x in cfg["libs"] if x["id"] != lib["id"]]
+            save(cfg)
+        raise
+    return {"ok": True, "id": lib["id"], "path": f"{CONTAINER_ROOT}/{lib['id']}"}
+
+
+@_locked
+def _new_lib(req: dict) -> dict:
     cfg = load()
     s = storage_of(cfg, req.get("storage"))
     folder = check_rel(req.get("folder"))
@@ -493,10 +571,10 @@ def cmd_lib_add(req: dict, runner: Runner) -> dict:
     if s["cloud"] and not cfg["cache"]["set"]:
         cfg["cache"]["set"] = True
     save(cfg)
-    start_job("_libadd", {"lib": lib["id"]}, "libadd", ["mount", "jellyfin"])
-    return {"ok": True, "id": lib["id"], "path": f"{CONTAINER_ROOT}/{lib['id']}"}
+    return lib
 
 
+@_locked
 def cmd_lib_set(req: dict, runner: Runner) -> dict:
     cfg = load()
     lib = lib_of(cfg, req.get("id"))
@@ -514,6 +592,7 @@ def cmd_lib_set(req: dict, runner: Runner) -> dict:
     return {"ok": True, "lib": lib}
 
 
+@_locked
 def cmd_lib_remove(req: dict, runner: Runner) -> dict:
     cfg = load()
     lib = lib_of(cfg, req.get("id"))
@@ -524,12 +603,13 @@ def cmd_lib_remove(req: dict, runner: Runner) -> dict:
     return {"ok": True, "jf": lib.get("jf"), "name": lib["name"]}
 
 
-def stop_lib(lib: dict, runner: Runner, keep_cache: bool = False) -> None:
+def stop_lib(lib: dict, runner: Runner, cache: Path | None | bool = True) -> None:
+    """Отключить медиатеку. cache: True — удалить и её кэш, None — оставить, путь — удалить кэш в этой папке."""
     if cloud.is_cloud(lib["storage"]):
         runner.run(["systemctl", "stop", unit_of(lib)], check=False, timeout=60)
         runner.run(["systemctl", "reset-failed", unit_of(lib)], check=False, timeout=20)
-        if not keep_cache:
-            shutil.rmtree(cache_root(load()) / lib["id"], ignore_errors=True)
+        if cache is not None:
+            shutil.rmtree((cache_root(load()) if cache is True else cache) / lib["id"], ignore_errors=True)
     umount(lib_dir(lib), runner)
     (RUN / "state" / f"{lib['id']}.json").unlink(missing_ok=True)
 
@@ -563,9 +643,9 @@ def mount_lib(lib: dict, cfg: dict, runner: Runner, nodes: list[dict] | None = N
         return {"state": "error", "code": "storage_missing"}
     if os.path.ismount(target):
         node = next((n for n in (nodes if nodes is not None else disk_nodes(runner)) if n["uuid"] == disk["uuid"]), None)
-        if node and os.path.ismount(disk_dir(disk["uuid"])):
+        if node and node["mount"] == str(disk_dir(disk["uuid"])) and str(target) in node["libs"]:
             return {"state": "ok"}
-        umount(target, runner)                          # диск вынули: папки медиатеки больше нет
+        umount(target, runner)                          # диск вынули (или вставили заново): прежняя папка мертва
     try:
         root = mount_disk(disk, runner, nodes)
         src = safe_join(root, lib["folder"])
@@ -583,11 +663,69 @@ def mount_lib(lib: dict, cfg: dict, runner: Runner, nodes: list[dict] | None = N
     return lib_state(lib)
 
 
-def ensure(cfg: dict, runner: Runner) -> dict:
+def probe_cloud(cid: str, runner: Runner) -> str | None:
+    """Отвечает ли облако: None — да (или ошибка не о связи и не о входе), иначе код cloud_offline | cloud_login | cloud_hostkey.
+    rclone mount при обрыве связи не завершается: папка остаётся, а чтение даёт ошибки, поэтому спрашиваем само облако."""
+    for again in (True, False):
+        try:
+            with cloud.Remote(cid) as remote:
+                remote.check(runner)
+            return None
+        except StoreError as e:
+            if e.code in ("cloud_login", "cloud_hostkey"):
+                return e.code
+            if e.code not in ("cloud_offline", "command_timeout"):
+                return None
+        if again:
+            time.sleep(PROBE_PAUSE)
+    return "cloud_offline"
+
+
+def probe_clouds(cfg: dict, runner: Runner) -> dict[str, str]:
+    """Облака медиатек, которые сейчас недоступны: {облако: код}. Отвечавшие только что и ждущие нового входа не трогаем."""
+    ensure_run()
+    todo = []
+    for cid in dict.fromkeys(x["storage"] for x in cfg["libs"] if cloud.is_cloud(x["storage"])):
+        info, last = cloud.cloud_info(cid), read_json(RUN / "state" / f"{cid}.json") or {}
+        fresh = last.get("state") == "ok" and 0 <= time.time() - last.get("ts", 0) < PROBE_OK
+        waiting = all(st["state"] == "login" and (info or {}).get("login_ts", 0) <= st.get("ts", 0)
+                      for st in (lib_state(x) for x in cfg["libs"] if x["storage"] == cid))
+        if info and not fresh and not waiting:
+            todo.append(cid)
+    out = {}
+    if todo:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for cid, code in zip(todo, pool.map(lambda c: probe_cloud(c, runner), todo)):
+                state = "ok" if code is None else "offline" if code == "cloud_offline" else "login"
+                write_json(RUN / "state" / f"{cid}.json", {"state": state, "ts": time.time(), **({"code": code} if code else {})}, 0o644)
+                if code:
+                    out[cid] = code
+    return out
+
+
+def suspend_lib(lib: dict, code: str, runner: Runner) -> None:
+    """Облако недоступно: папка медиатеки убирается, чтобы Jellyfin видел обрыв, а не пустую папку. Кэш остаётся."""
+    if os.path.ismount(lib_dir(lib)) or runner.run(["systemctl", "is-active", "--quiet", unit_of(lib)], check=False, timeout=20).returncode == 0:
+        runner.run(["systemctl", "stop", unit_of(lib)], check=False, timeout=60)
+    umount(lib_dir(lib), runner)
+    set_state(lib["id"], "offline" if code == "cloud_offline" else "login", code)
+
+
+def ensure(runner: Runner) -> dict:
+    """Подключить отключившееся и убрать недоступное. Облака опрашиваются до замка: это долго, а окно ждать не должно."""
+    down = probe_clouds(load(), runner)
+    with Lock("storage"):
+        return _ensure(load(), runner, down)          # за время опроса медиатеку могли убрать: настройки читаются заново
+
+
+def _ensure(cfg: dict, runner: Runner, down: dict[str, str] | None = None) -> dict:
     nodes = disk_nodes(runner) if any(not cloud.is_cloud(x["storage"]) for x in cfg["libs"]) else []
     for lib in cfg["libs"]:
         try:
-            mount_lib(lib, cfg, runner, nodes)
+            if lib["storage"] in (down or {}):
+                suspend_lib(lib, down[lib["storage"]], runner)
+            else:
+                mount_lib(lib, cfg, runner, nodes)
         except StoreError as e:
             set_state(lib["id"], "error", e.code)
     return publish(cfg)
@@ -604,23 +742,23 @@ def publish(cfg: dict | None = None) -> dict:
                      "previews": bool(lib.get("previews")),
                      "storageName": s.get("name") or "", "storageKind": s.get("kind") or "", "folder": lib["folder"],
                      "path": f"{CONTAINER_ROOT}/{lib['id']}", **lib_state(lib)})
-    pub = {"libs": libs, "storages": len(names), "ts": time.time()}
+    pub = {"libs": libs, "storages": len(names), "conflicts": pending().count(), "ts": time.time()}
     ensure_run()
     write_json(RUN / "public.json", pub, 0o644)
     return pub
 
 
 def cmd_ensure(req: dict, runner: Runner) -> dict:
-    return {"ok": True, **ensure(load(), runner)}
+    return {"ok": True, **ensure(runner)}
 
 
 def cmd_boot(req: dict, runner: Runner) -> dict:
     ensure_run()
-    return {"ok": True, **ensure(load(), runner)}
+    return {"ok": True, **ensure(runner)}
 
 
 def cmd_tick(req: dict, runner: Runner) -> dict:
-    return {"ok": True, **ensure(load(), runner)}
+    return {"ok": True, **ensure(runner)}
 
 
 # ---------------------------------------------------------------- rclone mount (служба systemd)
@@ -643,7 +781,7 @@ def run_mount(lid: str, runner: Runner | None = None) -> int:
     lib = lib_of(cfg, lid)
     target = lib_dir(lib)
     ensure_run()
-    if os.path.ismount(target):                         # остался от упавшего rclone
+    if os.path.ismount(target) or dead(target):         # остался от упавшего rclone
         subprocess.run(["fusermount3", "-uz", str(target)], capture_output=True, timeout=30)
         subprocess.run(["umount", "-l", str(target)], capture_output=True, timeout=30)
     try:
@@ -814,20 +952,6 @@ def spawn(command: str, params: dict, unit: str | None = None) -> None:
     subprocess.Popen(me, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-class Lock:
-    def __init__(self, name: str):
-        self.name = name
-
-    def __enter__(self):
-        ensure_run()
-        self.f = open(RUN / f"{self.name}.lock", "w")
-        fcntl.flock(self.f, fcntl.LOCK_EX)
-        return self
-
-    def __exit__(self, *a):
-        self.f.close()
-
-
 def run_libadd(params: dict, runner: Runner, wait_manual: float = 30 * 60) -> None:
     """Подключить медиатеку и убедиться, что Jellyfin её видит (при первой медиатеке — перезапуск Jellyfin)."""
     job = Job.__new__(Job)
@@ -837,7 +961,8 @@ def run_libadd(params: dict, runner: Runner, wait_manual: float = 30 * 60) -> No
         cfg = load()
         lib = lib_of(cfg, params["lib"])
         job.step("mount", "run")
-        mount_lib(lib, cfg, runner)
+        with Lock("storage"):
+            mount_lib(lib, cfg, runner)
         deadline = time.time() + MOUNT_WAIT
         while time.time() < deadline and lib_state(lib)["state"] not in ("ok", "login", "offline", "error"):
             time.sleep(1)
@@ -901,6 +1026,16 @@ def host_path(container_path: str, runner: Runner) -> Path:
     return Path(real)
 
 
+def _begin_copy(kind: str, **extra) -> None:
+    """Место для хода копирования (copy.json): одновременно идёт одно."""
+    with Lock("copy"):
+        j = read_json(RUN / "copy.json") or {}
+        if j.get("state") == "running" and time.time() - j.get("beat", j.get("started", 0)) < 120:
+            raise StoreError("busy")
+        (RUN / "copy.cancel").unlink(missing_ok=True)
+        Job("copy", kind, [], done=0, total=None, **extra)
+
+
 def cmd_copy(req: dict, runner: Runner) -> dict:
     """{lib, rel, kind: movie|series, dest (папка основной медиатеки в контейнере), title, item, target}."""
     cfg = load()
@@ -910,14 +1045,9 @@ def cmd_copy(req: dict, runner: Runner) -> dict:
     if kind not in ("movie", "series"):
         raise StoreError("bad_request")
     dest = host_path(str(req.get("dest") or ""), runner)
-    with Lock("copy"):
-        j = read_json(RUN / "copy.json") or {}
-        if j.get("state") == "running" and time.time() - j.get("beat", j.get("started", 0)) < 120:
-            raise StoreError("busy")
-        (RUN / "copy.cancel").unlink(missing_ok=True)
-        extra = {k: str(req.get(k) or "")[:200] for k in ("title", "item", "target")}
-        Job("copy", "copy", [], lib=lib["id"], rel=rel, dest=str(dest), done=0, total=None, **extra)
-    spawn("_copy", {"lib": lib["id"], "rel": rel, "kind": kind, "dest": str(dest)})
+    extra = {k: str(req.get(k) or "")[:200] for k in ("title", "item", "target")}
+    _begin_copy("copy", lib=lib["id"], rel=rel, dest=str(dest), **extra)
+    spawn("_copy", {"lib": lib["id"], "rel": rel, "kind": kind, "dest": str(dest), **extra})
     return {"ok": True, "started": True}
 
 
@@ -930,24 +1060,62 @@ def cmd_copy_cancel(req: dict, runner: Runner) -> dict:
     return {"ok": True, "running": True}
 
 
-def copy_plan(lib: dict, rel: str, kind: str, cfg: dict, runner: Runner) -> tuple[str, list[str], str, dict]:
-    """(источник, список файлов или [] — вся папка, имя папки в медиатеке, окружение rclone).
-    Сериал и фильм в своей папке копируются папкой; фильм в корне медиатеки — файл и файлы с тем же именем
-    (субтитры, описание) в новую папку с именем фильма."""
-    parts = rel.split("/")
+def cmd_conflicts(req: dict, runner: Runner) -> dict:
+    """Нерешённые совпадения для окна: откуда, куда и обе стороны каждого файла."""
+    cfg = load()
+    names = {s["id"]: s["name"] for s in storages(cfg)}
+    libs = {x["id"]: names.get(x["storage"], "") for x in cfg["libs"]}
+    return {"ok": True, "batches": [{"id": b["id"], "ts": b["ts"], "title": b.get("title") or b["name"], "from": libs.get(b["lib"], ""),
+                                     "to": b["name"], "items": b["items"]} for b in pending().batches()]}
+
+
+def cmd_resolve(req: dict, runner: Runner) -> dict:
+    """Решение пользователя: {picks: [{id, all, choices}]}. «Не заменять» действует сразу, остальное копируется в фоне."""
+    store = pending()
+    try:
+        todo = conflicts.picked(store, req.get("picks"))
+    except ValueError:
+        raise StoreError("bad_request")
+    if any(c != "keep" for _, rows in todo for _, c in rows):
+        _begin_copy("resolve", title=", ".join(dict.fromkeys(b.get("title") or b["name"] for b, _ in todo))[:200],
+                    target=next((b["target"] for b, _ in todo if b.get("target")), ""))
+    later = []
+    for batch, rows in todo:
+        store.settle(batch["id"], [x["n"] for x, c in rows if c == "keep"])
+        rest = {str(x["n"]): c for x, c in rows if c != "keep"}
+        if rest:
+            later.append({"id": batch["id"], "choices": rest})
+    publish()
+    if later:
+        spawn("_resolve", {"picks": later})
+    return {"ok": True, "started": bool(later)}
+
+
+def lib_base(lib: dict, cfg: dict, runner: Runner) -> str:
+    """Папка медиатеки в хранилище для rclone: «cloud:…» или путь на диске."""
     if cloud.is_cloud(lib["storage"]):
         info = cloud.cloud_info(lib["storage"])
         if not info:
             raise StoreError("cloud_login")
-        base = "cloud:" + "/".join(x for x in (info.get("root") or "", lib["folder"]) if x)
-    else:
-        root = mount_disk(disk_of(cfg, lib["storage"]), runner)
-        base = str(safe_join(root, lib["folder"]))
+        return "cloud:" + "/".join(x for x in (info.get("root") or "", lib["folder"]) if x)
+    disk = disk_of(cfg, lib["storage"])
+    if not disk:
+        raise StoreError("storage_missing")
+    with Lock("storage"):
+        root = mount_disk(disk, runner)
+    return str(safe_join(root, lib["folder"]))
+
+
+def copy_plan(rel: str, kind: str) -> tuple[str, str, str | None]:
+    """(папка внутри медиатеки, имя папки на сервере, начало имён файлов или None — вся папка).
+    Сериал и фильм в своей папке копируются папкой; фильм в корне медиатеки — файл и файлы с тем же именем
+    (субтитры, описание) в новую папку с именем фильма."""
+    parts = rel.split("/")
     if kind == "series" or len(parts) > 1:
         folder = "/".join(parts if kind == "series" else parts[:-1])
-        return join_path(base, folder), [], folder.split("/")[-1], {}
+        return folder, folder.split("/")[-1], None
     stem = parts[0].rsplit(".", 1)[0]
-    return base, [parts[0]], stem, {"stem": stem}
+    return "", stem, stem
 
 
 def join_path(base: str, rel: str) -> str:
@@ -957,105 +1125,281 @@ def join_path(base: str, rel: str) -> str:
     return base + rel if base.endswith((":", "/")) else base + "/" + rel
 
 
-def run_copy(params: dict, runner: Runner) -> None:
-    os.umask(0o022)
+def _mtime(text) -> float:
+    try:
+        return dt.datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", str(text)).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def source_files(src: str, stem: str | None, runner: Runner, env: dict) -> list[dict]:
+    """Файлы источника: [{rel, size, mtime}]. stem — только файлы этого фильма, без вложенных папок."""
+    r = runner.run(["rclone", "lsjson", "--files-only", "--no-mimetype", *(["--max-depth", "1"] if stem else ["-R"]), src],
+                   check=False, timeout=600, env=env)
+    if r.returncode != 0:
+        raise StoreError(cloud.classify(r.stderr or "") or "copy_failed", output=(r.stderr or "").strip()[-200:])
+    try:
+        rows = json.loads(r.stdout or "[]") or []
+    except ValueError:
+        raise StoreError("copy_failed", output="lsjson")
+    out = [{"rel": x["Path"], "size": max(0, int(x.get("Size") or 0)), "mtime": _mtime(x.get("ModTime"))} for x in rows]
+    return [x for x in out if not stem or x["rel"] == stem or x["rel"].startswith(stem + ".")]
+
+
+class Into:
+    """Папка медиатеки, подключённая для записи от root в /run/slimhub-storage/copy без перехода по ссылкам.
+
+    В медиатеку пишут и контейнеры: ссылка с именем фильма увела бы запись root в любое место сервера. Поэтому папка
+    открывается по частям без ссылок и подключается с nosymfollow: ядро не пройдёт по ссылке, даже подложенной позже."""
+
+    def __init__(self, dest: str, runner: Runner):
+        self.dest, self.runner, self.point = Path(dest), runner, RUN / "copy"
+
+    def __enter__(self) -> Path:
+        base = Path(os.path.realpath(media_dir() / "data"))
+        if self.dest != base and base not in self.dest.parents:
+            raise StoreError("copy_target")
+        ensure_run()
+        if mount_flags(self.point) is not None:               # осталось от прерванного копирования
+            self.close()
+        self.point.mkdir(mode=0o700, exist_ok=True)
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        fd = os.open("/", flags)
+        try:
+            for part in self.dest.parts[1:]:
+                try:
+                    nxt = os.open(part, flags, dir_fd=fd)
+                except OSError:
+                    raise StoreError("copy_target")
+                os.close(fd)
+                fd = nxt
+            r = self.runner.run(["mount", "-o", "bind,nosymfollow,nosuid,nodev,noexec", f"/proc/{os.getpid()}/fd/{fd}", str(self.point)],
+                                check=False, timeout=60)
+        finally:
+            os.close(fd)
+        # старое ядро могло молча пропустить параметр: проверяем, что получилось
+        if r.returncode != 0 or "nosymfollow" not in (mount_flags(self.point) or ()):
+            if r.returncode == 0:
+                self.close()
+            _rmdir(self.point)
+            raise StoreError("mount_failed", output=(r.stderr or "nosymfollow").strip()[-200:])
+        return self.point
+
+    def __exit__(self, *a):
+        self.close()
+
+    def close(self) -> None:
+        self.runner.run(["umount", "-l", str(self.point)], check=False, timeout=60)
+        _rmdir(self.point)
+
+
+def mount_flags(point: Path) -> list[str] | None:
+    """Параметры подключения в этой точке или None. ismount здесь не годится: подключение папки той же файловой системы
+    он не замечает."""
+    try:
+        rows = [x.split(" ") for x in Path("/proc/self/mountinfo").read_text(encoding="utf-8", errors="replace").splitlines()]
+    except OSError:
+        return None
+    return next((f[5].split(",") for f in reversed(rows) if len(f) > 5 and f[4] == str(point)), None)
+
+
+def look(path: Path) -> dict | None:
+    try:
+        return conflicts.look(path)
+    except OSError as e:
+        if e.errno == errno.ELOOP:
+            raise StoreError("unsafe_link")
+        raise
+
+
+def give_owner(top: Path, rels: list[str]) -> None:
+    """Скопированное принадлежит владельцу медиатеки. Чужие файлы в той же папке не трогаются."""
+    uid, gid = owner()
+    seen = set()
+    for rel in rels:
+        for p in [top / rel, *(top / d for d in Path(rel).parents)]:
+            if p in seen:
+                continue
+            seen.add(p)
+            try:
+                if os.lstat(p).st_uid != uid and (p == top / rel or os.lstat(p).st_uid == os.geteuid()):
+                    os.lchown(p, uid, gid)
+            except OSError:
+                pass
+
+
+def rclone_copy(cmd: list[str], env: dict, job: "Job", base: int = 0) -> None:
+    """Одна команда копирования с ходом (base — сделано до неё) и отменой. Ошибка — StoreError."""
+    p = subprocess.Popen([*cmd, "--use-json-log", "--stats", "2s", "--stats-log-level", "NOTICE", "--log-level", "NOTICE",
+                          "--contimeout", "15s", "--timeout", "60s", "--retries", "3"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, env={**os.environ, **env})
+    errs: list[str] = []
+
+    def pump():
+        for s in p.stderr:
+            try:
+                m = json.loads(s)
+            except ValueError:
+                errs.append(s)
+                continue
+            st = m.get("stats") if isinstance(m, dict) else None
+            if isinstance(st, dict):
+                job.data.update(done=base + int(st.get("bytes") or 0), speed=st.get("speed"), eta=st.get("eta"), beat=time.time())
+                job.save()
+            elif isinstance(m, dict) and m.get("level") in ("error", "critical"):
+                errs.append(str(m.get("msg") or ""))
+    t = threading.Thread(target=pump, daemon=True)
+    t.start()
+    cancelled = False
+    while p.poll() is None:
+        time.sleep(0.5)
+        if (RUN / "copy.cancel").exists():
+            cancelled = True
+            p.terminate()
+            try:
+                p.wait(30)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        job.data["beat"] = time.time()
+    t.join(5)
+    p.stderr.close()
+    if cancelled:
+        raise _Cancelled()
+    if p.returncode != 0:
+        text = "".join(errs)
+        raise StoreError(cloud.classify(text) or "copy_failed", output=text.strip()[-300:])
+
+
+def room(where: Path, need: int) -> None:
+    free = free_bytes(where)
+    if need and free is not None and need + RESERVE > free:
+        raise StoreError("no_space", need=need, free=free)
+
+
+def _source(lib: dict):
+    """Облако (вход и посредник токена на время копирования) или диск."""
+    return cloud.Remote(lib["storage"]) if cloud.is_cloud(lib["storage"]) else _Null()
+
+
+def _copy_job() -> "Job":
     job = Job.__new__(Job)
     job.path, job.data = RUN / "copy.json", read_json(RUN / "copy.json") or {"state": "running"}
-    target: Path | None = None
-    created = False
-    try:
-        cfg = load()
-        lib = lib_of(cfg, params["lib"])
-        src, files, name, extra = copy_plan(lib, params["rel"], params["kind"], cfg, runner)
-        dest = Path(params["dest"])
-        target = dest / cloud.clean(name, 255).replace("/", " ")
-        created = not target.exists()
-        remote = cloud.Remote(lib["storage"]) if cloud.is_cloud(lib["storage"]) else None
-        with (remote or _Null()) as r:
-            env = {"LC_ALL": "C", **(r.env if remote else {})}
-            if files:                                      # фильм в корне: он сам и файлы с тем же именем
-                ls = runner.run(["rclone", "lsf", "--files-only", "--max-depth", "1", src], check=False, timeout=60, env=env)
-                stem = extra["stem"]
-                files = sorted({files[0], *(x for x in ls.stdout.splitlines() if x.startswith(stem + ".") or x == stem)})
-                listing = ensure_run() / "copy.files"
-                listing.write_text("\n".join(files) + "\n", encoding="utf-8")
-                sel = ["--files-from-raw", str(listing)]
-            else:
-                sel = []
-            sz = runner.run(["rclone", "size", "--json", src, *sel], check=False, timeout=120, env=env)
-            try:
-                total = int(json.loads(sz.stdout or "{}").get("bytes") or 0)
-            except ValueError:
-                total = 0
-            if sz.returncode not in (0,):
-                raise StoreError(cloud.classify(sz.stderr or "") or "copy_failed", output=(sz.stderr or "").strip()[-200:])
-            free = free_bytes(dest)
-            if free is not None and total + RESERVE > free:
-                raise StoreError("no_space", need=total, free=free)
-            job.data.update(total=total, name=target.name)
-            job.save()
-            target.mkdir(parents=True, exist_ok=True)
-            cmd = ["rclone", "copy", src, str(target), *sel, "--use-json-log", "--stats", "2s", "--stats-log-level", "NOTICE",
-                   "--log-level", "NOTICE", "--contimeout", "15s", "--timeout", "60s", "--retries", "3"]
-            p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
-                                 env={**os.environ, **env})
-            errs: list[str] = []
+    return job
 
-            def pump():
-                for s in p.stderr:
-                    try:
-                        m = json.loads(s)
-                    except ValueError:
-                        errs.append(s)
-                        continue
-                    st = m.get("stats") if isinstance(m, dict) else None
-                    if isinstance(st, dict):
-                        job.data.update(done=int(st.get("bytes") or 0), speed=st.get("speed"), eta=st.get("eta"), beat=time.time())
-                        job.save()
-                    elif isinstance(m, dict) and m.get("level") in ("error", "critical"):
-                        errs.append(str(m.get("msg") or ""))
-            t = threading.Thread(target=pump, daemon=True)
-            t.start()
-            cancelled = False
-            while p.poll() is None:
-                time.sleep(1)
-                if (RUN / "copy.cancel").exists():
-                    cancelled = True
-                    p.terminate()
-                    try:
-                        p.wait(30)
-                    except subprocess.TimeoutExpired:
-                        p.kill()
-                job.data["beat"] = time.time()
-            t.join(5)
-            if cancelled:
-                raise _Cancelled()
-            if p.returncode != 0:
-                text = "".join(errs)
-                raise StoreError(cloud.classify(text) or "copy_failed", output=text.strip()[-300:])
-        uid, gid = owner()
-        for root, dirs, fs in os.walk(target):
-            for n in [root, *(os.path.join(root, x) for x in dirs + fs)]:
-                try:
-                    os.lchown(n, uid, gid)
-                except OSError:
-                    pass
-        job.end("done", done=job.data.get("total") or job.data.get("done") or 0, target_dir=str(target))
+
+def _run_job(job: "Job", body) -> None:
+    """Итог фоновой задачи попадает в copy.json при любом исходе: окно не должно видеть вечный ход."""
+    os.umask(0o022)
+    try:
+        body()
     except _Cancelled:
-        if created and target is not None:
-            shutil.rmtree(target, ignore_errors=True)
         job.end("cancelled")
     except StoreError as e:
-        if created and target is not None:
-            shutil.rmtree(target, ignore_errors=True)
         job.end("error", e.as_dict())
     except Exception as e:  # noqa: BLE001
-        if created and target is not None:
-            shutil.rmtree(target, ignore_errors=True)
         job.end("error", {"ok": False, "error": "internal", "output": str(e)[:200]})
     finally:
         (RUN / "copy.cancel").unlink(missing_ok=True)
         (RUN / "copy.files").unlink(missing_ok=True)
+        publish()
+
+
+def run_copy(params: dict, runner: Runner) -> None:
+    """Имеющиеся на сервере файлы не перезаписываются: такой же файл пропускается, другой с тем же именем ждёт решения."""
+    job = _copy_job()
+
+    def body():
+        cfg = load()
+        lib = lib_of(cfg, params["lib"])
+        folder, name, stem = copy_plan(params["rel"], params["kind"])
+        name = cloud.clean(name, 255).replace("/", " ")
+        src = join_path(lib_base(lib, cfg, runner), folder)
+        with _source(lib) as r, Into(params["dest"], runner) as point:
+            env = {"LC_ALL": "C", **(r.env if isinstance(r, cloud.Remote) else {})}
+            target = point / name
+            if os.path.islink(target):
+                raise StoreError("unsafe_link")
+            files = source_files(src, stem, runner, env)
+            odd = [x for x in files if re.search(r"[\x00-\x1f]", x["rel"])]        # такие имена список rclone не передаёт
+            fresh, clash, skipped = [], [], 0
+            for x in files:
+                old = look(target / x["rel"]) if x not in odd else None
+                new = {"size": x["size"], "mtime": x["mtime"]}
+                if x in odd:
+                    continue
+                if old is None:
+                    fresh.append(x)
+                elif conflicts.same(new, old):
+                    skipped += 1
+                else:
+                    clash.append({"rel": x["rel"], "new": new, "old": old})
+            if not files or len(odd) == len(files):
+                raise StoreError("copy_failed", output=src.split(":", 1)[-1])
+            total = sum(x["size"] for x in fresh)
+            room(point, total)
+            job.data.update(total=total, name=name, skipped=skipped, failed=len(odd))
+            job.save()
+            created = not target.exists()
+            if fresh:
+                listing = RUN / "copy.files"
+                listing.write_text("\n".join(x["rel"] for x in fresh) + "\n", encoding="utf-8")
+                target.mkdir(exist_ok=True)
+                try:
+                    rclone_copy(["rclone", "copy", src, str(target), "--files-from-raw", str(listing)], env, job)
+                except (_Cancelled, StoreError):
+                    if created:
+                        shutil.rmtree(target, ignore_errors=True)
+                    else:                                      # папка была: убираем только недокопированное
+                        for x in fresh:
+                            got = look(target / x["rel"])
+                            if got and got["size"] != x["size"]:
+                                (target / x["rel"]).unlink(missing_ok=True)
+                        give_owner(target, [x["rel"] for x in fresh])
+                    raise
+                give_owner(target, [x["rel"] for x in fresh])
+            if clash:
+                pending().add({"lib": lib["id"], "folder": folder, "dest": params["dest"], "name": name,
+                               "title": params.get("title") or name, "target": params.get("target") or ""}, clash)
+        job.end("done", done=total, target_dir=str(Path(params["dest"]) / name), conflicts=len(clash))
+    _run_job(job, body)
+
+
+def run_resolve(params: dict, runner: Runner) -> None:
+    """Файлы, для которых пользователь выбрал «Заменить» или «Оставить оба». Имеющийся файл заменяется только целиком
+    скопированным: обрыв на середине его не испортит. Решённое уходит из списка сразу, по одному."""
+    job, store = _copy_job(), pending()
+
+    def body():
+        cfg, todo = load(), conflicts.picked(store, params["picks"])
+        job.data["total"] = sum(x["new"]["size"] for _, rows in todo for x, _ in rows)
+        job.save()
+        done, names = 0, 0
+        for batch, rows in todo:
+            lib = lib_of(cfg, batch["lib"])
+            src = join_path(lib_base(lib, cfg, runner), batch["folder"])
+            with _source(lib) as r, Into(batch["dest"], runner) as point:
+                env = {"LC_ALL": "C", **(r.env if isinstance(r, cloud.Remote) else {})}
+                target = point / batch["name"]
+                for x, choice in rows:
+                    dst = target / x["rel"]
+                    room(point, x["new"]["size"])
+                    part = dst.with_name("." + secrets.token_hex(8) + PART)
+                    try:
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        rclone_copy(["rclone", "copyto", join_path(src, x["rel"]), str(part)], env, job, done)
+                        if choice == "both" and look(dst):
+                            dst = conflicts.free_name(dst)
+                        elif (look(dst) or {}).get("dir"):
+                            continue                           # тем временем на этом месте появилась папка: решать заново
+                        os.replace(part, dst)
+                    finally:
+                        part.unlink(missing_ok=True)
+                    store.settle(batch["id"], [x["n"]])
+                    done, names = done + x["new"]["size"], names + 1
+                    job.data.update(done=done)
+                    give_owner(target, [str(dst.relative_to(target))])
+        job.end("done", done=done, files=names, conflicts=store.count())
+    _run_job(job, body)
 
 
 class _Cancelled(Exception):
@@ -1076,6 +1420,8 @@ def worker(command: str, params: dict, runner: Runner | None = None) -> None:
         run_libadd(params, runner)
     elif command == "_copy":
         run_copy(params, runner)
+    elif command == "_resolve":
+        run_resolve(params, runner)
 
 
 # ---------------------------------------------------------------- сводка для окна
@@ -1101,7 +1447,7 @@ def cmd_scan(req: dict, runner: Runner) -> dict:
         out.append(item)
     known = {d["uuid"] for d in cfg["disks"]}
     new = [{k: n[k] for k in ("uuid", "name", "fstype", "size", "usb", "device")} for n in disk_nodes(runner)
-           if n["uuid"] not in known and not n["backup"]]
+           if n["uuid"] not in known and not n["backup"] and not n["backup_dest"]]
     return {"ok": True, "storages": out, "libs": libs, "disks": new, "cloud": cloud.cloud_state(runner),
             "cache": cache_info(cfg), "jellyfin": jellyfin_info(runner), "job": read_json(RUN / "job.json"),
             "copy": read_json(RUN / "copy.json")}
@@ -1122,7 +1468,7 @@ COMMANDS = {"scan": cmd_scan, "check": cmd_check, "cloud-keys": _cloud(cloud.cmd
             "cloud-form": _cloud(cloud.cmd_cloud_form), "disk-add": cmd_disk_add, "rename": cmd_rename,
             "remove": cmd_remove, "browse": cmd_browse, "cache": cmd_cache, "lib-add": cmd_lib_add,
             "lib-set": cmd_lib_set, "lib-remove": cmd_lib_remove, "ensure": cmd_ensure, "copy": cmd_copy,
-            "copy-cancel": cmd_copy_cancel, "boot": cmd_boot, "tick": cmd_tick}
+            "copy-cancel": cmd_copy_cancel, "conflicts": cmd_conflicts, "resolve": cmd_resolve, "boot": cmd_boot, "tick": cmd_tick}
 
 
 def main(argv=None) -> int:

@@ -27,7 +27,7 @@ DEFAULT_HELPER = "/usr/local/sbin/slimhub-storage"
 RUN = Path(os.environ.get("SLIMHUB_STORAGE_RUN") or "/run/slimhub-storage")
 TIMEOUT = 27.0          # интерфейс ждёт ответа 30 секунд; долгие операции помощник запускает отдельно
 ACTIONS = ("scan", "check", "cloud-keys", "cloud-start", "cloud-poll", "cloud-form", "disk-add", "rename", "remove", "browse",
-           "cache", "lib-add", "lib-set", "lib-remove", "ensure", "copy", "copy-cancel")
+           "cache", "lib-add", "lib-set", "lib-remove", "ensure", "copy", "copy-cancel", "conflicts", "resolve")
 CONTAINER_ROOT = "/media/storage"
 DEFAULT_DEST = {"movies": "/media/data/movies", "tvshows": "/media/data/tv"}
 
@@ -127,7 +127,7 @@ def hint() -> dict:
     """Для строки «Хранилища» в настройках: сколько подключено и есть ли недоступные медиатеки."""
     p = public()
     libs = p.get("libs") or []
-    return {"count": int(p.get("storages") or 0), "libs": len(libs),
+    return {"count": int(p.get("storages") or 0), "libs": len(libs), "conflicts": int(p.get("conflicts") or 0),
             "problems": sum(1 for x in libs if x.get("state") in ("offline", "login", "error"))}
 
 
@@ -288,6 +288,8 @@ def _jf_error(e) -> dict:
     code = getattr(e, "code", "")
     if code == "auth":
         return {"ok": False, "code": "jf_none", "error": i18n.t("storage.err.jf_none")}
+    if code == "forbidden":
+        return {"ok": False, "code": "jf_admin", "error": i18n.t("storage.err.jf_admin")}
     if code in ("network", "timeout"):
         return {"ok": False, "code": "jf_offline", "error": i18n.t("storage.err.jf_offline")}
     return {"ok": False, "code": "jf_failed", "error": i18n.t("storage.err.jf_failed", output=str(e)[:200])}
@@ -381,12 +383,15 @@ def jf_scan(lib_id: str, since: float = 0) -> dict:
     return {"ok": True, "running": bool(running), "progress": progress, "count": count}
 
 
-def jf_remove(jf_id: str | None, name: str | None) -> dict:
+def jf_remove(jf_id: str | None, lib_id: str | None) -> dict:
+    """Убрать медиатеку хранилища из Jellyfin. Ищется по идентификатору или по своей папке /media/storage/<id>, но не по
+    названию: так же может называться основная медиатека сервера."""
+    path = f"{CONTAINER_ROOT}/{lib_id}" if lib_id else None
     c = jf_client()
     if c is None:
         return {"ok": False, "code": "jf_none", "error": i18n.t("storage.err.jf_none")}
     try:
-        f = next((x for x in jf_folders(c) if (jf_id and x.get("ItemId") == jf_id) or (not jf_id and x.get("Name") == name)), None)
+        f = next((x for x in jf_folders(c) if (jf_id and x.get("ItemId") == jf_id) or (path and path in (x.get("Locations") or []))), None)
         if f:
             c.call("DELETE", "/Library/VirtualFolders", {"name": f["Name"], "refreshLibrary": "false"})
     except Exception as e:  # noqa: BLE001
@@ -437,7 +442,13 @@ def copy_info(c, item_id: str) -> dict:
         return {"ok": True, "storage": False}
     rel = path[len(f"{CONTAINER_ROOT}/{lib['id']}/"):]
     ctype = "movies" if kind == "Movie" else "tvshows"
-    mains = [f for f in jf_folders(c) if f.get("CollectionType") == ctype
+    try:
+        folders = jf_folders(c)
+    except Exception as e:  # noqa: BLE001
+        if getattr(e, "code", "") == "forbidden":     # не администратор: медиатек сервера он не видит, пункта в меню нет
+            return {"ok": True, "storage": False}
+        raise
+    mains = [f for f in folders if f.get("CollectionType") == ctype
              and not any(str(p).startswith(CONTAINER_ROOT + "/") for p in f.get("Locations") or [])]
     main = mains[0] if mains else None
     dup = None
@@ -467,6 +478,23 @@ def copy_start(cfg: dict, c, item_id: str) -> dict:
                               "title": info["title"], "item": item_id, "target": info["target"]})
 
 
+def _scan_after_copy(every: float = 3.0, limit: float = 24 * 3600) -> None:
+    """Решение о совпадающих файлах выполнено: Jellyfin сразу сканирует медиатеку, даже если окно уже закрыли."""
+    end = time.monotonic() + limit
+    while time.monotonic() < end:
+        time.sleep(every)
+        j = job("copy") or {}
+        if j.get("state") == "running":
+            continue
+        c = jf_client()
+        if j.get("kind") == "resolve" and j.get("files") and re.fullmatch(r"[0-9a-fA-F-]{16,64}", str(j.get("target") or "")) and c:
+            try:
+                c.post(f"/Items/{j['target']}/Refresh", params={"Recursive": "true", "MetadataRefreshMode": "Default", "ImageRefreshMode": "Default"})
+            except Exception as e:  # noqa: BLE001 — найдёт при обычном сканировании
+                log.info("сканирование после копирования: %s", e)
+        return
+
+
 # ---------------------------------------------------------------- команды окна «Хранилища»
 
 def call(cfg: dict, action: str, data: dict | None = None) -> dict:
@@ -483,13 +511,18 @@ def call(cfg: dict, action: str, data: dict | None = None) -> dict:
         return jf_scan(str(d.get("id") or ""), float(d.get("since") or 0))
     if action == "lib-remove":
         r = sudo(cfg, "lib-remove", d)
-        if r.get("ok") and (r.get("jf") or r.get("name")):
-            r["jfRemoved"] = jf_remove(r.get("jf"), r.get("name")).get("ok")
+        if r.get("ok"):
+            r["jfRemoved"] = jf_remove(r.get("jf"), str(d.get("id") or "")).get("ok")
         return r
     if action == "remove":
         r = sudo(cfg, "remove", d)
         for x in r.get("removed") or [] if r.get("ok") else []:
-            jf_remove(x.get("jf"), x.get("name"))
+            jf_remove(x.get("jf"), x.get("id"))
+        return r
+    if action == "resolve":
+        r = sudo(cfg, "resolve", d)
+        if r.get("ok") and r.get("started"):
+            threading.Thread(target=_scan_after_copy, daemon=True, name="storage-resolve").start()
         return r
     if action == "lib-previews":
         r = sudo(cfg, "lib-set", {"id": d.get("id"), "previews": bool(d.get("on"))})

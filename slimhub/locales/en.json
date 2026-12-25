@@ -414,5 +414,9 @@
   "storage.err.jf_none": "The library has no sign-in to this server’s Jellyfin. Open the library and sign in.",
   "storage.err.jf_admin": "The library is not signed in as a Jellyfin administrator. Sign in as an administrator to add libraries.",
   "storage.err.jf_offline": "Jellyfin does not respond",
-  "storage.err.jf_failed": "Jellyfin did not accept the library: {output}"
+  "storage.err.jf_failed": "Jellyfin did not accept the library: {output}",
+  "files.err.disk_needed": "Insert the drive “{name}”: the files are copied from it.",
+  "storage.err.disk_backup": "This drive is used for backups. As a storage it would be connected read-only, and backups could no longer be written.",
+  "storage.err.unsafe_link": "There is a link instead of a folder at this place in the server library. Copying through it is unsafe: delete it and try again.",
+  "backup.err.dest_storage": "The drive is connected read-only in “Storage”, so a backup cannot be written to it. Remove that storage or choose another drive."
 }

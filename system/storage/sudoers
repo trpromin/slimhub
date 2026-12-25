@@ -18,5 +18,7 @@ Cmnd_Alias SLIMHUB_STORAGE = /usr/local/sbin/slimhub-storage scan, \
                              /usr/local/sbin/slimhub-storage lib-remove, \
                              /usr/local/sbin/slimhub-storage ensure, \
                              /usr/local/sbin/slimhub-storage copy, \
-                             /usr/local/sbin/slimhub-storage copy-cancel
+                             /usr/local/sbin/slimhub-storage copy-cancel, \
+                             /usr/local/sbin/slimhub-storage conflicts, \
+                             /usr/local/sbin/slimhub-storage resolve
 @USER@ ALL=(root) NOPASSWD: SLIMHUB_STORAGE

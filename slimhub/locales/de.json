@@ -414,5 +414,9 @@
   "storage.err.jf_none": "Die Filmothek ist nicht bei Jellyfin dieses Servers angemeldet. Öffnen Sie die Filmothek und melden Sie sich an.",
   "storage.err.jf_admin": "Die Filmothek ist nicht als Jellyfin-Administrator angemeldet. Melden Sie sich als Administrator an, um Mediatheken hinzuzufügen.",
   "storage.err.jf_offline": "Jellyfin antwortet nicht",
-  "storage.err.jf_failed": "Jellyfin hat die Mediathek nicht angenommen: {output}"
+  "storage.err.jf_failed": "Jellyfin hat die Mediathek nicht angenommen: {output}",
+  "files.err.disk_needed": "Laufwerk „{name}“ einstecken: Die Dateien werden davon kopiert.",
+  "storage.err.disk_backup": "Auf dieses Laufwerk gehen Sicherungen. Als Speicher wäre es nur lesbar verbunden, Sicherungen könnten nicht mehr geschrieben werden.",
+  "storage.err.unsafe_link": "An dieser Stelle der Server-Mediathek liegt eine Verknüpfung statt eines Ordners. Kopieren ist hier unsicher: bitte löschen und erneut versuchen.",
+  "backup.err.dest_storage": "Das Laufwerk ist unter „Speicher“ nur lesbar verbunden, eine Sicherung lässt sich nicht darauf schreiben. Entfernen Sie diesen Speicher oder wählen Sie ein anderes Laufwerk."
 }

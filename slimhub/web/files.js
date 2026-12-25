@@ -54,7 +54,7 @@
     const to = place || (disks(app)[0] || {}).id || 'downloads';
     app.setState({ usbAsk: null, flOpen: true, flAsk: false, fl: Object.assign(fresh(to), { job: null, jobShown: false }) }, () => {
       go(app, to, []);
-      call('job').then(r => { if (r.ok && r.job && r.job.state === 'running') { set(app, { job: r.job }); poll(app); } });
+      call('job').then(r => { if (r.ok && r.job && r.job.state === 'running' && r.job.kind !== 'resolve') { set(app, { job: r.job }); poll(app); } });
     });
   }
   // Открыть папку; диск при первом входе подключается (только для чтения)
@@ -73,6 +73,7 @@
       if (first) look(app, first.name);
     });
   }
+  const refresh = app => { if (app.state.fl) reload(app, app.state.fl.cur); };       // окно «Совпадающие файлы» закрылось
   const reload = (app, focus) => go(app, app.state.fl.place, app.state.fl.path, focus);
   function stop(app) {
     clearInterval(app.flPoll); clearTimeout(app.flHold); clearTimeout(app.flInfo);
@@ -185,6 +186,7 @@
   function result(app, j) {
     if (j.state === 'error') return j.message || T('Ошибка');
     if (j.state === 'cancelled') return T('Остановлено. Уже скопированное осталось на месте.');
+    if (j.conflicts && j.kind !== 'resolve') return T('Скопировано не всё: на сервере уже есть другие файлы с такими именами ({n}). Решите в «Требует внимания».', { n: j.conflicts });
     const head = j.kind === 'delete' ? T('Удалено') : j.kind === 'move' ? T('Перемещено') : T('Скопировано');
     return head + (j.dest ? ': ' + where(app, j.dest.place, j.dest.path) : '') + (j.failed ? '. ' + T('Не удалось: {n}', { n: j.failed }) : '');
   }
@@ -222,7 +224,7 @@
     if (j && j.state === 'running') app.flRun = j.id;
     else if (j && app.flRun === j.id) {
       app.flRun = null;
-      if (app.flSeen !== j.id && !app.state.flOpen) app.notify(result(app, j));
+      if (app.flSeen !== j.id && !app.state.flOpen && !app.cfRun) app.notify(result(app, j));
     }
   }
 
@@ -298,11 +300,13 @@
       ${busy && j.kind !== 'delete' ? grey(j.phase === 'scan' ? T('Считаю файлы…') : T('{a} из {b} · файлов: {n} из {m}', { a: size(j.done), b: size(j.total), n: j.files, m: j.filesTotal })) : null}
       ${busy && j.kind === 'copy' ? grey(T('Окно можно свернуть: копирование продолжится.')) : null}
       ${!busy && j.skipped ? grey(T('Уже были на месте и пропущены: {n}', { n: j.skipped })) : null}
+      ${!busy && j.conflicts ? html`<span style=${'font-size: 16px; line-height: 1.5; color: ' + YELLOW}>${T('На сервере уже есть другие файлы с такими именами: {n}. Они не тронуты — решите, что с ними делать.', { n: j.conflicts })}${usb ? ' ' + T('Диск пока не вынимайте.') : ''}</span>` : null}
       ${!busy && j.failed ? html`<span style=${'font-size: 15px; color: ' + YELLOW}>${T('Не удалось: {n}', { n: j.failed })}</span>` : null}
       ${btnRow(busy ? [btn(T('Остановить'), () => call('cancel')), btn(T('Свернуть'), () => back(app), { af: true })]
         : [j.state === 'done' && j.dest ? btn(T('Открыть папку'), () => { set(app, { job: null, jobShown: false }); go(app, j.dest.place, j.dest.path); }) : null,
-          usb && j.state === 'done' ? btn(T('Извлечь диск'), () => { set(app, { job: null, jobShown: false }); eject(app, j.disk); }) : null,
-          btn(T('Готово'), () => back(app), { af: true })])}`);
+          usb && j.state === 'done' && !j.conflicts ? btn(T('Извлечь диск'), () => { set(app, { job: null, jobShown: false }); eject(app, j.disk); }) : null,
+          btn(j.conflicts ? T('Решить позже') : T('Готово'), () => back(app), { af: !j.conflicts }),
+          !busy && j.conflicts ? btn(T('Решить'), () => { set(app, { job: null, jobShown: false }); window.SlimhubConflicts.open(app); }, { af: true }) : null])}`);
   }
 
   function renderAsk(app) {
@@ -449,5 +453,5 @@
       <span>${T('Файлы')}</span><span style=${'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ' + (ds.length ? GREEN : GREY)}>● ${ds.length ? 'USB: ' + ds.map(d => d.name).join(', ') : T('USB-диск не подключён')} ›</span></button>`;
   }
 
-  window.SlimhubFiles = { open, close, back, menu, stop, stats, played, render, renderAsk, renderUsb, settingsRow };
+  window.SlimhubFiles = { open, close, back, menu, stop, stats, played, refresh, where, render, renderAsk, renderUsb, settingsRow };
 })();
