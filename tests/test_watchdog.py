@@ -107,6 +107,15 @@ class GuardStall(Tmp):
             self.step(g, tick=False)
         self.assertEqual(self.exits, [watchdog.EXIT_CODE])
 
+    def test_overloaded_but_alive_process_keeps_beating(self):
+        """RAID пересобирается, памяти мало: сторож каждый раз просыпается поздно, но программа жива — пульс идёт."""
+        g = self.make()
+        before = g.count
+        for _ in range(20):
+            self.clock.t += 9
+            g.check()
+        self.assertEqual((g.count - before, self.exits), (20, []))
+
     def test_disabled_stall_only_beats(self):
         g = self.make(stall=None)
         for _ in range(100):
@@ -301,9 +310,10 @@ class SupervisorTests(Tmp):
 class PageGuardTests(unittest.TestCase):
     def setUp(self):
         self.clock, self.sent, self.kills, self.giveups = Clock(), [], [], []
-        self.loading = False
+        self.loading = self.dialog = False
         self.pg = PageGuard("Кино", self.sent.append, lambda: self.kills.append(self.clock.t),
-                            self.giveups.append, wait=20.0, limit=3, per=600.0, busy=lambda: self.loading, clock=self.clock)
+                            self.giveups.append, wait=20.0, limit=3, per=600.0, busy=lambda: self.loading,
+                            asking=lambda: self.dialog, clock=self.clock)
 
     def tick(self, sec=15.0):
         self.clock.t += sec
@@ -323,6 +333,19 @@ class PageGuardTests(unittest.TestCase):
         self.tick(15)                    # 25 с без ответа
         self.assertEqual(len(self.kills), 1)
         self.assertEqual(len(self.sent), 1)         # повторный вызов не накапливается
+
+    def test_open_dialog_is_not_a_hang(self):
+        """confirm() держит JavaScript страницы, пока человек думает. Закрыл окно, а страница молчит — это уже зависание."""
+        self.tick()
+        self.dialog = True
+        for _ in range(40):
+            self.tick()
+        self.assertEqual((self.kills, len(self.sent)), ([], 1))
+        self.dialog = False
+        self.tick(15)
+        self.assertEqual(self.kills, [])
+        self.tick(15)
+        self.assertEqual(len(self.kills), 1)
 
     def test_loading_page_is_not_pinged_until_load_max(self):
         self.loading = True
