@@ -41,7 +41,7 @@
   const SETUP_ERR = { space: 'Не хватает места на системном диске: нужно около 2,5 ГБ.', network: 'Нет связи с сервером загрузки. Попробуем снова ночью.',
     check: 'Проверка после загрузки не прошла.', unpack: 'Загруженный файл повреждён.', install: 'Не удалось установить компонент.',
     unsupported: 'Для этого процессора компонента нет.' };
-  const PARTS = { model: 'Языковая модель', stt: 'Распознавание речи', youtube: 'Поиск на YouTube', remote: 'Микрофон пульта' };
+  const PARTS = { model: 'Языковая модель', stt: 'Распознавание речи', youtube: 'Поиск на YouTube' };
   const STEPS = { download: 'загрузка', unpack: 'распаковка', install: 'установка', check: 'проверка' };
   const VTYPES = { Movie: 'Фильм', Series: 'Сериал', BoxSet: 'Коллекция', Episode: 'Серия', Video: 'Видео' };
   const errText = code => T((ERR[code] || (code && OPEN_ERR[code] ? [OPEN_ERR[code]] : ERR.internal))[0]);
@@ -287,7 +287,7 @@
   const load = app => call('status').then(r => { if (r.ok) app.setState({ vcStatus: r }); });
   // Предупреждение для «Требует внимания»: нет сети — не повод, ночью попробует ещё раз
   function attention(app) {
-    const h = app.state.stats && app.state.stats.voice, bad = h && app.state.voice ? Object.keys(h.errors).filter(n => h.errors[n] !== 'network' && !(n === 'remote' && h.errors[n] === 'unsupported')) : [];
+    const h = app.state.stats && app.state.stats.voice, bad = h && app.state.voice ? Object.keys(h.errors).filter(n => h.errors[n] !== 'network') : [];
     if (!bad.length || h.running) return null;
     const e = h.errors[bad[0]];
     return { title: T('Голосовой поиск не обновлён: {x}', { x: bad.map(n => T(PARTS[n] || n)).join(', ') }), sub: T(SETUP_ERR[e] || SETUP_ERR.install) + (h.ready ? ' ' + T('Работает прежняя версия.') : ''), btn: T('Открыть'), act: 'voice' };

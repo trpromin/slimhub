@@ -444,8 +444,11 @@ if [ "$OSK" -eq 1 ]; then
 else
   rm -f /etc/systemd/user/slimhub-osk.service
 fi
-# Голосовой поиск: микрофон пульта и ночное обновление — службы пользователя, запускаются из sway.conf.
-VOICE_UNITS=(slimhub-voice-remote.service slimhub-voice-update.service slimhub-voice-update.timer)
+# Голосовой поиск: ночное обновление — службы пользователя, запускаются из sway.conf. Микрофон пульта принимает сам
+# лаунчер (slimhub/voice/remote.py); прежняя служба демона ATVVoice убирается.
+systemctl --user -M "$USER_NAME@" stop slimhub-voice-remote.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/user/slimhub-voice-remote.service
+VOICE_UNITS=(slimhub-voice-update.service slimhub-voice-update.timer)
 if [ "$VOICE" -eq 1 ]; then
   for u in "${VOICE_UNITS[@]}"; do install -Dm644 "$REPO/system/voice/$u" "/etc/systemd/user/$u"; done
 else
@@ -1082,7 +1085,7 @@ if [ ! -e "$VOICE_CONF" ]; then
 fi
 
 # ---------- голосовой поиск ----------
-# Модель распознавания, sherpa-onnx, yt-dlp и демон микрофона пульта: последние версии разработчиков, с проверкой.
+# Модель распознавания, sherpa-onnx и yt-dlp: последние версии разработчиков, с проверкой.
 # Всё ставится от имени $USER_NAME в его домашнюю папку (права root не нужны), дальше обновляется само по ночам.
 if [ "$VOICE" -eq 1 ]; then
   RUN_DIR="/run/user/$(id -u "$USER_NAME")"
@@ -1094,7 +1097,7 @@ if [ "$VOICE" -eq 1 ]; then
       || warn "не все компоненты голосового поиска готовы — следующая попытка ночью или в лаунчере: Настройки → Кнопки → «Голосовой поиск»"
   fi
   if [ -d "/run/user/$(id -u "$USER_NAME")" ]; then
-    systemctl --user -M "$USER_NAME@" start slimhub-voice-update.timer slimhub-voice-remote.service >/dev/null 2>&1 || true
+    systemctl --user -M "$USER_NAME@" start slimhub-voice-update.timer >/dev/null 2>&1 || true
   fi
 fi
 

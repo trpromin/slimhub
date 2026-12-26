@@ -27,9 +27,9 @@ PRE_S = 0.4                 # столько звука до начала реч
 class CaptureError(Exception):
     """code: no_mic — микрофона нет или он молчит; silence — речи не было; no_parec — нет программы записи."""
 
-    def __init__(self, code: str):
+    def __init__(self, code: str, **meta):
         super().__init__(code)
-        self.code = code
+        self.code, self.meta = code, meta      # meta — для журнала: громкость, длительность
 
 
 def level_db(frame: bytes) -> float:
@@ -96,16 +96,19 @@ def parec_argv(source: str) -> list[str]:
             "--client-name=Slimhub", f"--device={source}"]
 
 
-def record(source: str, stop, finish, on_level=None, argv: list[str] | None = None) -> tuple[bytes, dict]:
+def record(source: str, stop, finish, on_level=None, argv: list[str] | None = None, stream=None) -> tuple[bytes, dict]:
     """Записать фразу. stop — прервать без результата, finish — фраза закончена (кнопку нажали ещё раз или отпустили).
+    stream — готовый источник PCM с fileno() и close() (микрофон пульта, remote.Stream) вместо parec.
     Возвращает (pcm, {seconds, peak, reason}); прервано — (b"", {"reason": "stop"})."""
-    argv = argv or parec_argv(source)
-    if not shutil.which(argv[0]):
-        raise CaptureError("no_parec")
-    p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    p = None
+    if stream is None:
+        argv = argv or parec_argv(source)
+        if not shutil.which(argv[0]):
+            raise CaptureError("no_parec")
+        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     ep, data, rest = Endpoint(), bytearray(), b""
     began, last, reason, finish_at, peak = time.monotonic(), time.monotonic(), None, None, -96.0
-    fd = p.stdout.fileno()
+    fd = stream.fileno() if p is None else p.stdout.fileno()
     try:
         while reason is None:
             if stop.is_set():
@@ -136,17 +139,21 @@ def record(source: str, stop, finish, on_level=None, argv: list[str] | None = No
                     on_level(db)
                 reason = ep.feed(db)
     finally:
-        p.terminate()
-        try:
-            p.wait(1)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            p.wait()
-        p.stdout.close()
+        if p is None:
+            stream.close()
+        else:
+            p.terminate()
+            try:
+                p.wait(1)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+            p.stdout.close()
     if not data:
-        raise CaptureError("no_mic")
+        raise CaptureError("no_mic", reason=reason)
     if not ep.speech:
-        raise CaptureError("no_mic" if peak <= -90 else "silence")
+        raise CaptureError("no_mic" if peak <= -90 else "silence", peak=round(peak, 1), floor=ep.floor and round(ep.floor, 1),
+                           seconds=round(len(data) / 2 / RATE, 2))
     cut = max(0, int((ep.start - PRE_S) / FRAME_S)) * FRAME * 2
     pcm = bytes(data[cut:])
     return pcm, {"seconds": round(len(pcm) / 2 / RATE, 2), "peak": round(peak, 1), "reason": reason,

@@ -182,6 +182,65 @@ class TestRemote(unittest.TestCase):
         r.handle("opening")
         self.assertEqual(log, ["release", "press"])
 
+    def remote_with_device(self):
+        log = []
+        r = remote.Remote(lambda: log.append("press"), lambda: log.append("release"))
+        sent = []
+        r._write = lambda dev, data: sent.append(data.hex()) or True
+        chars = {remote.TX: "/d/s/tx", remote.RX: "/d/s/rx", remote.CTL: "/d/s/ctl"}
+        dev = r.devices["/d"] = remote.Device("/d", "G20S PRO", "9E:02", chars)
+        r.handle("connected", "/d")
+        return r, dev, log, sent
+
+    def test_adpcm(self):
+        a = remote.Adpcm()
+        pcm = array.array("h")
+        pcm.frombytes(a.decode(bytes([0x77] * 64)))     # все шаги вверх: растёт и упирается в предел
+        self.assertEqual(len(pcm), 128)
+        self.assertTrue(all(x <= y for x, y in zip(pcm, pcm[1:])))
+        self.assertEqual(pcm[-1], 32767)
+        a.reset()
+        self.assertEqual(array.array("h", a.decode(b"@")).tolist(), [7, 8])      # старший полубайт первым
+        self.assertEqual((a.pred, a.index), (8, 1))
+
+    def test_g20s_frames_of_any_size_reach_recording(self):
+        """G20S Pro сообщает frame_size 20, а шлёт по 128 байт: звук не должен теряться (как было с ATVVoice)."""
+        r, dev, log, _ = self.remote_with_device()
+        r.ctl(dev, bytes.fromhex("0b010002010014000000"))
+        self.assertEqual(dev.caps["frame_size"], 20)
+        s = r.stream()
+        r.ctl(dev, bytes.fromhex("04010229"))           # нажали кнопку микрофона
+        self.assertEqual(log, ["press"])
+        r.audio(dev, bytes(range(128)))
+        r.audio(dev, bytes(20))
+        self.assertEqual(len(os.read(s.fileno(), 65536)), (128 + 20) * 4)
+        s.close()
+        self.assertIsNone(r.sink)
+
+    def test_remote_second_press_and_stop(self):
+        r, dev, log, sent = self.remote_with_device()
+        r.ctl(dev, bytes.fromhex("04010229"))
+        r.ctl(dev, bytes.fromhex("0401022a"))           # ещё раз во время записи: новый поток
+        self.assertEqual(log, ["press", "press"])
+        r.close(r.info())
+        self.assertEqual(sent, ["0d2a"])
+        r.ctl(dev, bytes.fromhex("0000"))
+        self.assertEqual(log, ["press", "press", "release"])
+        r.audio(dev, bytes(128))                        # после остановки звук не пишется
+
+    def test_start_search_opens_mic(self):
+        r, dev, log, sent = self.remote_with_device()
+        r.ctl(dev, bytes([remote.START_SEARCH]))
+        self.assertEqual((sent, log), (["0c00"], ["press"]))
+        r.ctl(dev, bytes.fromhex("04000201"))
+        self.assertEqual(log, ["press"])                # AUDIO_START в ответ на наш MIC_OPEN — не новое нажатие
+
+    def test_own_open_from_screen(self):
+        r, dev, log, sent = self.remote_with_device()
+        self.assertTrue(r.open(r.info()))
+        r.ctl(dev, bytes.fromhex("04000201"))
+        self.assertEqual((sent, log), (["0c00"], []))
+
 
 class TestKey(Env):
     def test_binding(self):
@@ -459,7 +518,7 @@ class TestService(Env):
             self.addCleanup(p.stop)
         self.wait_finish = False
 
-    def record(self, source, stop, finish, on_level=None):
+    def record(self, source, stop, finish, on_level=None, stream=None):
         if self.wait_finish:
             finish.wait(3)
         return b"\0\0", {"seconds": 1, "peak": -20, "reason": "end"}

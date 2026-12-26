@@ -14,10 +14,9 @@
     state.json              рабочие версии, прежние (для отката), ошибки
     run.json                ход идущей установки
     versions/<компонент>-<версия>/
-    atvvoice                ссылка на рабочий демон микрофона (служба slimhub-voice-remote)
 
-Компоненты: stt — sherpa-onnx (PyPI); model — Parakeet TDT v3 int8 (сборка k2-fsa); youtube — yt-dlp и Deno (PyPI);
-remote — демон микрофона пульта ATVVoice (GitHub).
+Компоненты: stt — sherpa-onnx (PyPI); model — Parakeet TDT v3 int8 (сборка k2-fsa); youtube — yt-dlp и Deno (PyPI).
+Микрофон пульта отдельной программы не требует (remote.py); прежний компонент remote (демон ATVVoice) убирается сам.
 """
 from __future__ import annotations
 
@@ -27,13 +26,11 @@ import hashlib
 import json
 import logging
 import os
-import platform
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -46,16 +43,14 @@ from . import SAMPLES, root
 
 log = logging.getLogger("slimhub.voice.update")
 
-NAMES = ("model", "stt", "youtube", "remote")
+NAMES = ("model", "stt", "youtube")
 MODEL_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
              "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2")
 MODEL_KEEP = re.compile(r"\.(onnx|weights|data|config|vocab)$|^tokens\.txt$|^README\.md$")
-ATV_API = "https://api.github.com/repos/b0o/ATVVoice/releases/latest"
-NEED_FREE = {"model": 2.5e9, "stt": 0.6e9, "youtube": 0.6e9, "remote": 0.1e9}
+NEED_FREE = {"model": 2.5e9, "stt": 0.6e9, "youtube": 0.6e9}
 RETRY_BAD_S = 7 * 86400         # не прошедшую проверку версию повторно не скачиваем неделю
 WAIT_BUSY_S = 3 * 3600
 UA = {"User-Agent": "slimhub-voice"}
-REMOTE_UNIT = "slimhub-voice-remote.service"
 
 # Тестовые записи: синтезированы голосами Piper dmitri, thorsten (CC0) и ljspeech (общественное достояние)
 CHECKS = {"ru.wav": ("ru", "открой сетевые папки"), "de.wav": ("de", "öffne die netzwerkordner"),
@@ -92,6 +87,8 @@ def state() -> dict:
     for k in ("components", "errors", "bad"):
         if not isinstance(d.get(k), dict):
             d[k] = {}
+    for k in ("components", "errors"):      # прежние компоненты (remote — демон ATVVoice) забываем, clean() удалит файлы
+        d[k] = {n: v for n, v in d[k].items() if n in NAMES}
     return d
 
 
@@ -124,11 +121,11 @@ def path(name: str, st: dict | None = None) -> Path | None:
 
 
 def tools() -> dict:
-    """Рабочие пути: python и model — распознавание, ytdlp — YouTube, remote — демон микрофона."""
+    """Рабочие пути: python и model — распознавание, ytdlp — YouTube."""
     st = state()
-    stt, model, yt, rem = (path(n, st) for n in ("stt", "model", "youtube", "remote"))
+    stt, model, yt = (path(n, st) for n in ("stt", "model", "youtube"))
     return {"python": str(stt / "bin" / "python") if stt else None, "model": str(model) if model else None,
-            "ytdlp": str(yt / "bin" / "yt-dlp") if yt else None, "remote": str(rem) if rem else None}
+            "ytdlp": str(yt / "bin" / "yt-dlp") if yt else None}
 
 
 def summary() -> dict:
@@ -303,54 +300,6 @@ def youtube_check(dest: Path) -> None:
         raise UpdateError("network" if e.code == "network" else "check", f"{e.code}: {e}") from None
 
 
-def remote_latest() -> dict:
-    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
-    if not arch or not shutil.which("dpkg-deb"):
-        raise UpdateError("unsupported", platform.machine())
-    d = _json(ATV_API)
-    a = next((x for x in d.get("assets") or [] if str(x.get("name")).endswith(f"_{arch}.deb")), None)
-    if not a:
-        raise UpdateError("unsupported", "no deb")
-    v = re.sub(r"[^0-9A-Za-z.+-]", "", str(d.get("tag_name") or ""))[:40]
-    return {"version": v or "x", "url": a["browser_download_url"], "digest": a.get("digest") or ""}
-
-
-def remote_install(dest: Path, new: dict, tell) -> None:
-    if not new["url"].startswith("https://github.com/"):
-        raise UpdateError("unpack", new["url"])
-    tell("download", None)
-    with _open(new["url"], timeout=60) as r:
-        data = r.read()
-    if new["digest"].startswith("sha256:") and hashlib.sha256(data).hexdigest() != new["digest"][7:]:
-        raise UpdateError("unpack", "sha256")
-    dest.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(suffix=".deb") as f:
-        f.write(data)
-        f.flush()
-        r = subprocess.run(["dpkg-deb", "-x", f.name, str(dest)], capture_output=True, text=True, timeout=60)
-    if r.returncode:
-        raise UpdateError("unpack", r.stderr[-300:])
-
-
-def remote_check(dest: Path) -> None:
-    exe = dest / "usr" / "bin" / "atvvoice"
-    try:
-        r = subprocess.run([str(exe), "--help"], capture_output=True, text=True, timeout=15)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise UpdateError("check", str(e)) from None
-    if r.returncode or "--frame-timeout" not in r.stdout:
-        raise UpdateError("check", (r.stderr or r.stdout)[-300:])
-
-
-def remote_activate(dest: Path) -> None:
-    link, tmp = root() / "atvvoice", root() / "atvvoice.new"
-    tmp.unlink(missing_ok=True)
-    tmp.symlink_to(dest / "usr" / "bin" / "atvvoice")
-    os.replace(tmp, link)
-    if shutil.which("systemctl") and os.environ.get("XDG_RUNTIME_DIR"):
-        subprocess.run(["systemctl", "--user", "restart", REMOTE_UNIT], capture_output=True, timeout=30)
-
-
 # ---------- обновление ----------
 class Updater:
     def __init__(self, tell=None):
@@ -483,29 +432,16 @@ class Updater:
             return
         self.activate("youtube", v)
 
-    def remote(self, only_missing: bool):
-        v = self.prepare("remote", remote_latest, remote_install, only_missing)
-        if not v:
-            return
-        dest = self.fresh["remote"]
-        try:
-            remote_check(dest)
-        except UpdateError as e:
-            self.drop("remote")
-            self.fail("remote", e, v)
-            return
-        self.activate("remote", v)
-        remote_activate(dest)
-
     def clean(self):
         """Оставить рабочую и прежнюю версии."""
         keep = {p for c in self.st["components"].values() for p in (c.get("path"), c.get("prev")) if p}
         for d in (root() / "versions").glob("*"):
             if str(d) not in keep:
                 shutil.rmtree(d, ignore_errors=True)
+        (root() / "atvvoice").unlink(missing_ok=True)       # ссылка прежнего демона микрофона
 
     def run(self, only_missing: bool = False) -> bool:
-        for step in (self.speech, self.youtube, self.remote):
+        for step in (self.speech, self.youtube):
             try:
                 step(only_missing)
             except Exception as e:  # noqa: BLE001 — сбой одного компонента не мешает остальным

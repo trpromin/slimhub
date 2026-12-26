@@ -3,7 +3,7 @@
 Всё распознаётся на сервере, звук никуда не отправляется и на диск не пишется.
 
   key.py       кнопка «Голосовой поиск» (Настройки → Кнопки): привязка в sway
-  remote.py    микрофон пульта Bluetooth: демон ATVVoice (D-Bus org.atvvoice.*)
+  remote.py    микрофон пульта Bluetooth: протокол ATVV через BlueZ, декодер ADPCM
   capture.py   запись с микрофона (parec) и конец фразы по тишине
   engine.py    распознавание: держит процесс worker.py в отдельном окружении Python
   worker.py    sherpa-onnx + модель Parakeet TDT v3 (25 языков), без импорта slimhub

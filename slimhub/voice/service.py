@@ -221,6 +221,7 @@ class Voice:
         log.info("запись: пульт %s, источник %s", info and {"state": info["state"], "name": info["name"]}, source)
         if not source:
             return self.error(s, "no_mic")
+        stream = self.remote.stream() if info else None       # до открытия: первые кадры не должны потеряться
         if info and info["state"] not in ("opening", "streaming") and s.src != "remote":
             self.remote.open(info)
         sent = [0.0]
@@ -232,9 +233,9 @@ class Voice:
                 self.push("voiceLevel", {"v": round(max(0.0, min(1.0, (db + 60) / 45)), 2)})
 
         try:
-            pcm, meta = capture.record(source, s.stop, s.finish, level)
+            pcm, meta = capture.record(source, s.stop, s.finish, level, stream=stream)
         except capture.CaptureError as e:
-            log.info("запись не удалась: %s", e.code)
+            log.info("запись не удалась: %s %s", e.code, e.meta)
             return self.error(s, e.code)
         finally:
             if info:
