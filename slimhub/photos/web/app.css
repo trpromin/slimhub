@@ -51,20 +51,7 @@ input{font:inherit}
 .foot .fc b{border:0;padding:0;margin:0;color:var(--ink);font-weight:600}
 .svg-ico{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
-/* загрузка: знак Slimhub, как в лаунчере (#cload в index.html) */
-#cload{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:radial-gradient(60% 62% at 50% 44%,rgba(var(--acc-rgb),.2),transparent 72%),#040508;opacity:0;visibility:hidden;transition:opacity .45s ease,visibility 0s linear .45s}
-#cload.on{opacity:1;visibility:visible;transition:opacity .2s ease,visibility 0s}
-.cl-in{display:flex;flex-direction:column;align-items:center}
-.cl-mark{width:180px;height:180px;overflow:visible}
-.cl-trk{fill:none;stroke:rgba(255,255,255,.1);stroke-width:3.2}
-.cl-arc{fill:none;stroke:var(--acc);stroke-width:3.2;stroke-linecap:round;stroke-dasharray:90 236.73;transform-origin:60px 60px;filter:drop-shadow(0 0 6px var(--acc));animation:clSpin 1.4s linear infinite}
-.cl-gl{fill:none;stroke:#E6EDF3;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
-.cl-dot{fill:var(--acc2);transform-origin:60px 54px;animation:clPulse 1.6s ease-in-out infinite}
-.cl-word{margin-top:33px;font:800 69px/1 Manrope,sans-serif;letter-spacing:-.03em}
-.cl-word i{font-style:normal;color:var(--acc2)}
-@keyframes clSpin{to{transform:rotate(360deg)}}
-@keyframes clPulse{50%{transform:scale(1.5);opacity:.7}}
-@media (prefers-reduced-motion:reduce){.cl-dot{animation:none!important}.cl-arc{animation:clSpin 3s linear infinite!important}}
+/* экран загрузки #cload — общий: slimhub/web/loader.css */
 
 /* вход по QR — общий экран: slimhub/web/qrlogin.css */
 .btn{min-height:46px;padding:0 20px;border-radius:14px;border:1px solid transparent;background:#000;color:var(--ink);font-size:16px;font-weight:500;display:inline-flex;align-items:center;gap:10px;transition:background .2s,border-color .2s}

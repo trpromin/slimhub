@@ -100,18 +100,16 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* ---------- Экраны приветствия и завершения (splash.js, index.html #splash) ---------- */
-#splash{--sp-acc:#C91D28;--sp-text:#FF6B73;--sp-glow:#FF4B55;--sp-bg:201,29,40;position:fixed;inset:0;z-index:100;background:radial-gradient(60% 62% at 50% 44%,rgba(var(--sp-bg),.2),transparent 72%),#040508;color:#E6EDF3;opacity:0;visibility:hidden;transition:opacity .8s ease,visibility 0s linear .8s;font-family:Inter,sans-serif}
+#splash{--sp-acc:#C91D28;--sp-text:#FF6B73;--sp-bg:201,29,40;position:fixed;inset:0;z-index:100;background:radial-gradient(60% 62% at 50% 44%,rgba(var(--sp-bg),.2),transparent 72%),#040508;color:#E6EDF3;opacity:0;visibility:hidden;transition:opacity .8s ease,visibility 0s linear .8s;font-family:Inter,sans-serif}
 #splash.on{opacity:1;visibility:visible;transition:opacity .35s ease,visibility 0s}
 #splash.off{background:rgba(2,3,5,.92)}
 #spIn{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
 .sp-mark{position:relative;width:180px;height:180px}
 .sp-mark svg{width:100%;height:100%;overflow:visible}
 .sp-trk{fill:none;stroke:rgba(255,255,255,.1);stroke-width:3.2}
-.sp-arc{fill:none;stroke:var(--sp-acc);stroke-width:3.2;stroke-linecap:round;transform:rotate(-90deg);transform-origin:60px 60px;stroke-dasharray:326.73;stroke-dashoffset:326.73;filter:drop-shadow(0 0 6px var(--sp-acc))}
-#splash.off .sp-arc{stroke:#C9D4DF;filter:none}
+.sp-arc{fill:none;stroke:var(--sp-acc);stroke-width:3.2;stroke-linecap:round;transform:rotate(-90deg);transform-origin:60px 60px;stroke-dasharray:326.73;stroke-dashoffset:326.73}
+#splash.off .sp-arc{stroke:#C9D4DF}
 .sp-gl{fill:none;stroke:#E6EDF3;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
-.sp-dot{fill:var(--sp-glow);transform-origin:60px 54px;animation:spPulse 1.6s ease-in-out infinite}
-#splash.off .sp-dot{fill:#8B98A7;animation:none}
 @keyframes spPulse{50%{transform:scale(1.5);opacity:.7}}
 .sp-word{margin-top:33px;font:800 69px/1 Manrope,sans-serif;letter-spacing:-.03em}
 .sp-word i{font-style:normal;color:var(--sp-text)}
@@ -130,7 +128,7 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 #splash.bo #spBlack{opacity:1;visibility:visible;transition:opacity .9s ease,visibility 0s}
 #stage.rv>*{animation:spFade .8s ease both}
 @keyframes spFade{from{opacity:0}}
-@media (prefers-reduced-motion:reduce){.sp-dot,.sp-chips span.cur::before{animation:none!important}#stage.rv>*{animation:none}}
+@media (prefers-reduced-motion:reduce){.sp-chips span.cur::before{animation:none!important}#stage.rv>*{animation:none}}
 /* Строка ярлыка в настройках: название открывает окно «Ярлык» */
 .rowbtn{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:6px 10px;margin:-6px -10px;border:1px solid transparent;border-radius:10px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;transition:background .2s,border-color .2s}
 /* Выбор значка в окне «Ярлык» */
