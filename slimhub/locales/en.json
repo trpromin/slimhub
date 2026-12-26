@@ -256,6 +256,7 @@
   "backup.err.not_configured": "Backup is not set up",
   "backup.err.key_hidden": "Showing the key is turned off",
   "backup.err.no_copy_here": "There is no backup here",
+  "backup.err.repo_damaged": "Part of this backup is damaged, not everything can be restored from it. Make a backup to another drive or cloud and do not delete this one yet",
   "backup.err.test_restore_failed": "The test restore failed: the backup may be damaged",
   "backup.err.vpn_failed": "VPN did not connect. The server's internet access stays blocked.",
   "backup.err.interrupted": "The operation was interrupted: the server was switched off or something crashed",

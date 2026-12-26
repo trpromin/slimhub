@@ -292,6 +292,164 @@ class TestRestoreCrash(Case):
         self.assertFalse(src.exists() or (self.tmp / "a.slimhub-old").exists() or dst.exists())
 
 
+@unittest.skipUnless(shutil.which("restic") and hasattr(os, "fork"), "нет restic")
+class TestParts(Case):
+    """Большая группа копируется частями: обрыв стоит одной части, а не всей отправки."""
+    MB = 1 << 20
+
+    def setUp(self):
+        super().setUp()
+        self.fill()
+        self.images = self.tipi / "media" / "data" / "images"
+        for i in range(12):
+            f = self.images / f"год {i % 3}" / f"{i}.raw"
+            f.parent.mkdir(exist_ok=True)
+            f.write_bytes(os.urandom(self.MB))
+        for k, v in {"PART_FIRST": 2 * self.MB, "PART_MIN": 2 * self.MB, "PART_MAX": 2 * self.MB}.items():
+            p = mock.patch.object(b, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        _, self.r = self.configure({"photo": "weekly"})
+        self.pair = [(USB, "photo")]
+
+    def backups(self, stop_at=0):
+        """Считает команды backup; stop_at — на какой по счёту пропадает питание (она уже не начнётся)."""
+        self.n, watch = 0, self.r.watch
+
+        def count(cmd, **kw):
+            self.n += "backup" in cmd
+            if self.n == stop_at:
+                os._exit(99)
+            return watch(cmd, **kw)
+        return mock.patch.object(self.r, "watch", count)
+
+    def repo(self, fn):
+        with b.Place(USB, self.r) as p:
+            return fn(p.restic())
+
+    def test_after_power_loss_only_the_rest_is_copied(self):
+        with self.backups(stop_at=4):
+            self.assertEqual(power_loss(lambda: b.run_backup(b.load_config(), self.pair, self.r)), 99)
+        shutil.rmtree(b.RUN)
+        self.assertEqual(self.repo(lambda x: x.snapshots()), [])                 # восстановить из частей нельзя: копия не готова
+        self.assertEqual(len(self.repo(lambda x: x.parts())), 1)
+        left = sum(n for _, n in self.repo(lambda x: x.left("photo", b.load_config()))[0])
+        self.assertLess(left, 7 * self.MB)                                       # три части по 2 МБ уже на месте
+        need = []
+        place_free = b.Place.free
+        with self.backups(), mock.patch.object(b.Place, "free", lambda me: (need.append(1), min(place_free(me), 7 * self.MB))[1]):
+            res = b.run_backup(b.load_config(), self.pair, self.r)               # свободно меньше полного объёма, но хватает
+        self.assertEqual((res["errors"], bool(need)), ({}, True))
+        self.assertLessEqual(self.n, 4)
+        self.assertEqual(self.repo(lambda x: x.parts()), [])
+        snaps = self.repo(lambda x: x.snapshots())
+        self.assertEqual(len(snaps), 1)
+        out = self.tmp / "out"
+        self.repo(lambda x: x("restore", snaps[0]["id"], "--target", str(out)))
+        r = subprocess.run(["diff", "-r", str(self.images), f"{out}{self.images}"], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.repo(lambda x: x.check(1, 1))
+
+    def test_next_copy_without_news_is_a_single_command(self):
+        b.run_backup(b.load_config(), self.pair, self.r)
+        time.sleep(1.1)
+        (self.images / "новое.jpg").write_bytes(b"1")
+        time.sleep(1.1)
+        with self.backups():
+            b.run_backup(b.load_config(), self.pair, self.r)
+        self.assertEqual(self.n, 1)
+
+    def test_progress_does_not_go_back(self):
+        seen = []
+        orig = b.Job.progress
+
+        def progress(me, sid, done, total=None):
+            seen.append(done)
+            return orig(me, sid, done, total)
+        with mock.patch.object(b.Job, "progress", progress):
+            b.run_backup(b.load_config(), self.pair, self.r)
+        self.assertEqual(seen, sorted(seen))
+
+    def test_excluded_folders_stay_out_of_parts(self):
+        media = self.tipi / "media"
+        for i in range(6):
+            (media / f"прочее {i}").write_bytes(os.urandom(self.MB))
+        seen = []
+
+        def look(x):
+            orig = b.Restic.__call__
+
+            def call(me, *a, **kw):
+                if "--files-from-raw" in a:
+                    seen.extend(Path(a[-1]).read_bytes().decode().split("\0"))
+                return orig(me, *a, **kw)
+            with mock.patch.object(b.Restic, "__call__", call):
+                x.init()
+                x.backup("rest", int(time.time()), b.load_config())
+        self.repo(look)
+        self.assertTrue(seen)
+        self.assertFalse([p for p in seen if p in (str(media), str(media / "data"), str(self.images)) or p.startswith(str(self.images))])
+
+    def test_parts_of_a_group_switched_off_are_dropped(self):
+        with self.backups(stop_at=3):
+            power_loss(lambda: b.run_backup(b.load_config(), self.pair, self.r))
+        self.repo(lambda x: x.drop_parts({"photo"}))
+        self.assertEqual(len(self.repo(lambda x: x.parts())), 1)
+        self.repo(lambda x: x.drop_parts(set()))
+        self.assertEqual(self.repo(lambda x: x.parts()), [])
+
+    # --- проверка целостности
+
+    def break_a_pack(self):
+        pack = max((self.usb / b.REPO_DIR).glob("**/data/*/*"), key=lambda p: p.stat().st_size)
+        good = pack.read_bytes()
+        pack.chmod(0o600)
+        pack.write_bytes(good[:1000] + bytes([good[1000] ^ 255]) + good[1001:])
+        return pack, good
+
+    def test_damaged_copy_is_found_kept_and_checked_again(self):
+        b.run_backup(b.load_config(), self.pair, self.r)
+        self.assertEqual(b.load_status()["dests"][USB]["check"], [1, 1])
+        pack, good = self.break_a_pack()
+        st = b.load_status()
+
+        def maintain(days):
+            st["dests"][USB]["tested"] = time.time() - days * 86400
+            if st["dests"][USB].get("bad"):
+                st["dests"][USB]["bad"]["ts"] = time.time() - days * 86400
+            calls = []
+            orig = b.Restic.__call__
+            with mock.patch.object(b.Restic, "__call__", lambda me, *a, **k: (calls.append(a[0]), orig(me, *a, **k))[1]):
+                try:
+                    self.repo(lambda x: b.maintain(b.load_config(), st, USB, x))
+                    return "", calls
+                except b.BackupError as e:
+                    return e.code, calls
+        self.assertEqual(maintain(1), ("", ["forget"]))                          # месяц не прошёл
+        code, calls = maintain(31)
+        self.assertEqual((code, "check" in calls, "forget" in calls), ("repo_damaged", True, False))
+        self.assertEqual(maintain(1), ("repo_damaged", []))                      # помним, но зря не перечитываем
+        pack.write_bytes(good)
+        code, calls = maintain(8)
+        self.assertEqual((code, "bad" in st["dests"][USB]), ("", False))
+
+    def test_lost_connection_is_not_damage(self):
+        text = "Load(<data/ab>) returned error: dial tcp: i/o timeout\nFatal: repository contains errors"
+        x = b.Restic("rclone:x:y", self.r)
+        x.cloud = True
+        with mock.patch.object(b.Restic, "__call__", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", text)):
+            with self.assertRaises(b.BackupError) as cm:
+                x.check(1, 5)
+        self.assertEqual(cm.exception.code, "cloud_offline")
+
+    def test_check_goes_round_the_whole_copy(self):
+        x = b.Restic("r", self.r)
+        with mock.patch.object(b.Restic, "snapshots", lambda me: [{"item": "photo", "run": 1, "size": 300 << 30}]):
+            self.assertEqual([b.next_check(x, None), b.next_check(x, [11, 12]), b.next_check(x, [12, 12])], [(1, 12), (12, 12), (1, 12)])
+            x.cloud = True
+            self.assertEqual(b.next_check(x, [7, 256]), (8, 256))
+
+
 class CloudCrash(clouds.TestWithWebdav):
     """Отправка в облако после сбоя продолжается сама, программы для этого не останавливаются."""
 

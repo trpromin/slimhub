@@ -99,10 +99,15 @@ STEP_EST = {"check": 30, "block": 5, "stop": 60, "copy": 120, "start": 90, "vpn"
 CLOUD_HOURS = 20                             # дольше одна отправка не идёт: ночная копия программ не должна ждать неделю
 FRESH_HOURS = 20                             # копия на диске не старше — в облако уходит она, программы не останавливаются
 DNS_APPS = re.compile(r"adguard|pi-?hole", re.I)
+# Большие группы копируются частями (Restic.in_parts): после обрыва пропадает не больше одной части
+PART_FIRST, PART_MIN, PART_MAX = 256 << 20, 64 << 20, 16 << 30
+PART_SECONDS = 300                           # столько примерно идёт одна часть: объём подстраивается под скорость
+CHECK_DAYS, RECHECK_DAYS = 30, 7             # проверка целостности; повреждённую копию перепроверяем чаще
+CHECK_CLOUD = 512 << 20                      # столько данных читает из облака одна проверка (не меньше 1/256 копии)
 START_TRIES = 12                             # столько проверок расписания подряд запускаем программу, которая не запускается (час)
 # Ошибки, которые повтор не исправит: такая отправка ждёт своего срока, а не продолжается каждый час
 NEED_USER = ("no_space", "no_space_stage", "cloud_login", "cloud_hostkey", "wrong_key", "repo_other_key", "repo_unsafe", "media_offline",
-             "read_error", "dest_missing", "dest_storage", "dest_viewed", "dest_io")
+             "read_error", "repo_damaged", "dest_missing", "dest_storage", "dest_viewed", "dest_io")
 APP_RE = re.compile(r"^app:(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}/)?[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 NTFY_RE = re.compile(r"^https://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9_-]{8,64}$")
 
@@ -719,6 +724,7 @@ class Restic:
         self.pw = password_file or key_file()
         self.place, self.limit = place, limit
         self.cloud = bool(place and place.cloud)
+        self.deadline = None                 # когда закончить отправку, если она идёт несколькими командами
 
     def __call__(self, *args: str, check: bool = True, timeout: float | None = None, progress=None) -> subprocess.CompletedProcess:
         """progress(сделано, всего | None) — ход в байтах для долгих команд (backup, copy, restore)."""
@@ -738,7 +744,7 @@ class Restic:
                 rc = True
             if args[0] in ("backup", "copy"):
                 # по истечении времени restic сам закрывает копию (SIGINT): отправленное остаётся, в следующий раз — остальное
-                cmd = ["timeout", "--foreground", "-s", "INT", "-k", "300", str(CLOUD_HOURS * 3600), *cmd]
+                cmd = ["timeout", "--foreground", "-s", "INT", "-k", "300", str(self._time_left()), *cmd]
         try:
             if progress and long:
                 r = self._watched([*cmd], list(args), env, timeout, progress)
@@ -752,6 +758,14 @@ class Restic:
         if check and r.returncode != 0:
             raise self.error(r)
         return r
+
+    def _time_left(self) -> int:
+        if self.deadline is None:
+            return CLOUD_HOURS * 3600
+        left = int(self.deadline - time.monotonic())
+        if left < 60:
+            raise BackupError("cloud_partial")
+        return left
 
     def _watched(self, cmd: list[str], args: list[str], env: dict, timeout, progress) -> subprocess.CompletedProcess:
         """backup сообщает ход сам (--json); у copy и restore ход — сколько байт restic уже записал."""
@@ -802,15 +816,18 @@ class Restic:
         """Снимки из локального хранилища в это; отправляются только данные, которых здесь ещё нет."""
         self("copy", "--from-repo", str(source.repo), "--from-password-file", str(source.pw), *ids, progress=progress)
 
-    def snapshots(self) -> list[dict]:
+    def _tagged(self) -> list[tuple[dict, dict]]:
         r = self("snapshots", "--json", "--no-lock")
         try:
             data = json.loads(r.stdout or "[]") or []
         except ValueError:
             raise BackupError("restic_failed", output="snapshots")
+        return [(s, dict(t.split("=", 1) for t in s.get("tags") or [] if "=" in t)) for s in data]
+
+    def snapshots(self) -> list[dict]:
+        """Законченные копии. Снимки частей (метка part) сюда не входят: восстанавливать из них нельзя."""
         out = []
-        for s in data:
-            tags = dict(t.split("=", 1) for t in s.get("tags") or [] if "=" in t)
+        for s, tags in self._tagged():
             item, run = tags.get("item"), tags.get("run")
             if item and run and run.isdigit():
                 try:
@@ -822,6 +839,88 @@ class Restic:
                             "size": int(size) if size.isdigit() else None})
         return out
 
+    def parts(self) -> list[dict]:
+        return [{"id": s["id"], "item": t["part"], "run": int(t["run"]), "paths": s.get("paths") or []}
+                for s, t in self._tagged() if t.get("part") and t.get("run", "").isdigit()]
+
+    def drop_parts(self, keep: set[str]) -> None:
+        """Части групп, которые больше не докопируются (группу выключили), держали бы место вечно."""
+        ids = [p["id"] for p in self.parts() if item_group(p["item"]) not in keep]
+        if ids:
+            self("forget", *ids, check=False)
+
+    def left(self, item: str, cfg: dict) -> tuple[list[tuple[str, int]], str | None, list[str]]:
+        """(чего ещё нет в копии: файл и размер; последняя часть; все части). Новизна — по времени изменения файла (ctime):
+        restic всё равно сверит содержимое, здесь нужна только прикидка, как разделить работу."""
+        paths, excl = item_paths(item, cfg)
+        full = max((s["run"] for s in self.snapshots() if s["item"] == item), default=0)
+        parts = [p for p in self.parts() if p["item"] == item]
+        part = max((p for p in parts if p["run"] >= full), key=lambda p: p["run"], default=None)
+        have = set(part["paths"]) if part else set()
+        skip, todo = {str(p) for p in excl}, []
+        stack = [(str(p), False) for p in reversed(paths) if os.path.lexists(p)]
+        while stack:
+            p, inside = stack.pop()
+            if p in skip:
+                continue
+            inside = inside or p in have
+            try:
+                s = os.lstat(p)
+                if stat.S_ISDIR(s.st_mode):
+                    stack += [(os.path.join(p, n), inside) for n in sorted(os.listdir(p), reverse=True)]
+                elif s.st_ctime >= max(full, part["run"] if part and inside else 0):
+                    todo.append((p, s.st_size))
+            except OSError:
+                continue
+        return todo, part["id"] if part else None, [p["id"] for p in parts]
+
+    def in_parts(self, item: str, cfg: dict, progress=None) -> tuple[str | None, list[str]]:
+        """Копирует новое частями, кроме последней: её вместе с готовой копией запишет backup().
+
+        restic сохраняет сделанное, только когда копия закончена, или примерно раз в 10 минут. На медленном или рвущемся
+        канале это часы, отправленные заново. Поэтому каждая часть — законченный снимок с меткой part: в нём всё, что
+        уже скопировано. Следующая берёт его за основу (--parent) и готовых файлов не читает. Готовая копия части
+        заменяет, до неё они ещё и не дают очистке удалить отправленное."""
+        todo, base, old = self.left(item, cfg)
+        paths, excl = item_paths(item, cfg)
+        size = PART_FIRST
+        while sum(n for _, n in todo) > size * 1.5:
+            take = got = 0
+            while take < len(todo) and got < size:
+                got += todo[take][1]
+                take += 1
+            if take >= len(todo):
+                break
+            args = ["backup", "--json", "--host", RESTIC_HOST, "--tag", f"slimhub,part={item},run={int(time.time())}"]
+            for p in excl:
+                args += ["--exclude", str(p)]
+            if base:
+                args += ["--parent", base]
+            began = time.monotonic()
+            with tempfile.NamedTemporaryFile(dir=ensure_run(), prefix="part-") as f:
+                f.write(b"".join(os.fsencode(p) + b"\0" for p in without(paths, {p for p, _ in todo[take:]}, excl)))
+                f.flush()
+                r = self(*args, "--files-from-raw", f.name, check=False, progress=progress)
+            if r.returncode not in (0, 3):           # 3 — не всё прочиталось: разберётся последняя, полная копия
+                raise self.error(r)
+            snap = next((x.get("snapshot_id") for x in _json_lines(r.stdout or "") if x.get("message_type") == "summary"), None)
+            if not snap:
+                break
+            if old:
+                self("forget", *old, check=False)
+            base, old, todo = str(snap), [str(snap)], todo[take:]
+            pace = got / max(1.0, time.monotonic() - began) * PART_SECONDS
+            size = int(min(PART_MAX, size * 4, max(PART_MIN, pace)))
+        return base, old
+
+    def check(self, n: int, of: int) -> None:
+        """Целостность хранилища: структура целиком и часть данных n из of, прочитанная и сверенная по контрольным суммам."""
+        r = self("check", f"--read-data-subset={n}/{of}", check=False)
+        if r.returncode != 0:
+            if m := DAMAGED.search(f"{r.stderr or ''}\n{r.stdout or ''}"):
+                raise BackupError("repo_damaged", output=m.group(0)[:200])
+            raise self.error(r)                      # нет связи, нет места для кэша — о самой копии это ничего не говорит
+
     def backup(self, item: str, run: int, cfg: dict, progress=None) -> bool:
         paths, excl = item_paths(item, cfg)
         have = [str(p) for p in paths if p.exists()]
@@ -829,9 +928,18 @@ class Restic:
             return False
         # размер — в метке: экран восстановления узнаёт его сразу, без чтения всего хранилища
         size = tree_size(paths, excl)
+        base, parts = None, []
+        if item_group(item) != "sys":
+            if self.cloud and self.deadline is None:
+                self.deadline = time.monotonic() + CLOUD_HOURS * 3600
+            if progress:
+                progress = steady(progress, size)
+            base, parts = self.in_parts(item, cfg, progress)
         args = ["backup", "--json", "--host", RESTIC_HOST, "--tag", f"slimhub,item={item},run={run},size={size}"]
         for p in excl:
             args += ["--exclude", str(p)]
+        if base:
+            args += ["--parent", base]
         r = self(*args, *have, check=False, progress=progress)
         if r.returncode == 3:            # часть файлов не прочиталась: удалены во время копии или не читается диск
             rows = _json_lines(f"{r.stderr or ''}\n{r.stdout or ''}")
@@ -839,9 +947,10 @@ class Restic:
             if bad:
                 self._drop_incomplete(rows, size)
                 raise BackupError("read_error", item=bad)
-            return True
-        if r.returncode != 0:
+        elif r.returncode != 0:
             raise self.error(r)
+        if parts:
+            self("forget", *parts, check=False)
         return True
 
     def _drop_incomplete(self, rows: list[dict], size: int) -> None:
@@ -863,6 +972,43 @@ class Restic:
             return int(json.loads(r.stdout or "{}").get("total_size") or 0)
         except ValueError:
             return 0
+
+
+# Так restic check сообщает о повреждении. Обрыв связи во время проверки тоже кончается словами «repository contains errors»
+DAMAGED = re.compile(r"pack [0-9a-f]{8,}: (?:does not exist|unexpected file size)[^\n]*|Pack ID does not match[^\n]*|repository is damaged|"
+                     r"[^\n]*ciphertext verification failed|[^\n]*(?:hash|ID) (?:mismatch|does not match)[^\n]*|"
+                     r"[^\n]*not (?:found in|contained in) (?:the )?index[^\n]*", re.I)
+
+
+def without(paths: list[Path], later: set[str], excl: list[Path] = ()) -> list[str]:
+    """Что передать restic, чтобы скопировать всё, кроме later: папки, где откладывать нечего, — целиком."""
+    skip, open_dirs = later | {str(p) for p in excl}, set()
+    for f in skip:
+        while (f := os.path.dirname(f)) not in open_dirs:
+            open_dirs.add(f)
+    out, stack = [], [str(p) for p in paths if os.path.lexists(p)]
+    while stack:
+        p = stack.pop()
+        if p in skip:
+            continue
+        if p in open_dirs and os.path.isdir(p) and not os.path.islink(p):
+            try:
+                stack += [os.path.join(p, n) for n in os.listdir(p)]
+            except OSError:
+                continue
+        else:
+            out.append(p)
+    return sorted(out)
+
+
+def steady(progress, size: int):
+    """Каждая часть считает байты заново, начиная с уже готовых. На экране ход не должен прыгать назад."""
+    top = [0]
+
+    def cb(done: int, total: int | None = None):
+        top[0] = max(top[0], done)
+        progress(top[0], max(size, total or 0) or None)
+    return cb
 
 
 def _json_lines(text: str) -> list[dict]:
@@ -1567,7 +1713,9 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
             last = st["dests"].setdefault(did, {}).setdefault("last", {})
             items = group_items(group, did)
             if not last.get(group):              # первая копия — полная: место проверяем заранее
-                room(place, sum(tree_size(*item_paths(i, cfg)) for i in items))
+                # уже скопированные части места больше не требуют: иначе после обрыва оно «кончилось» бы на полпути
+                room(place, sum(tree_size(*item_paths(i, cfg)) for i in items) if group == "sys"
+                     else sum(n for i in items for _, n in restic.left(i, cfg)[0]))
             copied, bad = [], None
             for i in items:
                 cb, end = meter.part(sz.get(i) or 0) if meter else (None, None)
@@ -1781,17 +1929,45 @@ def tidy_stage(cfg: dict, st: dict, runner: Runner) -> None:
 
 
 def maintain(cfg: dict, st: dict, did: str, restic: Restic) -> None:
-    """Старые версии; раз в месяц — очистка места и пробное восстановление."""
-    restic("forget", "--host", RESTIC_HOST, "--group-by", "host,paths", *forget_args(cfg["keep"]))
+    """Раз в месяц — проверка целостности, пробное восстановление и очистка места; старые версии — каждый раз.
+    Сначала проверка: из повреждённой копии ничего не удаляем."""
     d = st["dests"].setdefault(did, {})
     now = time.time()
-    if now - d.get("pruned", 0) > 30 * 86400:
-        if d.get("pruned"):
-            restic("prune")
-        d["pruned"] = now                 # в первый раз очищать ещё нечего — только отсчёт
-    if cfg["keep"].get("test") and now - d.get("tested", 0) > 30 * 86400:
+    bad = d.get("bad")
+    if (cfg["keep"].get("test") and now - d.get("tested", 0) > CHECK_DAYS * 86400) or (bad and now - bad["ts"] > RECHECK_DAYS * 86400):
+        n, of = (bad["n"], bad["of"]) if bad else next_check(restic, d.get("check"))
+        try:
+            restic.check(n, of)
+        except BackupError as e:
+            if e.code == "repo_damaged":             # та же часть перечитывается, пока копия не станет исправной
+                d.update(bad={"n": n, "of": of, "ts": now, "output": e.detail.get("output")}, tested=now)
+            raise
+        d.pop("bad", None)
+        d["check"] = [n, of]
         test_restore(restic)
         d["tested"] = now
+    elif bad:
+        raise BackupError("repo_damaged", output=bad.get("output"))
+    restic("forget", "--host", RESTIC_HOST, "--group-by", "host,paths", *forget_args(cfg["keep"]))
+    if now - d.get("pruned", 0) > 30 * 86400:
+        if d.get("pruned"):
+            restic.drop_parts(set(d.get("going") or []))
+            restic("prune")
+        d["pruned"] = now                 # в первый раз очищать ещё нечего — только отсчёт
+
+
+def next_check(restic: Restic, last: list | None) -> tuple[int, int]:
+    """Какую часть данных прочитать в этот раз. С диска — двенадцатую часть, за год всю копию; из облака — около
+    CHECK_CLOUD. Маленькая копия читается целиком. Части идут по кругу."""
+    newest: dict[str, dict] = {}
+    for s in restic.snapshots():
+        if s["run"] >= newest.get(s["item"], s)["run"]:
+            newest[s["item"]] = s
+    total = sum(s["size"] or 0 for s in newest.values())
+    of = max(1, min(256, -(-total // CHECK_CLOUD)))
+    if not restic.cloud:
+        of = min(12, of)
+    return ((last[0] if last else 0) % of) + 1, of
 
 
 def test_restore(restic: Restic, files: int = 3) -> int:

@@ -256,6 +256,7 @@
   "backup.err.not_configured": "Die Sicherung ist nicht eingerichtet",
   "backup.err.key_hidden": "Die Anzeige des Schlüssels ist ausgeschaltet",
   "backup.err.no_copy_here": "Hier gibt es keine Sicherung",
+  "backup.err.repo_damaged": "Ein Teil dieser Sicherung ist beschädigt, nicht alles lässt sich daraus wiederherstellen. Sichern Sie auf ein anderes Laufwerk oder in eine andere Cloud und löschen Sie diese vorerst nicht",
   "backup.err.test_restore_failed": "Die Probewiederherstellung ist fehlgeschlagen: Die Sicherung könnte beschädigt sein",
   "backup.err.vpn_failed": "VPN wurde nicht verbunden. Das Internet des Servers bleibt gesperrt.",
   "backup.err.interrupted": "Der Vorgang wurde unterbrochen: Der Server wurde ausgeschaltet oder es gab einen Absturz",
