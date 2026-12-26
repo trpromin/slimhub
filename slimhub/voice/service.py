@@ -131,15 +131,18 @@ class Voice:
 
     def on_remote_release(self):
         s = self.session
+        log.info("отпускание кнопки пульта: шаг %s", s.step if s else None)
         if s and s.step == "listen":
             s.finish.set()
 
     def press(self, src: str):
         """Нажата кнопка микрофона (не блокирует)."""
+        s = self.session
+        log.info("нажатие: источник %s, включено %s, шаг %s", src, enabled(), s.step if s else None)
         if not enabled():
             return
-        s = self.session
         if s and s.step == "listen" and not s.stop.is_set():
+            log.info("нажатие во время записи (%s, шаг сеанса запущен источником %s): фраза закончена", src, s.src)
             s.finish.set()
             return
         self.begin("search", src)
@@ -149,6 +152,7 @@ class Voice:
             self.cancel()
             s = self.session = Session(mode, src)
             s.step = "listen"
+        log.info("сеанс начат: режим %s, источник %s", mode, src)
         threading.Thread(target=self._guard, args=(s, self._listen), daemon=True, name="voice").start()
 
     def cancel(self):
@@ -163,6 +167,7 @@ class Voice:
             if s.stop.is_set() or self.session is not s:
                 return False
             s.step = step
+            log.info("шаг %s%s", step, " " + str(data.get("code")) if data.get("code") else "")
             self.push("voice", {"step": step, "mode": s.mode, "phrase": s.phrase, "query": s.query, "kind": s.kind,
                                 "items": s.items, "failed": s.failed, **data})
         return True
@@ -210,6 +215,7 @@ class Voice:
         threading.Thread(target=self.engine.warm, daemon=True, name="voice-warm").start()
         info = self.remote.info()
         source = info["source"] if info else capture.default_source()
+        log.info("запись: пульт %s, источник %s", info and {"state": info["state"], "name": info["name"]}, source)
         if not source:
             return self.error(s, "no_mic")
         if info and info["state"] not in ("opening", "streaming") and s.src != "remote":
@@ -225,10 +231,12 @@ class Voice:
         try:
             pcm, meta = capture.record(source, s.stop, s.finish, level)
         except capture.CaptureError as e:
+            log.info("запись не удалась: %s", e.code)
             return self.error(s, e.code)
         finally:
             if info:
                 self.remote.close(info)
+        log.info("запись закончена: %s", {**meta, "bytes": len(pcm)})
         if not pcm:
             return
         self.show(s, "recog")
@@ -355,6 +363,8 @@ class Voice:
     # ---------- команды интерфейса ----------
     def call(self, action: str, d: dict) -> dict:
         s = self.session
+        if action not in ("tiles", "status"):
+            log.info("команда экрана: %s (шаг %s)", action, s.step if s else None)
         if action == "start":
             self.begin("check" if d.get("mode") == "check" else "search")
         elif action == "finish":

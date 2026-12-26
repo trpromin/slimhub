@@ -34,7 +34,7 @@ from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402
 from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
-from slimhub.voice import key as voicekey, service as voiceservice  # noqa: E402
+from slimhub.voice import key as voicekey, service as voiceservice, setup_log as voice_setup_log  # noqa: E402
 
 log = logging.getLogger("slimhub")
 
@@ -854,6 +854,7 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    voice_setup_log()   # журнал голосового поиска (~/.local/state/slimhub/voice.log, хранится 3 дня)
     # Сторожок (watchdog.py): зависший главный цикл — выход с кодом 70, systemd перезапустит лаунчер; пульс systemd
     # (WatchdogSec) и наблюдение за остальными программами Slimhub. С --dev (отладчик останавливает программу) не завершает.
     watchdog.start("launcher", enabled=not args.dev, systemd=True, supervise=True)
@@ -924,7 +925,8 @@ def main(argv=None) -> int:
     app.add_action(vol_act)
     # Кнопка «Голосовой поиск» в любой программе (voice/key.py): решает страница — это может быть и проверка кнопок
     voice_act = Gio.SimpleAction.new("voice", None)
-    voice_act.connect("activate", lambda *_: app.push_event("voiceKey", {"key": app.voice_web_key()}))
+    voice_act.connect("activate", lambda *_: (logging.getLogger("slimhub.voice.key").info("кнопка из sway (привязка)"),
+                                              app.push_event("voiceKey", {"key": app.voice_web_key()})))
     app.add_action(voice_act)
     osk_act = Gio.SimpleAction.new("osk", GLib.VariantType.new("d"))
     osk_act.connect("activate", lambda _a, v: app.push("osk", {"h": max(0.0, min(0.9, float(v.get_double())))}))

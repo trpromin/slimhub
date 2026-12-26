@@ -55,6 +55,7 @@ class Remote:
             was = self.state.get("mic", "")
             self.state["mic"] = state
             own = self.opened
+            log.info("пульт: состояние микрофона %r → %r (открыл сам: %s)", was, state, own)
             if state not in LIVE:
                 self.opened = False
         if state in LIVE and was not in LIVE and not own:
