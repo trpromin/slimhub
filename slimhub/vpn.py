@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import urllib.error
 import urllib.request
@@ -99,3 +100,37 @@ def login(cfg: dict, action: str = "status") -> dict:
         return {"ok": False, "state": "failed", "url": None, "code": None, "expires_at": None,
                 "error": res.get("error") or i18n.t("vpn.service_status", code=code)}
     return {k: res.get(k) for k in ("ok", "state", "url", "code", "expires_at", "error")}
+
+
+# ---------- исключения сайтов (Настройки → Система → AdGuard VPN → «Сайты без VPN») ----------
+# Как EXCL_RE в vpnd.py и SITE_RE / IP_RE в обёртке slimhub-vpn-cli: домен (можно «*.» в начале) или IP-адрес
+SITE_RE = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$|^([0-9]{1,3}\.){3}[0-9]{1,3}$|^[0-9a-f:]{2,39}$")
+
+def site(text: str) -> str | None:
+    """Что ввёл человек → домен для списка: адрес страницы, «www.» и регистр не мешают. None — не сайт."""
+    t = (text or "").strip().lower()
+    t = re.sub(r"^[a-z][a-z0-9+.-]*://", "", t).split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    t = t.rsplit("@", 1)[-1]
+    if t.count(":") == 1:                       # порт у домена
+        t = t.split(":", 1)[0]
+    t = t.rstrip(".")
+    if t.startswith("www."):                    # AdGuard и так берёт домен вместе с www
+        t = t[4:]
+    return t if len(t) <= 253 and SITE_RE.match(t) else None
+
+
+def exclusions(cfg: dict) -> dict:
+    try:
+        code, res = _request(cfg, "GET", None, timeout=15, path="/api/vpn/exclusions")
+    except (OSError, ValueError):
+        return {"ok": False, "error": i18n.t("vpn.service_no_response"), "mode": None, "items": []}
+    return {"ok": bool(res.get("ok")) and code == 200, "error": res.get("error"), "mode": res.get("mode"), "items": res.get("items") or []}
+
+
+def change_exclusions(cfg: dict, action: str, items: list[str] | None = None, mode: str | None = None) -> dict:
+    body = {"action": action, "mode": mode} if action == "mode" else {"action": action, "items": items or []}
+    try:
+        code, res = _request(cfg, "POST", body, timeout=45, path="/api/vpn/exclusions")
+    except (OSError, ValueError):
+        return {"ok": False, "error": i18n.t("vpn.service_no_response"), "mode": None, "items": []}
+    return {"ok": bool(res.get("ok")) and code == 200, "error": res.get("error"), "mode": res.get("mode"), "items": res.get("items") or []}

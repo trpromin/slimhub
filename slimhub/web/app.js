@@ -227,7 +227,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['keyTest', 'btReq', 'vcOpen', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'stAsk', 'stOpen', 'bkAsk', 'bkOpen', 'cfOpen', 'usbAsk', 'flAsk', 'flOpen', 'shOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['keyTest', 'btReq', 'vcOpen', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'vexOpen', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'stAsk', 'stOpen', 'bkAsk', 'bkOpen', 'cfOpen', 'usbAsk', 'flAsk', 'flOpen', 'shOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -335,7 +335,7 @@
         stageW: STAGE.w, stageH: STAGE.h, barTight: false,
         // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
         addOpen: false, aKind: 'app', aSel: null, aName: '', aSub: '', aIcon: 'apps', aUrl: '', aMode: 'app', aErr: '', aDrop: false,
-        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, enOpen: false, smartOpen: false, keyTest: null, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, vpnQ: '', ctOpen: false, setClosing: false, ctClosing: false,
+        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, vexOpen: false, vex: null, enOpen: false, smartOpen: false, keyTest: null, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, vpnQ: '', ctOpen: false, setClosing: false, ctClosing: false,
         // окно «Сети Wi-Fi»: шаг list | pass | connecting | err, список сетей (null — ещё не получен), выбранная сеть и пароль
         wifiOpen: false, wifiStep: 'list', wifiNets: null, wifiScan: false, wifiRadio: true, wifiCur: null, wifiListErr: '', wifiSel: null, wifiPass: '', wifiErr: '', wifiCode: '',
         // окно «Bluetooth»: шаг list | code | connecting | err, устройства (null — ещё не получены), выбранное, код сопряжения
@@ -441,7 +441,7 @@
         openId: null,   // демо: заглушка приложения
         learn: null, powerRemote: false,
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
-        vcOpen: false, vc: null, vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, stOpen: false, stAsk: false, shOpen: false, usbAsk: null, flAsk: false, flOpen: false, fl: null, cfOpen: false, cf: null, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
+        vcOpen: false, vc: null, vpnHelp: false, vpnLogin: null, vpnPick: false, vexOpen: false, vex: null, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, stOpen: false, stAsk: false, shOpen: false, usbAsk: null, flAsk: false, flOpen: false, fl: null, cfOpen: false, cf: null, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
         tzOpen: false, timeOpen: false, hwOpen: false,
         ctOpen: false, ctClosing: false, settings: false, setClosing: false
       }, () => this.focusTiles());
@@ -484,6 +484,7 @@
       if (s.cfOpen) { window.SlimhubConflicts.back(this); return true; }
       if (s.usbAsk || s.flOpen) { window.SlimhubFiles.back(this); return true; }
       if (s.shOpen) { window.SlimhubShares.back(this); return true; }
+      if (s.vexOpen) { window.SlimhubVpnEx.back(this); return true; }
       if (s.smartOpen) { this.setState({ smartOpen: false }); return true; }
       if (s.raidOpen) { this.raidBack(); return true; }
       if (s.langOpen) { this.setState({ langOpen: false }); return true; }
@@ -2921,6 +2922,7 @@ ${s.keyTest ? this.renderKeyTest() : null}
 ${s.bkOpen ? window.SlimhubBackup.render(this, { qr: qrBlock }) : null}
 ${s.stOpen ? window.SlimhubStorage.render(this, { qr: qrBlock }) : null}
 ${s.shOpen ? window.SlimhubShares.render(this, { qr: qrBlock }) : null}
+${s.vexOpen ? window.SlimhubVpnEx.render(this) : null}
 ${s.flOpen ? window.SlimhubFiles.render(this) : null}
 ${s.flAsk ? window.SlimhubFiles.renderAsk(this) : null}
 ${s.usbAsk ? window.SlimhubFiles.renderUsb(this) : null}
@@ -4041,6 +4043,10 @@ ${s.toasts.length > 0 ? html`
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openVpnPick()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Страна подключения')}</span>
             <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${sys.vpnBtn}${sys.vpnPing != null ? html` · <span style=${'color: ' + pingColor(sys.vpnPing)}>${sys.vpnPing} ${T('мс')}</span>` : null} ›</span>
+          </button>`}
+          ${sys.vpnLogin ? null : html`
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => window.SlimhubVpnEx.open(this)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Сайты без VPN')}</span><span style="color: #8B98A7">${T('исключения')} ›</span>
           </button>`}` : null}
         </section>
         <section class="grp"><span class="gh">${T('Сервер')}</span>

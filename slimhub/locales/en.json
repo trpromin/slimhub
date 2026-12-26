@@ -463,5 +463,6 @@
   "ytlogin.ok": "Signed in: {name}",
   "ytlogin.ok_noname": "Signed in",
   "ytlogin.key_ok": "press",
-  "ytlogin.key_back": "cancel"
+  "ytlogin.key_back": "cancel",
+  "vpnd.exclusions_invalid": "Expected a list of sites (domains or IP addresses, up to 20) or mode general / selective"
 }

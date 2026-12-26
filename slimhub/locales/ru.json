@@ -463,5 +463,6 @@
   "ytlogin.ok": "Вход выполнен: {name}",
   "ytlogin.ok_noname": "Вход выполнен",
   "ytlogin.key_ok": "нажать",
-  "ytlogin.key_back": "отмена"
+  "ytlogin.key_back": "отмена",
+  "vpnd.exclusions_invalid": "Нужен список сайтов (домены или IP-адреса, до 20) или режим general / selective"
 }

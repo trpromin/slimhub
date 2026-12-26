@@ -497,6 +497,21 @@
       }); };
       vcLater(2500, vc.hear);
     };
+    // «Сайты без VPN» (vpnExclusions): список AdGuard VPN в памяти, изменение «применяется» 1,2 с
+    const vex = { mode: 'general', lists: { general: [], selective: [] } };
+    const vexState = () => ({ ok: true, mode: vex.mode, items: vex.lists[vex.mode].slice() });
+    const vexCall = d => new Promise(res => setTimeout(() => {
+      if (d.action === 'mode') vex.mode = d.mode;
+      const l = vex.lists[vex.mode];
+      if (d.action === 'add') {
+        const bad = (d.items || []).find(x => !/^(\*\.)?([a-z0-9-]+\.)+[a-z0-9-]{2,}$|^[0-9.]+$/i.test(String(x).replace(/^https?:\/\//, '').split('/')[0].replace(/^www\./, '')));
+        if (bad) return res({ ok: false, code: 'bad_site' });
+        d.items.forEach(x => { const t = String(x).toLowerCase().replace(/^https?:\/\//, '').split('/')[0].replace(/^www\./, ''); if (!l.includes(t)) l.push(t); });
+      }
+      if (d.action === 'remove') vex.lists[vex.mode] = l.filter(x => !d.items.includes(x));
+      res(vexState());
+    }, d.action === 'get' ? 300 : 1200));
+
     const voice = (action, d) => {
       if (action === 'start') vcListen(d.mode === 'check' ? 'check' : 'search');
       else if (action === 'finish') { if (vc.hear) vc.hear(); }
@@ -631,6 +646,7 @@
         return { ok: L.state !== 'failed', state: L.state, url: live ? 'https://auth.adguard.io/device_code?user_code=K7QM-4TXD' : null,
           code: live ? 'K7QM-4TXD' : null, expires_at: live ? Math.floor(L.at / 1000) + 25 * 60 : null, error: null };
       },
+      vpnExclusions: a => vexCall(a),
       vpnLocations: () => new Promise(res => setTimeout(() => res(st.fault === 'vpnlogin' || !st.logged
         ? { ok: false, error: T('вход в AdGuard VPN не выполнен'), locations: [] }
         : { ok: true, locations: demoLocs, premium_hidden: 41 }), 600)),
