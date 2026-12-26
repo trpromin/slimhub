@@ -140,6 +140,9 @@ class Voice:
         s = self.session
         log.info("нажатие: источник %s, включено %s, шаг %s", src, enabled(), s.step if s else None)
         if not enabled():
+            info = self.remote.info() if src == "remote" else None
+            if info:                        # пульт открыл микрофон сам, а слушать некому: иначе он останется открытым
+                self.remote.close(info)
             return
         if s and s.step == "listen" and not s.stop.is_set():
             log.info("нажатие во время записи (%s, шаг сеанса запущен источником %s): фраза закончена", src, s.src)

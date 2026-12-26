@@ -9,8 +9,10 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-# --frame-timeout: пульт уснул, не закрыв микрофон. Микрофон открывается только кнопкой пульта или экраном Slimhub.
-ExecStart=%h/.local/share/slimhub/voice/atvvoice --frame-timeout 5
+# --frame-timeout 0: у atvvoice 0.2.0 таймер «нет кадров 5 с» не сбрасывается при нажатии кнопки, и микрофон закрывался
+# сразу после открытия (журнал: AUDIO_START и тут же «Frame timeout»). Закрывает микрофон сам Slimhub (remote.close)
+# после каждой записи; запись не длиннее 12 с. Микрофон открывается только кнопкой пульта или экраном Slimhub.
+ExecStart=%h/.local/share/slimhub/voice/atvvoice --frame-timeout 0
 Restart=on-failure
 RestartSec=10
 
