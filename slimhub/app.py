@@ -31,8 +31,10 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
+from slimhub.imgcache import ImageCache  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
+from slimhub.voice import key as voicekey, service as voiceservice  # noqa: E402
 
 log = logging.getLogger("slimhub")
 
@@ -126,6 +128,7 @@ class Collector(threading.Thread):
                         "files": files.WATCH.hint(),
                         "stores": storages.hint() if storages.installed() else None,
                         "energy": energy if self.energy_on else None,
+                        "voice": voiceservice.hint(),
                         # Часовой пояс сервера: часы лаунчера считают время в нём (смена пояса — без перезапуска)
                         "tz": sysclock.current_tz(),
                     })
@@ -160,6 +163,9 @@ class SlimhubApp(Gtk.Application):
         # Смена картинки в настройках ждёт подтверждения, иначе откат (защита от потери картинки)
         self.out_rollback = None        # id таймера GLib
         self.out_rollback_prev = None   # прежний список выходов с картинкой
+        # Голосовой поиск (slimhub/voice): кнопка микрофона, запись, распознавание, поиск
+        self.voice = voiceservice.Voice(self.push_event, wake=self.wake_screen)
+        self.voice_images = None
         self.collector = Collector(self)
         # «Улучшение быстродействия»: прогрев и скрытые окна. Уровень и ярлыки присылает интерфейс (команда preload).
         self.preloader = preload.Preloader(preload.Usage(config.state_dir() / "usage.json"))
@@ -227,6 +233,7 @@ class SlimhubApp(Gtk.Application):
         win.present()
         view.grab_focus()
         self.collector.start()
+        self.voice.start()
         self.start_bt_agent()
         threading.Thread(target=self.watch_outputs, name="slimhub-outputs", daemon=True).start()
 
@@ -299,6 +306,7 @@ class SlimhubApp(Gtk.Application):
         if getattr(self, "bt_agent", None):
             self.bt_agent.set_visible(False)   # окно «Bluetooth» могло остаться открытым
         self.collector.stop_ev.set()
+        self.voice.shutdown()
         self.preloader.stop()      # скрытые окна живут в своих scope systemd: новая копия лаунчера найдёт их по pid-файлам
         if self.collector.energy_on:
             self.collector.energy.save()   # накопленные кВт·ч не теряются при перезапуске лаунчера
@@ -334,6 +342,15 @@ class SlimhubApp(Gtk.Application):
             u = urlparse(req.get_uri())
             if u.netloc == "files":
                 self.img_pool.submit(self.load_photo, req, u.path, u.query)
+                return
+            if u.netloc == "voice":        # картинка результата поиска: ключ в кэше Фильмотеки (voice/search.py)
+                k = u.path.lstrip("/")
+                if self.voice_images is None:
+                    self.voice_images = ImageCache(config.cache_dir() / "cinema" / "img")
+                got = self.voice_images.get(k) if len(k) == 40 and k.isalnum() else None
+                if got is None:
+                    raise FileNotFoundError(k)
+                req.finish(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(got[0])), len(got[0]), got[1])
                 return
             bases = {"app": config.WEB_DIR, "wallpaper": config.wallpaper_dir()}
             base = bases.get(u.netloc)
@@ -445,7 +462,8 @@ class SlimhubApp(Gtk.Application):
         config.save_settings(a)
         # Кнопка пульта «Закрыть приложение» — привязка sway (quitkey.py); ошибку покажет интерфейс.
         # Удержание «Выкл. звук» — привязки sway на эти кнопки (outputs/menukey.py).
-        return {"ok": True, "quit": quitkey.sync(a), "menu": menukey.sync(a), "pointers": pointers.sync(a)}
+        return {"ok": True, "quit": quitkey.sync(a), "menu": menukey.sync(a), "pointers": pointers.sync(a), 
+                "voice": voicekey.sync(a if voiceservice.installed() else {"voice": False})}
 
     def quit_short(self) -> None:
         sym = quitkey.saved_keysym()
@@ -783,6 +801,26 @@ class SlimhubApp(Gtk.Application):
             self.collector.kick("stats")
         return res
 
+    # ---- голосовой поиск (slimhub/voice) ----
+    def cmd_voice(self, a):
+        action, data = a.get("action"), a.get("data")
+        if not isinstance(action, str) or (data is not None and not isinstance(data, dict)):
+            return {"ok": False, "error": i18n.t("error.bad_args")}
+        return self.voice.call(action, data or {})
+
+    def voice_web_key(self) -> str:
+        """Имя привязанной кнопки «Голосовой поиск» для окон «Проверка кнопок» и назначения."""
+        keys = keymap.normalize((config.load_settings() or {}).get("keys"))["voice"]
+        return next((k for k in keys if k and quitkey.keysym(k)), "")
+
+    def wake_screen(self):
+        """Кнопка микрофона пульта — не событие ввода: погасший экран swayidle сам не включит."""
+        if outputs.sway_ok():
+            try:
+                outputs.idle_on()
+            except Exception:  # noqa: BLE001
+                log.exception("включение экрана")
+
     # ---- USB-диски и окно «Файлы»: всё, что требует прав, делает помощник slimhub-files (slimhub/filesctl.py) ----
     def cmd_files(self, a):
         action, data = a.get("action"), a.get("data")
@@ -831,6 +869,10 @@ def main(argv=None) -> int:
         menukey.sync(config.load_settings())
     except Exception:  # noqa: BLE001
         log.exception("удержание «Выкл. звук»")
+    try:   # то же для кнопки «Голосовой поиск»
+        voicekey.sync(config.load_settings() if voiceservice.installed() else {"voice": False})
+    except Exception:  # noqa: BLE001
+        log.exception("кнопка «Голосовой поиск»")
     try:   # отключённые указатели: после перезапуска sway настройки ввода сбрасываются
         pointers.sync(config.load_settings())
     except Exception:  # noqa: BLE001
@@ -880,6 +922,10 @@ def main(argv=None) -> int:
     vol_act = Gio.SimpleAction.new("volume", GLib.VariantType.new("s"))
     vol_act.connect("activate", lambda _a, v: volume.change_async(v.get_string()) if v.get_string() in ("up", "down", "mute") else None)
     app.add_action(vol_act)
+    # Кнопка «Голосовой поиск» в любой программе (voice/key.py): решает страница — это может быть и проверка кнопок
+    voice_act = Gio.SimpleAction.new("voice", None)
+    voice_act.connect("activate", lambda *_: app.push_event("voiceKey", {"key": app.voice_web_key()}))
+    app.add_action(voice_act)
     osk_act = Gio.SimpleAction.new("osk", GLib.VariantType.new("d"))
     osk_act.connect("activate", lambda _a, v: app.push("osk", {"h": max(0.0, min(0.9, float(v.get_double())))}))
     app.add_action(osk_act)

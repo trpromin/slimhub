@@ -76,6 +76,7 @@ class CinemaApp(Gtk.Application):
         self.hidden = None      # скрытый старт (preload.HiddenStart), пока окно не показано
         self.watch = None       # проверка отрисовки после показа окна (webshow.ShowWatch)
         self.ready = False
+        self.open_item = None   # что открыть, когда страница загрузится (--open, голосовой поиск)
         self.pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="cinema-cmd")
         self.img_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="cinema-img")
         self.sources = Sources(config.config_dir() / "cinema.json", __version__, lang=i18n.get_language(),
@@ -294,6 +295,9 @@ class CinemaApp(Gtk.Application):
     def on_load_changed(self, view, event):
         if event == WebKit.LoadEvent.FINISHED:
             self.ready = True
+            if self.open_item:
+                self.push("openItem", self.open_item)
+                self.open_item = None
 
     def on_crash(self, view, reason):
         log.error("Процесс WebKit завершился (%s), перезагружаю страницу", reason)
@@ -363,6 +367,19 @@ class CinemaApp(Gtk.Application):
         self.push(kind, data)
         GLib.idle_add(lambda: (self.window and self.window.present(), False)[1])
 
+    def show_item(self, text: str):
+        """Открыть фильм или сериал: {source, id} (голосовой поиск лаунчера). Идущее видео останавливается: его окно
+        закрыло бы карточку, а место просмотра источник уже знает."""
+        item = parse_open(text)
+        if item is None:
+            return
+        if self.player.busy():
+            self.player.stop()
+        if self.ready:
+            self.push("openItem", item)
+        else:
+            self.open_item = item
+
     def cmd_openStorages(self, a):
         """«Добавить хранилище»: мастер «Медиатека из хранилища» в лаунчере (вход в облако там же, по QR-коду).
         Фильмотека остаётся в фоне; в конце мастера кнопка «Открыть Фильмотеку» возвращает сюда."""
@@ -385,6 +402,16 @@ class CinemaApp(Gtk.Application):
         return {"ok": True}
 
 
+def parse_open(text) -> dict | None:
+    try:
+        d = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(d, dict) or not all(isinstance(d.get(k), str) and d[k] for k in ("source", "id")):
+        return None
+    return {"source": d["source"], "id": d["id"]}
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="slimhub-cinema", description="Фильмотека Slimhub — ТВ-оболочка для Jellyfin и других источников")
     p.add_argument("--windowed", action="store_true", help="обычное окно вместо полноэкранного")
@@ -392,6 +419,7 @@ def main(argv=None) -> int:
     p.add_argument("--debug", action="store_true", help="подробный журнал")
     p.add_argument("--version", action="version", version="slimhub-cinema " + __version__)
     p.add_argument("--preload", metavar="KEY", help="скрытый старт для быстрого открытия (лаунчер, slimhub/preload.py)")
+    p.add_argument("--open", metavar="JSON", help="открыть карточку: {\"source\": …, \"id\": …} (голосовой поиск)")
     args = p.parse_args(argv)
     fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO, format=fmt)
@@ -412,6 +440,17 @@ def main(argv=None) -> int:
         app.register(None)
         if app.get_is_remote():
             return 0
+    open_act = Gio.SimpleAction.new("openItem", GLib.VariantType.new("s"))
+    open_act.connect("activate", lambda _a, v: app.show_item(v.get_string()))
+    app.add_action(open_act)
+    if args.open:
+        app.register(None)
+        if app.get_is_remote():     # уже запущена: передать ей и показать окно
+            app.activate_action("openItem", GLib.Variant("s", args.open))
+            app.activate()
+            app.get_dbus_connection().flush_sync(None)
+            return 0
+        app.open_item = parse_open(args.open)
     # Сторожок (watchdog.py): зависший процесс закрывается сам; mpv плеера — дочерний, закрывается вместе с ним
     watchdog.start("cinema", enabled=not args.dev, kill_children=True)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])

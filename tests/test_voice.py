@@ -1,0 +1,572 @@
+"""Голосовой поиск: разбор фраз, конец речи, поиск, обновление с откатом, порядок шагов. Без сети, микрофона и модели."""
+import array
+import io
+import json
+import math
+import os
+import random
+import re
+import sys
+import tarfile
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from slimhub import i18n, quitkey  # noqa: E402
+from slimhub.cinema.providers import ProviderError, youtube  # noqa: E402
+from slimhub.cinema.player import build_argv  # noqa: E402
+from slimhub.voice import capture, engine, intent, key, remote, search, service, update  # noqa: E402
+
+TILES = [{"id": "jf", "name": "Кинотеатр", "sub": "Jellyfin"}, {"id": "ff", "name": "Браузер", "sub": "Firefox"},
+         {"id": "pf", "name": "Фотографии", "sub": "Immich"}]
+
+
+class Env(unittest.TestCase):
+    """Все каталоги пользователя — во временной папке."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = {f"XDG_{k}_HOME": f"{self.tmp.name}/{k.lower()}" for k in ("CONFIG", "DATA", "CACHE", "STATE")}
+        env["SWAYSOCK"] = ""
+        p = mock.patch.dict(os.environ, env)
+        p.start()
+        self.addCleanup(p.stop)
+        i18n.set_language("ru")
+
+
+class TestIntent(unittest.TestCase):
+    def go(self, text, lang="ru"):
+        return intent.parse(text, lang, TILES)
+
+    def test_youtube(self):
+        for text, q in (("Покажи на ютубе уральские пельмени.", "уральские пельмени"), ("найди на YouTube видео про котов", "котов"),
+                        ("включи музыку на ютюбе", "музыку"), ("ютьюб рецепты борща", "рецепты борща")):
+            self.assertEqual(self.go(text), {"kind": "youtube", "query": q}, text)
+        self.assertEqual(self.go("Suche auf YouTube nach Katzenvideos", "de")["query"], "katzenvideos")
+        self.assertEqual(self.go("Show me funny cats on YouTube.", "en")["query"], "funny cats")
+        self.assertEqual(self.go("открой ютуб"), {"kind": "youtube", "query": ""})
+
+    def test_cinema(self):
+        for text, q in (("Найди Интерстеллар", "интерстеллар"), ("найди фильм Маяк", "маяк"),
+                        ("Найди в фильмотеке Любовь и голуби.", "любовь и голуби"), ("открой интерстеллар", "интерстеллар"),
+                        ("Колючие джентльмены, удачи.", "джентльмены удачи"), ("Найди все матеки Любовь и колуби", "любовь и колуби"),
+                        ("Найди фильматики Маяк", "маяк")):
+            self.assertEqual(self.go(text), {"kind": "cinema", "query": q}, text)
+        self.assertEqual(self.go("Suche den Film Das Boot", "de")["query"], "das boot")
+
+    def test_settings_and_tiles(self):
+        for text, target in (("открой настройки звука", "settings:sound"), ("настройки звука.", "settings:sound"),
+                             ("Открой сетевые папки", "settings:shares"), ("включи блютус", "settings:bluetooth"),
+                             ("открой браузер", "tile:ff"), ("открой фотографии", "tile:pf"), ("открой фильмотеку", "tile:jf")):
+            self.assertEqual(self.go(text), {"kind": "go", "target": target}, text)
+        self.assertEqual(self.go("Öffne die Netzwerkordner.", "de")["target"], "settings:shares")
+        self.assertEqual(self.go("Open sound settings.", "en")["target"], "settings:sound")
+
+    def test_power_only_opens_window(self):
+        """Выключение голосом — только окно «Питание», команды выключения среди целей нет."""
+        for text in ("выключи сервер", "перезагрузи сервер"):
+            self.assertEqual(self.go(text), {"kind": "go", "target": "settings:power"})
+
+    def test_empty(self):
+        for text in ("", "...", "найди"):
+            self.assertEqual(self.go(text), {"kind": "none"}, text)
+
+    def test_targets_known_to_interface(self):
+        js = (ROOT / "slimhub/web/voice.js").read_text(encoding="utf-8")
+        block = js[js.index("const on = {"):js.index("}[id];")]
+        for name in intent.SETTINGS:
+            self.assertRegex(block, rf"\b{name}: \(\) =>")
+
+    def test_rank(self):
+        lib = [{"name": n} for n in ("Маяк", "Матрица", "Матрица: Перезагрузка", "Любовь и голуби", "Тихая гавань", "Брат", "Брат 2",
+                                     "Interstellar", "Кин-дза-дза!")]
+        def names(q):
+            return [x["name"] for x in intent.rank(q, lib)]
+        self.assertEqual(names("любовь и колуби"), ["Любовь и голуби"])
+        self.assertEqual(names("интерстеллар"), ["Interstellar"])
+        self.assertEqual(names("матрица"), ["Матрица", "Матрица: Перезагрузка"])
+        self.assertEqual(names("брат два")[0], "Брат 2")
+        self.assertEqual(names("тихую гаван"), ["Тихая гавань"])
+        self.assertEqual(names("смешные коты"), [])
+
+    def test_hotwords_follow_language(self):
+        self.assertIn("найди :3.0", intent.hotwords("ru"))
+        self.assertNotIn("найди :3.0", intent.hotwords("de"))
+        self.assertIn("Любовь и голуби :2.5", intent.hotwords("ru", ["Любовь и голуби"]))
+        self.assertFalse([h for h in intent.hotwords("ru", ["a/b: c"]) if "/" in h or h.count(":") != 1])
+
+
+def tone(seconds, db, seed=1):
+    """Шум заданной громкости: s16le."""
+    r = random.Random(seed)
+    amp = 32768 * 10 ** (db / 20) * math.sqrt(3)
+    return array.array("h", [int(max(-32767, min(32767, r.uniform(-amp, amp)))) for _ in range(int(seconds * capture.RATE))]).tobytes()
+
+
+class TestCapture(unittest.TestCase):
+    def run_ep(self, *parts):
+        ep, data = capture.Endpoint(), b"".join(tone(*p) for p in parts)
+        for i in range(0, len(data) - capture.FRAME * 2, capture.FRAME * 2):
+            r = ep.feed(capture.level_db(data[i:i + capture.FRAME * 2]))
+            if r:
+                return r, ep.t, ep
+        return None, ep.t, ep
+
+    def test_end_after_silence(self):
+        for noise, voice in ((-70, -25), (-50, -28), (-90, -40)):
+            r, t, _ = self.run_ep((1, noise), (2, voice), (3, noise))
+            self.assertEqual(r, "end", noise)
+            self.assertAlmostEqual(t, 3 + capture.END_S, delta=0.25)
+
+    def test_speech_from_first_frame(self):
+        """Кнопку нажали уже говоря: шума комнаты в начале нет."""
+        r, t, _ = self.run_ep((2, -25), (3, -65))
+        self.assertEqual(r, "end")
+        self.assertLess(t, 3.5)
+
+    def test_pause_inside_phrase(self):
+        r, t, _ = self.run_ep((0.5, -65), (1, -25), (0.6, -65), (1, -25), (2, -65))
+        self.assertEqual(r, "end")
+        self.assertGreater(t, 3.5)
+
+    def test_silence_and_max(self):
+        self.assertEqual(self.run_ep((8, -65))[0], "silence")
+        self.assertEqual(self.run_ep((1, -65), (15, -25))[0], "max")
+
+    def rec(self, data, **kw):
+        with tempfile.NamedTemporaryFile(suffix=".raw") as f:
+            f.write(data)
+            f.flush()
+            return capture.record("x", kw.get("stop") or threading.Event(), kw.get("finish") or threading.Event(),
+                                  argv=["cat", f.name])
+
+    def test_record(self):
+        pcm, meta = self.rec(tone(1, -65) + tone(1.5, -25) + tone(2, -65))
+        self.assertEqual(meta["reason"], "end")
+        self.assertAlmostEqual(len(pcm) / 2 / capture.RATE, 1.5 + capture.PRE_S + capture.END_S, delta=0.3)
+
+    def test_errors(self):
+        for data, code in ((b"", "no_mic"), (bytes(capture.RATE * 2), "no_mic"), (tone(1, -65), "silence")):
+            with self.assertRaises(capture.CaptureError) as e:
+                self.rec(data)
+            self.assertEqual(e.exception.code, code)
+
+    def test_stop(self):
+        ev = threading.Event()
+        ev.set()
+        self.assertEqual(self.rec(tone(1, -25), stop=ev), (b"", {"reason": "stop"}))
+
+
+class TestRemote(unittest.TestCase):
+    def test_press_and_release(self):
+        log = []
+        r = remote.Remote(lambda: log.append("press"), lambda: log.append("release"))
+        for s in ("connected", "opening", "streaming", "connected", "opening", "disconnected"):
+            r.handle(s)
+        self.assertEqual(log, ["press", "release", "press", "release"])
+
+    def test_own_open_is_not_press(self):
+        log = []
+        r = remote.Remote(lambda: log.append("press"), lambda: log.append("release"))
+        r.opened = True
+        for s in ("opening", "streaming", "connected"):
+            r.handle(s)
+        self.assertEqual(log, ["release"])
+        r.handle("opening")
+        self.assertEqual(log, ["release", "press"])
+
+
+class TestKey(Env):
+    def test_binding(self):
+        self.assertEqual(key.keysyms({}), ["XF86Search"])
+        self.assertEqual(key.keysyms({"voice": False}), [])
+        self.assertEqual(key.keysyms({"keys": {"voice": ["F9", "v"]}}), ["F9"])      # буква в sway не привязывается
+        self.assertEqual(key.keysyms({"keys": {"voice": ["F9", None], "quit": ["F9", None]}}), [])
+        self.assertTrue(key.sync({})["ok"])
+        text = key.conf_path().read_text(encoding="utf-8")
+        self.assertIn("bindsym --no-repeat --no-warn XF86Search exec", text)
+        self.assertNotIn('"', text)         # кавычки в привязке теряются (см. outputs/menukey.py)
+        self.assertEqual(key.saved(), ["XF86Search"])
+        key.sync({"voice": False})
+        self.assertEqual(key.saved(), [])
+        self.assertIn("include ~/.config/slimhub/sway-voice.conf", (ROOT / "system/sway.conf").read_text(encoding="utf-8"))
+        self.assertTrue(quitkey.KEYSYM_RE.match("XF86Search"))
+
+
+FLAT = {"entries": [{"id": "abcdefghijk", "title": "Видео", "channel": "Канал", "duration": 125.0}, None,
+                    {"id": "UCxxxxxxxxxxxxxxxxxxxxxx", "title": "Канал целиком"}]}
+
+
+class TestYouTube(Env):
+    def tool(self, out, code=0, err=""):
+        p = Path(self.tmp.name) / "yt-dlp"
+        p.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > " + self.tmp.name + "/args\ncat <<'EOF'\n" + out + "\nEOF\necho \"" + err + "\" >&2\nexit " + str(code) + "\n")
+        p.chmod(0o755)
+        return str(p)
+
+    def test_search(self):
+        r = youtube.search("--exec rm; котики", 5, exe=self.tool(json.dumps(FLAT)), lang="ru")
+        self.assertEqual([(x["id"], x["name"], x["tagline"], x["seconds"]) for x in r], [("abcdefghijk", "Видео", "Канал", 125)])
+        args = Path(self.tmp.name, "args").read_text().splitlines()
+        self.assertEqual(args[-2:], ["--", "ytsearch5:--exec rm; котики"])      # запрос не становится параметром
+        self.assertIn("--ignore-config", args)
+
+    def test_errors(self):
+        for err, code in (("ERROR: Unable to download API page: Unable to connect to proxy", "network"),
+                          ("ERROR: Sign in to confirm you're not a bot", "bot"), ("ERROR: Private video", "private"),
+                          ("ERROR: Sign in to confirm your age", "age"), ("ERROR: nsig extraction failed", "youtube")):
+            with self.assertRaises(ProviderError) as e:
+                youtube.search("x", exe=self.tool('{"entries": [null]}', 1, err))
+            self.assertEqual(e.exception.code, code, err)
+
+    def test_stop(self):
+        p = Path(self.tmp.name) / "slow"
+        p.write_text("#!/bin/sh\nexec sleep 30\n")
+        p.chmod(0o755)
+        ev = threading.Event()
+        threading.Timer(0.3, ev.set).start()
+        t0 = time.monotonic()
+        with self.assertRaises(ProviderError) as e:
+            youtube.search("x", exe=str(p), stop=ev)
+        self.assertEqual(e.exception.code, "stopped")
+        self.assertLess(time.monotonic() - t0, 3)
+
+    def test_resolve(self):
+        d = {"id": "abcdefghijk", "title": "Видео", "duration": 60, "requested_formats": [
+            {"url": "https://v/1", "vcodec": "avc1", "acodec": "none", "height": 1080, "http_headers": {"User-Agent": "UA", "Cookie": "x"}},
+            {"url": "https://a/1", "vcodec": "none", "acodec": "opus"}]}
+        r = youtube.resolve("abcdefghijk", exe=self.tool(json.dumps(d)))
+        self.assertEqual((r["url"], r["audio"], r["headers"], r["badge"]), ("https://v/1", "https://a/1", {"User-Agent": "UA"}, "1080p"))
+        d["requested_formats"][0]["url"] = "file:///etc/passwd"
+        with self.assertRaises(ProviderError):
+            youtube.resolve("abcdefghijk", exe=self.tool(json.dumps(d)))
+        with self.assertRaises(ProviderError):
+            youtube.resolve("--help", exe="/bin/false")
+
+    def test_player_audio(self):
+        self.assertIn("--audio-files-append=https://a,b/1", build_argv("mpv", "https://v", "/s", 0, "", "", "", "ru", audio="https://a,b/1"))
+
+    def test_recent(self):
+        s = youtube.YouTubeSource({"id": "yt"})
+        self.assertEqual(s.cmd_items({})["items"], [])
+        s.remember({"id": "abcdefghijk", "name": "A"})
+        s.remember({"id": "bbbbbbbbbbb", "name": "B"})
+        s.remember({"id": "abcdefghijk", "name": "A"})
+        self.assertEqual([x["name"] for x in s.cmd_items({})["items"]], ["A", "B"])
+
+
+class TestSearch(Env):
+    def run_search(self, sources, query):
+        out = []
+        search.Search(sources, out.append).cinema(query)
+        return out
+
+    def sources(self, provs):
+        class Fake:
+            data = {"sources": [{"id": k, "type": getattr(p, "T", "x"), "name": k.upper()} for k, p in provs.items()]}
+            instances = provs
+
+            def cmd_search(self, a):
+                return {"items": self.instances[a["source"]].found(a["query"])}
+        return Fake()
+
+    def prov(self, items=(), caps=None, fail=None, login=False):
+        class P:
+            def caps(self): return caps or {}
+            def needs_login(self): return login
+            def image_key(self): return "k"
+            def image(self, p, params): return (b"x", "image/jpeg")
+            def cmd_views(self, a):
+                if fail:
+                    raise ProviderError(fail)
+                return {"views": [{"id": "v", "kind": "movies"}]}
+            def cmd_items(self, a): return {"items": list(items)}
+            def found(self, q): return [{"id": "s1", "name": "найдено: " + q}]
+        return P()
+
+    def test_mixed_sources(self):
+        lib = [{"id": "1", "type": "Movie", "name": "Маяк", "year": 2023, "poster": "/p?tag=1", "secret": "x"}, {"id": "2", "name": "Орбита"}]
+        out = self.run_search(self.sources({"a": self.prov(lib), "b": self.prov(caps={"search": True}), "c": self.prov(fail="network"),
+                                            "d": self.prov(login=True)}), "маяг")
+        by = {d["source"]: d for d in out if "source" in d}
+        self.assertEqual([x["name"] for x in by["a"]["items"]], ["Маяк"])
+        self.assertNotIn("secret", by["a"]["items"][0])
+        self.assertEqual(by["b"]["items"][0]["name"], "найдено: маяг")
+        self.assertEqual(by["c"]["error"], "network")
+        self.assertNotIn("d", by)
+        self.assertIn({"done": True, "sources": 3}, out)
+        self.assertEqual([list(d["img"]) for d in out if "img" in d], [["a|1"]])
+        self.assertEqual(search.titles(), ["Маяк", "Орбита"])
+
+    def test_cache_survives_outage(self):
+        self.run_search(self.sources({"a": self.prov([{"id": "1", "name": "Маяк"}])}), "маяк")
+        with mock.patch.object(search, "CACHE_S", 0):
+            out = self.run_search(self.sources({"a": self.prov(fail="network")}), "маяк")
+        self.assertEqual(out[0]["items"][0]["name"], "Маяк")
+
+    def test_read_only(self):
+        """Поиск не пишет cinema.json: файл принадлежит Фильмотеке."""
+        p = Path(self.tmp.name) / "cinema.json"
+        p.write_text('{"server": "http://x", "token": "t"}')
+        search.ReadOnlySources(p)
+        self.assertEqual(p.read_text(), '{"server": "http://x", "token": "t"}')
+
+
+class TestUpdate(Env):
+    def setUp(self):
+        super().setUp()
+        self.said = []
+
+    def up(self):
+        return update.Updater(lambda *a: self.said.append(a))
+
+    def mk(self, name, version, py=update.PY):
+        d = update.root() / "versions" / f"{name}-{version}"
+        d.mkdir(parents=True)
+        return {"version": version, "path": str(d), "py": py}
+
+    def patched(self, versions, check=None):
+        def install(dest, *a):
+            dest.mkdir(parents=True)
+        return [mock.patch.object(update, "model_latest", lambda: {"version": versions["model"], "tag": "t"}),
+                mock.patch.object(update, "pypi", lambda n: versions["stt"]),
+                mock.patch.object(update, "model_install", install), mock.patch.object(update, "make_venv", install),
+                mock.patch.object(update, "stt_check", check or (lambda p, m: {})),
+                mock.patch.dict(update.NEED_FREE, {k: 0 for k in update.NAMES}),
+                mock.patch("builtins.print")]
+
+    def speech(self, u, versions, check=None, missing=False):
+        ps = self.patched(versions, check)
+        for p in ps:
+            p.start()
+        try:
+            u.speech(missing)
+        finally:
+            for p in ps:
+                p.stop()
+        u.clean()
+        u.save()
+
+    def versions(self):
+        return {n: c["version"] for n, c in update.state()["components"].items()}
+
+    def test_install_update_rollback(self):
+        self.speech(self.up(), {"model": "1", "stt": "1"})
+        self.assertEqual(self.versions(), {"model": "1", "stt": "1"})
+        self.assertTrue(update.summary()["ready"])
+
+        def bad(python, model):         # новая модель не проходит проверку ни с одной версией библиотеки
+            if "model-2" in model:
+                raise update.UpdateError("check", "bad")
+        self.speech(self.up(), {"model": "2", "stt": "2"}, bad)
+        self.assertEqual(self.versions(), {"model": "1", "stt": "2"})
+        st = update.state()
+        self.assertEqual(st["errors"]["model"]["code"], "check")
+        self.assertFalse((update.root() / "versions" / "model-2").exists())
+        self.assertTrue(Path(st["components"]["stt"]["prev"]).name.endswith("stt-1"))
+        # ту же неудачную версию повторно не качаем, следующую — да
+        with mock.patch.object(update, "model_install") as again:
+            u = self.up()
+            with mock.patch.object(update, "model_latest", lambda: {"version": "2", "tag": "t"}):
+                self.assertIsNone(u.prepare("model", update.model_latest, update.model_install, False))
+            again.assert_not_called()
+        self.speech(self.up(), {"model": "3", "stt": "2"}, bad)
+        self.assertEqual(self.versions()["model"], "3")
+        self.assertEqual(update.state()["errors"], {})
+
+    def test_missing_only_and_python_change(self):
+        u = self.up()
+        u.st["components"] = {"model": self.mk("model", "1"), "stt": self.mk("stt", "1", py="3.0")}
+        u.save()
+        self.assertFalse(update.summary()["ready"])     # окружение от прежнего Python
+        self.speech(self.up(), {"model": "2", "stt": "1"}, missing=True)
+        self.assertEqual(self.versions(), {"model": "1", "stt": "1"})
+        self.assertTrue(update.summary()["ready"])
+
+    def test_offline_is_not_an_error(self):
+        u = self.up()
+        u.st["components"] = {"model": self.mk("model", "1")}
+        def down():
+            raise update.UpdateError("network")
+        u.prepare("model", down, None, False)
+        self.assertEqual(u.st["errors"], {})
+        with mock.patch("builtins.print"):
+            u.prepare("stt", down, None, False)
+        self.assertEqual(u.st["errors"]["stt"]["code"], "network")
+
+    def test_youtube_keeps_old(self):
+        u = self.up()
+        u.st["components"] = {"youtube": self.mk("youtube", "1")}
+        def check(dest):
+            if dest.name == "youtube-2":
+                raise update.UpdateError("check", "x")
+        with mock.patch.object(update, "youtube_latest", lambda: {"version": "2"}), mock.patch.object(update, "youtube_check", check), \
+                mock.patch.object(update, "make_venv", lambda d, p: d.mkdir()), mock.patch("builtins.print"):
+            u.youtube(False)
+        self.assertEqual(self.versions(), {"youtube": "1"})
+        self.assertEqual(u.st["bad"]["youtube"]["version"], "2")
+
+    def test_model_archive(self):
+        arc = io.BytesIO()
+        with tarfile.open(fileobj=arc, mode="w:bz2") as t:
+            for n in ("m/tokens.txt", "m/encoder.int8.onnx", "m/encoder.int8.weights", "m/test_wavs/en.wav", "m/run.sh", "m/../../evil.onnx"):
+                i = tarfile.TarInfo(n)
+                i.size = 1
+                t.addfile(i, io.BytesIO(b"x"))
+        dest = update.root() / "versions" / "model-x"
+        update.root().mkdir(parents=True)
+        def fake(url, part, tag, tell):
+            part.write_bytes(arc.getvalue())
+        with mock.patch.object(update, "download", fake):
+            update.model_install(dest, {"tag": "t"}, lambda *a: None)
+        self.assertEqual(sorted(p.name for p in dest.iterdir()), ["encoder.int8.onnx", "encoder.int8.weights", "evil.onnx", "tokens.txt"])
+        self.assertEqual([p.name for p in Path(self.tmp.name).rglob("evil.onnx")], ["evil.onnx"])   # только внутри папки модели
+
+    def test_running_needs_live_process(self):
+        update._write(update.root() / "run.json", {"name": "model", "step": "download", "pid": 999999999})
+        self.assertIsNone(update.running())
+
+    def test_samples(self):
+        for name in update.CHECKS:
+            self.assertGreater((update.SAMPLES / name).stat().st_size, 20000)
+
+
+class TestService(Env):
+    def setUp(self):
+        super().setUp()
+        self.events = []
+        self.v = service.Voice(lambda k, d: self.events.append((k, json.loads(json.dumps(d)))))
+        self.v.tiles = TILES
+        self.v.remote.info = lambda: None
+        self.text = "найди маяк"
+        self.lines = [{"source": "a", "name": "Дом", "items": [{"id": "1", "type": "Movie", "name": "Маяк"}]}, {"done": True, "sources": 1},
+                      {"img": {"a|1": "k"}}]
+        for p in (mock.patch.object(service, "installed", lambda: True),
+                  mock.patch.object(update, "summary", lambda: {"ready": True, "youtube": True, "running": None, "errors": {}}),
+                  mock.patch.object(capture, "default_source", lambda: "mic"),
+                  mock.patch.object(capture, "record", self.record),
+                  mock.patch.object(self.v.engine, "warm", lambda: None),
+                  mock.patch.object(self.v.engine, "recognize", lambda pcm, hot, stop: {"text": self.text, "ms": 5}),
+                  mock.patch.object(self.v, "search_argv", self.argv)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.wait_finish = False
+
+    def record(self, source, stop, finish, on_level=None):
+        if self.wait_finish:
+            finish.wait(3)
+        return b"\0\0", {"seconds": 1, "peak": -20, "reason": "end"}
+
+    def argv(self, s):
+        code = "import sys,time\nfor l in sys.argv[1:]:\n print(l,flush=True)\n"
+        return [sys.executable, "-c", code, *[json.dumps(x) for x in self.lines]]
+
+    def steps(self):
+        out = []
+        for k, d in self.events:
+            if k == "voice" and (not out or out[-1] != d["step"]):
+                out.append(d["step"])
+        return out
+
+    def until(self, step, timeout=6):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            last = [d for k, d in self.events if k == "voice"]
+            if last and last[-1]["step"] == step:
+                return last[-1]
+            time.sleep(0.02)
+        self.fail(f"нет шага {step}: {self.steps()}")
+
+    def test_cinema(self):
+        self.v.press("key")
+        d = self.until("results")
+        self.assertEqual(self.steps(), ["listen", "recog", "search", "results"])
+        self.assertEqual((d["query"], d["items"][0]["sourceName"]), ("маяк", "Дом"))
+        time.sleep(0.3)
+        self.assertIn(("voiceImg", {"a|1": "k"}), self.events)
+
+    def test_nothing_and_no_source(self):
+        self.lines = [{"source": "a", "name": "Дом", "items": []}, {"done": True, "sources": 1}]
+        self.v.press("key")
+        self.assertEqual(self.until("error")["code"], "nothing")
+        self.lines = [{"done": True, "sources": 0}]
+        self.v.call("retry", {})
+        time.sleep(0.5)
+        self.assertEqual(self.until("error")["code"], "no_source")
+
+    def test_youtube_error(self):
+        self.text = "покажи на ютубе котов"
+        self.lines = [{"source": "youtube", "name": "YouTube", "error": "bot"}, {"done": True, "sources": 1}]
+        self.v.press("key")
+        self.assertEqual(self.until("error")["code"], "yt_bot")
+
+    def test_go(self):
+        self.text = "открой настройки звука"
+        self.v.press("key")
+        self.assertEqual(self.until("go")["target"], "settings:sound")
+        self.assertIsNone(self.v.session)
+
+    def test_second_press_finishes(self):
+        self.wait_finish = True
+        self.v.press("remote")
+        self.until("listen")
+        self.v.press("remote")
+        self.until("results")
+        self.assertEqual(self.steps().count("listen"), 1)
+
+    def test_close_stops_everything(self):
+        self.wait_finish = True
+        self.v.press("remote")
+        self.until("listen")
+        self.v.call("close", {})
+        self.v.on_remote_release()
+        n = len(self.events)
+        time.sleep(0.4)
+        self.assertEqual(len(self.events), n)       # после закрытия экран сам не открывается
+
+    def test_slow_search_times_out(self):
+        self.v.search_argv = lambda s: ["sleep", "30"]
+        with mock.patch.object(service, "SEARCH_S", 0.4):
+            self.v.press("key")
+            self.assertEqual(self.until("error")["code"], "timeout")
+
+    def test_crash_shows_error(self):
+        with mock.patch.object(self.v.engine, "recognize", side_effect=RuntimeError("x")), self.assertLogs(level="ERROR"):
+            self.v.press("key")
+            self.assertEqual(self.until("error")["code"], "internal")
+
+    def test_engine_error(self):
+        with mock.patch.object(self.v.engine, "recognize", side_effect=engine.EngineError("timeout")):
+            self.v.press("key")
+            self.assertEqual(self.until("error")["code"], "stt_timeout")
+
+    def test_check_mode_does_not_search(self):
+        self.v.call("start", {"mode": "check"})
+        d = self.until("check")
+        self.assertEqual((d["device"], d["understood"]["kind"]), ("mic", "cinema"))
+        self.assertNotIn("search", self.steps())
+
+    def test_disabled(self):
+        with mock.patch.object(service, "enabled", lambda: False):
+            self.v.press("key")
+        self.assertEqual(self.events, [])
+
+    def test_every_error_has_text(self):
+        js = (ROOT / "slimhub/web/voice.js").read_text(encoding="utf-8")
+        block = js[js.index("const ERR = {"):js.index("const SETUP_ERR")]
+        src = (ROOT / "slimhub/voice/service.py").read_text(encoding="utf-8")
+        codes = set(re.findall(r'self\.error\(s, "(\w+)"', src)) | {"no_mic", "silence", "no_parec", "stt_broken", "stt_timeout", "stt_not_installed"}
+        codes |= {"yt_" + c for c, _ in youtube.ERRORS} | {"yt_timeout", "yt_youtube", "yt_not_installed", "yt_empty"}
+        for c in codes - {"stt_", "yt_"}:
+            self.assertRegex(block, rf"\b{c}: ", c)
+
+
+if __name__ == "__main__":
+    unittest.main()

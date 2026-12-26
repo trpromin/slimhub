@@ -1,0 +1,215 @@
+"""Источник «YouTube»: поиск и воспроизведение через yt-dlp и mpv, снаружи — обычный интерфейс Фильмотеки.
+
+yt-dlp ставит и обновляет slimhub/voice/update.py (отдельное окружение Python вместе с Deno). Доступ неофициальный:
+YouTube время от времени меняется, и до обновления yt-dlp поиск или видео могут не открываться. Учётная запись не нужна,
+видео на диск не сохраняются. Каталога у источника нет: в списке — недавно открытые видео, остальное находит поиск.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+from . import Context, Provider, ProviderError
+
+ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+TEST_VIDEO = "jNQXAC9IVRw"      # первое видео YouTube: проверка обновления (voice/update.py)
+SEARCH_S, RESOLVE_S = 20, 30
+# До 1080p и без AV1: у встроенной графики Intel до 11-го поколения нет аппаратного декодера AV1
+FORMAT = "bv*[height<=1080][vcodec!^=av01]+ba/b[height<=1080]/bv*[height<=1080]+ba/b"
+KEEP = 60
+
+ERRORS = [("age", r"confirm your age|age.restricted|inappropriate for some users"),
+          ("bot", r"not a bot|\b429\b|too many requests"),
+          ("network", r"urlopen error|connect to proxy|timed out|name resolution|network is unreachable|"
+                      r"connection (?:refused|reset)|failed to resolve|transporterror|proxyerror"),
+          ("private", r"private video|members.only|join this channel"),
+          ("region", r"available in your country|blocked it in your country"),
+          ("gone", r"video unavailable|has been removed|no longer available|not available")]
+
+
+def error_code(text: str) -> str:
+    low = text.lower()
+    return next((code for code, rx in ERRORS if re.search(rx, low)), "youtube")
+
+
+def tool() -> str:
+    from slimhub.voice import update
+    exe = update.tools().get("ytdlp")
+    if not exe:
+        raise ProviderError("not_installed", "yt-dlp")
+    return exe
+
+
+def run(args: list[str], timeout: float, exe: str | None = None, stop: threading.Event | None = None) -> dict:
+    """yt-dlp с ответом JSON. Настройки пользователя yt-dlp не читаются; Deno лежит рядом с программой."""
+    exe = exe or tool()
+    env = dict(os.environ, PATH=os.path.dirname(exe) + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"))
+    argv = [exe, "--ignore-config", "--no-warnings", "--no-cache-dir", "--socket-timeout", "10", "--retries", "1",
+            "--extractor-retries", "1", "-J", *args]
+    try:
+        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                             text=True, encoding="utf-8", errors="replace")
+    except OSError as e:
+        raise ProviderError("not_installed", str(e)) from None
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            out, err = p.communicate(timeout=0.2)
+            break
+        except subprocess.TimeoutExpired:
+            stopped = stop is not None and stop.is_set()
+            if stopped or time.monotonic() > end:
+                p.kill()
+                p.communicate()
+                raise ProviderError("stopped" if stopped else "timeout") from None
+    try:
+        data = json.loads(out)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise ProviderError(error_code(err), err.strip().splitlines()[-1][:200] if err.strip() else "")
+    # Без связи поиск отвечает списком из одного null и кодом 1: это ошибка, а не «ничего не найдено»
+    if p.returncode and not any(data.get("entries") or []) and not data.get("formats"):
+        raise ProviderError(error_code(err), err.strip()[:200])
+    return data
+
+
+def entry(e: dict) -> dict | None:
+    """Видео из ответа поиска → элемент списка Фильмотеки."""
+    vid = e.get("id")
+    if not isinstance(vid, str) or not ID_RE.match(vid) or not e.get("title"):
+        return None         # каналы и плейлисты
+    sec = e.get("duration")
+    return {"id": vid, "type": "Movie", "name": str(e["title"])[:300], "sort": str(e["title"])[:300],
+            "year": None, "genres": [], "minutes": round(sec / 60) if sec else 0, "seconds": int(sec or 0),
+            "age": "", "rating": None, "overview": str(e.get("description") or "")[:2000],
+            "tagline": str(e.get("channel") or e.get("uploader") or "")[:120], "people": [], "played": False,
+            "progress": 0, "positionTicks": 0, "live": e.get("live_status") == "is_live",
+            "poster": f"/vi/{vid}", "backdrop": f"/vi/{vid}", "badge": ""}
+
+
+def search(query: str, limit: int = 27, exe: str | None = None, lang: str = "", stop=None) -> list[dict]:
+    args = ["--flat-playlist"]
+    if lang in ("ru", "en", "de"):
+        args += ["--extractor-args", f"youtube:lang={lang}"]
+    d = run([*args, "--", f"ytsearch{int(limit)}:{' '.join(query.split())[:200]}"], SEARCH_S, exe, stop)
+    return [x for x in (entry(e) for e in d.get("entries") or [] if isinstance(e, dict)) if x]
+
+
+def resolve(vid: str, exe: str | None = None, stop=None) -> dict:
+    """Адреса потоков видео: {url, audio, headers, item, duration}. Адреса действуют несколько часов."""
+    if not ID_RE.match(vid or ""):
+        raise ProviderError("bad_args")
+    d = run(["--no-playlist", "-f", FORMAT, "--", "https://www.youtube.com/watch?v=" + vid], RESOLVE_S, exe, stop)
+    parts = d.get("requested_formats") or [d]
+    video = next((f for f in parts if f.get("vcodec") not in (None, "none")), parts[0])
+    audio = next((f for f in parts if f is not video and f.get("acodec") not in (None, "none")), None)
+    url = video.get("url") or ""
+    if not url.startswith("https://") or (audio and not str(audio.get("url")).startswith("https://")):
+        raise ProviderError("youtube", "no url")
+    # Файлы cookies и прочее сюда не попадают: только безобидные заголовки, без которых сервер отвечает отказом
+    headers = {k: v for k, v in (video.get("http_headers") or {}).items() if k in ("User-Agent", "Accept-Language", "Referer")}
+    item = entry(d) or {"id": vid, "name": vid}
+    height = video.get("height")
+    return {"url": url, "audio": audio.get("url") if audio else None, "headers": headers, "item": item,
+            "duration": float(d["duration"]) if d.get("duration") else None, "badge": f"{height}p" if height else ""}
+
+
+def thumbnail(vid: str, size: str = "mqdefault") -> tuple[bytes, str] | None:
+    if not ID_RE.match(vid or ""):
+        return None
+    try:
+        with urllib.request.urlopen(f"https://i.ytimg.com/vi/{vid}/{size}.jpg", timeout=10) as r:
+            return r.read(4 << 20), r.headers.get("Content-Type") or "image/jpeg"
+    except OSError:
+        return None
+
+
+class YouTubeSource(Provider):
+    TYPE = "youtube"
+    TITLE = "YouTube"
+    DESCRIPTION = {"ru": "Поиск и просмотр видео YouTube без учётной записи.",
+                   "en": "Search and watch YouTube videos without an account.",
+                   "de": "YouTube-Videos ohne Konto suchen und ansehen."}
+    REQUIRES = {"ru": "Требуется: интернет. Доступ неофициальный: после изменений на стороне YouTube возможны перерывы до обновления.",
+                "en": "Requires: internet. Access is unofficial: changes on YouTube's side may cause outages until the next update.",
+                "de": "Erforderlich: Internet. Der Zugriff ist inoffiziell: Änderungen bei YouTube können bis zum nächsten Update Ausfälle verursachen."}
+    ICON = "globe"
+    CAPS = {"search": True}
+    VIEW = {"ru": "Недавно открытые", "en": "Recently opened", "de": "Zuletzt geöffnet"}
+
+    def __init__(self, conf: dict, ctx: Context | None = None):
+        super().__init__(conf, ctx)
+        self.lock = threading.Lock()
+        self.known: dict[str, dict] = {}
+
+    # ---------- недавние видео ----------
+    @staticmethod
+    def _file() -> Path:
+        from slimhub import config
+        return config.state_dir() / "youtube-recent.json"
+
+    def recent(self) -> list[dict]:
+        try:
+            d = json.loads(self._file().read_text(encoding="utf-8"))
+            return [x for x in d if isinstance(x, dict) and ID_RE.match(str(x.get("id")))]
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def remember(self, item: dict) -> None:
+        with self.lock:
+            items = [item] + [x for x in self.recent() if x.get("id") != item.get("id")]
+            try:
+                self._file().parent.mkdir(parents=True, exist_ok=True)
+                tmp = self._file().with_suffix(".tmp")
+                tmp.write_text(json.dumps(items[:KEEP], ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, self._file())
+            except OSError:
+                pass
+
+    # ---------- интерфейс источника ----------
+    def address(self) -> str:
+        return "youtube.com"
+
+    def test(self) -> dict:
+        search("music", 1)
+        return {"state": "online", "detail": "youtube.com"}
+
+    def image(self, path: str, params: dict):
+        return thumbnail(path.rsplit("/", 1)[-1], "hqdefault" if "maxWidth" in params else "mqdefault") if path.startswith("/vi/") else None
+
+    def cmd_views(self, a) -> dict:
+        return {"ok": True, "views": [{"id": "recent", "name": self.VIEW.get(self.ctx.lang, self.VIEW["en"]), "kind": "movies"}]}
+
+    def cmd_items(self, a) -> dict:
+        return {"ok": True, "items": self.recent()}
+
+    def cmd_search(self, a) -> dict:
+        items = search(a.get("query") or "", lang=self.ctx.lang)
+        self.known.update({x["id"]: x for x in items})
+        return {"ok": True, "items": items}
+
+    def cmd_detail(self, a) -> dict:
+        vid = a.get("id")
+        item = self.known.get(vid) or next((x for x in self.recent() if x["id"] == vid), None)
+        if item is None:
+            raise ProviderError("not_found")
+        return {"ok": True, "item": item}
+
+    def play(self, player, item_id: str, from_start: bool, option: dict | None = None, stop=None) -> dict:
+        r = resolve(item_id, stop=stop)
+        item = r["item"]
+        res = player.play_url({"id": item_id, "name": item["name"], "meta": item.get("tagline") or "", "badge": r["badge"]},
+                              r["url"], headers=r["headers"], duration=r["duration"], audio=r["audio"])
+        if res.get("ok"):
+            self.remember({k: v for k, v in item.items() if k != "overview"})
+        return res
+
+
+PROVIDER = YouTubeSource

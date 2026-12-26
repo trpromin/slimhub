@@ -35,6 +35,7 @@ flowchart LR
 | Киоск | `slimhub/webapp.py` (WebKitGTK) | Окно без панелей для веб-ярлыков в режиме «Киоск» |
 | `slimhub-outputs` | `/opt/slimhub/slimhub/outputs/` | Выходы изображения и звука, окно «Звук» по долгому «Меню» (GTK3 + gtk-layer-shell), сброс `slimhub-outputs reset` |
 | `slimhub-osk.service` | `/opt/slimhub/slimhub/osk/` | Экранная клавиатура: метод ввода Wayland для полей всех программ, окно GTK3 + gtk-layer-shell |
+| Голосовой поиск | `/opt/slimhub/slimhub/voice/` | Кнопка микрофона, распознавание на сервере, поиск в Фильмотеке и на YouTube; службы `slimhub-voice-remote`, `slimhub-voice-update.timer` ([Голосовой поиск](18-voice.md)) |
 | Фильмотека | `/opt/slimhub/slimhub/cinema/` | ТВ-оболочка для Jellyfin: окно GTK4 + WebKit, плеер mpv ([Фильмотека](11-cinema.md)) |
 | Фотографии | `/opt/slimhub/slimhub/photos/` | ТВ-оболочка для Immich: окно GTK4 + WebKit, вход по QR ([Фотографии](12-photos.md)) |
 
@@ -184,6 +185,7 @@ Python выполняет команду в пуле потоков и отве�
 | `backup` | `{action, data?}` | Окно «Резервные копии»: `scan`, `job`, `setup`, `run`, `open`, `restore` и др.; помощник `slimhub-backup` через sudo ([Резервные копии](13-backup.md)) |
 | `shares` | `{action, data?}` | Окно «Сетевые папки»: `scan`, `job`, `ls`, `setup`, `share-save`, `share-del`, `user-save`, `user-del`, `opts`, `power`, `mkdir`, `phone-start`, `phone-poll`, `phone-stop`; помощник `slimhub-shares` через sudo ([Сетевые папки](14-shares.md)) |
 | `files` | `{action, data?}` | USB-диски и окно «Файлы»: `open`, `close`, `eject`, `list`, `info`, `targets`, `play`, `copy`, `move`, `delete`, `rename`, `job`, `cancel`; помощник `slimhub-files` (см. [Файлы](15-files.md)). Снимки — `slimhub://files/<место>/<путь>?<размер>` |
+| `voice` | `{action, data?}` | Голосовой поиск: `start`, `finish`, `close`, `open`, `retry`, `youtube`, `status`, `update` и др. ([Голосовой поиск](18-voice.md#устройство)); картинки — `slimhub://voice/<ключ кэша>` |
 | `raidInfo` | — | Диски, массивы и состояние мастера «Диски и RAID» (читается без прав root) |
 | `raidPlan` | `{disks: [имя, …]}` | Какие уровни RAID доступны для выбранных дисков |
 | `raidCreate` | `{level, disks, extra?, inMedia?}` | Создать массив: помощник `slimhub-raid create` через sudo. `extra` — дополнительный, в `/srv/raidN` |
@@ -340,6 +342,7 @@ slimhub/
 │   ├── webapp.py                 окно-киоск WebKit: веб-ярлыки, «Назад» — история, затем лаунчер
 │   ├── imfix.py                  text-input заранее, чтобы экранная клавиатура видела поля WebKit
 │   ├── osk/                      экранная клавиатура slimhub-osk
+│   ├── voice/                    голосовой поиск: запись, распознавание, команды, поиск, обновление компонентов
 │   ├── outputs/                  выходы: картинка, звук, долгое «Меню», окно «Звук», slimhub-outputs
 │   │   ├── wire.py               протокол Wayland на чистом Python (сокет, SCM_RIGHTS)
 │   │   ├── im.py                 input-method-v2, захват клавиатуры, virtual-keyboard-v1

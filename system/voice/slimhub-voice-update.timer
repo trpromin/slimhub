@@ -1,0 +1,12 @@
+[Unit]
+Description=Slimhub voice search: nightly component update
+Documentation=https://github.com/trpromin/slimhub
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=45min
+# Сервер ночью был выключен — проверка после включения
+Persistent=true
+
+[Install]
+WantedBy=timers.target

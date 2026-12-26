@@ -181,3 +181,31 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 /* Выключение сервера: тёмная кнопка, надпись ярко-красная во всех темах */
 .btn.pwr{color:#F00;font-weight:700}
 @keyframes ktleft{from{width:100%}to{width:0}}
+
+/* ---------- Голосовой поиск (voice.js) ---------- */
+/* «Слушаю» и «Распознаю»: экран темнеет, как у часов при бездействии; --lv — громкость голоса */
+.vdim{position:absolute;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:46px;animation:fade .6s ease both}
+.vbars{--lv:.7;height:180px;display:flex;align-items:center;gap:14px;transform:scaleY(var(--lv));transition:transform .15s linear}
+.vbars i{width:18px;height:180px;border-radius:9px;background:currentColor;animation:vlvl .9s ease-in-out infinite}
+@keyframes vlvl{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
+.vcap{font:700 34px Manrope,sans-serif;color:#fff}
+.vspin{flex:none;display:inline-block;width:18px;height:18px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(255,255,255,.2);border-top-color:#C9D4DF;animation:spin .9s linear infinite}
+.vhead{flex:none;height:78px;padding:18px 48px 0;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:24px}
+.vphrase{min-width:0;font:800 26px Manrope,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vstat{flex:none;display:flex;align-items:center;gap:10px;font-size:16px;color:#C9D4DF}
+.vgrid{flex:none;height:534px;padding:8px 48px 0;box-sizing:border-box;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,166px);gap:14px 18px}
+.vcard{padding:0;gap:0;border-radius:16px;overflow:hidden;height:166px;background:#111318}
+.vempty{border:1px solid rgba(255,255,255,.07);animation:vpulse 1.6s ease-in-out infinite}
+@keyframes vpulse{50%{opacity:.5}}
+.vpic{flex:none;display:block;height:106px;background:#1B202A;overflow:hidden}
+.vpic img{display:block;width:100%;height:100%;object-fit:cover}
+.vname,.vsub{padding:0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vname{margin-top:8px;font:600 16px/22px Inter,sans-serif}
+.vsub{font-size:13px;line-height:18px;color:#8B98A7}
+.vcard::after{content:"";position:absolute;inset:0;border-radius:15px;pointer-events:none}
+.vcard:focus-visible::after{box-shadow:inset 0 0 0 2px var(--acc)}   /* рамка фокуса поверх картинки */
+.vopen{position:absolute;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
+.vopen .vspin{width:38px;height:38px;border-width:3px}
+.vnote{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;font-size:16px;color:#C9D4DF}
+.vrow{flex:none;min-height:60px;box-sizing:border-box;padding:14px 22px;border:1px solid rgba(255,255,255,.1);border-radius:16px;background:#111318;display:flex;align-items:center;justify-content:space-between;gap:20px;font-size:17px}
+.vlevel{display:flex;gap:5px}.vlevel i{width:14px;height:24px;border-radius:3px;background:rgba(255,255,255,.14)}.vlevel i.on{background:#4ADE80}

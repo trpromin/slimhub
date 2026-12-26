@@ -227,7 +227,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['keyTest', 'btReq', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'stAsk', 'stOpen', 'bkAsk', 'bkOpen', 'cfOpen', 'usbAsk', 'flAsk', 'flOpen', 'shOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
+  const MODALS = ['keyTest', 'btReq', 'vcOpen', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'stAsk', 'stOpen', 'bkAsk', 'bkOpen', 'cfOpen', 'usbAsk', 'flAsk', 'flOpen', 'shOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -335,6 +335,7 @@
         // запрос от устройства, которое само начало сопряжение (bt_agent.py): {id, mac, name, kind, type, passkey}
         btReq: null,
         outData: null, outGuard: null, outConfirm: null, cycleOpen: null,   // Настройки → Выходы
+        vcOpen: false, vc: null, vcStatus: null,   // голосовой поиск (voice.js)
         stats: null, containers: null, weather: null, apps: null, fault: 'none',
         enPriceText: null,   // поле «Цена за 1 кВт·ч», пока его правят (null — показывается energyPrice)
         tileEdit: null, eName: '', eSub: '', eIcon: 'apps', eMode: 'app', eTarget: '', eErr: ''   // окно «Ярлык»
@@ -422,6 +423,7 @@
       window.SlimhubStorage.stop(this);  // подключение и сканирование идут в помощнике и в Jellyfin
       window.SlimhubShares.stop(this);
       window.SlimhubFiles.stop(this);    // начатое копирование файлов продолжается
+      if (this.state.vcOpen) window.SlimhubVoice.close(this, true);   // запись, поиск и видео с YouTube останавливаются
       this.stopVpnLogin();
       if (this.state.wifiOpen) this.closeWifi();
       if (this.state.btOpen) this.closeBt();
@@ -430,7 +432,7 @@
         openId: null,   // демо: заглушка приложения
         learn: null, powerRemote: false,
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
-        vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, stOpen: false, stAsk: false, shOpen: false, usbAsk: null, flAsk: false, flOpen: false, fl: null, cfOpen: false, cf: null, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
+        vcOpen: false, vc: null, vpnHelp: false, vpnLogin: null, vpnPick: false, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, stOpen: false, stAsk: false, shOpen: false, usbAsk: null, flAsk: false, flOpen: false, fl: null, cfOpen: false, cf: null, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
         tzOpen: false, timeOpen: false, hwOpen: false,
         ctOpen: false, ctClosing: false, settings: false, setClosing: false
       }, () => this.focusTiles());
@@ -449,6 +451,7 @@
     back() {
       const s = this.state;
       if (s.btReq) { this.btAnswer(false); return true; }   // «Назад» на запросе устройства — отклонить
+      if (s.vcOpen) { window.SlimhubVoice.back(this); return true; }
       if (s.learn) { this.setState({ learn: null }); return true; }
       if (s.outConfirm) { this.outConfirmAnswer(false); return true; }   // «Назад» — как «Отмена»: откат
       if (s.confirm) { this.cancelConfirm(); return true; }
@@ -543,6 +546,11 @@
       });
       S.on('wake', () => this.wake());
       S.on('filePlayed', d => window.SlimhubFiles.played(this, d));   // плеер, запущенный из «Файлов», закрылся
+      S.on('voice', d => window.SlimhubVoice.event(this, d));   // голосовой поиск: состояние, громкость, картинки, кнопка
+      S.on('voiceLevel', d => window.SlimhubVoice.level(this, d));
+      S.on('voiceImg', d => window.SlimhubVoice.images(this, d));
+      S.on('voicePlayed', d => window.SlimhubVoice.played(this, d));
+      S.on('voiceKey', d => window.SlimhubVoice.press(this, d && d.key));
       S.on('outputs', d => {   // выход подключён или отключён; откат картинки без подтверждения
         this.setState({ outData: d });
         if (d && d.reverted) { this.outConfirmStop(); this.notify(T('Настройки выходов возвращены')); }
@@ -595,6 +603,7 @@
       window.addEventListener('focus', this.wakeBound);
       S.call('setIdle', { screenOff: this.state.screenOff });
       this.syncPreload();
+      window.SlimhubVoice.sync(this);
       this.refreshWeather();
       this.weatherTimer = setInterval(() => this.refreshWeather(), 30 * 60 * 1000);
     }
@@ -635,6 +644,7 @@
         clearTimeout(this.preT);
         this.preT = setTimeout(() => this.syncPreload(), 1500);
       }
+      if (prevState.tiles !== s.tiles || prevState.language !== s.language) window.SlimhubVoice.sync(this);
       if (prevState.scaleMode !== s.scaleMode) { scaleMode = s.scaleMode; fit(); }
       if (prevState.city !== s.city || prevState.units !== s.units) {
         clearTimeout(this.wT);
@@ -661,7 +671,7 @@
       // мастер RAID: на каждом шаге фокус сразу на кнопке продолжения
       if (s.raidOpen && prevState.raidOpen && s.raidStep !== prevState.raidStep) this.raidFocus();
       // Настройки → Кнопки: список указателей для «Аэромышь» (при каждом открытии вкладки)
-      if (s.settings && s.tab === 'keys' && !(prevState.settings && prevState.tab === 'keys')) this.ptrLoad();
+      if (s.settings && s.tab === 'keys' && !(prevState.settings && prevState.tab === 'keys')) { this.ptrLoad(); window.SlimhubVoice.load(this); }
       // Настройки → Регион: состояние часов сервера и выбранные раскладки физической клавиатуры
       if (s.settings && s.tab === 'weather' && !(prevState.settings && prevState.tab === 'weather')) { this.clockLoad(); this.hwLoad(); }
       // Настройки → Выходы: список выходов, пока вкладка открыта — раз в 4 с (Bluetooth подключили, выход звука сменился)
@@ -1483,6 +1493,7 @@
         if (!t || t === 'ctOpen') this.setState({ settings: true, tab: 'system', ctOpen: false, ctClosing: false });
         return;
       }
+      if (act === 'voice') { e.preventDefault(); if (!e.repeat) window.SlimhubVoice.press(this, K.norm(e.key)); return; }
       if (act === 'containers') {
         e.preventDefault();
         if (e.repeat) return;
@@ -1786,6 +1797,8 @@
       const clash = this.cfRun ? 0 : window.SlimhubConflicts.count(this);
       if (clash) attn.push({ title: T('Совпадающие файлы: {n}', { n: clash }), sub: T('При копировании на сервере нашлись другие файлы с такими же именами. Решите, что с ними делать.'), btn: T('Решить'), act: 'conflicts' });
       // Порог включается на отметке, выключается на 5 пунктов ниже: у границы не мигает
+      const va = window.SlimhubVoice.attention(this);
+      if (va) attn.push(va);
       const was = this.attnOn || (this.attnOn = {});
       const over = (key, v, th) => (was[key] = v != null && (v >= th || (!!was[key] && v >= th - 5)));
       if (!(st.lan && st.lan.up)) attn.push({ title: T('Нет сети'), sub: T('Сервер не видит локальную сеть. Проверьте кабель и роутер.') });
@@ -2918,6 +2931,7 @@ ${s.confirm ? html`
     </div>
   </div>` : null}
 
+${s.vcOpen ? window.SlimhubVoice.render(this) : null}
 ${s.btReq ? this.renderBtReq() : null}
 
 ${s.osd ? html`
@@ -3908,6 +3922,7 @@ ${s.toasts.length > 0 ? html`
           const grpSection = g => html`<section class="grp">${hd(T(g[0]))}${g[1].map(keyRow)}</section>`;
           return html`
         ${K.GROUPS.filter(g => g[0] !== 'Мышь и правка').map(grpSection)}
+        ${window.SlimhubVoice.settings(this, { toggleRow, flip })}
         <section class="grp">${hd(T('Кнопка выключения'))}
           ${choice('pwr', T('При нажатии'), mk([['menu', T('Показывать меню питания')], ['off', T('Выключать сервер')], ['none', T('Ничего')]], s.powerKey, 'powerKey', x => ({ menu: T('Кнопка питания: меню'), off: T('Кнопка питания: выключение'), none: T('Кнопка питания отключена') })[x[0]]), { note: T('Выключение всегда просит подтверждение.') })}
           ${keyRow(K.POWER)}
@@ -3944,7 +3959,7 @@ ${s.toasts.length > 0 ? html`
           ${sys.attn.map((a, i) => html`
             <div data-nav-row style=${'display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0;' + (i ? ' border-top: 1px solid rgba(255,255,255,.08)' : '')}>
               <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600; font-size: 15px">${a.title}</span><span style="font-size: 13px; color: #8B98A7">${a.sub}</span></div>
-              ${a.btn ? html`<button class="btn" onClick=${() => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'storage' ? window.SlimhubStorage.open(this) : a.act === 'conflicts' ? window.SlimhubConflicts.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : a.act === 'tipiip' ? this.fixTipiIp() : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
+              ${a.btn ? html`<button class="btn" onClick=${() => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'storage' ? window.SlimhubStorage.open(this) : a.act === 'conflicts' ? window.SlimhubConflicts.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : a.act === 'tipiip' ? this.fixTipiIp() : a.act === 'voice' ? this.setState({ tab: 'keys' }) : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
             </div>`)}
         </section>` : null}
         <section class="grp"><span class="gh">${T('Ресурсы')}</span>
@@ -4039,7 +4054,7 @@ ${s.toasts.length > 0 ? html`
         </section>
         ${!S.native ? html`
         <section class="grp"><span class="gh">${T('Проверить оповещения (только в демо-режиме)')}</span>
-          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['raidstop', T('RAID не запущен')], ['raidlost', T('RAID: оба диска новые')], ['raidpick', T('RAID: выбор диска')], ['raidtwo', T('RAID: второй массив')], ['jfwait', T('Медиатека ждёт Jellyfin')], ['usb', T('USB-диск вставлен')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['tipiip', T('Runtipi: старый адрес')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')], ['clash', T('Совпадающие файлы')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
+          <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['raidstop', T('RAID не запущен')], ['raidlost', T('RAID: оба диска новые')], ['raidpick', T('RAID: выбор диска')], ['raidtwo', T('RAID: второй массив')], ['jfwait', T('Медиатека ждёт Jellyfin')], ['usb', T('USB-диск вставлен')], ['voicefail', T('Голосовой поиск не обновлён')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['tipiip', T('Runtipi: старый адрес')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')], ['clash', T('Совпадающие файлы')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
         </section>` : null}` : null}
     </div>
   </div>`;

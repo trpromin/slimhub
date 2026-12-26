@@ -18,6 +18,8 @@
 | `$XDG_RUNTIME_DIR/slimhub-preload/*.pid` | Скрытые окна | Пока окно, приготовленное заранее, не показано; исчезают сами |
 | `~/.config/slimhub/outputs.json` | Лаунчер, `slimhub-outputs` | Выходы с картинкой: `{"picture": ["HDMI-A-1"]}`. Удалить — картинка на первом выходе |
 | `~/.config/slimhub/sway-menu.conf` | Лаунчер | Привязки sway для долгого «Меню» (Настройки → Выходы); подключается из `/etc/slimhub/sway.conf` |
+| `~/.config/slimhub/sway-voice.conf` | Лаунчер | Привязка sway для кнопки «Голосовой поиск» (Настройки → Кнопки) |
+| `~/.local/share/slimhub/voice/` | `slimhub-voice` | Компоненты голосового поиска и их версии ([Голосовой поиск](18-voice.md)) |
 
 После ручной правки `config.json` или добавления обоев перезапустите лаунчер:
 Настройки → Система → «Перезапустить лаунчер» или `systemctl --user restart slimhub`.

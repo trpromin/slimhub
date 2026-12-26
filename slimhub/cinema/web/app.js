@@ -92,7 +92,11 @@
     no_source: 'Источник не найден.',
     last_source: 'Нельзя удалить единственный источник.',
     field_required: 'Заполните обязательные поля.',
-    not_supported: 'Источник не поддерживает это действие.'
+    not_supported: 'Источник не поддерживает это действие.',
+    youtube: 'YouTube не ответил на запрос. Обновление ставится каждую ночь.', bot: 'YouTube ограничил запросы. Попробуйте позже или смените место VPN.',
+    age: 'Видео только для взрослых: без входа в YouTube оно не откроется.', private: 'Видео закрыто автором.',
+    region: 'Видео недоступно в вашей стране.', gone: 'Видео удалено или недоступно.', timeout: 'Сервер не ответил вовремя.',
+    not_installed: 'Поиск на YouTube не установлен (sudo ./install.sh).'
   };
   const STATUS = {
     checking: ['Проверка…', ''], online: ['Подключён', 'ok'], login: ['Требуется вход', 'warn'], auth: ['Требуется вход', 'warn'],
@@ -161,6 +165,7 @@
       C.on('menu', () => this.onMenuKey());
       C.on('auth', d => { if (mine(d) && this.state.phase !== 'settings') this.toLogin(T(ERR.auth), d && d.account); });
       C.on('playback', d => this.onPlayback(d));
+      C.on('openItem', d => this.openItem(d));   // голосовой поиск лаунчера
       // состояние хранилищ и идущее копирование — при каждом возврате в Фильмотеку
       C.on('activated', () => { this.winActive = true; this.pulse('activated'); if (C.boot.storage) this.watchCopy(); });
       if (C.boot.storage) this.watchCopy();
@@ -536,6 +541,23 @@
       return r.item;
     }
 
+    // Карточка по id: {source, id}. Источник при необходимости переключается; ждём, пока загрузится его каталог.
+    async openItem(d) {
+      if (!d || !this.srcById(d.source)) return;
+      const n = this.openSeq = (this.openSeq || 0) + 1, wait = ms => new Promise(r => setTimeout(r, ms));
+      this.closeNext();
+      if (this.state.phase === 'settings') this.closeSettings();
+      if (this.state.picker || this.state.unavail || this.state.filt) this.setState({ picker: null, unavail: null, filt: null });
+      if (this.state.active !== d.source) await this.switchSource(d.source);
+      for (let i = 0; i < 100 && (this.state.busy || !this.cur()) && this.state.phase === 'lib' && !this.state.loadErr; i++) await wait(150);
+      if (this.openSeq !== n || this.state.phase !== 'lib') return;   // нужен вход: его экран уже показан
+      const it = await this.fetchDetail(d.id, true);
+      if (this.openSeq !== n) return;
+      if (!it) return this.toast(T('Не удалось открыть найденное. Попробуйте ещё раз.'), true);
+      if (this.query) this.setQuery('');
+      this.open(it);
+    }
+
     full(it) { return it ? Object.assign({}, it, this.state.details[it.id] || {}) : null; }
 
     // ---------- открыть элемент (OK) ----------
@@ -728,6 +750,7 @@
     async play(id, fromStart) {
       if (C.boot.mpv === false) return this.toast(T(ERR.no_mpv), true);
       this.playing = id;
+      if ((this.activeSrc() || {}).type === 'youtube') this.toast(T('Открываю видео…'));   // адрес видео запрашивается несколько секунд
       const st = this.streams;
       const option = st && st.id === id && st.groups.length ? this.streamChoice(st) : undefined;
       const r = await C.call('play', { id, fromStart, option });

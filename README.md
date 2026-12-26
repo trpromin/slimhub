@@ -42,6 +42,9 @@ large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), 
   hides itself when you type on a physical keyboard (ru/en/de, symbols, number pad).
 - **TV remote over HDMI-CEC** — with a Pulse-Eight USB-CEC adapter the TV remote drives the launcher and apps;
   the adapter is detected automatically when plugged in.
+- **Voice search** — press the microphone button on a Bluetooth remote (e.g. G20S Pro) and say “find Interstellar”,
+  “show funny cats on YouTube” or “open sound settings”; speech is recognized on the server (Parakeet TDT v3), nothing is
+  sent to the cloud, components update themselves with a self-test and rollback;
 - **Screen care** — dims after inactivity (with a clock overlay), turns the display off via DPMS (`swayidle`),
   never during video playback.
 - **Themes and wallpapers** — three color themes, built-in backgrounds, your own images.
@@ -83,6 +86,7 @@ Full documentation (Russian): [docs/README.md](docs/README.md)
 | [Backups](docs/13-backup.md) | Scheduled copies to RAID, a USB drive or the cloud, recovery key, restore |
 | [Files and USB drives](docs/15-files.md) | Browse a USB drive on the TV, play and view files, copy them to the server |
 | [Network folders](docs/14-shares.md) | SMB shares set up from the TV: users and rights, recycle bin, connecting from computers and phones |
+| [Voice search](docs/18-voice.md) | The microphone button on the remote: movies, YouTube, settings; on-device speech recognition and its updates |
 | [Roadmap](docs/10-roadmap.md) | Planned work |
 
 ## License

@@ -16,7 +16,8 @@
       ['home', 'Домой', 'На главный экран'],
       ['quit', 'Закрыть приложение', 'Удержание или Win+Q'],
       ['menu', 'Меню', 'Настройки'],
-      ['containers', 'Контейнеры', 'Список контейнеров']
+      ['containers', 'Контейнеры', 'Список контейнеров'],
+      ['voice', 'Голосовой поиск', 'Кнопка микрофона']
     ]],
     ['Звук и воспроизведение', [
       ['volUp', 'Громкость +', 'Громче'],
@@ -46,6 +47,7 @@
     volUp: ['AudioVolumeUp', '+'], volDown: ['AudioVolumeDown', '-'], mute: ['AudioVolumeMute', 'm'],
     play: ['MediaPlayPause', 'p'], rewind: ['MediaRewind', 'j'], forward: ['MediaFastForward', 'l'],
     mouseL: [null, null], mouseR: [null, null], del: [null, 'Delete'], containers: [null, null],
+    voice: ['BrowserSearch', null],
     power: ['PowerOff', null], quit: [null, 'Super+q']
   };
 
@@ -76,7 +78,7 @@
     ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: 'OK', Escape: 'Esc', Backspace: '⌫', ' ': 'Space',
     ContextMenu: 'Menu', Power: 'Power', PowerOff: 'Power', BrowserBack: 'Back', GoBack: 'Back',
     AudioVolumeUp: 'Vol +', AudioVolumeDown: 'Vol −', AudioVolumeMute: 'Mute',
-    MediaPlayPause: 'Play/Pause', MediaRewind: 'Rewind', MediaFastForward: 'Fast fwd', Delete: 'Del', '-': '−', 'Super+q': 'Win + Q'
+    MediaPlayPause: 'Play/Pause', MediaRewind: 'Rewind', MediaFastForward: 'Fast fwd', Delete: 'Del', BrowserSearch: 'Search', '-': '−', 'Super+q': 'Win + Q'
   };
 
   const norm = k => (typeof k === 'string' && k.length === 1 ? k.toLowerCase() : k);
