@@ -313,6 +313,15 @@
         }
         base.pfSeeded = true;
       }
+      // Ярлык «SlimTube» (YouTube в лаунчере) появился позже: добавляем один раз после «Фотографий» или «Кинотеатра».
+      if (Array.isArray(saved.tiles) && saved.ytSeeded === undefined) {
+        if (!base.tiles.some(t => t.id === 'yt' || t.target === 'slimtube')) {
+          const yt = clone(DEFAULTS.tiles.find(t => t.id === 'yt'));
+          const at = Math.max(base.tiles.findIndex(t => t.id === 'pf'), base.tiles.findIndex(t => t.id === 'jf'));
+          base.tiles.splice(at < 0 ? 0 : at + 1, 0, yt);
+        }
+        base.ytSeeded = true;
+      }
       this.state = {
         ...base,
         now: new Date(), openId: null, settings: false, tab: 'system', dimmed: false, preview: false, ci: 0,
@@ -802,6 +811,7 @@
     openTile(id) {
       const t = this.state.tiles.find(x => x.id === id);
       if (!t) return;
+      if (t.kind === 'app' && t.target === 'slimtube') return window.SlimhubVoice.tube(this);   // экран в самом лаунчере
       if (!S.native) { this.setState({ openId: id }); return; }  // демо: экран-заглушка из прототипа
       const browserWs = (S.boot.config && S.boot.config.browserWorkspace) || 2;
       S.call('open', { tile: t, browserWorkspace: browserWs }).then(r => {

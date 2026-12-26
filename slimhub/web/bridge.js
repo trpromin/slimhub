@@ -503,6 +503,11 @@
       else if (action === 'close') vc.seq++;
       else if (action === 'retry') { vc.seq++; vcFind(vc.last.kind); }
       else if (action === 'youtube') { vc.seq++; vcFind('youtube'); }
+      // SlimTube (ярлык): без запроса — «недавние» (первые 5 примеров), с запросом — поиск на YouTube
+      else if (action === 'tube') {
+        vc.seq++; vc.last = { mode: 'tube', kind: 'youtube', phrase: d.q || '', query: d.q || '', items: [] };
+        if (!d.q) { vc.last.items = vc.tubeSeen ? vcTube().slice(0, 5) : []; vc.tubeSeen = true; vcShow('results'); } else vcFind('youtube');
+      }
       else if (action === 'open') { vcShow('opening', { at: d.i }); vcLater(1800, () => { vcShow('results', { at: d.i }); emit('notify', T('В демо-режиме воспроизведение недоступно')); }); }
       else if (action === 'stopOpening') { vc.seq++; vcShow('results', { at: d.at }); }
       else if (action === 'update') { vc.busy = { name: 'youtube', step: 'check', pct: null }; emit('stats', stats()); setTimeout(() => { vc.busy = null; emit('stats', stats()); }, 3000); }

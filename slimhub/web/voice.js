@@ -69,6 +69,7 @@
     // Настройки и список контейнеров под экраном поиска закрываются; незаконченные мастера остаются открытыми
     app.setState(Object.assign({ vc, vcOpen: true, preview: false }, d.step === 'listen' && !was ? { powerOpen: false, langOpen: false, ctOpen: false } : null), () => {
       if (d.items && d.items.length && ['results', 'search'].includes(d.step)) focusCard(app);
+      else if (d.mode === 'tube' && d.step === 'results') focusSoon('[data-vsearch]');
     });
   }
   const level = (app, d) => { if (app.vcBars) app.vcBars.style.setProperty('--lv', (0.45 + 0.55 * d.v).toFixed(2)); if (app.state.vc && app.state.vc.mode === 'check') app.vcLv = d.v; };
@@ -84,6 +85,7 @@
     if (app.state.vcLogin) return closeLogin(app);
     if (app.state.vcMenu) return closeMenu(app);
     const vc = app.state.vc;
+    if (vc && vc.mode === 'tube' && vc.step === 'error') return tube();
     if (vc && vc.step === 'opening') return call('stopOpening', { at: vc.at });
     close(app, !!(vc && vc.mode === 'check'));
   }
@@ -179,7 +181,12 @@
     e.preventDefault(); e.stopImmediatePropagation(); app.wake();
     if (!app.repeatOk(e)) return;
     const vc = app.state.vc;
-    if (document.activeElement && document.activeElement.hasAttribute('data-vtop')) { if (e.key === 'ArrowDown') focusCard(app); else moveAmong('[data-vtop]', e); return; }
+    const ae = document.activeElement;
+    if (ae && ae.hasAttribute('data-vsearch') && (e.key === 'ArrowLeft' || (e.key === 'ArrowRight' && ae.selectionEnd < ae.value.length))) {
+      ae.setSelectionRange(...(e.key === 'ArrowLeft' ? [Math.max(0, ae.selectionStart - 1), Math.max(0, ae.selectionStart - 1)] : [ae.selectionEnd + 1, ae.selectionEnd + 1]));
+      return;
+    }
+    if (ae && ae.hasAttribute('data-vtop')) { if (e.key === 'ArrowDown') focusCard(app); else moveAmong('[data-vtop]', e); return; }
     if (e.key === 'ArrowUp' && vc.sel % PAGE < COLS && focusQuality()) return;     // с верхнего ряда — к кнопке качества
     const sel = step(vc.sel, vc.items.length, e.key);
     if (sel !== vc.sel) set(app, { sel }, () => focusCard(app)); else focusCard(app);
@@ -196,7 +203,8 @@
     app.setState({ ytQuality: q });
     app.notify(T('Качество YouTube по умолчанию: {q}', { q: q + 'p' }));
   }
-  const focusQuality = () => { const el = document.querySelector('[data-vq]'); if (el) { el.focus({ preventScroll: true }); return true; } return false; };
+  const focusQuality = () => { const el = document.querySelector('[data-vtop]');   // первая кнопка шапки: поиск SlimTube или «Качество»
+    if (el) { el.focus({ preventScroll: true }); return true; } return false; };
   const focusSoon = sel => setTimeout(() => { const el = document.querySelector(sel); if (el) el.focus({ preventScroll: true }); }, 40);
 
   // ---------- меню шестерёнки (шторка снизу, как в «Фотографиях» и «Фильмотеке»): качество и аккаунт Google ----------
@@ -296,6 +304,15 @@
   const picture = (vc, it) => (it.source === 'youtube' ? (S.native ? 'https://i.ytimg.com/vi/' + it.id + '/mqdefault.jpg' : it.demo || '')
     : vc.img[it.source + '|' + it.id] ? (S.native ? 'slimhub://voice/' + vc.img[it.source + '|' + it.id] : vc.img[it.source + '|' + it.id]) : '');
 
+  // ---------- SlimTube: ярлык на главном экране — недавние видео, поиск с клавиатуры или голосом ----------
+  const tube = () => call('tube', {});
+  function searchField(app, vc) {
+    const go = e => { const q = e.target.value.trim(); if (q) call('tube', { q }); };
+    return html`<input class="in vsearch" data-vsearch data-vtop type="search" enterkeyhint="search" autocomplete="off" spellcheck="false"
+      placeholder=${T('Поиск на YouTube')} aria-label=${T('Поиск на YouTube')} value=${vc.query || ''}
+      onKeyDown=${e => { if (e.key === 'Enter') { e.preventDefault(); go(e); } }}/>`;
+  }
+
   function renderResults(app, vc) {
     const n = vc.items.length, page = Math.floor(vc.sel / PAGE), pages = Math.max(1, Math.ceil(n / PAGE)), busy = vc.step === 'search', opening = vc.step === 'opening';
     const where = vc.kind === 'youtube' ? T('Ищу на YouTube…') : T('Ищу в Фильмотеке…');
@@ -313,12 +330,13 @@
     const down = (vc.failed || []).length ? T('Не ответили: {x}', { x: vc.failed.map(f => f.name).join(', ') }) : '';
     const tube = vc.kind === 'youtube' || vc.items.some(it => it.source === 'youtube');
     return wrap(html`
-      <div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span>
+      <div class="vhead">${vc.mode === 'tube' ? searchField(app, vc) : html`<span class="vphrase">${'«' + vc.phrase + '»'}</span>`}
         <span class="vstat"><span role="status" class="vstat">${busy ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : ''}</span>
           ${tube ? html`<button class="btn vq" data-vq data-vtop tabindex="-1" aria-label=${T('Качество YouTube по умолчанию: {q}', { q: quality(app) + 'p' })}
             onClick=${() => nextQuality(app)}>${T('Качество')}<b>${quality(app) + 'p'}</b></button>
             <button class="btn vgear" data-vg data-vtop tabindex="-1" aria-label=${T('Меню YouTube')} onClick=${() => openMenu(app)}>${ico(GEAR, 22)}</button>` : null}</span></div>
-      <div class="vgrid">${cells}</div>
+      ${!n && !busy && vc.mode === 'tube' ? html`<div class="vempty-tube"><span>${T('Здесь будут видео, которые вы открывали.')}</span>
+        <span>${T('Найдите видео: поле поиска вверху или кнопка микрофона на пульте.')}</span></div>` : html`<div class="vgrid">${cells}</div>`}
       ${app.state.vcMenu ? renderMenu(app) : null}
       <div class="vnote">${(busy || opening) && vc.slow ? (vc.kind === 'youtube' ? T('Ещё работаю… YouTube отвечает дольше обычного') : T('Ещё работаю… Источники отвечают дольше обычного')) : down ? html`<span style=${'color: ' + YELLOW}>${down}</span>` : ''}</div>`,
     foot([['← → ↑ ↓', T('выбор')], ['OK', T('открыть')], ['Back', T('назад')], [MIC[0](), MIC[1]()]],
@@ -403,5 +421,5 @@
     return { title: T('Голосовой поиск не обновлён: {x}', { x: bad.map(n => T(PARTS[n] || n)).join(', ') }), sub: T(SETUP_ERR[e] || SETUP_ERR.install) + (h.ready ? ' ' + T('Работает прежняя версия.') : ''), btn: T('Открыть'), act: 'voice' };
   }
 
-  window.SlimhubVoice = { event, level, images, played, back, close, press, sync, render, settings, load, attention, step };
+  window.SlimhubVoice = { event, level, images, played, back, close, press, sync, render, settings, load, attention, step, tube };
 })();

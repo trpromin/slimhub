@@ -158,6 +158,24 @@ class Voice:
         log.info("сеанс начат: режим %s, источник %s", mode, src)
         threading.Thread(target=self._guard, args=(s, self._listen), daemon=True, name="voice").start()
 
+    def tube(self, query: str = ""):
+        """Экран SlimTube (ярлык на главном экране): без запроса — недавно открытые видео, с запросом — поиск на YouTube."""
+        with self.lock:
+            self.cancel()
+            s = self.session = Session("tube", "ui")
+            s.kind = "youtube"
+        if not query:
+            try:
+                recent = youtube.YouTubeSource({"id": "youtube"}).recent()
+            except Exception:  # noqa: BLE001 — список недавних не должен мешать открыть экран
+                log.exception("недавние видео YouTube")
+                recent = []
+            s.items = [dict(x, source="youtube", sourceName="YouTube") for x in recent]
+            self.show(s, "results")
+            return
+        s.query = s.phrase = query
+        threading.Thread(target=self._guard, args=(s, self._search), daemon=True, name="voice").start()
+
     def cancel(self):
         with self.lock:
             s, self.session = self.session, None
@@ -405,6 +423,9 @@ class Voice:
         elif action == "status":
             r = self.remote.info()
             return dict(update.summary(), ok=True, installed=installed(), device=r["name"] if r else None)
+        elif action == "tube":
+            q = d.get("q")
+            self.tube(" ".join(q.split())[:200] if isinstance(q, str) else "")
         elif action in ("account", "loginStart", "loginPoll", "loginStop", "logout"):
             return ytlogin.call(action)         # аккаунт Google для YouTube (меню шестерёнки на экране результатов)
         elif action == "update":

@@ -315,6 +315,21 @@ class TestYouTubeLogin(unittest.TestCase):
             ytlogin.result_file().unlink()
             self.assertEqual(lg.poll()["state"], "cancel")          # окно закрылось без итога
 
+    def test_slimtube_recent_and_search(self):
+        events = []
+        v = service.Voice(lambda kind, d: events.append((kind, d)))
+        recent = [{"id": "abcdefghijk", "name": "Видео", "seconds": 60}]
+        with mock.patch.object(youtube.YouTubeSource, "recent", return_value=recent):
+            v.tube()
+        d = events[-1][1]
+        self.assertEqual((d["step"], d["mode"], d["kind"]), ("results", "tube", "youtube"))
+        self.assertEqual(d["items"][0]["source"], "youtube")
+        started = []
+        with mock.patch.object(v, "_search", lambda s: started.append((s.mode, s.kind, s.query))):
+            self.assertEqual(v.call("tube", {"q": "  котики   смешные "}), {"ok": True})
+            time.sleep(0.2)
+        self.assertEqual(started, [("tube", "youtube", "котики смешные")])
+
     def test_service_routes_account_actions(self):
         with mock.patch.object(ytlogin, "status", return_value={"signedIn": False, "name": ""}):
             v = service.Voice(lambda *a: None)
