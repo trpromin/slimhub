@@ -20,7 +20,7 @@
   const S = window.Slimhub || { native: false, boot: {}, on() {} };
   const T = window.SlimhubI18n ? window.SlimhubI18n.T : (x, p) => (p ? x.replace(/\{(\w+)\}/g, (m, k) => p[k]) : x);   // тексты хранятся по-русски, T() переводит при показе
   const MIN = 2000, HOLD = 350, MAX_WELCOME = 9000, TASK_LIMIT = 9000, C = 326.73;
-  const THEMES = { red: ['#C91D28', '#FF6B73', '#FF4B55', '201,29,40'], teal: ['#5EEAD4', '#5EEAD4', '#5EEAD4', '94,234,212'], blue: ['#2F6FEB', '#7DB0FF', '#7DB0FF', '47,111,235'] };
+  const THEMES = { red: ['#C91D28', '#FF6B73', '201,29,40'], teal: ['#5EEAD4', '#5EEAD4', '94,234,212'], blue: ['#2F6FEB', '#7DB0FF', '47,111,235'] };
   const $ = id => document.getElementById(id);
   const arc = $('spArc'), stat = $('spStat'), chipsEl = $('spChips');
   const boot = S.boot || {}, saved = boot.settings || {};
@@ -42,7 +42,7 @@
   // ---------- оформление ----------
   const th = THEMES[saved.theme] || THEMES.red;
   root.style.setProperty('--sp-acc', th[0]); root.style.setProperty('--sp-text', th[1]);
-  root.style.setProperty('--sp-glow', th[2]); root.style.setProperty('--sp-bg', th[3]);
+  root.style.setProperty('--sp-bg', th[2]);
 
   // Полотно заставки — тех же размеров, что и сцена интерфейса (stage.js, настройка «Масштаб интерфейса»).
   const fit = () => window.SlimStage.apply($('spIn'), saved.scaleMode);
