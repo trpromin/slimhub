@@ -17,10 +17,15 @@ done
 [ "$(id -u)" -eq 0 ] || { echo "запустите через sudo" >&2; exit 1; }
 
 rm -rf /opt/slimhub /etc/slimhub
-rm -f /usr/local/bin/slimhub /usr/local/bin/slimhub-webapp /usr/local/bin/slimhub-osk /usr/local/bin/slimhub-cinema /usr/local/bin/slimhub-photos /usr/local/bin/slimhub-home-on-empty /usr/local/bin/slimhub-pip /usr/local/bin/slimhub-autopause /usr/local/bin/slimhub-remote /usr/local/bin/slimhub-outputs /etc/udev/hwdb.d/70-slimhub-remotes.hwdb
+rm -f /usr/local/bin/slimhub /usr/local/bin/slimhub-webapp /usr/local/bin/slimhub-osk /usr/local/bin/slimhub-cinema /usr/local/bin/slimhub-photos /usr/local/bin/slimhub-home-on-empty /usr/local/bin/slimhub-pip /usr/local/bin/slimhub-autopause /usr/local/bin/slimhub-remote /usr/local/bin/slimhub-outputs /usr/local/bin/slimhub-voice /etc/udev/hwdb.d/70-slimhub-remotes.hwdb
 pkill -f slimhub-autopause 2>/dev/null || true
 systemd-hwdb update 2>/dev/null || true
 rm -f /etc/systemd/user/slimhub.service /etc/systemd/user/slimhub-osk.service
+# Голосовой поиск: службы пользователя. Модель и программы (~/.local/share/slimhub/voice) удаляются с --purge.
+if [ -n "$USER_NAME" ]; then
+  systemctl --user -M "$USER_NAME@" stop slimhub-voice-update.timer slimhub-voice-update.service slimhub-voice-remote.service >/dev/null 2>&1 || true
+fi
+rm -f /etc/systemd/user/slimhub-voice-remote.service /etc/systemd/user/slimhub-voice-update.service /etc/systemd/user/slimhub-voice-update.timer
 rm -rf /etc/systemd/user/slimhub.service.d
 if [ -f /etc/apparmor.d/slimhub-bwrap ]; then
   apparmor_parser -R /etc/apparmor.d/slimhub-bwrap 2>/dev/null || true

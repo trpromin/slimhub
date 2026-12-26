@@ -1,0 +1,18 @@
+[Unit]
+Description=Slimhub voice search: Bluetooth remote microphone (ATVVoice)
+Documentation=https://github.com/trpromin/slimhub https://github.com/b0o/ATVVoice
+# Запускается из конфигурации sway. Программу ставит и обновляет slimhub-voice (slimhub/voice/update.py).
+ConditionPathExists=%h/.local/share/slimhub/voice/atvvoice
+ConditionPathIsDirectory=/sys/class/bluetooth
+PartOf=graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# --frame-timeout: пульт уснул, не закрыв микрофон. Микрофон открывается только кнопкой пульта или экраном Slimhub.
+ExecStart=%h/.local/share/slimhub/voice/atvvoice --frame-timeout 5
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target

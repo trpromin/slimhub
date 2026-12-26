@@ -199,7 +199,7 @@ class ModulesTest(Tmp):
         (self.mods / "_hidden.py").write_text("raise SystemExit\n")
         reg = Registry(dirs=[self.mods])
         self.assertEqual(sorted(Path(e["file"]).name for e in reg.errors), ["badtype.py", "broken.py", "dup.py", "noprov.py"])
-        self.assertEqual(list(reg.types), ["jellyfin"])
+        self.assertEqual(list(reg.types), ["jellyfin", "youtube"])
 
     def test_folder_source(self):
         media = self.dir / "media"

@@ -12,7 +12,7 @@
                                                           └──▶ Provider.cmd_* напрямую (каталог)
 ```
 
-- **Тип** — подкласс `Provider` (`slimhub/cinema/providers/__init__.py`). Встроенный тип один — Jellyfin
+- **Тип** — подкласс `Provider` (`slimhub/cinema/providers/__init__.py`). Встроенные типы — YouTube (`providers/youtube.py`) и Jellyfin
   (`service.py`, `JellyfinSource`); остальные — модули `~/.config/slimhub/providers/*.py` с переменной `PROVIDER`.
   Модули грузит `Registry` при запуске Фильмотеки; сломанный модуль пишется в `Registry.errors` и не мешает остальным.
 - **Экземпляр** — запись в `~/.config/slimhub/cinema.json` (`sources[]`). Один тип можно подключить несколько раз.
@@ -29,7 +29,7 @@
 
 | Атрибут | Назначение |
 |---|---|
-| `TYPE` | Идентификатор: латиница, цифры, `-`, `_`, до 40 знаков. `jellyfin` занят |
+| `TYPE` | Идентификатор: латиница, цифры, `-`, `_`, до 40 знаков. `jellyfin` и `youtube` заняты |
 | `TITLE`, `DESCRIPTION`, `REQUIRES` | Тексты экрана «Добавить источник»: строка или `{"ru": …, "en": …, "de": …}` |
 | `ICON` | `server`, `globe` или `folder` |
 | `FIELDS` | Поля формы: `{key, label, placeholder, kind: url\|text\|path, required, default}`; значения — `self.conf[key]` (обрезаются до 500 знаков) |

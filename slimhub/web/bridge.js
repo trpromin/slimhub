@@ -471,6 +471,45 @@
       }, 250);
       return { ok: true, started: true, job: fl.job.id };
     };
+    // Голосовой поиск в демо: «слышит» по очереди три фразы — YouTube, Фильмотека, настройки
+    const vc = { n: 0, seq: 0, last: null, busy: null };
+    const vcWall = i => 'wallpapers/' + ['cinema', 'wave', 'hex'][i % 3] + '.jpg';
+    const vcSay = [['покажи на YouTube смешные коты', 'youtube', 'смешные коты'], ['найди маяк', 'cinema', 'маяк'], ['открой настройки звука', 'go', 'settings:sound']];
+    const vcTube = () => Array.from({ length: 27 }, (_, i) => ({ id: 'demo' + i, type: 'Movie', name: T('Пример видео {n}', { n: i + 1 }), tagline: T('Канал'), seconds: 95 + i * 47, source: 'youtube', sourceName: 'YouTube', demo: vcWall(i) }));
+    const vcFilms = () => [['Маяк', 2023], ['Маяк на краю света', 2019]].map((x, i) => ({ id: 'm' + i, type: 'Movie', name: T(x[0]), year: x[1], source: 'jf', sourceName: 'Jellyfin' }));
+    const vcShow = (step, d) => emit('voice', Object.assign({ step, items: [], failed: [], phrase: '', query: '', kind: '', mode: 'search' }, vc.last, d));
+    const vcLater = (ms, fn) => { const s = vc.seq; setTimeout(() => { if (s === vc.seq) fn(); }, ms); };
+    const vcFind = kind => {
+      vc.last = Object.assign({}, vc.last, { kind });
+      vcShow('search');
+      vcLater(2600, () => { vc.last.items = kind === 'youtube' ? vcTube() : vcFilms(); vcShow('results'); if (kind !== 'youtube') emit('voiceImg', { 'jf|m0': vcWall(0), 'jf|m1': vcWall(1) }); });
+    };
+    const vcListen = mode => {
+      vc.seq++; vc.last = { mode };
+      vcShow('listen');
+      const s = vc.seq, lv = setInterval(() => { if (s !== vc.seq || vc.heard === s) return clearInterval(lv); emit('voiceLevel', { v: Math.random() }); }, 120);
+      vc.hear = () => { if (vc.heard === s) return; vc.heard = s; vcShow('recog'); vcLater(1200, () => {
+        const p = vcSay[vc.n++ % vcSay.length];
+        vc.last = { mode, phrase: T(p[0]), query: T(p[2]), kind: p[1] };
+        if (mode === 'check') return vcShow('check', { device: 'G20S PRO', ms: 1200, peak: -22, understood: { kind: p[1], query: T(p[2]) } });
+        if (p[1] === 'go') return emit('voice', { step: 'go', target: p[2] });
+        vcFind(p[1]);
+      }); };
+      vcLater(2500, vc.hear);
+    };
+    const voice = (action, d) => {
+      if (action === 'start') vcListen(d.mode === 'check' ? 'check' : 'search');
+      else if (action === 'finish') { if (vc.hear) vc.hear(); }
+      else if (action === 'close') vc.seq++;
+      else if (action === 'retry') { vc.seq++; vcFind(vc.last.kind); }
+      else if (action === 'youtube') { vc.seq++; vcFind('youtube'); }
+      else if (action === 'open') { vcShow('opening', { at: d.i }); vcLater(1800, () => { vcShow('results', { at: d.i }); emit('notify', T('В демо-режиме воспроизведение недоступно')); }); }
+      else if (action === 'stopOpening') { vc.seq++; vcShow('results', { at: d.at }); }
+      else if (action === 'update') { vc.busy = { name: 'youtube', step: 'check', pct: null }; emit('stats', stats()); setTimeout(() => { vc.busy = null; emit('stats', stats()); }, 3000); }
+      else if (action === 'status') return { ok: true, installed: true, ready: true, youtube: true, device: 'G20S PRO', errors: {}, running: vc.busy,
+        components: { model: { version: 'v3-2026-12-25' }, stt: { version: '2.0.4' }, youtube: { version: '2026.12.12' }, remote: { version: '0.3.0' } } };
+      return { ok: true };
+    };
     function stats() {
       st.cpu = Math.max(4, Math.min(92, Math.round(st.cpu + (Math.random() - 0.5) * 14)));
       st.ram = Math.max(2.4, Math.min(5.5, +(st.ram + (Math.random() - 0.5) * 0.12).toFixed(2)));
@@ -492,6 +531,7 @@
         backup: { configured: !!bk.config, notify: !bk.config ? 'none' : bk.config.notify.url ? 'on' : bk.config.notify.ever ? 'off' : 'none', blocked: false, failed: false, missed: f === 'missed' ? Math.floor(Date.now() / 864e5) * 86400 + 7200 : null, busy: null },
         shares: shrHint(),
         files: flHint(),
+        voice: { ready: true, running: vc.busy, errors: f === 'voicefail' ? { model: 'check' } : {} },
         stores: { count: stor.list.length + bk.clouds.length, libs: stor.libs.length, problems: 0, conflicts: cfCount('storage'), added: stor.added,
           waiting: stor.libs.filter(l => (stor.add[l.id] || {}).phase === 'error').map(l => ({ id: l.id, name: l.name, error: stor.add[l.id].error })) },
         energy: en,
@@ -546,6 +586,7 @@
       power: a => ({ ok: true, demo: true }),
       tipiIpFix: () => new Promise(res => setTimeout(() => { if (st.fault === 'tipiip') st.fault = 'none'; emit('stats', stats()); res({ ok: true, new: '192.168.1.20' }); }, 1500)),
       // Громкость в демо: шаг 5 %, «без звука» запоминается (на сервере — wpctl, actions.volume)
+      voice: a => voice(a.action, a.data || {}),
       volume: a => {
         if (a.action === 'mute') st.muted = !st.muted;
         else if (a.action === 'up') { st.vol = Math.min(100, st.vol + 5); st.muted = false; }

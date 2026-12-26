@@ -1,0 +1,297 @@
+/* Slimhub — голосовой поиск: слушаю → распознаю → ищу → результаты, проверка микрофона и раздел в настройках.
+ * Всю работу делает Python (slimhub/voice/service.py, команда voice), сюда приходит состояние целиком — событие voice.
+ * app — компонент лаунчера; окно — app.state.vc (открыто — vcOpen).
+ */
+(function () {
+  'use strict';
+  const { html } = window.htmPreact;
+  const S = window.Slimhub;
+  const { T } = window.SlimhubI18n;
+
+  const YELLOW = '#FFE600', GREEN = '#4ADE80', BLUE = '#38BDF8', GREY = '#8B98A7';
+  const COLS = 3, PAGE = 9, SLOW_MS = 5000;
+  const call = (action, data) => S.call('voice', { action, data: data || {} });
+
+  // ---------- тексты ----------
+  const ERR = {
+    no_mic: ['Микрофон не найден', 'Разбудите пульт любой кнопкой и попробуйте снова. Пульт подключается в «Настройки → Система → Bluetooth».'],
+    no_parec: ['Запись звука не работает', 'Не установлен пакет pulseaudio-utils. Запустите установку Slimhub ещё раз.'],
+    silence: ['Ничего не слышно', 'Нажмите кнопку микрофона и говорите сразу, ближе к пульту.'],
+    empty: ['Не удалось разобрать фразу', 'Скажите, например: «найди …», «покажи на YouTube …» или «открой настройки звука».'],
+    stt_not_installed: ['Распознавание не установлено', 'Компоненты голосового поиска ещё загружаются.'],
+    stt_broken: ['Распознавание не запустилось', 'Попробуйте ещё раз. Если не поможет — обновите компоненты: «Настройки → Кнопки → Голосовой поиск».'],
+    stt_timeout: ['Распознавание не ответило вовремя', 'Сервер занят. Попробуйте ещё раз.'],
+    nothing: ['Ничего не найдено', ''],
+    no_source: ['Фильмотека не подключена', 'Войдите в Jellyfin или добавьте другой источник в «Кинотеатре».'],
+    sources_down: ['Источники не отвечают', 'Проверьте, что сервер Jellyfin и другие источники Фильмотеки работают.'],
+    timeout: ['Поиск не ответил за 20 секунд', ''],
+    yt_empty: ['Что найти на YouTube?', 'Скажите, например: «покажи на YouTube смешных котов».'],
+    yt_not_installed: ['Поиск на YouTube не установлен', 'Компонент ещё загружается или не прошёл проверку.'],
+    yt_timeout: ['YouTube не ответил за 20 секунд', ''],
+    yt_network: ['Нет связи с YouTube', 'Проверьте интернет и VPN.'],
+    yt_bot: ['YouTube ограничил запросы', 'Так бывает при включённом VPN. Выберите другое место или попробуйте позже.'],
+    yt_youtube: ['YouTube не ответил на запрос', 'Возможно, на стороне YouTube что-то изменилось. Обновление ставится каждую ночь.'],
+    internal: ['Что-то пошло не так', 'Попробуйте ещё раз.']
+  };
+  const OPEN_ERR = {
+    yt_age: 'Видео только для взрослых: без входа в YouTube оно не откроется', yt_private: 'Видео закрыто автором',
+    yt_region: 'Видео недоступно в вашей стране', yt_gone: 'Видео удалено или недоступно', no_mpv: 'Плеер mpv не установлен',
+    yt_timeout: 'Видео не открылось вовремя. Попробуйте ещё раз'
+  };
+  const SETUP_ERR = { space: 'Не хватает места на системном диске: нужно около 2,5 ГБ.', network: 'Нет связи с сервером загрузки. Попробуем снова ночью.',
+    check: 'Проверка после загрузки не прошла.', unpack: 'Загруженный файл повреждён.', install: 'Не удалось установить компонент.',
+    unsupported: 'Для этого процессора компонента нет.' };
+  const PARTS = { model: 'Языковая модель', stt: 'Распознавание речи', youtube: 'Поиск на YouTube', remote: 'Микрофон пульта' };
+  const STEPS = { download: 'загрузка', unpack: 'распаковка', install: 'установка', check: 'проверка' };
+  const VTYPES = { Movie: 'Фильм', Series: 'Сериал', BoxSet: 'Коллекция', Episode: 'Серия', Video: 'Видео' };
+  const errText = code => T((ERR[code] || (code && OPEN_ERR[code] ? [OPEN_ERR[code]] : ERR.internal))[0]);
+
+  // ---------- состояние ----------
+  const set = (app, patch, cb) => app.setState(s => (s.vc ? { vc: Object.assign({}, s.vc, patch) } : null), cb);
+
+  function event(app, d) {
+    // Кнопку нажали в окне «Проверка кнопок»: показать её там и ничего не слушать
+    if (d.step === 'listen' && app.state.keyTest) { call('close', { home: true }); app.keyTestSeen('Microphone'); return; }
+    app.wake();
+    if (d.step === 'go') { shut(app); return go(app, d.target); }
+    if (d.step === 'opened') return shut(app);
+    const was = app.state.vc, keep = was && was.query === d.query && was.kind === d.kind && was.items && was.items.length;
+    // Место фокуса прошлого шага (кнопка «Повторить») забываем: иначе фокус встал бы на ближайшую к ней карточку
+    if (!was || was.step !== d.step) delete app.focusMem.vcOpen;
+    clearTimeout(app.vcSlow);
+    const slow = ['search', 'recog', 'opening'].includes(d.step);
+    if (slow) app.vcSlow = setTimeout(() => set(app, { slow: true }), SLOW_MS);
+    if (d.step === 'setup') poll(app);
+    if (d.openError) app.notify(errText(d.openError));
+    const sel = keep ? (d.at != null ? d.at : was.sel) : 0;
+    const vc = Object.assign({ img: keep ? was.img : {}, level: 0, slow: false, status: was && was.status }, d, { sel });
+    // Настройки и список контейнеров под экраном поиска закрываются; незаконченные мастера остаются открытыми
+    app.setState(Object.assign({ vc, vcOpen: true, preview: false }, d.step === 'listen' && !was ? { powerOpen: false, langOpen: false, ctOpen: false } : null), () => {
+      if (d.items && d.items.length && ['results', 'search'].includes(d.step)) focusCard(app);
+    });
+  }
+  const level = (app, d) => { if (app.vcBars) app.vcBars.style.setProperty('--lv', (0.45 + 0.55 * d.v).toFixed(2)); if (app.state.vc && app.state.vc.mode === 'check') app.vcLv = d.v; };
+  const images = (app, d) => app.state.vc && set(app, { img: Object.assign({}, app.state.vc.img, d) });
+  function played(app, d) { if (d.failed) app.notify(T('Не удалось воспроизвести видео')); focusCard(app); }
+  function shut(app) {
+    clearTimeout(app.vcSlow); clearInterval(app.vcPoll);
+    if (app.state.vcOpen) app.setState({ vcOpen: false, vc: null });
+  }
+  function close(app, home) { call('close', { home: !!home }); shut(app); }
+  function back(app) {
+    const vc = app.state.vc;
+    if (vc && vc.step === 'opening') return call('stopOpening', { at: vc.at });
+    close(app, !!(vc && vc.mode === 'check'));
+  }
+  const check = app => call('start', { mode: 'check' });
+  function press(app, key) {      // кнопка «Голосовой поиск»: из sway (voiceKey) или нажатая в самом лаунчере
+    if (app.state.keyTest) return app.keyTestSeen(key || 'Microphone');
+    if (app.state.learn && key) return app.assignKey(app.state.learn, key);
+    if (app.state.voice === false) return;
+    const vc = app.state.vc;
+    if (vc && vc.step === 'listen') call('finish'); else call('start');
+  }
+
+  // ---------- куда ведёт «открой …» ----------
+  function go(app, target) {
+    const [kind, id] = [target.slice(0, target.indexOf(':')), target.slice(target.indexOf(':') + 1)];
+    app.goHome();
+    if (kind === 'tile') return app.openTile(id);
+    const tab = t => app.setState({ settings: true, tab: t });
+    const on = {
+      sound: () => tab('outputs'), screen: () => tab('screen'), keys: () => tab('keys'), region: () => tab('weather'),
+      tiles: () => tab('tiles'), system: () => tab('system'), wifi: () => { tab('system'); app.openWifi(); },
+      bluetooth: () => { tab('system'); app.openBt(); }, vpn: () => (((app.state.stats || {}).vpn || {}).logged_in ? app.openVpnPick() : app.openVpnHelp()),
+      raid: () => app.openRaid(), backup: () => window.SlimhubBackup.open(app), shares: () => window.SlimhubShares.open(app),
+      files: () => window.SlimhubFiles.open(app), storage: () => window.SlimhubStorage.open(app), language: () => { tab('weather'); app.setState({ langOpen: true }); },
+      containers: () => app.toggleCt(), power: () => app.setState({ powerOpen: true, powerRemote: false }), mic: () => check(app), home: () => {}
+    }[id];
+    if (on) on();
+  }
+  // Названия ярлыков для «открой …»: на языке интерфейса, только видимые
+  function sync(app) {
+    call('tiles', { tiles: app.state.tiles.filter(t => t.visible).map(t => ({ id: t.id, name: T(t.name), sub: T(t.sub || '') })) });
+  }
+
+  // ---------- установка компонентов ----------
+  function poll(app) {
+    clearInterval(app.vcPoll);
+    const ask = () => call('status').then(r => {
+      if (!r.ok) return;
+      app.setState({ vcStatus: r });
+      if (app.state.vc && app.state.vc.step === 'setup' && r.ready) { clearInterval(app.vcPoll); set(app, { done: true }); }
+    });
+    ask();
+    app.vcPoll = setInterval(ask, 1500);
+  }
+  function update(app) {
+    call('update').then(r => {
+      app.notify(r.ok ? T('Проверяю обновления голосового поиска') : T('Голосовой поиск не установлен'));
+      if (r.ok) poll(app);
+    });
+  }
+  const running = r => T('{part}: {step}', { part: T(PARTS[r.name] || ''), step: T(STEPS[r.step] || r.step) }) + (r.pct != null ? ' · ' + r.pct + ' %' : '');
+
+  // ---------- пульт: сетка 3×3, у края — соседняя страница ----------
+  const cardsUp = app => app.state.vc && app.topModal() === 'vcOpen' && ['results', 'search'].includes(app.state.vc.step) && app.state.vc.items.length > 0;
+  function focusCard(app) {
+    setTimeout(() => {
+      if (!cardsUp(app)) return;
+      const el = document.querySelector('[data-vi="' + app.state.vc.sel + '"]');
+      if (el) el.focus({ preventScroll: true });
+    }, 30);
+  }
+  function step(sel, n, key) {
+    const page = Math.floor(sel / PAGE), at = sel % PAGE, row = Math.floor(at / COLS), col = at % COLS, last = Math.floor((n - 1) / PAGE);
+    const to = (p, r, c) => Math.min(n - 1, p * PAGE + r * COLS + c);
+    if (key === 'ArrowRight') {
+      if (col < COLS - 1 && sel + 1 < n) return sel + 1;
+      return page < last ? to(page + 1, row, 0) : sel;
+    }
+    if (key === 'ArrowLeft') return col > 0 ? sel - 1 : page > 0 ? to(page - 1, row, COLS - 1) : sel;
+    if (key === 'ArrowUp') return row > 0 ? sel - COLS : sel;
+    const down = sel + COLS;
+    if (row === COLS - 1) return sel;
+    return down < n ? down : Math.floor((n - 1) / COLS) > Math.floor(sel / COLS) ? n - 1 : sel;
+  }
+  window.addEventListener('keydown', e => {
+    const app = window.__slimhubApp;
+    if (!app || !cardsUp(app) || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); app.wake();
+    if (!app.repeatOk(e)) return;
+    const vc = app.state.vc, sel = step(vc.sel, vc.items.length, e.key);
+    if (sel !== vc.sel) set(app, { sel }, () => focusCard(app)); else focusCard(app);
+  }, true);
+
+  // ---------- вид ----------
+  const foot = hints => html`<div class="rfoot">${hints.map(h => html`<span><kbd>${h[0]}</kbd>${h[1]}</span>`)}</div>`;
+  const btn = (text, fn, af) => html`<button class="btn" data-autofocus=${af ? 'true' : null} onClick=${fn} style="height: 52px; padding: 0 24px; font-size: 17px">${text}</button>`;
+  const MIC = [() => T('Микрофон'), () => T('сказать заново')];
+  const hints = (...h) => foot(h.concat([['Back', T('назад')], [MIC[0](), MIC[1]()]]));
+
+  // «Слушаю» и «Распознаю»: затемнение, как у часов при бездействии, полосы и подпись — больше ничего
+  function overlay(app, color, text) {
+    return html`<div data-modal="vcOpen" role="dialog" aria-label=${text} class="vdim">
+      <div class="vbars" aria-hidden="true" ref=${el => { app.vcBars = el; }} style=${'color: ' + color}>${[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => html`<i style=${'animation-delay: ' + (-(i * 37 % 90) / 100) + 's'}></i>`)}</div>
+      <span role="status" class="vcap">${text}</span></div>`;
+  }
+  const wrap = (body, f) => html`<div class="rwiz" data-modal="vcOpen" role="dialog" aria-label=${T('Голосовой поиск')}>${body}${f}</div>`;
+  const center = (icon, color, title, sub, btns, f) => wrap(html`
+    <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 0 80px; text-align: center">
+      ${icon}<span role="status" style=${'font: 800 34px Manrope, sans-serif; color: ' + color}>${title}</span>
+      ${sub ? html`<span style="font-size: 18px; line-height: 1.5; color: #C9D4DF; max-width: 820px">${sub}</span>` : null}
+      <div data-nav-row style="display: flex; gap: 12px; margin-top: 10px">${btns}</div></div>`, f);
+  const warn = html`<svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke=${YELLOW} stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5L2.5 20h19zM12 10v4.5M12 17.4v.1"/></svg>`;
+  const spinner = html`<span class="vspin" aria-hidden="true"></span>`;
+
+  function sub(it) {
+    if (it.source === 'youtube') {
+      const n = it.seconds || 0, p = x => String(x).padStart(2, '0');
+      const len = it.live ? T('прямой эфир') : n ? (n >= 3600 ? Math.floor(n / 3600) + ':' + p(Math.floor(n / 60) % 60) : Math.floor(n / 60)) + ':' + p(n % 60) : '';
+      return [it.tagline, len].filter(Boolean).join(' · ');
+    }
+    return [T(VTYPES[it.type] || 'Видео'), it.year, it.sourceName].filter(Boolean).join(' · ');
+  }
+  const picture = (vc, it) => (it.source === 'youtube' ? (S.native ? 'https://i.ytimg.com/vi/' + it.id + '/mqdefault.jpg' : it.demo || '')
+    : vc.img[it.source + '|' + it.id] ? (S.native ? 'slimhub://voice/' + vc.img[it.source + '|' + it.id] : vc.img[it.source + '|' + it.id]) : '');
+
+  function renderResults(app, vc) {
+    const n = vc.items.length, page = Math.floor(vc.sel / PAGE), pages = Math.max(1, Math.ceil(n / PAGE)), busy = vc.step === 'search', opening = vc.step === 'opening';
+    const where = vc.kind === 'youtube' ? T('Ищу на YouTube…') : T('Ищу в Фильмотеке…');
+    const cells = [];
+    for (let i = 0; i < PAGE; i++) {
+      const at = page * PAGE + i, it = vc.items[at];
+      if (!it) { if (busy) cells.push(html`<div key=${'s' + i} class="vcard vempty"></div>`); continue; }
+      const src = picture(vc, it);
+      cells.push(html`<button key=${it.source + it.id} class="rcard vcard" data-vi=${at} data-autofocus=${at === vc.sel ? 'true' : null} tabindex=${at === vc.sel ? 0 : -1} aria-label=${it.name}
+        onFocus=${() => { if (app.state.vc && app.state.vc.sel !== at) set(app, { sel: at }); }} onClick=${() => { if (!opening) call('open', { i: at }); }}>
+        <span class="vpic">${src ? html`<img src=${src} alt="" onError=${e => { e.target.style.visibility = 'hidden'; }}/>` : null}</span>
+        <span class="vname">${it.name}</span><span class="vsub">${sub(it)}</span>
+        ${opening && at === vc.at ? html`<span class="vopen">${spinner}</span>` : null}</button>`);
+    }
+    const down = (vc.failed || []).length ? T('Не ответили: {x}', { x: vc.failed.map(f => f.name).join(', ') }) : '';
+    return wrap(html`
+      <div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span>
+        <span role="status" class="vstat">${busy ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : pages > 1 ? T('Страница {a} из {b}', { a: page + 1, b: pages }) + (page < pages - 1 ? ' ›' : '') : ''}</span></div>
+      <div class="vgrid">${cells}</div>
+      <div class="vnote">${(busy || opening) && vc.slow ? (vc.kind === 'youtube' ? T('Ещё работаю… YouTube отвечает дольше обычного') : T('Ещё работаю… Источники отвечают дольше обычного')) : down ? html`<span style=${'color: ' + YELLOW}>${down}</span>` : ''}</div>`,
+    hints(['← → ↑ ↓', T('выбор')], ['OK', T('открыть')]));
+  }
+
+  function renderCheck(app, vc) {
+    const u = vc.understood || {}, bars = 20, on = Math.round(Math.max(0, Math.min(1, (vc.peak + 60) / 50)) * bars);
+    const quiet = vc.peak < -38;
+    const does = u.kind === 'youtube' ? T('Искать на YouTube: {q}', { q: u.query }) : u.kind === 'cinema' ? T('Искать в Фильмотеке: {q}', { q: u.query }) : u.kind === 'go' ? T('Открыть окно или ярлык') : T('Команда не распознана');
+    const row = (a, b) => html`<div class="vrow"><span style=${'color: ' + GREY}>${a}</span>${b}</div>`;
+    const sec = (vc.ms / 1000).toLocaleString({ ru: 'ru-RU', de: 'de-DE' }[window.SlimhubI18n.lang] || 'en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    return wrap(html`<div class="rtop"><h2>${T('Проверка микрофона')}</h2></div>
+      <div class="rbody" style="gap: 12px">
+        ${row(T('Устройство'), html`<span>${vc.device}</span>`)}
+        ${row(T('Громкость'), html`<span style="display: flex; align-items: center; gap: 14px">${quiet ? html`<span style=${'color: ' + YELLOW}>${T('Тихо: говорите ближе к пульту')}</span>` : null}<span class="vlevel" aria-hidden="true">${Array.from({ length: bars }, (_, i) => html`<i class=${i < on ? 'on' : ''}></i>`)}</span></span>`)}
+        <div class="vrow" style="flex-direction: column; align-items: flex-start; gap: 6px"><span style=${'color: ' + GREY}>${T('Распознано за {x} с', { x: sec })}</span><span style="font: 700 24px Manrope, sans-serif">${vc.phrase ? '«' + vc.phrase + '»' : T('Слов не слышно')}</span>
+          <span style="font-size: 16px; color: #C9D4DF">${does}</span></div>
+        <div class="vrow" style="flex-direction: column; align-items: flex-start; gap: 6px"><span style=${'color: ' + GREY}>${T('Что можно сказать')}</span>
+          <span style="font-size: 17px; line-height: 1.6">${T('«найди Интерстеллар» · «покажи на YouTube смешных котов» · «открой настройки звука»')}</span></div>
+        <div data-nav-row style="display: flex; gap: 12px; margin-top: 6px">${btn(T('Проверить ещё раз'), () => check(app), true)}${btn(T('Закрыть'), () => close(app, true))}</div>
+      </div>`, foot([['← →', T('выбор')], ['OK', T('нажать')], ['Back', T('назад')]]));
+  }
+
+  function renderSetup(app, vc) {
+    const st = app.state.vcStatus, r = st && st.running, f = foot([['OK', T('нажать')], ['Back', T('назад')]]);
+    if (vc.installed === false) return center(warn, YELLOW, T('Голосовой поиск не установлен'), T('Запустите на сервере установку без параметра --no-voice: sudo ./install.sh'), btn(T('Закрыть'), () => close(app), true), f);
+    if (vc.done) return center(null, '#E6EDF3', T('Голосовой поиск готов'), T('Нажмите кнопку микрофона на пульте или проверьте микрофон.'), btn(T('Проверка микрофона'), () => check(app), true), f);
+    const errs = (st && st.errors) || {}, bad = !r && st && (errs.model || errs.stt);
+    if (bad) return center(warn, YELLOW, T('Голосовой поиск не готов'), T(SETUP_ERR[bad] || SETUP_ERR.install), [btn(T('Закрыть'), () => close(app)), btn(T('Попробовать снова'), () => update(app), true)], f);
+    return center(html`<span class="vspin" style="width: 44px; height: 44px; border-width: 4px" aria-hidden="true"></span>`, '#E6EDF3', T('Готовлю голосовой поиск'),
+      html`${T('Один раз загружается языковая модель, около 500 МБ. Окно можно закрыть: загрузка продолжится.')}<br/><span style=${'color: ' + GREY}>${r ? running(r) : ''}</span>`, btn(T('Закрыть'), () => close(app), true), f);
+  }
+
+  function renderError(app, vc) {
+    const e = ERR[vc.code] || ERR.internal, tube = vc.code === 'nothing' && vc.kind === 'cinema', again = vc.query && vc.code !== 'nothing';
+    const said = vc.phrase ? T('Вы сказали: «{x}»', { x: vc.phrase }) : '';
+    const text = html`${said}${said && e[1] ? html`<br/>` : null}${e[1] ? T(e[1]) : null}`;
+    return center(warn, YELLOW, T(e[0]), said || e[1] ? text : null, [
+      tube ? btn(T('Искать на YouTube'), () => call('youtube'), true) : null,
+      vc.query && !again ? btn(T('Сказать заново'), () => call('start', { mode: vc.mode })) : btn(T('Повторить'), () => (again ? call('retry') : call('start', { mode: vc.mode })), !tube)
+    ], hints(['OK', T('нажать')]));
+  }
+
+  function render(app) {
+    const vc = app.state.vc;
+    if (!vc) return null;
+    if (vc.step === 'listen') return overlay(app, GREEN, T('Слушаю…'));
+    if (vc.step === 'recog') return overlay(app, BLUE, vc.slow ? T('Распознаю… Модель загружается') : T('Распознаю…'));
+    if (['search', 'results', 'opening'].includes(vc.step)) return renderResults(app, vc);
+    if (vc.step === 'check') return renderCheck(app, vc);
+    if (vc.step === 'setup') return renderSetup(app, vc);
+    return renderError(app, vc);
+  }
+
+  // ---------- Настройки → Кнопки → «Голосовой поиск» ----------
+  function settings(app, { toggleRow, flip }) {
+    const s = app.state, h = s.stats && s.stats.voice, st = s.vcStatus, errs = (h && h.errors) || {}, r = h && h.running;
+    if (!h) return html`<section class="grp"><span class="gh">${T('Голосовой поиск')}</span><span style="font-size: 13px; color: #8B98A7">${T('Не установлен. Запустите на сервере установку без параметра --no-voice: sudo ./install.sh')}</span></section>`;
+    const bad = Object.keys(errs), parts = (st && st.components) || {};
+    const val = r ? running(r) : bad.length ? T('Не обновлено: {x}', { x: bad.map(n => T(PARTS[n] || n)).join(', ') }) : h.ready ? T('Готов') : T('Не установлен');
+    const color = r ? GREY : bad.length || !h.ready ? YELLOW : GREEN;
+    return html`<section class="grp"><span class="gh">${T('Голосовой поиск')}</span>
+      ${toggleRow(T('Поиск голосом'), T('Кнопка микрофона на пульте. Речь распознаётся на сервере и никуда не отправляется.'), s.voice, flip('voice', T('Голосовой поиск выключен'), T('Голосовой поиск включён')))}
+      ${s.voice ? html`<button class="btn" data-nav onClick=${() => check(app)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px"><span>${T('Проверка микрофона')}</span><span style="color: #8B98A7">${(st && st.device) || ''} ›</span></button>` : null}
+      ${toggleRow(T('Обновлять автоматически'), T('Ночью ставятся последние версии модели, распознавания и поиска на YouTube. Новая версия сначала проверяется, при сбое остаётся прежняя.'), s.voiceUpdate, flip('voiceUpdate', T('Автообновление голосового поиска выключено'), T('Автообновление голосового поиска включено')))}
+      <div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 16px">
+        <span style=${'font-size: 14px; color: ' + color}>● ${val}</span>
+        <button class="btn" disabled=${!!r} onClick=${() => update(app)} style="flex: none">${T('Проверить обновления')}</button></div>
+      ${Object.keys(parts).length ? html`<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px 18px; font-size: 13px">${Object.keys(PARTS).filter(n => parts[n]).map(n => html`<span style="color: #8B98A7">${T(PARTS[n])}</span><span style="overflow-wrap: anywhere">${n === 'model' ? 'Parakeet TDT 0.6B ' + parts[n].version + ' · NVIDIA, CC BY 4.0' : parts[n].version}</span>`)}</div>` : null}
+    </section>`;
+  }
+  const load = app => call('status').then(r => { if (r.ok) app.setState({ vcStatus: r }); });
+  // Предупреждение для «Требует внимания»: нет сети — не повод, ночью попробует ещё раз
+  function attention(app) {
+    const h = app.state.stats && app.state.stats.voice, bad = h && app.state.voice ? Object.keys(h.errors).filter(n => h.errors[n] !== 'network' && !(n === 'remote' && h.errors[n] === 'unsupported')) : [];
+    if (!bad.length || h.running) return null;
+    const e = h.errors[bad[0]];
+    return { title: T('Голосовой поиск не обновлён: {x}', { x: bad.map(n => T(PARTS[n] || n)).join(', ') }), sub: T(SETUP_ERR[e] || SETUP_ERR.install) + (h.ready ? ' ' + T('Работает прежняя версия.') : ''), btn: T('Открыть'), act: 'voice' };
+  }
+
+  window.SlimhubVoice = { event, level, images, played, back, close, press, sync, render, settings, load, attention, step };
+})();

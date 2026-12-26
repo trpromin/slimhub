@@ -25,7 +25,8 @@ from typing import Callable
 log = logging.getLogger(__name__)
 
 # Встроенные типы: модуль и класс. Встроенный тип нельзя заменить модулем с тем же TYPE.
-BUILTIN = {"jellyfin": ("slimhub.cinema.service", "JellyfinSource")}
+BUILTIN = {"jellyfin": ("slimhub.cinema.service", "JellyfinSource"),
+           "youtube": ("slimhub.cinema.providers.youtube", "YouTubeSource")}
 
 # Что может уметь источник. Интерфейс показывает только объявленное.
 CAPS_DEFAULT = {

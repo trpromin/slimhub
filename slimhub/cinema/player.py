@@ -75,7 +75,7 @@ def external_subs(client: Client, item_id: str, src: dict) -> list[dict]:
 
 def build_argv(mpv: str, url: str, sock: str, start_sec: float, title: str, meta: str, badge: str, lang: str,
                auth: str = "", alang: str = "", slang: str = "", headers: dict | None = None,
-               theme: str | None = None, keys: dict | None = None) -> list[str]:
+               theme: str | None = None, keys: dict | None = None, audio: str | None = None) -> list[str]:
     th = themes.get(theme)
     argv = [mpv, url,
             "--fs", "--force-window=immediate", "--keep-open=no", "--idle=no", "--no-terminal",
@@ -100,6 +100,8 @@ def build_argv(mpv: str, url: str, sock: str, start_sec: float, title: str, meta
         hdr["Authorization"] = auth
     for k, v in hdr.items():      # -append: значение с запятыми не делится
         argv.append(f"--http-header-fields-append={k}: {v}")
+    if audio:                       # звук отдельным потоком (YouTube)
+        argv.append("--audio-files-append=" + audio)
     if start_sec > 1:
         argv.append(f"--start={start_sec:.1f}")
     if alang:
@@ -317,8 +319,8 @@ class Player:
         return os.path.join(rt, f"slimhub-cinema-mpv-{os.getpid()}.sock")
 
     def play_url(self, item: dict, url: str, start_sec: float = 0, headers: dict | None = None, report=None,
-                 duration: float | None = None, subs: list[dict] | None = None) -> dict:
-        """Воспроизведение для любого источника: адрес (http/https) или путь к файлу.
+                 duration: float | None = None, subs: list[dict] | None = None, audio: str | None = None) -> dict:
+        """Воспроизведение для любого источника: адрес (http/https) или путь к файлу. audio — отдельный поток звука.
         item: {id, name, meta, badge}; report(what, seconds, paused, extra): what — start | progress | stopped."""
         if not self.mpv:
             return {"ok": False, "code": "no_mpv"}
@@ -330,7 +332,7 @@ class Player:
             sock = self.sock_path()
             argv = build_argv(self.mpv, url, sock, start_sec, item.get("name") or "", item.get("meta") or "",
                               item.get("badge") or "", self.lang, headers=headers,
-                              theme=self.theme, keys=self.keys)
+                              theme=self.theme, keys=self.keys, audio=audio)
             self.session = Session(item, argv, sock, self._ended, report=report, duration=duration, subs=subs)
             self.session.start()
             return {"ok": True}

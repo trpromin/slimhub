@@ -15,6 +15,7 @@ DEFAULT_KEYS: dict[str, list[str | None]] = {
     "volUp": ["AudioVolumeUp", "+"], "volDown": ["AudioVolumeDown", "-"], "mute": ["AudioVolumeMute", "m"],
     "play": ["MediaPlayPause", "p"], "rewind": ["MediaRewind", "j"], "forward": ["MediaFastForward", "l"],
     "mouseL": [None, None], "mouseR": [None, None], "del": [None, "Delete"], "containers": [None, None],
+    "voice": ["BrowserSearch", None],
     "power": ["PowerOff", None], "quit": [None, "Super+q"],
 }
 
