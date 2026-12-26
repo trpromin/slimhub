@@ -147,6 +147,9 @@ if(r.ok&&!r.done){f.querySelectorAll('input:not([type=checkbox]),textarea').forE
 if(r.done){f.remove();document.querySelectorAll('.s,.st,.n').forEach(function(x){x.remove()});
 if(r.next)next(JSON.parse(window.slimOpen(key,r.next)))}})
 .catch(function(){btn.disabled=false;result(false,L.netTitle,L.net,true)})});
+// Режим «клавиатура»: итог приходит с ТВ (например, «вход выполнен») — страница спрашивает о нём каждые 1,5 с
+if(L.keep){var poll=setInterval(function(){fetch(location.pathname+location.search+'&poll=1').then(function(r){return r.json()})
+.then(function(r){if(!r.final)return;clearInterval(poll);f.remove();result(r.ok,r.title,r.msg)}).catch(function(){})},1500)}
 })();
 """
 
@@ -186,6 +189,7 @@ class PhonePage:
     steps: пункты инструкции — строки или (текст, ссылка).
     keep: режим «клавиатура» — после отправки страница не закрывается, можно отправлять снова (вход в YouTube,
     slimhub/voice/ytbrowser.py); ответ on_submit (строка) показывается на телефоне. Поле type=checkbox — флажок.
+    finish(ok, title, msg) — итог для такой страницы: телефон сам узнаёт его опросом и показывает финальный экран.
     """
 
     def __init__(self, title: str, sub: str, fields: list[dict], on_submit, submit: str, done: str, note: str = "",
@@ -198,12 +202,17 @@ class PhonePage:
         self.expires = time.monotonic() + ttl
         self.tries, self.done = 0, False
         self.keep = keep
+        self.final: dict | None = None      # итог режима keep: {ok, title, msg}
         self.bound = 0
         self.httpd: ThreadingHTTPServer | None = None
         self._lock = threading.Lock()
 
     def tr(self, key: str) -> str:
         return i18n.tr(self.lang or i18n.get_language(), "phone." + key)
+
+    def finish(self, ok: bool, title: str, msg: str = "") -> None:
+        """Итог для страницы-клавиатуры (keep): телефон покажет его вместо формы. Новые отправки не принимаются."""
+        self.final = {"ok": bool(ok), "title": title, "msg": msg}
 
     def alive(self) -> bool:
         return not self.done and time.monotonic() < self.expires and self.tries < TRIES
@@ -252,6 +261,13 @@ class PhonePage:
 
             def do_GET(self):
                 why = self._why_not()
+                if why != "bad_link" and "poll=1" in urlparse(self.path).query.split("&"):
+                    if owner.final is not None and why != "bad_link":
+                        return self._send(200, json.dumps({"final": True, **owner.final}, ensure_ascii=False), "application/json")
+                    if why:
+                        return self._send(200, json.dumps({"final": True, "ok": False, "title": owner.tr(why + "_title"),
+                                                           "msg": owner.tr(why)}, ensure_ascii=False), "application/json")
+                    return self._send(200, '{"final": false}', "application/json")
                 if why:
                     return self._send(404 if why == "bad_link" else 410, owner.page(error=why))
                 self._send(200, owner.page())
@@ -273,6 +289,8 @@ class PhonePage:
                 if any(not values[f["name"]] for f in owner.fields if not f.get("optional")):
                     return self._answer(200, owner.tr("empty"))
                 with owner._lock:                # вторая отправка ждёт ответа на первую
+                    if owner.final is not None:
+                        return self._answer(200, owner.final["msg"], ok=owner.final["ok"], title=owner.final["title"])
                     if not owner.alive():
                         return self._final(410, "expired")
                     try:
@@ -339,7 +357,7 @@ class PhonePage:
                                 for s in self.steps)
                 body += f'<ol class="st">{items}</ol>'
             data = {"wait": "wait", "net": "net", "net-title": "net_title", "nokey": "bad_key", "nokey-title": "bad_key_title"}
-            body += ("<form " + " ".join(f'data-{k}="{e(self.tr(v))}"' for k, v in data.items()) + ">"
+            body += ("<form " + " ".join(f'data-{k}="{e(self.tr(v))}"' for k, v in data.items()) + (' data-keep="1"' if self.keep else "") + ">"
                      + "".join(self._field(f) for f in self.fields) + f"<button>{e(self.submit)}</button></form>"
                      f'<p class="n">{e(self.note)} {e(self.tr("sealed"))}</p>' + result(hidden=True)
                      + "<noscript><style>main>:not(noscript){display:none!important}</style>"

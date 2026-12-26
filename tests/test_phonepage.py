@@ -188,6 +188,18 @@ class TestKeyboardMode(unittest.TestCase):
         self.assertTrue(p.alive())
         self.assertEqual([g["text"] for g in got], ["me@example.org", "pa ss", ""])
         self.assertEqual([g["enter"] for g in got], ["1", "", "1"])
+        poll = lambda: json.loads(urlopen(base + "&poll=1", timeout=5).read())      # noqa: E731
+        self.assertEqual(poll(), {"final": False})
+        self.assertIn('data-keep="1"', page)
+        p.finish(True, "Вход выполнен", "Аккаунт N")
+        self.assertEqual(poll(), {"final": True, "ok": True, "title": "Вход выполнен", "msg": "Аккаунт N"})
+        body = pp.b64(pp.seal(p.key, json.dumps({"text": "ещё", "enter": ""}).encode())).encode()
+        with urlopen(Request(base, data=body), timeout=5) as r:              # после итога ввод не принимается
+            self.assertEqual(json.loads(r.read())["title"], "Вход выполнен")
+        self.assertEqual(len(got), 3)
+        bad = f"http://127.0.0.1:{p.bound}/pair?t=wrong&poll=1"
+        with self.assertRaises(HTTPError):
+            urlopen(bad, timeout=5)                                           # чужая ссылка итог не узнаёт
 
 
 if __name__ == "__main__":

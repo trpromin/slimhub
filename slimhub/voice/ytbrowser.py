@@ -239,7 +239,9 @@ class LoginWindow(Gtk.Application):
         self.finished = True
         msg = self.t("ytlogin.ok", name=name) if name else self.t("ytlogin.ok_noname")
         self.side.evaluate_javascript(f"window.setStatus({json.dumps(msg)}, true)", -1, None, None, None, None, None)
-        GLib.timeout_add(1500, self.close)
+        if self.page:               # телефон-клавиатура покажет итог (опрос раз в 1,5 с) — окно ждёт чуть дольше
+            self.page.finish(True, self.t("phone.yt.ok_title"), self.t("phone.yt.ok", name=name) if name else self.t("phone.yt.ok_noname"))
+        GLib.timeout_add(4000 if self.page else 1500, self.close)
         return False
 
     def cancel(self):
