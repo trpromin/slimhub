@@ -32,7 +32,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
-from slimhub.music import remote as music_remote  # noqa: E402
+from slimhub.music import mediakeys as music_keys, now as music_now, remote as music_remote  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -231,6 +231,7 @@ class SlimhubApp(Gtk.Application):
         view.grab_focus()
         self.collector.start()
         self.start_bt_agent()
+        self.watch_music()
         threading.Thread(target=self.watch_outputs, name="slimhub-outputs", daemon=True).start()
 
     # Выходы изображения: при старте и при каждом подключении или отключении выхода картинка ставится на свои места;
@@ -272,6 +273,22 @@ class SlimhubApp(Gtk.Application):
             p.wait()
             if self.collector.stop_ev.wait(5):
                 return
+
+    # Что играет в «Музыке» (music/now.py): виджет рядом с погодой и строка на затемнённом экране
+    def watch_music(self):
+        def changed(*_):
+            self.push("music", music_now.read())
+
+        def gone(*_):
+            # «Музыка» закрылась, в том числе аварийно: убрать виджет и вернуть кнопки пульта программам
+            music_now.clear()
+            changed()
+            self.pool.submit(music_keys.release)
+
+        self.music_file = Gio.File.new_for_path(str(music_now.path())).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.music_file.connect("changed", changed)
+        self.music_name = Gio.bus_watch_name(Gio.BusType.SESSION, music_remote.MUSIC_ID, Gio.BusNameWatcherFlags.NONE, None, gone)
+        changed()
 
     # Постоянный агент BlueZ: сопряжение, которое начинает само устройство (телефон-пульт, клавиатура),
     # показывается окном «Разрешить / Отклонить». Без адаптера Bluetooth агент не нужен.
@@ -351,6 +368,14 @@ class SlimhubApp(Gtk.Application):
             u = urlparse(req.get_uri())
             if u.netloc == "files":
                 self.img_pool.submit(self.load_photo, req, u.path, u.query)
+                return
+            if u.netloc == "music":          # обложка из кэша «Музыки»
+                name = u.path.lstrip("/")
+                if not music_now.COVER_RE.match(name):
+                    raise FileNotFoundError(name)
+                p = config.cache_dir() / "music" / "img" / name
+                data = p.read_bytes()
+                req.finish(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data)), len(data), p.with_name(name + ".t").read_text())
                 return
             bases = {"app": config.WEB_DIR, "wallpaper": config.wallpaper_dir()}
             base = bases.get(u.netloc)

@@ -34,6 +34,7 @@ REPEAT = ("off", "all", "one")
 PREFETCH = 20.0          # с до конца трека: взять адрес следующего
 STREAM_TTL = 45.0        # с: заранее взятый адрес старше — берётся заново (у Яндекса он живёт около минуты)
 RESTART_AFTER = 5.0      # с: «предыдущий» дальше этого места возвращает к началу трека
+HOLD_KEYS = 600.0        # с на паузе: кнопки пульта и виджет в лаунчере ещё за музыкой
 IDLE_QUIT = 60.0         # с на паузе: mpv закрывается, место запоминается
 MAX_FAILS = 3            # подряд не сыгравших треков — остановиться
 RADIO_AHEAD = 2          # осталось треков потока — взять следующую порцию
@@ -80,6 +81,8 @@ class Music:
         self.prefetching = False
         self.extending = False
         self.idle_timer: threading.Timer | None = None
+        self.held = False                       # кнопки пульта и виджет лаунчера — за музыкой (mediakeys.py, now.py)
+        self.hold_timer: threading.Timer | None = None
         self.player = player or MusicPlayer(self._on_player)
         if player is not None:
             player.on_event = self._on_player
@@ -410,7 +413,7 @@ class Music:
         self.pos = max(0.0, min(float(sec), max(0.0, self.dur - 1) if self.dur else float(sec)))
         if self.player.running():
             self.player.seek(self.pos)
-        self.on_event("pos", {"pos": self.pos, "dur": self.dur})
+        self._push_state()                         # время в лаунчере считается от этого места
         return {"ok": True}
 
     def cmd_repeat(self, a) -> dict:
@@ -427,7 +430,7 @@ class Music:
     def state(self) -> dict:
         with self.lock:
             return {"track": self.current(), "idx": self.idx, "len": len(self.queue), "playing": self.playing,
-                    "loading": self.loading, "pos": self.pos, "dur": self.dur, "repeat": self.repeat,
+                    "loading": self.loading, "held": self.held, "pos": self.pos, "dur": self.dur, "repeat": self.repeat,
                     "radio": (self.station or {}).get("id") or ""}
 
     def _push_state(self):
@@ -443,6 +446,7 @@ class Music:
             gen, self.idx = self.gen, i
             self.pos, self.dur = start, float(self.queue[i]["dur"] or 0)
             self.playing = self.loading = True
+            self._hold(True)
         self._store()
         self._push_state()
         self.play_pool.submit(self._start, gen, start)
@@ -517,6 +521,7 @@ class Music:
             self.gen += 1
             self.playing = self.loading = False
             self.pos = 0.0
+            self._hold(False)
         self.player.quit()
         if code:
             self.on_event("error", {"code": code, "title": ""})
@@ -538,6 +543,7 @@ class Music:
             self.idle_timer.daemon = True
             self.idle_timer.start()
             self.player.pause(True)
+            self._hold(True, HOLD_KEYS)
         self._store()
         self._push_state()
 
@@ -550,10 +556,38 @@ class Music:
             if live or self.loading:
                 self.playing = True
                 self.player.pause(False)
+                self._hold(True)
         if self.playing:
             self._push_state()
         else:
             self._go(self.idx, self.pos)       # mpv закрыт (долгая пауза, перезапуск): с того же места
+
+    def yield_(self):
+        """Звучать начала другая программа: музыка на паузе, кнопки пульта достаются ей. Сама музыка потом не продолжится."""
+        with self.lock:
+            self.pause()
+            changed = self.held
+            self._hold(False)
+        if changed:
+            self._push_state()
+
+    def _hold(self, on: bool, seconds: float | None = None):
+        if self.hold_timer:
+            self.hold_timer.cancel()
+            self.hold_timer = None
+        self.held = on
+        if on and seconds:
+            t = threading.Timer(seconds, self._hold_over)
+            t.args = (t,)
+            self.hold_timer, t.daemon = t, True
+            t.start()
+
+    def _hold_over(self, timer):
+        with self.lock:
+            if self.hold_timer is not timer:       # за это время музыку включили снова
+                return
+            self._hold(False)
+        self._push_state()
 
     def _idle_cancel(self):
         if self.idle_timer:
@@ -573,7 +607,10 @@ class Music:
         if kind == "pos":
             self._on_pos(d["pos"])
         elif kind == "dur":
+            shift = abs(self.dur - d["dur"]) > 1
             self.dur = d["dur"]
+            if shift:
+                self._push_state()
         elif kind == "loaded":
             with self.lock:
                 self.loading, self.fails = False, 0
@@ -589,6 +626,7 @@ class Music:
         elif kind == "quit":
             with self.lock:
                 self.playing = self.loading = False
+                self._hold(False)
             self._push_state()
 
     def _on_pos(self, pos: float):
@@ -693,6 +731,7 @@ class Music:
         self.cancel_login()
         with self.lock:
             self._idle_cancel()
+            self._hold(False)
             self.gen += 1
         self._store()
         self.player.quit()

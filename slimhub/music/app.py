@@ -9,7 +9,8 @@ slimhub-music://app/web/…, обложки — slimhub-music://img/<профи�
   JS → Python  webkit.messageHandlers.music.postMessage({id, cmd, args})
   Python → JS  window.music.reply(id, result) · window.music.push(type, data)
 Звук играет mpv без окна (player.py), поэтому музыка продолжается, когда открыта другая программа. Команды снаружи —
-действия D-Bus toggle, pause, next, prev (remote.py).
+действия D-Bus toggle, pause, next, prev, yield (remote.py): их присылают лаунчер, Фильмотека и sway (mediakeys.py).
+Другая программа начала звучать — музыка на паузе (others.py). Что играет, лаунчер узнаёт из файла (now.py).
 Профили: ~/.config/slimhub/music.json (токены, права 600), последняя очередь: ~/.local/state/slimhub/music-queue.json.
 """
 from __future__ import annotations
@@ -37,7 +38,9 @@ from slimhub.cinema import themes  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402
 
-from . import remote  # noqa: E402
+from . import now, remote  # noqa: E402
+from .mediakeys import MediaKeys  # noqa: E402
+from .others import OtherAudio  # noqa: E402
 from .providers import DEFAULT_TYPE, ProviderError  # noqa: E402
 from .service import Music  # noqa: E402
 
@@ -80,6 +83,9 @@ class MusicApp(Gtk.Application):
         self.music = Music(config.config_dir() / "music.json", config.state_dir() / "music-queue.json", __version__,
                            lang=i18n.get_language())
         self.music.on_event = self.on_music
+        self.now_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="music-now")
+        self.others = OtherAudio(lambda _name: self.music.yield_())
+        self.keys = MediaKeys(lambda: self.settings)
         self.images = ImageCache(config.cache_dir() / "music" / "img", limit_mb=200)
 
     def do_startup(self):
@@ -92,7 +98,7 @@ class MusicApp(Gtk.Application):
     def on_remote(self, name: str):
         log.info("команда снаружи: %s", name)
         try:
-            self.music.pause() if name == "pause" else getattr(self.music, "cmd_" + name)({})
+            {"pause": self.music.pause, "yield": self.music.yield_}.get(name, lambda: getattr(self.music, "cmd_" + name)({}))()
         except Exception:  # noqa: BLE001
             log.exception("команда %s", name)
 
@@ -101,6 +107,45 @@ class MusicApp(Gtk.Application):
         if kind == "pos" and not (self.window and self.window.is_active()):
             return
         self.push(kind, data)
+        if kind == "state":
+            try:
+                self.now_pool.submit(self.publish)
+            except RuntimeError:
+                pass                             # приложение закрывается
+
+    def publish(self):
+        """Состояние изменилось: кнопки пульта, слежение за чужим звуком и файл для лаунчера. По одному, в своём потоке."""
+        try:
+            st = self.music.state()
+            self.others.watch(st["held"])
+            self.keys.hold(st["held"])
+            t = st["track"]
+            key = self.cover_key(t["p"], t["cover"], 200) if t and t["cover"] else ""
+            now.write(st, key if key and self.images.has(key) else "")
+            if key and st["held"] and not self.images.has(key) and self.cover(t["p"], t["cover"], 200):
+                now.write(self.music.state(), key if self.music.current() == t else "")
+        except Exception:  # noqa: BLE001 — музыка важнее виджета
+            log.exception("что играет")
+
+    # ---------- обложки ----------
+    def cover_key(self, pid: str, cover: str, px: int) -> str:
+        return self.images.key(pid, f"{cover}?{px}")
+
+    def cover(self, pid: str, cover: str, px: int):
+        """Обложка из кэша или от сервиса: (данные, тип) или None. Вызывать не из главного потока."""
+        try:
+            k = self.cover_key(pid, cover, px)
+            res = self.images.get(k)
+            if res is None and cover:
+                res = self.music.image(pid, cover, px)
+                if res:
+                    self.images.put(k, *res)
+            return res
+        except ProviderError as e:
+            log.debug("обложка: %s", e)
+        except Exception:  # noqa: BLE001 — ошибка модуля: вместо обложки останется заливка
+            log.exception("обложка")
+        return None
 
     # ---------- окно ----------
     def do_activate(self):
@@ -238,6 +283,10 @@ class MusicApp(Gtk.Application):
 
     def do_shutdown(self):
         self.music.close()
+        self.now_pool.shutdown(wait=False, cancel_futures=True)
+        self.others.watch(False)
+        self.keys.close()
+        now.clear()
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.img_pool.shutdown(wait=False, cancel_futures=True)
         Gtk.Application.do_shutdown(self)
@@ -282,18 +331,7 @@ class MusicApp(Gtk.Application):
 
     def load_image(self, req, pid: str, cover: str, size: str):
         """В пуле потоков: обложка из кэша или от сервиса; ответ WebKit — в главном потоке."""
-        res, px = None, 400 if size == "400" else 200
-        try:
-            k = self.images.key(pid, f"{cover}?{px}")
-            res = self.images.get(k)
-            if res is None and cover:
-                res = self.music.image(pid, cover, px)
-                if res:
-                    self.images.put(k, *res)
-        except ProviderError as e:
-            log.debug("обложка: %s", e)
-        except Exception:  # noqa: BLE001 — ошибка модуля: вместо обложки останется заливка
-            log.exception("обложка")
+        res = self.cover(pid, cover, 400 if size == "400" else 200)
         GLib.idle_add(lambda: (self.finish(req, *res) if res else self.fail(req), False)[1])
 
     def on_decide_policy(self, view, decision, dtype):

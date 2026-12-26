@@ -20,9 +20,10 @@ from typing import Callable
 
 log = logging.getLogger(__name__)
 
+CLIENT = "slimhub-music"      # имя в PipeWire: по нему свой звук отличается от чужого (others.py)
 ARGS = ["--no-config", "--idle=yes", "--no-video", "--audio-display=no", "--no-terminal", "--ytdl=no", "--load-scripts=no",
         "--input-default-bindings=no", "--input-media-keys=no", "--cache=yes", "--demuxer-max-bytes=64MiB",
-        "--network-timeout=20", "--keep-open=no", "--audio-client-name=Slimhub", "--title=Slimhub"]
+        "--network-timeout=20", "--keep-open=no", "--audio-client-name=" + CLIENT, "--title=Slimhub"]
 
 
 class MusicPlayer:

@@ -159,7 +159,7 @@ class Session:
             os.unlink(self.sock)
         except FileNotFoundError:
             pass
-        music_remote.send("pause")      # музыка в фоне не играет поверх фильма
+        music_remote.send("yield")      # музыка в фоне не играет поверх фильма
         self.proc = subprocess.Popen(self.argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.PIPE, close_fds=True)
         threading.Thread(target=self.run, daemon=True, name="cinema-mpv").start()

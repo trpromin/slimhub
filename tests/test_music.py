@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from slimhub.music import check, player, providers, remote, service  # noqa: E402
+from slimhub.music import check, mediakeys, now, others, player, providers, remote, service  # noqa: E402
 from slimhub.music.providers import Context, ProviderError, Registry, Stream  # noqa: E402
 
 LINUX = sys.platform.startswith("linux")
@@ -433,6 +433,167 @@ class QueueTest(MusicCase):
         self.assertEqual(m.cmd_play({"tracks": "x"})["code"], "empty")
         self.assertEqual(m.cmd_seek({"pos": "x"})["code"], "bad_args")
         self.assertEqual(m.cmd_jump({"index": 99})["code"], "bad_args")
+
+
+class HoldTest(MusicCase):
+    """Кому достаются кнопки пульта и виджет: пока музыка играет или недавно на паузе — ей."""
+
+    def test_held_while_playing_and_shortly_after_pause(self):
+        m = self.make()
+        self.assertFalse(m.state()["held"])
+        self.play(m, 1)
+        self.assertTrue(m.state()["held"])
+        with mock.patch.object(service, "HOLD_KEYS", 0.05):
+            m.pause()
+        self.assertTrue(m.state()["held"])
+        self.assertTrue(wait_for(lambda: not m.state()["held"]))
+        self.assertTrue(wait_for(lambda: self.events[-1][0] == "state" and not self.events[-1][1]["held"]))
+        m.resume()
+        self.assertTrue(m.state()["held"])
+        m._on_player("end", {"reason": "eof"})
+        self.assertFalse(m.state()["held"])
+
+    def test_resume_cancels_the_timer(self):
+        m = self.make()
+        self.play(m)
+        with mock.patch.object(service, "HOLD_KEYS", 0.05):
+            m.pause()
+            m.resume()
+        time.sleep(0.12)
+        self.assertTrue(m.state()["held"])
+
+    def test_yield_pauses_and_gives_keys_away(self):
+        m = self.make()
+        self.play(m)
+        m.yield_()
+        st = m.state()
+        self.assertEqual((st["playing"], st["held"], st["track"]["id"]), (False, False, "t1"))
+        m.pause()                                               # уже на паузе: кнопки назад не забирает
+        self.assertFalse(m.state()["held"])
+        self.play(m)
+        m.pause()
+        m.yield_()                                              # пауза была своя, но заиграло другое
+        self.assertFalse(m.state()["held"])
+
+
+class StreamsTest(unittest.TestCase):
+    @staticmethod
+    def node(i, state="running", app="Firefox", cls="Stream/Output/Audio", mute=False):
+        return {"id": i, "info": {"state": state, "props": {"media.class": cls, "application.name": app}, "params": {"Props": [{"mute": mute}]}}}
+
+    def setUp(self):
+        self.s = others.Streams(delay=1.0)
+        self.s.feed([self.node(1), self.node(2, "idle")], 0)
+
+    def test_new_sound_counts_once_and_only_if_long(self):
+        self.s.feed([self.node(5)], 10)
+        self.assertIsNone(self.s.due(10.5))
+        self.assertAlmostEqual(self.s.wait(10.5), 0.5)
+        self.assertEqual(self.s.due(11), "Firefox")
+        self.assertIsNone(self.s.due(20))
+        self.s.feed([self.node(5, "idle")], 21)
+        self.s.feed([self.node(5)], 22)
+        self.assertEqual(self.s.due(23), "Firefox")               # сняли с паузы — снова считается
+        self.s.feed([self.node(6)], 30)
+        self.s.feed([{"id": 6, "info": None}], 30.4)
+        self.assertIsNone(self.s.due(40))                         # короткий звук
+
+    def test_what_does_not_count(self):
+        self.assertIsNone(self.s.due(100))                        # звучал до начала слежения
+        self.s.feed([self.node(7, app=player.CLIENT), self.node(8, mute=True), self.node(9, cls="Stream/Input/Audio"),
+                     self.node(10, cls="Audio/Sink"), None, {"id": "x"}], 0)
+        self.assertIsNone(self.s.due(100))
+        self.s.feed("мусор", 0)
+        self.s.feed([self.node(1, "idle")], 0)
+        self.s.feed([self.node(1)], 1)
+        self.assertEqual(self.s.due(5), "Firefox")                # старый поток замолчал и заиграл заново
+
+    @unittest.skipUnless(LINUX, "нужен Linux")
+    def test_process_output_in_pieces(self):
+        first, second = json.dumps([self.node(1)]), json.dumps([dict(self.node(3), x="ы" * 50)], ensure_ascii=False)
+        code = ("import sys,time;w=sys.stdout.buffer;b=%r.encode();w.write(b[:9]);w.flush();time.sleep(.05);w.write(b[9:]);w.flush();"
+                "time.sleep(.05);b=%r.encode();w.write(b[:-61]);w.flush();time.sleep(.05);w.write(b[-61:]);w.flush();time.sleep(5)" % (first, second))
+        got = []
+        o = others.OtherAudio(got.append, [sys.executable, "-c", code], delay=0.1)
+        o.watch(True)
+        self.addCleanup(o.watch, False)
+        self.assertTrue(wait_for(lambda: got))
+        self.assertEqual(got, ["Firefox"])
+        p = o.proc
+        o.watch(False)
+        self.assertTrue(wait_for(lambda: p.poll() is not None))
+
+
+class MediaKeysTest(unittest.TestCase):
+    def setUp(self):
+        self.cmds = []
+        for p in (mock.patch.object(mediakeys.quitkey, "saved_keysym", return_value=None), mock.patch.object(mediakeys.quitkey, "_sway_ok", return_value=False)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.k = mediakeys.MediaKeys(lambda: None, run=lambda c: (self.cmds.append(c), (0, ""))[1])
+
+    def test_bound_only_while_music_owns_them(self):
+        self.k.focus("firefox")
+        self.assertEqual(self.k.bound, {})
+        self.k.hold(True)
+        self.assertEqual(self.k.bound["XF86AudioPlay"], "toggle")
+        line = next(c for c in self.cmds if c.startswith("bindsym") and " XF86AudioPlay " in c)
+        self.assertIn("ActivateAction toggle [] {}", line)
+        self.assertIn("wtype -k XF86AudioPlay", line)             # «Музыка» не ответила — клавишу получит программа
+        self.assertNotIn(";", line)
+        self.assertNotIn(",", line)
+        for app in sorted(mediakeys.OWN):
+            self.k.focus(app)
+            self.assertEqual(self.k.bound, {}, app)
+            self.k.focus("io.github.trpromin.slimhub.webapp")
+            self.assertTrue(self.k.bound, app)
+        self.k.hold(False)
+        self.assertEqual(self.k.bound, {})
+        binds = [c.split()[3] for c in self.cmds if c.startswith("bindsym")]
+        self.assertEqual(sorted(binds), sorted(c.split()[1] for c in self.cmds if c.startswith("unbindsym")))
+
+    def test_user_keys(self):
+        b = mediakeys.bindings({"keys": {"play": ["MediaStop", "p"], "forward": ["F5", None]}})
+        self.assertEqual(b["XF86AudioStop"], "toggle")
+        self.assertTrue(all(k.startswith("XF86Audio") for k in b))   # буквы и F-клавиши нужны программам
+        self.assertNotIn("XF86AudioPlay", mediakeys.bindings(None, "XF86AudioPlay"))   # отдана «Закрыть приложение»
+
+    def test_focus_from_tree(self):
+        tree = {"nodes": [{"nodes": [{"app_id": "a"}, {"app_id": "firefox", "focused": True}]}, {"floating_nodes": []}]}
+        self.assertEqual(mediakeys.focused_app(tree), "firefox")
+        self.assertEqual(mediakeys.focused_app({"nodes": [{"focused": True, "app_id": None, "window_properties": {"class": "Kodi"}}]}), "Kodi")
+        self.assertEqual(mediakeys.focused_app({"type": "workspace", "focused": True}), "")
+
+
+class NowTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": d.name})
+        p.start()
+        self.addCleanup(p.stop)
+
+    ST = {"track": track(1), "held": True, "playing": True, "pos": 5.0, "dur": 100.0}
+
+    @unittest.skipUnless(LINUX, "нужен Linux")
+    def test_round_trip(self):
+        self.assertIsNone(now.read())
+        now.write(self.ST, "a" * 40)
+        d = now.read()
+        self.assertEqual((d["title"], d["artist"], d["cover"], d["playing"], d["pos"]), ("Песня 1", "Группа", "a" * 40, True, 5.0))
+        self.assertAlmostEqual(d["at"], time.time(), delta=5)
+        now.write(dict(self.ST, held=False))
+        self.assertFalse(now.path().exists())
+
+    def test_bad_files(self):
+        for text in ("", "[]", "{}", '{"pid": 1, "title": "x", "pos": "ы"}', '{"pid": 999999999, "title": "x"}'):
+            now.path().write_text(text)
+            self.assertIsNone(now.read(), text)
+
+    @unittest.skipUnless(LINUX, "нужен Linux")
+    def test_cover_is_only_a_cache_name(self):
+        now.write(self.ST, "../../etc/passwd")
+        self.assertEqual(now.read()["cover"], "")
 
 
 class RemoteTest(unittest.TestCase):

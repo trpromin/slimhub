@@ -670,7 +670,7 @@
       raidMedia: a => { raidRun('media', ['stop', 'link', 'docker'], () => { const x = raid.extras.find(e => e.name === a.name); x.link = x.linked = a.show; raid.jf = a.show ? { name: a.name, state: 'ok' } : null; return { name: a.name, linked: a.show }; }); return { ok: true }; },
       raidStart: () => { raidRun('start', ['assemble', 'stop', 'mount', 'docker'], () => { st.fault = 'raidnodisk'; return { arrays: ['md0'], mount: '/opt/runtipi/media' }; }); return { ok: true }; },
       raidJob: () => ({ ok: true, job: raid.job }),
-      weather: a => { setTimeout(() => emit('weather', weather(a)), 200); return { ok: true }; },
+      weather: a => { setTimeout(() => { emit('weather', weather(a)); emit('music', demoMusic); }, 200); return { ok: true }; },
       // Дата и время (sysclock.py): пояс браузера, синхронизация включена; ручное время в демо не меняет часы
       clockState: () => Object.assign({ ok: true }, clock),
       clockZones: () => new Promise(res => setTimeout(() => res({ ok: true, zones: [['UTC', '+00:00'], ['Europe/Berlin', '+01:00'], ['Europe/Moscow', '+03:00'],
@@ -699,6 +699,7 @@
       },
       outputsConfirm: a => { if (!a.keep && out.prev) out.picture = out.prev; out.prev = null; return { ok: true }; }
     };
+    const demoMusic = { title: 'Северный ветер', artist: 'Полустанок', playing: true, cover: '', pos: 60, dur: 222, at: Date.now() / 1000 };
     return {
       saved, handlers, weather,
       setFault(f) {
