@@ -429,6 +429,8 @@
         : failed ? ln(YELLOW, kindName(failed.kind) + ': ' + st[failed.id].message)
         : (info.status || {}).deferred ? ln(YELLOW, T('Копия отложена: начнётся, когда закончится фильм или загрузка.'))
         : (info.status || {}).pending ? ln(YELLOW, T('Копия начнётся в ближайшие минуты.'))
+        : info.job && info.job.kind === 'restore' && info.job.state === 'error' && (info.job.error || {}).error === 'interrupted'
+          ? ln(YELLOW, T('Восстановление прервалось: сервер выключился или произошёл сбой. Запустите его снова.'))
         : info.missed ? ln(YELLOW, T('Копия не сделана: сервер был выключен ({x}). Сделайте её сейчас или дождитесь следующей.', { x: when(info.missed) }))
         : !external ? ln(YELLOW, T('Внешней копии нет. Фото и видео не защищены от кражи, пожара и отказа всего массива.'))
         : ln(GREEN, T('Все копии в порядке.'));

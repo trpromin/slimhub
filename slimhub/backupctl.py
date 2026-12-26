@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime as dt
+import errno
 import fcntl
 import json
 import os
@@ -98,6 +99,10 @@ STEP_EST = {"check": 30, "block": 5, "stop": 60, "copy": 120, "start": 90, "vpn"
 CLOUD_HOURS = 20                             # дольше одна отправка не идёт: ночная копия программ не должна ждать неделю
 FRESH_HOURS = 20                             # копия на диске не старше — в облако уходит она, программы не останавливаются
 DNS_APPS = re.compile(r"adguard|pi-?hole", re.I)
+START_TRIES = 12                             # столько проверок расписания подряд запускаем программу, которая не запускается (час)
+# Ошибки, которые повтор не исправит: такая отправка ждёт своего срока, а не продолжается каждый час
+NEED_USER = ("no_space", "no_space_stage", "cloud_login", "cloud_hostkey", "wrong_key", "repo_other_key", "repo_unsafe", "media_offline",
+             "read_error", "dest_missing", "dest_storage", "dest_viewed", "dest_io")
 APP_RE = re.compile(r"^app:(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}/)?[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 NTFY_RE = re.compile(r"^https://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9_-]{8,64}$")
 
@@ -118,15 +123,34 @@ def ensure_run() -> Path:
     return RUN
 
 
+def _flush(f) -> None:
+    f.flush()
+    os.fsync(f.fileno())
+
+
+def _flush_dir(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def write_json(path: Path, data, mode: int = 0o600) -> None:
+    """Настройки и состояние сразу попадают на диск: по ним после сбоя питания запускаются программы, откатывается
+    восстановление и продолжается отправка. /run — память, там ждать нечего."""
     if path.parent == RUN:
         ensure_run()
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".new")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
+        if path.parent != RUN:
+            _flush(f)
     os.chmod(tmp, mode)
     os.replace(tmp, path)
+    if path.parent != RUN:
+        _flush_dir(path.parent)
 
 
 def write_secret(path: Path, text: str) -> None:
@@ -134,7 +158,9 @@ def write_secret(path: Path, text: str) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".new")          # mkstemp создаёт файл с правами 0600
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text + "\n")
+        _flush(f)
     os.replace(tmp, path)
+    _flush_dir(path.parent)
 
 
 def load_config() -> dict | None:
@@ -285,6 +311,44 @@ def restic_io(pid: int, field: str = "wchar") -> int | None:
         except (OSError, ValueError):
             continue
         todo += _children(p)
+    return None
+
+
+# ---------------------------------------------------------------- ошибки ввода-вывода
+
+def as_error(e: Exception) -> BackupError:
+    """Сбой диска (вынут, переключился в режим «только чтение», не читается) — обычная ошибка назначения с кодом: она
+    записывается в состояние и не мешает копиям на остальные места."""
+    if isinstance(e, BackupError):
+        return e
+    if isinstance(e, OSError) and e.errno in (errno.ENOSPC, errno.EDQUOT):
+        return BackupError("no_space")
+    if isinstance(e, OSError):
+        return BackupError("dest_io", output=e.strerror or str(e)[:200])
+    return BackupError("internal", output=str(e)[:200])
+
+
+# Файл исчез или недоступен по правам — не поломка диска
+NOT_DISK = {errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EACCES, errno.EPERM, errno.ETXTBSY, errno.ESTALE}
+
+
+def unreadable(paths: list[str], limit: float = 600.0) -> str | None:
+    """Первый из путей, который диск не отдаёт. restic --json причину не называет, поэтому читаем файл сами.
+    Исчезнувший за время копии файл — не ошибка."""
+    end = time.monotonic() + limit
+    for p in dict.fromkeys(paths):
+        try:
+            mode = os.lstat(p).st_mode
+            if stat.S_ISDIR(mode):
+                os.listdir(p)
+            elif stat.S_ISREG(mode):
+                with open(p, "rb", buffering=0) as f:
+                    while f.read(1 << 20):
+                        if time.monotonic() > end:
+                            return None
+        except OSError as e:
+            if e.errno not in NOT_DISK:
+                return p
     return None
 
 
@@ -694,8 +758,6 @@ class Restic:
         env["RESTIC_PROGRESS_FPS"] = "0.5"
         line = tick = None
         if args[0] == "backup":
-            args = ["backup", "--json", *args[1:]]
-
             def line(s: str):
                 if '"status"' not in s:
                     return
@@ -766,15 +828,29 @@ class Restic:
         if not have:
             return False
         # размер — в метке: экран восстановления узнаёт его сразу, без чтения всего хранилища
-        args = ["backup", "--host", RESTIC_HOST, "--tag", f"slimhub,item={item},run={run},size={tree_size(paths, excl)}"]
+        size = tree_size(paths, excl)
+        args = ["backup", "--json", "--host", RESTIC_HOST, "--tag", f"slimhub,item={item},run={run},size={size}"]
         for p in excl:
             args += ["--exclude", str(p)]
         r = self(*args, *have, check=False, progress=progress)
-        if r.returncode == 3:            # часть файлов не прочиталась (например, удалены во время копии)
+        if r.returncode == 3:            # часть файлов не прочиталась: удалены во время копии или не читается диск
+            rows = _json_lines(f"{r.stderr or ''}\n{r.stdout or ''}")
+            bad = unreadable([str(x["item"]) for x in rows if x.get("message_type") == "error" and x.get("item")])
+            if bad:
+                self._drop_incomplete(rows, size)
+                raise BackupError("read_error", item=bad)
             return True
         if r.returncode != 0:
             raise self.error(r)
         return True
+
+    def _drop_incomplete(self, rows: list[dict], size: int) -> None:
+        """Диск отвалился посреди копии, в снимок попала только часть файлов: восстанавливать из него нечего. Если не
+        прочиталось лишь несколько файлов, снимок остаётся."""
+        s = next((x for x in rows if x.get("message_type") == "summary"), {})
+        done = int(s.get("total_bytes_processed") or 0)
+        if s.get("snapshot_id") and (not done or done < size * 0.9):
+            self("forget", str(s["snapshot_id"]), check=False)
 
     def size_of(self, snap: dict) -> int:
         return snap["size"] if snap.get("size") is not None else self.restore_size([snap["id"]])
@@ -787,6 +863,17 @@ class Restic:
             return int(json.loads(r.stdout or "{}").get("total_size") or 0)
         except ValueError:
             return 0
+
+
+def _json_lines(text: str) -> list[dict]:
+    out = []
+    for line in text.splitlines():
+        if line.startswith("{"):
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+    return out
 
 
 def forget_args(keep: dict) -> list[str]:
@@ -846,18 +933,41 @@ def runtipi_containers(runner: Runner, skip: re.Pattern | None = None) -> list[s
 def stop_apps(runner: Runner, keep_dns: bool = False) -> list[str]:
     ids = runtipi_containers(runner, DNS_APPS if keep_dns else None)
     if ids:
-        _set_stopped(containers=ids)                # запоминаем до остановки: после сбоя tick запустит их снова
+        # запоминаем до остановки: после сбоя tick запустит их снова (и те, что не запустились в прошлый раз)
+        _set_stopped(containers=[c for c in _stopped().get("containers") or [] if c not in ids] + ids)
         runner.run(["docker", "stop", "-t", "60", *reversed(ids)], timeout=900)
     return ids
 
 
 def start_apps(runner: Runner) -> list[str]:
-    ids = _stopped().get("containers") or []
-    failed = []
+    """Запускает остановленные программы. Не запустившиеся остаются в списке, их снова запустит проверка расписания:
+    Docker мог быть выключен (сервер завершал работу, мастер RAID остановил службы). Сколько раз Docker ответил отказом,
+    считается для каждой программы: дольше START_TRIES проверок не пробуем."""
+    s = _stopped()
+    ids, tries = list(s.get("containers") or []), dict(s.get("tries") or {})
+    failed, left = [], []
+    down = False
     for cid in ids:
-        if runner.run(["docker", "start", cid], check=False, timeout=300).returncode != 0:
+        if down:
             failed.append(cid)
-    _set_stopped(containers=[])
+            left.append(cid)
+            continue
+        try:
+            r = runner.run(["docker", "start", cid], check=False, timeout=300)
+            rc, why = r.returncode, (r.stderr or "").lower()
+        except BackupError as e:                         # не ответил за отведённое время
+            rc, why = 1, e.code
+        if rc == 0 or "no such container" in why:        # удалена, пока шла копия, — запускать нечего
+            tries.pop(cid, None)
+            continue
+        failed.append(cid)
+        if "docker daemon" in why or why == "command_missing":
+            down = True                                  # Docker не работает: остальные тоже не запустятся
+        else:
+            tries[cid] = tries.get(cid, 0) + 1
+        if tries.get(cid, 0) < START_TRIES:
+            left.append(cid)
+    _set_stopped(containers=left, tries={c: n for c, n in tries.items() if c in left})
     return failed
 
 
@@ -1031,14 +1141,17 @@ TEXTS = {
     "ru": {"error": "Копия не удалась: {x}", "nospace": "Не хватает места для копии: {x}",
            "vpn": "VPN не подключился после копии. Интернет на сервере заблокирован.",
            "missed": "Копия не сделана: сервер был выключен.",
+           "restore": "Восстановление прервалось. Запустите его снова.",
            "stale": "Копии давно не было: {x}", "success": "Копия готова: {x}"},
     "de": {"error": "Sicherung fehlgeschlagen: {x}", "nospace": "Nicht genug Platz für die Sicherung: {x}",
            "vpn": "VPN wurde nach der Sicherung nicht verbunden. Das Internet des Servers ist gesperrt.",
            "missed": "Sicherung nicht erstellt: Der Server war ausgeschaltet.",
+           "restore": "Die Wiederherstellung wurde unterbrochen. Starten Sie sie erneut.",
            "stale": "Seit längerem keine Sicherung: {x}", "success": "Sicherung fertig: {x}"},
     "en": {"error": "Backup failed: {x}", "nospace": "Not enough space for the backup: {x}",
            "vpn": "VPN did not reconnect after the backup. The server's internet access is blocked.",
            "missed": "Backup not made: the server was switched off.",
+           "restore": "The restore was interrupted. Start it again.",
            "stale": "No backup for a while: {x}", "success": "Backup finished: {x}"},
 }
 
@@ -1135,27 +1248,36 @@ def next_slot(cfg: dict, now: dt.datetime | None = None) -> float | None:
     return min((_slot(f, now, cfg["schedule"], 1).timestamp() for f in used), default=None)
 
 
-def plan(cfg: dict, st: dict, now: dt.datetime) -> tuple[list[tuple[str, str]], dict[tuple[str, str], float]]:
+def plan(cfg: dict, st: dict, now: dt.datetime, present: set[str] | None = None) -> tuple[list[tuple[str, str]], dict[tuple[str, str], float]]:
     """(что копировать сейчас, что пропущено: пара → срок).
 
     Копия идёт, если к сроку сервер был включён, даже когда её отложил фильм. Если он был выключен, сам он копию не
-    догоняет: программы не должны остановиться посреди дня. Лаунчер показывает предупреждение, следующая — в свой срок."""
+    догоняет: программы не должны остановиться посреди дня. Лаунчер показывает предупреждение, следующая — в свой срок.
+
+    Начатое и не законченное (going: сбой питания, перезагрузка, пропал интернет) срока не ждёт: программы для этого не
+    останавливаются. Настройки и программы — только пока цела их недавняя копия на диске, из которой они отправляются
+    (present — какие диски сейчас подключены)."""
     due, missed = [], {}
     boot, t, sch = boot_time(), now.timestamp(), cfg["schedule"]
     today = last_slot("daily", now, sch).timestamp()
+    has_source = bool(fresh_source(cfg, st, {d["id"] for d in cfg["dests"]} if present is None else present))
     for d in cfg["dests"]:
         s = st["dests"].get(d["id"], {})
         for g in GROUPS:
             freq = d.get("freq", {}).get(g, "off")
             if freq not in PERIOD_DAYS or (g == "raids" and not group_items(g, d["id"])):
                 continue
-            last, at = (s.get("last") or {}).get(g), last_slot(freq, now, sch).timestamp()
+            if g in (s.get("going") or []) and (s.get("error") or {}).get("code") not in NEED_USER and (g != "sys" or has_source):
+                due.append((d["id"], g))
+                continue
+            at = last_slot(freq, now, sch).timestamp()
+            last = max((s.get(k) or {}).get(g) or 0 for k in ("last", "empty"))       # empty — папок этой группы нет, копировать нечего
             if last and (last >= at or at <= st.get("since", 0)):
                 continue                                 # сделана, или срок относится к прежнему расписанию
             if s.get("error"):
                 if boot <= today + LATE_START and t < today + RETRY_WINDOW:
                     due.append((d["id"], g))
-            elif not last or s.get("resume") or boot <= at + LATE_START:
+            elif not last or (s.get("resume") and "going" not in s) or boot <= at + LATE_START:
                 due.append((d["id"], g))                 # самая первая копия срока не ждёт
             else:
                 missed[(d["id"], g)] = at
@@ -1312,13 +1434,16 @@ class Lock:
 
 # ---------------------------------------------------------------- копирование
 
-def recover(runner: Runner) -> None:
-    """После сбоя или выключения: запустить остановленные программы, снять блокировку, если VPN уже есть."""
+def recover(runner: Runner, show: bool = True) -> None:
+    """После сбоя или выключения: вернуть прежнее, если восстановление оборвалось посреди замены, запустить остановленные
+    программы, снять блокировку, если VPN уже есть. Вызывается под замком: других операций сейчас нет.
+    show=False — уже начинается новая операция, сообщать о прошлой в её окне не нужно."""
     s = _stopped()
-    if s.get("containers"):
+    if undo_restore() and s.get("containers"):
         start_apps(runner)
     if s.get("blocked") and vpn_connected():
         unblock_internet(runner)
+    report_broken_restore(runner, show)
 
 
 def fresh_source(cfg: dict, st: dict, present: set[str]) -> str | None:
@@ -1404,12 +1529,26 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
     done: list[tuple[str, str]] = []
     waiting: dict[str, str] = {}                         # облако: отправка продолжится сама — «vpn» или «partial»
 
+    def keep(**fields):
+        """Итог на диск сразу, а не в конце: отправка идёт часами, и после сбоя готовое не должно пропасть. Остальное
+        состояние перечитывается: за это время окно могло изменить расписание."""
+        cur = load_status()
+        cur.update(fields, dests=st["dests"])
+        save_status(cur)
+
+    def going(did: str, g: str, on: bool):
+        d = st["dests"].setdefault(did, {})
+        d["going"] = [x for x in d.get("going") or [] if x != g] + ([g] if on else [])
+        if on and is_cloud(did):
+            d.setdefault("resume", "partial")
+
     def fail_dest(did: str, e: BackupError):
         errors[did] = e.code
         d = st["dests"].setdefault(did, {})
         old, now = d.get("error") or {}, time.time()
         told = old.get("told") if old.get("code") == e.code and now - (old.get("told") or 0) < 86400 else None
         d["error"] = {"code": e.code, "ts": now, "told": told or now, **e.detail}
+        keep()
         if not told:                                     # об одной и той же ошибке — не чаще раза в сутки
             notify(cfg, "nospace" if e.code == "no_space" else "error",
                    text(cfg, "nospace" if e.code == "no_space" else "error", name.get(did, did)), runner)
@@ -1429,16 +1568,27 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
             items = group_items(group, did)
             if not last.get(group):              # первая копия — полная: место проверяем заранее
                 room(place, sum(tree_size(*item_paths(i, cfg)) for i in items))
-            copied = []
+            copied, bad = [], None
             for i in items:
                 cb, end = meter.part(sz.get(i) or 0) if meter else (None, None)
-                copied.append(restic.backup(i, run, cfg, progress=cb))
+                try:
+                    copied.append(restic.backup(i, run, cfg, progress=cb))
+                except BackupError as e:
+                    if e.code != "read_error":
+                        raise
+                    bad = bad or e                   # остальное всё равно копируем
                 if end:
                     end()
+            if bad:
+                raise bad                            # не «готово»: старые версии остаются, пользователь узнаёт о диске
             if any(copied):
                 last[group] = time.time()
                 if did != STAGE:
                     done.append((did, group))
+            else:
+                st["dests"][did].setdefault("empty", {})[group] = time.time()
+            going(did, group, False)
+            keep()
 
     def upload(did: str, src: Place, snaps: list[dict], meter: Meter):
         with Place(did, runner) as place:
@@ -1452,6 +1602,8 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
             end()
             last["sys"] = time.time()
             done.append((did, "sys"))
+            going(did, "sys", False)
+            keep()
 
     def to_cloud(did: str, action):
         """Отправка в облако: «не закончено» — не ошибка, продолжится при следующей проверке расписания."""
@@ -1459,11 +1611,11 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
             return
         try:
             action()
-        except BackupError as e:
-            if e.code == "cloud_partial":
+        except (BackupError, OSError) as e:
+            if isinstance(e, BackupError) and e.code == "cloud_partial":
                 waiting[did] = "partial"
             else:
-                fail_dest(did, e)
+                fail_dest(did, as_error(e))
 
     def partial() -> dict:
         res = {"done": [list(x) for x in done], "errors": dict(errors), "names": name}
@@ -1475,6 +1627,10 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
 
     vpn_down = False
     try:
+        # Начатое: если сервер выключится посреди работы, эти части продолжатся после включения, не дожидаясь срока
+        for did, g in big + ([(d, "sys") for d in cloud_sys] if source else []):
+            going(did, g, True)
+        keep()
         job.step("check")
         # Облако проверяем до остановки программ: ради недоступного облака их не трогаем
         for did in dict.fromkeys(cloud_sys + [d for d, _ in big if is_cloud(d)]):
@@ -1484,8 +1640,8 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
             try:
                 with Place(did, runner) as place:
                     place.refresh()
-            except BackupError as e:
-                fail_dest(did, e)
+            except (BackupError, OSError) as e:
+                fail_dest(did, as_error(e))
         cloud_sys = [d for d in cloud_sys if d not in errors and (d not in waiting or not source)]
         own = bool(cloud_sys) and not source and not local_sys
         if not local_sys and not own:
@@ -1503,13 +1659,14 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
                     try:
                         copy(did, "sys", meter)
                         source = source or did
-                    except BackupError as e:
-                        fail_dest(did, e)
+                    except (BackupError, OSError) as e:
+                        fail_dest(did, as_error(e))
                 if cloud_sys and not source:
                     try:
                         copy(STAGE, "sys", meter)
                         source = STAGE
-                    except BackupError as e:
+                    except (BackupError, OSError) as e:
+                        e = as_error(e)
                         if e.code == "no_space":
                             e = BackupError("no_space_stage", **e.detail)
                         for did in cloud_sys:
@@ -1528,17 +1685,26 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
                 notify(cfg, "vpn", text(cfg, "vpn"), runner)
                 for did in dict.fromkeys(cloud_sys + [d for d, _ in big if is_cloud(d)]):
                     waiting.setdefault(did, "vpn")
+        if source:
+            for did in cloud_sys:
+                if did not in errors:
+                    going(did, "sys", True)              # копия на диске есть, осталось отправить её
+            keep()
         job.background(partial())                        # программы работают: дальше — в фоне
         if job.find("upload"):
             if cloud_sys and source:
                 job.step("upload")
                 meter = Meter(job, "upload", job.find("upload")["total"])
-                with Place(source, runner, cands) as src:
-                    snaps = [x for x in src.restic().snapshots() if item_group(x["item"]) == "sys"]
-                    newest = max((x["run"] for x in snaps), default=0)
-                    snaps = [x for x in snaps if x["run"] == newest]
+                try:
+                    with Place(source, runner, cands) as src:
+                        # Свежий снимок каждого элемента: последняя копия на диск могла сорваться на середине
+                        snaps = list(pick_snapshots(src.restic().snapshots(), run, group_items("sys")).values())
+                        for did in cloud_sys:
+                            to_cloud(did, lambda did=did: upload(did, src, snaps, meter))
+                except (BackupError, OSError) as e:      # диск с готовой копией вынули
                     for did in cloud_sys:
-                        to_cloud(did, lambda did=did: upload(did, src, snaps, meter))
+                        if did not in errors:
+                            fail_dest(did, as_error(e))
                 if any(d in errors for d in cloud_sys):
                     job.step("upload", "error")
             else:
@@ -1555,8 +1721,8 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
             else:
                 try:
                     copy(did, g, meter)
-                except BackupError as e:
-                    fail_dest(did, e)
+                except (BackupError, OSError) as e:
+                    fail_dest(did, as_error(e))
             if did in errors or did in waiting:
                 job.step(sid, "error" if did in errors else "skip")
         job.step("keep")
@@ -1568,8 +1734,8 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
                     maintain(cfg, st, did, place.restic())
                     if place.cloud:
                         place.refresh()
-            except BackupError as e:
-                fail_dest(did, e)
+            except (BackupError, OSError) as e:
+                fail_dest(did, as_error(e))
         tidy_stage(cfg, st, runner)
         for did in dict.fromkeys(d for d, _ in pairs):
             d = st["dests"].setdefault(did, {})
@@ -1579,9 +1745,7 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
                 d["resume"] = waiting[did]
             else:
                 d.pop("resume", None)
-        st["pending"], st["deferred"] = False, None
-        st["last_run"] = time.time()
-        save_status(st)
+        keep(pending=False, deferred=None, last_run=time.time())
         result = partial()
         dest_errors = [v for k, v in errors.items() if k != "apps"]
         if dest_errors:
@@ -1591,14 +1755,16 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
             if done:
                 notify(cfg, "success", text(cfg, "success", ", ".join(dict.fromkeys(name[d] for d, _ in done))), runner)
         return result
-    except BackupError as e:
-        job.fail(e)
-        save_status(st)
-        notify(cfg, "error", text(cfg, "error", e.code), runner)
-        raise
     except Exception as e:  # noqa: BLE001 — ход операции не должен остаться «идёт»
-        job.fail(BackupError("internal", output=str(e)[:200]))
+        err = e if isinstance(e, BackupError) else BackupError("internal", output=str(e)[:200])
+        job.fail(err)
+        # Ошибка записывается всем, до кого очередь не дошла: иначе проверка расписания через 5 минут начала бы всё
+        # заново и снова остановила программы
+        for did in dict.fromkeys(d for d, _ in pairs):
+            if did not in errors and any(p not in done for p in pairs if p[0] == did):
+                fail_dest(did, err)
         raise
+
 
 def tidy_stage(cfg: dict, st: dict, runner: Runner) -> None:
     """Своё хранилище держит только последнюю копию и не нужно, если облаков с программами больше нет."""
@@ -1815,9 +1981,43 @@ def safe_media(items: list[str], cfg: dict) -> None:
         raise BackupError("unsafe_link", item=bad)
 
 
+def journal_file() -> Path:
+    return STATE / "restore.json"
+
+
+def _remove(path: Path) -> None:
+    if os.path.lexists(path):
+        shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
+
+
+def _move(src: Path, dst: Path) -> None:
+    """Перенос, который можно оборвать в любой момент: на новом месте — либо ничего, либо всё, на прежнем — так же."""
+    try:
+        os.rename(src, dst)
+        return
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+    new, old = Path(f"{dst}.slimhub-new"), Path(f"{src}.slimhub-old")        # другая файловая система (отдельный /home)
+    _remove(new)
+    r = subprocess.run(["cp", "-a", "-T", str(src), str(new)], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if r.returncode != 0:
+        _remove(new)
+        raise BackupError("command_failed", command="cp", rc=r.returncode, output=(r.stderr or "").strip()[-300:])
+    os.sync()
+    os.rename(new, dst)
+    os.rename(src, old)
+    _remove(old)
+
+
 def swap_in(staging: Path, previous: Path, items: list[str], cfg: dict) -> None:
-    """Ставит восстановленное на место; прежнее сначала откладывается в previous."""
+    """Ставит восстановленное на место; прежнее сначала откладывается в previous.
+
+    Каждый шаг заранее записан в журнал (restore.json): сбой посреди замены или выключение сервера — и undo_restore
+    возвращает всё, как было. Смесь прежних и восстановленных программ не запускается."""
     home = config_home(cfg)
+    moves: list[dict] = []
+    write_json(journal_file(), {"phase": "swap", "moves": moves})
     for item in items:
         paths, _ = item_paths(item, cfg)
         for dst in paths:
@@ -1829,22 +2029,69 @@ def swap_in(staging: Path, previous: Path, items: list[str], cfg: dict) -> None:
                 src = next(iter(sorted(staging.glob("home/*/.config/slimhub"))), src)
             if not os.path.lexists(src) or not _safe_parent(dst, home):
                 continue
-            if os.path.lexists(dst):
-                old = Path(str(previous) + str(dst))
-                if os.path.lexists(old):                    # уже отложено вместе с внешней папкой
-                    shutil.rmtree(dst) if dst.is_dir() and not dst.is_symlink() else dst.unlink()
-                else:
-                    old.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.move(str(dst), str(old))
             in_home = bool(home) and dst == home / ".config" / "slimhub"
             new_parent = in_home and not dst.parent.exists()
+            if any(Path(m["dst"]) in dst.parents for m in moves):
+                _remove(dst)                                # прежнее уже отложено вместе с внешней папкой
+            else:
+                old = Path(str(previous) + str(dst)) if os.path.lexists(dst) else None
+                moves.append({"dst": str(dst), "old": str(old) if old else None})
+                write_json(journal_file(), {"phase": "swap", "moves": moves})
+                if old:
+                    old.parent.mkdir(parents=True, exist_ok=True)
+                    _move(dst, old)
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(src), str(dst))
+            _move(src, dst)
             if in_home:
                 u = pwd.getpwuid(cfg["user_uid"])
                 _chown_tree(dst, u.pw_uid, u.pw_gid)
                 if new_parent:
                     os.lchown(dst.parent, u.pw_uid, u.pw_gid)
+    os.sync()                                               # программы запускаются только на том, что уже на диске
+    write_json(journal_file(), {"phase": "swapped"})
+
+
+def undo_restore() -> bool:
+    """Замена оборвалась на середине: вернуть прежнее. True — программы можно запускать.
+    Не удалось — программы ждут следующей проверки; после трёх неудач запускаются как есть, чтобы не стоять вечно."""
+    j = read_json(journal_file())
+    if not isinstance(j, dict) or j.get("phase") != "swap":
+        return True
+    try:
+        for m in reversed(j.get("moves") or []):
+            dst, old = Path(m["dst"]), Path(m["old"]) if m.get("old") else None
+            if old and not os.path.lexists(old):
+                continue                                    # прежнее ещё не откладывали: оно на месте
+            _remove(dst)
+            if old:
+                _move(old, dst)
+        os.sync()
+    except (OSError, BackupError) as e:
+        n = int(j.get("tries") or 0) + 1
+        print(f"<3>прежние настройки и программы не возвращены (попытка {n}): {e}", file=sys.stderr)
+        write_json(journal_file(), {**j, "tries": n, "phase": "swap" if n < 3 else "stuck"})
+        return n >= 3
+    print("<4>восстановление оборвалось посреди замены: прежние настройки и программы возвращены", file=sys.stderr)
+    write_json(journal_file(), {"phase": "undone"})
+    return True
+
+
+def report_broken_restore(runner: Runner, show: bool = True) -> None:
+    """Восстановление, которое оборвали выключение или сбой: сообщить и убрать за ним. Само оно не продолжается —
+    ключ мог быть введён только на один раз."""
+    j = read_json(journal_file())
+    if not isinstance(j, dict) or j.get("phase") == "swap":
+        return
+    if show:
+        cfg, now = load_config(), time.time()
+        write_json(RUN / "job.json", {"kind": "restore", "state": "error", "steps": [], "bg": [], "bgActive": False,
+                                      "limit": load_limit(), "started": now, "finished": now, "result": None, "pid": None,
+                                      "error": BackupError("interrupted").as_dict()}, 0o644)
+        notify(cfg, "error", text(cfg, "restore"), runner)
+    shutil.rmtree(TIPI / ".slimhub-restore", ignore_errors=True)
+    for base in [media_dir()] + [EXTRA_DIR / n for n in extra_raids()]:
+        shutil.rmtree(base / RESTORE_DIR, ignore_errors=True)
+    journal_file().unlink(missing_ok=True)
 
 
 def restart_runtipi(runner: Runner) -> bool:
@@ -1882,9 +2129,10 @@ def run_restore(req: dict, runner: Runner) -> dict:
     staging = TIPI / ".slimhub-restore" / stamp
     previous = TIPI / ".slimhub-previous" / stamp
     media_stage = media_dir() / RESTORE_DIR
-    stopped = False
+    stopped = killed = False
     umask = os.umask(0o022)          # восстановленные папки должны быть доступны программам
     try:
+        write_json(journal_file(), {"phase": "start"})      # выключат сервер — после включения об этом узнает recover
         job.step("check")
         with Place(req["dest"], runner) as place:
             restic = place.restic(pw, limit)
@@ -1996,12 +2244,18 @@ def run_restore(req: dict, runner: Runner) -> dict:
         job.fail(e)
         raise
     except Exception as e:  # noqa: BLE001
-        job.fail(BackupError("internal", output=str(e)[:200]))
+        job.fail(as_error(e) if isinstance(e, OSError) else BackupError("internal", output=str(e)[:200]))
+        raise
+    except BaseException:                    # SIGTERM: сервер выключается — журнал остаётся для recover
+        killed = True
         raise
     finally:
         os.umask(umask)
-        if stopped:
+        undone = undo_restore()              # замена не закончена: сначала вернуть прежнее, потом запускать программы
+        if stopped and undone:
             start_apps(runner)
+        if not killed and (read_json(journal_file()) or {}).get("phase") != "swap":
+            journal_file().unlink(missing_ok=True)
         if _stopped().get("blocked") and vpn_connected():
             unblock_internet(runner)
         shutil.rmtree(staging.parent, ignore_errors=True)
@@ -2011,6 +2265,7 @@ def run_restore(req: dict, runner: Runner) -> dict:
                 pw.unlink()
             except OSError:
                 pass
+
 
 def adopt(req: dict, pw: Path) -> None:
     """Новая установка: запоминаем ключ (и настройки из копии), чтобы копии продолжались."""
@@ -2317,7 +2572,8 @@ def _spawn(command: str, params: dict) -> None:
     write_json(f, {"command": command, "params": params})
     me = [sys.executable, "-I", str(Path(__file__).resolve()), "_worker", "--params", str(f)]
     if shutil.which("systemd-run") and Path("/run/systemd/system").is_dir():
-        r = subprocess.run(["systemd-run", "--collect", "--quiet", "--no-block",
+        # After=docker: при выключении сервера служба останавливается раньше Docker и успевает запустить программы снова
+        r = subprocess.run(["systemd-run", "--collect", "--quiet", "--no-block", "--property=After=docker.service",
                             f"--unit=slimhub-backup-{command.strip('_')}-{secrets.token_hex(3)}", *me],
                            capture_output=True)
         if r.returncode == 0:
@@ -2346,7 +2602,7 @@ def worker(command: str, params: dict, runner: Runner | None = None) -> None:
     lock = Lock()
     lock.acquire(wait=60)                # расписание могло занять замок на пару секунд
     try:
-        recover(runner)
+        recover(runner, show=False)
         if command == "_run":
             cfg = load_config()
             if cfg:
@@ -2428,6 +2684,12 @@ def cmd_tick(req: dict, runner: Runner, now: dt.datetime | None = None) -> dict:
         if j and j.get("state") == "running" and time.time() - j.get("started", 0) > 90:   # оборвалась (выключение, сбой)
             j.update(state="error", error={"ok": False, "error": "interrupted"}, finished=time.time())
             write_json(RUN / "job.json", j, 0o644)
+        elif j and j.get("bgActive"):                    # фоновую часть убили, а замок свободен: её больше никто не ведёт
+            for x in j.get("bg") or []:
+                if x.get("status") == "run":
+                    x["status"] = "error"
+            j.update(state="error", bgActive=False, error={"ok": False, "error": "interrupted"}, finished=time.time())
+            write_json(RUN / "job.json", j, 0o644)
         cfg = load_config()
         if not cfg or not cfg["dests"]:
             publish(cfg)
@@ -2456,6 +2718,9 @@ def cmd_tick(req: dict, runner: Runner, now: dt.datetime | None = None) -> dict:
             return {"ok": True, "skipped": why}
         # Отсутствующий USB-диск не повод останавливать программы каждые пять минут: повтор раз в 6 часов.
         present = {c["id"] for c in all_dests(runner)}
+        if not manual:                                   # диск с готовой копией вынут: без него пришлось бы остановить программы
+            now_due = plan(cfg, st, now, present)[0]
+            pairs = [p for p in pairs if p in now_due]
         for did in {d for d, _ in pairs} - present:
             err = st["dests"].setdefault(did, {}).get("error") or {}
             if time.time() - err.get("ts", 0) > (24 if is_cloud(did) else 6) * 3600:
