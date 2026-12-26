@@ -463,5 +463,8 @@
   "ytlogin.ok": "Angemeldet: {name}",
   "ytlogin.ok_noname": "Angemeldet",
   "ytlogin.key_ok": "drücken",
-  "ytlogin.key_back": "abbrechen"
+  "ytlogin.key_back": "abbrechen",
+  "phone.yt.ok_title": "Angemeldet",
+  "phone.yt.ok": "YouTube auf dem Fernseher nutzt jetzt das Konto {name}. Sie können die Seite schließen.",
+  "phone.yt.ok_noname": "YouTube auf dem Fernseher nutzt jetzt Ihr Konto. Sie können die Seite schließen."
 }

@@ -463,5 +463,8 @@
   "ytlogin.ok": "Signed in: {name}",
   "ytlogin.ok_noname": "Signed in",
   "ytlogin.key_ok": "press",
-  "ytlogin.key_back": "cancel"
+  "ytlogin.key_back": "cancel",
+  "phone.yt.ok_title": "Signed in",
+  "phone.yt.ok": "YouTube on the TV now uses the account {name}. You can close this page.",
+  "phone.yt.ok_noname": "YouTube on the TV now uses your account. You can close this page."
 }
