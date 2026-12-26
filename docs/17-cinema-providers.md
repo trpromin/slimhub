@@ -33,7 +33,7 @@
 | `TITLE`, `DESCRIPTION`, `REQUIRES` | Тексты экрана «Добавить источник»: строка или `{"ru": …, "en": …, "de": …}` |
 | `ICON` | `server`, `globe` или `folder` |
 | `FIELDS` | Поля формы: `{key, label, placeholder, kind: url\|text\|path, required, default}`; значения — `self.conf[key]` (обрезаются до 500 знаков) |
-| `LOGIN` | `""` — без входа; `"quick_connect"` — только Jellyfin |
+| `LOGIN` | `""` — без входа; `"link"` — вход по коду на сайте службы (см. «Вход по коду»); `"quick_connect"` — только Jellyfin |
 | `CAPS` | Возможности, см. таблицу ниже. Чего нет в `CAPS`, интерфейс не показывает |
 
 ### Возможности (`CAPS`)
@@ -163,6 +163,18 @@ def play(self, player, item_id, from_start, option=None):
   отрисовки: два быстрых нажатия → видят друг друга.
 - «Смотреть», «Продолжить», «С начала» и OK в панели отправляют `play({id, fromStart, option})`, где `option` —
   текущие `value` всех групп; если групп нет — без `option`.
+
+## Вход по коду (`LOGIN = "link"`)
+
+Для служб, где вход подтверждают кодом на их сайте (пример — `plugins/cinema/plex.py`). Пока
+`account_public()["loggedIn"]` ложно, Фильмотека показывает общий экран «Войдите с телефона».
+
+- `cmd_qcStart(a)` → `{ok, code, phoneUrl, screen: {cap, steps: [3 строки], note}}`. `phoneUrl` уходит в QR-код,
+  тексты `screen` модуль пишет на языке `self.ctx.lang`.
+- Подтверждения модуль ждёт в своём потоке и сообщает `self.on_event("qc", …)`:
+  `dict(self.account_public(), state="ok")`, `{"state": "expired"}` или `{"state": "error", "code": …, "error": …}`.
+- `cmd_qcCancel` и `close()` останавливают ожидание; `cmd_logout` (CAPS `logout`) и `session_expired()` забывают токены.
+  `session_expired()` шлёт `self.on_event("auth", {"expired": True, "account": …})`.
 
 ## Ошибки
 

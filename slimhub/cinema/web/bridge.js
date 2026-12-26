@@ -61,6 +61,10 @@
       description: 'Видеофайлы из папки на этом устройстве или на подключённом диске.',
       requires: 'Требуется: путь к папке. Учётная запись не нужна.',
       fields: [{ key: 'path', label: 'Путь к папке', placeholder: '/opt/runtipi/media/movies', kind: 'path', required: true, default: '' }] },
+    { type: 'plex', title: 'Plex', builtin: false, login: 'link', icon: 'server', caps: { collections: true, seasons: true, fileInfo: true, progress: true, logout: true, search: true },
+      description: 'Медиатека на сервере Plex Media Server: фильмы, сериалы и коллекции.',
+      requires: 'Требуется: учётная запись Plex и доступ в интернет для входа. Вход — код на plex.tv/link.',
+      fields: [{ key: 'url', label: 'Адрес сервера (необязательно)', placeholder: 'http://192.168.1.20:32400', kind: 'url', required: false, default: '' }] },
     { type: 'netdemo', title: 'Каталог в сети', builtin: false, login: '', icon: 'globe', caps: { seasons: true, progress: true, search: true, streamOptions: true },
       description: 'Пример модуля: каталог, который ищет у себя на сервере и предлагает варианты воспроизведения.',
       requires: 'Требуется: адрес сервера каталога.',
@@ -90,7 +94,7 @@
     cur() { return SRC.find(x => x.id === demo.active) || SRC[0]; },
     pub(x) {
       const t = TYPES.find(y => y.type === x.type);
-      const logged = x.type !== 'jellyfin' || (x.id === 'home' ? demo.logged : !!x.logged);
+      const logged = !t.login || (x.id === 'home' ? demo.logged : !!x.logged);
       return { id: x.id, type: x.type, name: x.name, typeTitle: t.title, icon: t.icon, login: t.login, caps: t.caps, missing: false,
         active: x.id === demo.active, fields: x.fields, address: x.fields.server || x.fields.path || x.fields.url || '',
         account: { loggedIn: logged, server: x.fields.server || '', serverName: logged && x.type === 'jellyfin' ? x.name : '', userName: logged && x.type === 'jellyfin' ? 'Гость' : '' } };
@@ -138,6 +142,12 @@
       clearTimeout(demo.timer);
       const src = demo.cur();
       if (src.offline) return { ok: false, code: 'network' };
+      if (src.type === 'plex') {
+        demo.timer = setTimeout(() => { src.logged = true; emit('qc', { state: 'ok', loggedIn: true, serverName: 'Plex', userName: 'Гость', source: src.id }); }, 3000);
+        return { ok: true, code: 'K7QD', phoneUrl: 'https://plex.tv/link/?pin=K7QD', server: '', serverName: '', screen: { cap: 'Plex',
+          steps: ['Наведите камеру телефона на QR-код.', 'Войдите в Plex, если он попросит.', 'Введите код с экрана, если он не подставился.'],
+          note: 'Или откройте plex.tv/link на телефоне или компьютере. Ваш сервер Slimhub не видит ваш пароль.' } };
+      }
       demo.timer = setTimeout(() => {
         if (src.id === 'home') demo.logged = true; else src.logged = true;
         emit('qc', { state: 'ok', loggedIn: true, server: a.server, serverName: src.name, userName: 'Гость', source: src.id });
