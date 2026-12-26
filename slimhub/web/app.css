@@ -199,6 +199,11 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .vsearch{flex:1;min-width:0;max-width:760px;height:48px;font-size:18px}
 .vempty-tube{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 80px;text-align:center;font-size:18px;color:#C9D4DF}
 .vempty-tube span:first-child{font:700 26px Manrope,sans-serif;color:#E6EDF3}
+.vgrid.tube0{height:auto;grid-template-rows:20px 166px 20px 166px 166px;row-gap:6px}
+.vgrid.tube0.norecent{grid-template-rows:20px 166px 166px 166px}
+.vsec{grid-column:1/-1;align-self:end;font:700 14px Manrope,sans-serif;letter-spacing:.04em;color:var(--acc-text)}
+.vrecin{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-size:17px;color:#C9D4DF;text-align:center}
+.vrecrow{grid-column:1/-1;grid-row:span 2;border:1px dashed rgba(255,255,255,.14);border-radius:16px}
 .vgear{flex:none;width:40px;height:40px;min-height:40px;padding:0;display:flex;align-items:center;justify-content:center}
 /* меню шестерёнки YouTube: шторка снизу, как в «Фотографиях» и «Фильмотеке» */
 .vscrim{position:absolute;inset:0;z-index:30;background:rgba(4,6,10,.62);animation:fade .3s both}

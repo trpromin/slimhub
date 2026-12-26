@@ -506,7 +506,16 @@
       // SlimTube (ярлык): без запроса — «недавние» (первые 5 примеров), с запросом — поиск на YouTube
       else if (action === 'tube') {
         vc.seq++; vc.last = { mode: 'tube', kind: 'youtube', phrase: d.q || '', query: d.q || '', items: [] };
-        if (!d.q) { vc.last.items = vc.tubeSeen ? vcTube().slice(0, 5) : []; vc.tubeSeen = true; vcShow('results'); } else vcFind('youtube');
+        if (!d.q) {
+          // первый раз — без недавних; дальше 2 недавних; рекомендации — после входа в Google (шестерёнка), приходят через 1,5 с
+          const recent = vc.tubeSeen ? vcTube().slice(0, 2) : [], signed = !!vc.yt;
+          const recs = signed ? vcTube().slice(4).map(x => Object.assign({}, x, { id: 'r' + x.id, name: T('Рекомендация {n}', { n: x.id.slice(4) }) })) : [];
+          const fill = recent.length && recs.length ? Array.from({ length: 3 - recent.length }, (_, i) => ({ id: 'filler' + i, filler: true, name: '' })) : [];
+          vc.tubeSeen = true;
+          vc.last.items = recent;
+          vcShow('results', { home: true, recent: recent.length, needLogin: !signed, recLoading: signed });
+          if (signed) vcLater(1500, () => { vc.last.items = recent.concat(fill, recs); vcShow('results', { home: true, recent: recent.length, needLogin: false, recLoading: false }); });
+        } else vcFind('youtube');
       }
       else if (action === 'open') { vcShow('opening', { at: d.i }); vcLater(1800, () => { vcShow('results', { at: d.i }); emit('notify', T('В демо-режиме воспроизведение недоступно')); }); }
       else if (action === 'stopOpening') { vc.seq++; vcShow('results', { at: d.at }); }

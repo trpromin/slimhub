@@ -130,6 +130,12 @@ def quality() -> int:
     return h if h in QUALITIES else QUALITIES[0]
 
 
+def recommended(limit: int = 30, exe: str | None = None, stop=None) -> list[dict]:
+    """Рекомендации главной страницы YouTube (:ytrec). Личные — только со входом в аккаунт (cookies_path)."""
+    d = run(["--flat-playlist", "--playlist-end", str(int(limit)), "--", ":ytrec"], SEARCH_S, exe, stop)
+    return [x for x in (entry(e) for e in d.get("entries") or [] if isinstance(e, dict)) if x]
+
+
 def resolve(vid: str, exe: str | None = None, stop=None, height: int | None = None) -> dict:
     """Адреса потоков видео: {url, audio, headers, item, duration}. Адреса действуют несколько часов.
     height — предел качества; по умолчанию из настроек (quality())."""

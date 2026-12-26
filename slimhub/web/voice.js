@@ -187,8 +187,13 @@
       return;
     }
     if (ae && ae.hasAttribute('data-vtop')) { if (e.key === 'ArrowDown') focusCard(app); else moveAmong('[data-vtop]', e); return; }
+    if (ae && ae.closest('[data-vrecin]')) { if (e.key === 'ArrowUp') focusCard(app); return; }      // кнопка входа под недавними
     if (e.key === 'ArrowUp' && vc.sel % PAGE < COLS && focusQuality()) return;     // с верхнего ряда — к кнопке качества
-    const sel = step(vc.sel, vc.items.length, e.key);
+    let sel = step(vc.sel, vc.items.length, e.key);
+    const backward = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+    while (vc.items[sel] && vc.items[sel].filler) sel += backward ? -1 : 1;
+    if (!vc.items[sel]) sel = vc.sel;
+    if (sel === vc.sel && e.key === 'ArrowDown' && document.querySelector('[data-vrecin] .btn')) { document.querySelector('[data-vrecin] .btn').focus({ preventScroll: true }); return; }
     if (sel !== vc.sel) set(app, { sel }, () => focusCard(app)); else focusCard(app);
   }, true);
 
@@ -313,13 +318,28 @@
       onKeyDown=${e => { if (e.key === 'Enter') { e.preventDefault(); go(e); } }}/>`;
   }
 
+  const loginHint = app => html`<div class="vrecin"><span>${T('Войдите в Google, чтобы здесь были ваши рекомендации YouTube.')}</span>
+    ${btn(T('Войти в Google'), () => startLogin(app))}</div>`;
+  function tubeGrid(app, vc, cells) {
+    const sec = text => html`<span class="vsec">${text}</span>`, top = vc.recent ? COLS : 0;
+    const login = vc.needLogin ? html`<div class="vrecin vrecrow" data-vrecin><span>${T('Войдите в Google, чтобы здесь были ваши рекомендации YouTube.')}</span>
+      ${btn(T('Войти в Google'), () => startLogin(app))}</div>` : null;
+    return html`<div class=${'vgrid tube0' + (top ? '' : ' norecent')}>
+      ${top ? [sec(T('Недавние')), ...cells.slice(0, COLS)] : null}
+      ${sec(T('Рекомендации'))}${login || cells.slice(top)}</div>`;
+  }
+
   function renderResults(app, vc) {
     const n = vc.items.length, page = Math.floor(vc.sel / PAGE), pages = Math.max(1, Math.ceil(n / PAGE)), busy = vc.step === 'search', opening = vc.step === 'opening';
     const where = vc.kind === 'youtube' ? T('Ищу на YouTube…') : T('Ищу в Фильмотеке…');
+    // SlimTube без запроса: верхний ряд — недавние (vc.recent штук), дальше рекомендации
+    const home = vc.mode === 'tube' && vc.home && vc.step !== 'search', recs = n > (vc.recent ? COLS : 0);
     const cells = [];
     for (let i = 0; i < PAGE; i++) {
       const at = page * PAGE + i, it = vc.items[at];
-      if (!it) { if (busy) cells.push(html`<div key=${'s' + i} class="vcard vempty"></div>`); continue; }
+      // SlimTube: ряд недавних неполный — пустое место; рекомендации ещё грузятся — заглушки ниже ряда недавних
+      const waitRec = home && vc.recLoading && !recs && (vc.recent ? i >= COLS : true);
+      if (!it || it.filler) { if (busy || waitRec) cells.push(html`<div key=${'s' + i} class="vcard vempty"></div>`); else if (it || (home && vc.recent && i < COLS)) cells.push(html`<div key=${'f' + i}></div>`); continue; }
       const src = picture(vc, it);
       cells.push(html`<button key=${it.source + it.id} class="rcard vcard" data-vi=${at} data-autofocus=${at === vc.sel ? 'true' : null} tabindex=${at === vc.sel ? 0 : -1} aria-label=${it.name}
         onFocus=${() => { if (app.state.vc && app.state.vc.sel !== at) set(app, { sel: at }); }} onClick=${() => { if (!opening) call('open', { i: at }); }}>
@@ -335,8 +355,10 @@
           ${tube ? html`<button class="btn vq" data-vq data-vtop tabindex="-1" aria-label=${T('Качество YouTube по умолчанию: {q}', { q: quality(app) + 'p' })}
             onClick=${() => nextQuality(app)}>${T('Качество')}<b>${quality(app) + 'p'}</b></button>
             <button class="btn vgear" data-vg data-vtop tabindex="-1" aria-label=${T('Меню YouTube')} onClick=${() => openMenu(app)}>${ico(GEAR, 22)}</button>` : null}</span></div>
-      ${!n && !busy && vc.mode === 'tube' ? html`<div class="vempty-tube"><span>${T('Здесь будут видео, которые вы открывали.')}</span>
-        <span>${T('Найдите видео: поле поиска вверху или кнопка микрофона на пульте.')}</span></div>` : html`<div class="vgrid">${cells}</div>`}
+      ${!n && !busy && vc.mode === 'tube' && !(home && vc.recLoading) ? html`<div class="vempty-tube"><span>${T('Здесь будут видео, которые вы открывали.')}</span>
+        <span>${T('Найдите видео: поле поиска вверху или кнопка микрофона на пульте.')}</span>
+        ${home && vc.needLogin ? loginHint(app) : null}</div>`
+        : home && page === 0 ? tubeGrid(app, vc, cells) : html`<div class="vgrid">${cells}</div>`}
       ${app.state.vcMenu ? renderMenu(app) : null}
       <div class="vnote">${(busy || opening) && vc.slow ? (vc.kind === 'youtube' ? T('Ещё работаю… YouTube отвечает дольше обычного') : T('Ещё работаю… Источники отвечают дольше обычного')) : down ? html`<span style=${'color: ' + YELLOW}>${down}</span>` : ''}</div>`,
     foot([['← → ↑ ↓', T('выбор')], ['OK', T('открыть')], ['Back', T('назад')], [MIC[0](), MIC[1]()]],

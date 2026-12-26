@@ -29,6 +29,10 @@ log = logging.getLogger(__name__)
 
 SEARCH_S = 20
 IMAGES_S = 25
+TUBE_RECENT = 3                 # SlimTube: верхний ряд — столько недавних, дальше рекомендации
+REC_FRESH_S = 30 * 60           # рекомендации свежее этого показываются без обновления
+REC_EVERY_S = 30 * 60           # заранее (предзагрузка включена) — не чаще; YouTube не любит частые запросы аккаунта
+REC_FIRST_S = 90                # первая загрузка после старта лаунчера
 CINEMA_WS = 3
 TIMER_UNIT = Path("/etc/systemd/user/slimhub-voice-update.timer")
 
@@ -57,9 +61,66 @@ class VoicePlayer(Player):
         return super().sock_path().replace(".sock", "-voice.sock")
 
 
+def rec_file() -> Path:
+    return config.state_dir() / "youtube-rec.json"
+
+
+def rec_cache() -> dict:
+    """Рекомендации SlimTube из кэша: {ts, items}."""
+    try:
+        d = json.loads(rec_file().read_text(encoding="utf-8"))
+        if isinstance(d, dict) and isinstance(d.get("items"), list):
+            return d
+    except (OSError, ValueError):
+        pass
+    return {"ts": 0, "items": []}
+
+
+_rec_lock = threading.Lock()
+
+
+def rec_refresh(stop=None) -> list[dict] | None:
+    """Загрузить рекомендации (только со входом в аккаунт) и положить в кэш. None — нет входа или не получилось."""
+    if not ytlogin.status()["signedIn"] or not update.summary()["youtube"]:
+        return None
+    if not _rec_lock.acquire(blocking=False):      # уже грузятся (предзагрузка): дождаться и взять из кэша
+        if not _rec_lock.acquire(timeout=SEARCH_S * 2):
+            return None
+        _rec_lock.release()
+        c = rec_cache()
+        return c["items"] if time.time() - c.get("ts", 0) < REC_FRESH_S else None
+    try:
+        items = youtube.recommended(stop=stop)
+    except ProviderError as e:
+        log.info("рекомендации YouTube: %s", e.code)
+        return None
+    finally:
+        _rec_lock.release()
+    try:
+        rec_file().parent.mkdir(parents=True, exist_ok=True)
+        tmp = rec_file().with_suffix(".tmp")
+        tmp.write_text(json.dumps({"ts": int(time.time()), "items": items}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, rec_file())
+    except OSError as e:
+        log.info("кэш рекомендаций не записан: %s", e)
+    log.info("рекомендации YouTube: %d", len(items))
+    return items
+
+
+def tube_items(recent: list[dict], recs: list[dict]) -> list[dict]:
+    """Верхний ряд — недавние (неполный добивается пустыми местами filler), дальше рекомендации без повторов."""
+    seen = {x["id"] for x in recent}
+    out = [dict(x, source="youtube", sourceName="YouTube") for x in recent]
+    rest = [dict(x, source="youtube", sourceName="YouTube") for x in recs if x.get("id") not in seen]
+    if out and rest:
+        out += [{"id": f"filler{i}", "filler": True, "name": ""} for i in range(TUBE_RECENT - len(out))]
+    return out + rest
+
+
 class Session:
     def __init__(self, mode: str, src: str):
         self.mode, self.src = mode, src
+        self.extra: dict = {}           # постоянные поля событий сеанса (SlimTube: home, recent, recLoading, needLogin)
         self.stop, self.finish = threading.Event(), threading.Event()
         self.step = ""
         self.phrase = self.query = self.kind = ""
@@ -119,6 +180,19 @@ class Voice:
 
     def start(self):
         self.remote.start()
+        threading.Thread(target=self._rec_loop, daemon=True, name="voice-rec").start()
+
+    def _rec_loop(self):
+        """Рекомендации SlimTube заранее: при включённой предзагрузке («Улучшение быстродействия») и входе в аккаунт."""
+        time.sleep(REC_FIRST_S)
+        while True:
+            try:
+                level = (config.load_settings() or {}).get("preload", "low")
+                if level != "off" and time.time() - rec_cache().get("ts", 0) >= REC_EVERY_S and not update.media_busy():
+                    rec_refresh()
+            except Exception:  # noqa: BLE001 — фоновая загрузка не должна падать насовсем
+                log.exception("предзагрузка рекомендаций")
+            time.sleep(5 * 60)
 
     def shutdown(self):
         self.cancel()
@@ -166,15 +240,32 @@ class Voice:
             s.kind = "youtube"
         if not query:
             try:
-                recent = youtube.YouTubeSource({"id": "youtube"}).recent()
+                recent = youtube.YouTubeSource({"id": "youtube"}).recent()[:TUBE_RECENT]
             except Exception:  # noqa: BLE001 — список недавних не должен мешать открыть экран
                 log.exception("недавние видео YouTube")
                 recent = []
-            s.items = [dict(x, source="youtube", sourceName="YouTube") for x in recent]
+            signed = ytlogin.status()["signedIn"]
+            cache = rec_cache() if signed else {"ts": 0, "items": []}
+            fresh = time.time() - cache.get("ts", 0) < REC_FRESH_S
+            s.items = tube_items(recent, cache["items"])
+            s.extra = {"home": True, "recent": len(recent), "needLogin": not signed, "recLoading": signed and not fresh}
             self.show(s, "results")
+            if signed and not fresh:
+                threading.Thread(target=self._tube_recs, args=(s, recent), daemon=True, name="voice-rec").start()
             return
         s.query = s.phrase = query
         threading.Thread(target=self._guard, args=(s, self._search), daemon=True, name="voice").start()
+
+    def _tube_recs(self, s: Session, recent: list[dict]):
+        """Свежие рекомендации для открытого экрана SlimTube: пришли — список обновляется, если человек ещё на нём."""
+        items = rec_refresh(s.stop)
+        with self.lock:
+            if self.session is not s or s.step != "results":
+                return
+            s.extra = dict(s.extra, recLoading=False)
+            if items is not None:
+                s.items = tube_items(recent, items)
+        self.show(s, "results")
 
     def cancel(self):
         with self.lock:
@@ -191,7 +282,7 @@ class Voice:
             code = data.get("code") or data.get("openError")
             log.info("шаг %s%s", step, " " + str(code) if code else "")
             self.push("voice", {"step": step, "mode": s.mode, "phrase": s.phrase, "query": s.query, "kind": s.kind,
-                                "items": s.items, "failed": s.failed, **data})
+                                "items": s.items, "failed": s.failed, **s.extra, **data})
         return True
 
     def error(self, s: Session, code: str, **data):
@@ -347,6 +438,8 @@ class Voice:
     # ---------- открыть найденное ----------
     def _open(self, s: Session, i: int):
         it = s.items[i]
+        if it.get("filler"):
+            return
         if it["source"] == "youtube":
             self.show(s, "opening", at=i)
             try:
@@ -413,6 +506,7 @@ class Voice:
             if s and s.step == "opening":
                 n = Session(s.mode, s.src)
                 n.phrase, n.query, n.kind, n.items, n.failed = s.phrase, s.query, s.kind, s.items, s.failed
+                n.extra = s.extra
                 with self.lock:
                     s.stop.set()
                     self.session = n

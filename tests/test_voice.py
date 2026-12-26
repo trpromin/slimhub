@@ -319,7 +319,8 @@ class TestYouTubeLogin(unittest.TestCase):
         events = []
         v = service.Voice(lambda kind, d: events.append((kind, d)))
         recent = [{"id": "abcdefghijk", "name": "Видео", "seconds": 60}]
-        with mock.patch.object(youtube.YouTubeSource, "recent", return_value=recent):
+        with mock.patch.object(youtube.YouTubeSource, "recent", return_value=recent), \
+                mock.patch.object(service.ytlogin, "status", return_value={"signedIn": False, "name": ""}):
             v.tube()
         d = events[-1][1]
         self.assertEqual((d["step"], d["mode"], d["kind"]), ("results", "tube", "youtube"))
@@ -329,6 +330,45 @@ class TestYouTubeLogin(unittest.TestCase):
             self.assertEqual(v.call("tube", {"q": "  котики   смешные "}), {"ok": True})
             time.sleep(0.2)
         self.assertEqual(started, [("tube", "youtube", "котики смешные")])
+
+    def test_tube_items_layout(self):
+        rec = [{"id": "r%010d" % i, "name": "R"} for i in range(4)]
+        two = [{"id": "aaaaaaaaaaa", "name": "A"}, {"id": "bbbbbbbbbbb", "name": "B"}]
+        items = service.tube_items(two, rec + [{"id": "aaaaaaaaaaa", "name": "A"}])
+        self.assertEqual([x.get("filler", False) for x in items[:3]], [False, False, True])      # ряд недавних добит
+        self.assertEqual([x["id"] for x in items[3:]], [r["id"] for r in rec])                  # без повтора недавнего
+        self.assertEqual(len(service.tube_items([], rec)), 4)                                    # нет недавних — сразу рекомендации
+        self.assertEqual(len(service.tube_items(two, [])), 2)                                    # нет рекомендаций — без пустых мест
+
+    def test_slimtube_recommendations(self):
+        events = []
+        v = service.Voice(lambda kind, d: events.append((kind, d)))
+        recent = [{"id": "abcdefghijk", "name": "Видео", "seconds": 60}]
+        recs = [{"id": "zzzzzzzzzzz", "name": "Совет", "seconds": 61}]
+        with tempfile.TemporaryDirectory() as d, mock.patch("slimhub.config.state_dir", return_value=Path(d)), \
+                mock.patch.object(youtube.YouTubeSource, "recent", return_value=recent), \
+                mock.patch.object(service.ytlogin, "status", return_value={"signedIn": True, "name": "N"}), \
+                mock.patch.object(service.update, "summary", return_value={"youtube": True, "ready": True}), \
+                mock.patch.object(youtube, "recommended", return_value=recs) as rec:
+            v.tube()                                    # кэша нет: экран сразу, рекомендации догружаются
+            self.assertTrue(events[0][1]["recLoading"])
+            for _ in range(50):
+                if len(events) > 1:
+                    break
+                time.sleep(0.05)
+            d1 = events[-1][1]
+            self.assertEqual(([x["id"] for x in d1["items"] if not x.get("filler")], d1["recLoading"], d1["home"]),
+                             (["abcdefghijk", "zzzzzzzzzzz"], False, True))
+            rec.reset_mock()
+            events.clear()
+            v.tube()                                    # кэш свежий: без нового запроса к YouTube
+            time.sleep(0.2)
+            self.assertEqual((len(events), rec.call_count, events[0][1]["recLoading"]), (1, 0, False))
+        with mock.patch.object(service.ytlogin, "status", return_value={"signedIn": False, "name": ""}), \
+                mock.patch.object(youtube.YouTubeSource, "recent", return_value=[]):
+            events.clear()
+            v.tube()
+            self.assertTrue(events[0][1]["needLogin"])
 
     def test_service_routes_account_actions(self):
         with mock.patch.object(ytlogin, "status", return_value={"signedIn": False, "name": ""}):
