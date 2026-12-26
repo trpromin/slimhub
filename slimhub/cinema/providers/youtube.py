@@ -20,8 +20,17 @@ from . import Context, Provider, ProviderError
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 TEST_VIDEO = "jNQXAC9IVRw"      # первое видео YouTube: проверка обновления (voice/update.py)
 SEARCH_S, RESOLVE_S = 20, 30
-# До 1080p и без AV1: у встроенной графики Intel до 11-го поколения нет аппаратного декодера AV1
-FORMAT = "bv*[height<=1080][vcodec!^=av01]+ba/b[height<=1080]/bv*[height<=1080]+ba/b"
+# Качество по умолчанию (настройка лаунчера ytQuality, выбор — в правом верхнем углу результатов YouTube). Не выше
+# 1080p и без AV1: у встроенной графики Intel до 11-го поколения нет аппаратного декодера AV1.
+QUALITIES = (1080, 720, 480, 360)
+
+
+def video_format(height: int = 1080) -> str:
+    h = height if height in QUALITIES else QUALITIES[0]
+    return f"bv*[height<={h}][vcodec!^=av01]+ba/b[height<={h}]/bv*[height<={h}]+ba/b"
+
+
+FORMAT = video_format()
 KEEP = 60
 
 ERRORS = [("age", r"confirm your age|age.restricted|inappropriate for some users"),
@@ -102,11 +111,23 @@ def search(query: str, limit: int = 27, exe: str | None = None, lang: str = "", 
     return [x for x in (entry(e) for e in d.get("entries") or [] if isinstance(e, dict)) if x]
 
 
-def resolve(vid: str, exe: str | None = None, stop=None) -> dict:
-    """Адреса потоков видео: {url, audio, headers, item, duration}. Адреса действуют несколько часов."""
+def quality() -> int:
+    """Качество из настроек лаунчера (ytQuality): высота кадра из QUALITIES."""
+    from slimhub import config
+    try:
+        h = int((config.load_settings() or {}).get("ytQuality") or 0)
+    except (TypeError, ValueError):
+        h = 0
+    return h if h in QUALITIES else QUALITIES[0]
+
+
+def resolve(vid: str, exe: str | None = None, stop=None, height: int | None = None) -> dict:
+    """Адреса потоков видео: {url, audio, headers, item, duration}. Адреса действуют несколько часов.
+    height — предел качества; по умолчанию из настроек (quality())."""
     if not ID_RE.match(vid or ""):
         raise ProviderError("bad_args")
-    d = run(["--no-playlist", "-f", FORMAT, "--", "https://www.youtube.com/watch?v=" + vid], RESOLVE_S, exe, stop)
+    fmt = video_format(height or quality())
+    d = run(["--no-playlist", "-f", fmt, "--", "https://www.youtube.com/watch?v=" + vid], RESOLVE_S, exe, stop)
     parts = d.get("requested_formats") or [d]
     video = next((f for f in parts if f.get("vcodec") not in (None, "none")), parts[0])
     audio = next((f for f in parts if f is not video and f.get("acodec") not in (None, "none")), None)

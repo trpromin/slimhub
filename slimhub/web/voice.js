@@ -10,6 +10,7 @@
 
   const YELLOW = '#FFE600', GREEN = '#4ADE80', BLUE = '#38BDF8', GREY = '#8B98A7';
   const COLS = 3, PAGE = 9, SLOW_MS = 5000;
+  const QUALITIES = [1080, 720, 480, 360];       // как QUALITIES в slimhub/cinema/providers/youtube.py
   const call = (action, data) => S.call('voice', { action, data: data || {} });
 
   // ---------- тексты ----------
@@ -159,15 +160,25 @@
     if (!app || !cardsUp(app) || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
     e.preventDefault(); e.stopImmediatePropagation(); app.wake();
     if (!app.repeatOk(e)) return;
-    const vc = app.state.vc, sel = step(vc.sel, vc.items.length, e.key);
+    const vc = app.state.vc;
+    if (document.activeElement && document.activeElement.hasAttribute('data-vq')) { if (e.key === 'ArrowDown') focusCard(app); return; }
+    if (e.key === 'ArrowUp' && vc.sel % PAGE < COLS && focusQuality()) return;     // с верхнего ряда — к кнопке качества
+    const sel = step(vc.sel, vc.items.length, e.key);
     if (sel !== vc.sel) set(app, { sel }, () => focusCard(app)); else focusCard(app);
   }, true);
 
   // ---------- вид ----------
-  const foot = hints => html`<div class="rfoot">${hints.map(h => html`<span><kbd>${h[0]}</kbd>${h[1]}</span>`)}</div>`;
+  const foot = (hints, right) => html`<div class="rfoot">${hints.map(h => html`<span><kbd>${h[0]}</kbd>${h[1]}</span>`)}${right ? html`<span class="vpage">${right}</span>` : null}</div>`;
   const btn = (text, fn, af) => html`<button class="btn" data-autofocus=${af ? 'true' : null} onClick=${fn} style="height: 52px; padding: 0 24px; font-size: 17px">${text}</button>`;
   const MIC = [() => T('Микрофон'), () => T('сказать заново')];
   const hints = (...h) => foot(h.concat([['Back', T('назад')], [MIC[0](), MIC[1]()]]));
+  const quality = app => (QUALITIES.includes(app.state.ytQuality) ? app.state.ytQuality : QUALITIES[0]);
+  function nextQuality(app) {     // OK на кнопке качества: следующее значение по кругу, действует со следующего видео
+    const q = QUALITIES[(QUALITIES.indexOf(quality(app)) + 1) % QUALITIES.length];
+    app.setState({ ytQuality: q });
+    app.notify(T('Качество YouTube по умолчанию: {q}', { q: q + 'p' }));
+  }
+  const focusQuality = () => { const el = document.querySelector('[data-vq]'); if (el) { el.focus({ preventScroll: true }); return true; } return false; };
 
   // «Слушаю» и «Распознаю»: затемнение, как у часов при бездействии, полосы и подпись — больше ничего
   function overlay(app, color, text) {
@@ -210,12 +221,16 @@
         ${opening && at === vc.at ? html`<span class="vopen">${spinner}</span>` : null}</button>`);
     }
     const down = (vc.failed || []).length ? T('Не ответили: {x}', { x: vc.failed.map(f => f.name).join(', ') }) : '';
+    const tube = vc.kind === 'youtube' || vc.items.some(it => it.source === 'youtube');
     return wrap(html`
       <div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span>
-        <span role="status" class="vstat">${busy ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : pages > 1 ? T('Страница {a} из {b}', { a: page + 1, b: pages }) + (page < pages - 1 ? ' ›' : '') : ''}</span></div>
+        <span class="vstat"><span role="status" class="vstat">${busy ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : ''}</span>
+          ${tube ? html`<button class="btn vq" data-vq tabindex="-1" aria-label=${T('Качество YouTube по умолчанию: {q}', { q: quality(app) + 'p' })}
+            onClick=${() => nextQuality(app)}>${T('Качество')}<b>${quality(app) + 'p'}</b></button>` : null}</span></div>
       <div class="vgrid">${cells}</div>
       <div class="vnote">${(busy || opening) && vc.slow ? (vc.kind === 'youtube' ? T('Ещё работаю… YouTube отвечает дольше обычного') : T('Ещё работаю… Источники отвечают дольше обычного')) : down ? html`<span style=${'color: ' + YELLOW}>${down}</span>` : ''}</div>`,
-    hints(['← → ↑ ↓', T('выбор')], ['OK', T('открыть')]));
+    foot([['← → ↑ ↓', T('выбор')], ['OK', T('открыть')], ['Back', T('назад')], [MIC[0](), MIC[1]()]],
+      pages > 1 ? T('Страница {a} из {b}', { a: page + 1, b: pages }) + (page < pages - 1 ? ' ›' : '') : ''));
   }
 
   function renderCheck(app, vc) {

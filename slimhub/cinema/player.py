@@ -75,11 +75,12 @@ def external_subs(client: Client, item_id: str, src: dict) -> list[dict]:
 
 def build_argv(mpv: str, url: str, sock: str, start_sec: float, title: str, meta: str, badge: str, lang: str,
                auth: str = "", alang: str = "", slang: str = "", headers: dict | None = None,
-               theme: str | None = None, keys: dict | None = None, audio: str | None = None) -> list[str]:
+               theme: str | None = None, keys: dict | None = None, audio: str | None = None,
+               pause: bool = True) -> list[str]:
     th = themes.get(theme)
     argv = [mpv, url,
             "--fs", "--force-window=immediate", "--keep-open=no", "--idle=no", "--no-terminal",
-            "--osc=no", "--osd-bar=no", "--pause=yes", "--input-default-bindings=yes",
+            "--osc=no", "--osd-bar=no", "--pause=" + ("yes" if pause else "no"), "--input-default-bindings=yes",
             "--save-position-on-quit=no", "--resume-playback=no",
             "--hwdec=auto-safe", "--cache=yes", "--demuxer-max-bytes=256MiB", "--demuxer-readahead-secs=30",
             "--title=" + (title or "Slimhub"), "--force-media-title=" + (title or ""),
@@ -330,9 +331,11 @@ class Player:
             if self.busy():
                 return {"ok": False, "code": "busy"}
             sock = self.sock_path()
+            # На паузе стартуем, только если до первого кадра надо выбрать дорожки (субтитры). Иначе (YouTube, файлы)
+            # видео идёт само, как загрузится: пока грузится поток, значок паузы на экране сбивал с толку.
             argv = build_argv(self.mpv, url, sock, start_sec, item.get("name") or "", item.get("meta") or "",
                               item.get("badge") or "", self.lang, headers=headers,
-                              theme=self.theme, keys=self.keys, audio=audio)
+                              theme=self.theme, keys=self.keys, audio=audio, pause=bool(subs))
             self.session = Session(item, argv, sock, self._ended, report=report, duration=duration, subs=subs)
             self.session.start()
             return {"ok": True}

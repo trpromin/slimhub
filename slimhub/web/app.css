@@ -193,6 +193,9 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .vhead{flex:none;height:78px;padding:18px 48px 0;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:24px}
 .vphrase{min-width:0;font:800 26px Manrope,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vstat{flex:none;display:flex;align-items:center;gap:10px;font-size:16px;color:#C9D4DF}
+.vq{flex:none;height:40px;padding:0 16px;display:flex;align-items:center;gap:8px;font-size:15px;color:#C9D4DF}
+.vq b{font-weight:700;color:#E6EDF3}
+.vpage{margin-left:auto;color:#C9D4DF}
 .vgrid{flex:none;height:534px;padding:8px 48px 0;box-sizing:border-box;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,166px);gap:14px 18px}
 .vcard{padding:0;gap:0;border-radius:16px;overflow:hidden;height:166px;background:#111318}
 .vempty{border:1px solid rgba(255,255,255,.07);animation:vpulse 1.6s ease-in-out infinite}

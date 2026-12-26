@@ -170,7 +170,8 @@ class Voice:
             if s.stop.is_set() or self.session is not s:
                 return False
             s.step = step
-            log.info("шаг %s%s", step, " " + str(data.get("code")) if data.get("code") else "")
+            code = data.get("code") or data.get("openError")
+            log.info("шаг %s%s", step, " " + str(code) if code else "")
             self.push("voice", {"step": step, "mode": s.mode, "phrase": s.phrase, "query": s.query, "kind": s.kind,
                                 "items": s.items, "failed": s.failed, **data})
         return True

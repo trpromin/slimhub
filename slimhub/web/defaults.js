@@ -47,6 +47,7 @@ window.SLIMHUB_DEFAULTS = {
   // Голосовой поиск (slimhub/voice): кнопка микрофона; ночное обновление модели, распознавания и поиска на YouTube
   voice: true,
   voiceUpdate: true,
+  ytQuality: 1080,         // качество видео YouTube по умолчанию: 1080 | 720 | 480 | 360 (slimhub/cinema/providers/youtube.py)
 
   // Улучшение быстродействия (Настройки → Система → Ресурсы), slimhub/preload.py:
   // off | low (прогрев без окон) | medium (+ 3 последних приложения в скрытых окнах) | high (+ 5) | max (все ярлыки)

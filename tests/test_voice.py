@@ -312,6 +312,18 @@ class TestYouTube(Env):
     def test_player_audio(self):
         self.assertIn("--audio-files-append=https://a,b/1", build_argv("mpv", "https://v", "/s", 0, "", "", "", "ru", audio="https://a,b/1"))
 
+    def test_player_starts_playing_without_tracks_to_choose(self):
+        self.assertIn("--pause=yes", build_argv("mpv", "https://v", "/s", 0, "", "", "", "ru"))       # Jellyfin: сначала дорожки
+        self.assertIn("--pause=no", build_argv("mpv", "https://v", "/s", 0, "", "", "", "ru", pause=False))
+
+    def test_quality(self):
+        self.assertIn("[height<=720]", youtube.video_format(720))
+        self.assertEqual(youtube.video_format(999), youtube.FORMAT)          # неизвестное значение — 1080p
+        with mock.patch("slimhub.config.load_settings", return_value={"ytQuality": 480}):
+            self.assertEqual(youtube.quality(), 480)
+        with mock.patch("slimhub.config.load_settings", return_value={"ytQuality": "x"}):
+            self.assertEqual(youtube.quality(), 1080)
+
     def test_recent(self):
         s = youtube.YouTubeSource({"id": "yt"})
         self.assertEqual(s.cmd_items({})["items"], [])
