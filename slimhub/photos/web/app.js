@@ -166,9 +166,31 @@
       PH = []; ALB = []; S.loadErr = errText(r); loading(false); show('photos'); toast(S.loadErr, true); return;
     }
     PH = (r.photos || []).map(prep); ALB = sortAlbums(r.albums || []);
-    S.sel = 0; S.albSel = 0; S.album = null;
+    S.sel = 0; S.albSel = 0; S.album = null; S.filter = null; S.libReady = true;
     loading(false); show('photos');
     if (refresh) toast(T('Библиотека обновлена'));
+    if (S.wantFilter) { const f = S.wantFilter; S.wantFilter = null; applyFilter(f); }
+  }
+
+  // ================= голосовой поиск лаунчера: человек, альбом, год =================
+  // {person, name, album, albumName, year}. Только альбом — обычный экран альбома; иначе тот же экран с отобранными
+  // снимками и заголовком «Маша · 2019», «Назад» из него — во «Все фото». До входа и загрузки библиотеки команда ждёт.
+  P.on('openFilter', f => { if (!f) return; if (S.phase !== 'lib' || !S.libReady) { S.wantFilter = f; return; } applyFilter(f); });
+  async function applyFilter(f) {
+    if (f.album && !f.person && !f.year) {
+      const k = ALB.findIndex(a => a.id === f.album);
+      if (k >= 0) return openAlbum(k);
+    }
+    ssStop(true); closeMenu();
+    loading(true);
+    const r = await P.call('filter', { person: f.person || undefined, album: f.album || undefined, year: f.year || undefined });
+    loading(false);
+    if (!r.ok) { if (r.code !== 'auth') toast(errText(r), true); return; }
+    CUR = (r.photos || []).map(prep);
+    S.album = null; S.albumSel = 0;
+    S.filter = { title: [f.name, f.albumName, f.year].filter(Boolean).join(' · ') || T('Фото'),
+      sub: CUR.length ? T('Снимков: {n}', { n: CUR.length }) : '' };
+    show('album');
   }
 
   // ================= виртуальная сетка =================
@@ -325,8 +347,8 @@
     if (title == null) {
       el.innerHTML = `<button class="pill" data-tab="photos">${I.photos}${esc(T('Все фото'))}</button><button class="pill on" data-tab="albums">${I.albums}${esc(T('Альбомы'))}</button><span class="sp"></span>${sortBtn()}<button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
     } else {
-      el.innerHTML = `<button class="pill" id="aback">${I.back}${esc(T('Альбомы'))}</button><div class="atitle"><h2>${esc(title)}</h2><span>${esc(sub)}</span></div><span class="sp"></span>${sortBtn()}<button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
-      $('#aback').onclick = () => show('albums');
+      el.innerHTML = `<button class="pill" id="aback">${I.back}${esc(S.filter ? T('Все фото') : T('Альбомы'))}</button><div class="atitle"><h2>${esc(title)}</h2><span>${esc(sub)}</span></div><span class="sp"></span>${sortBtn()}<button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
+      $('#aback').onclick = () => show(S.filter ? 'photos' : 'albums');
     }
     el.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => show(b.dataset.tab); });
     el.querySelectorAll('[data-gear]').forEach(b => { b.onclick = openMenu; });
@@ -362,7 +384,7 @@
     toast(T(want ? 'Альбом «{n}» скрыт из «Все фото»' : 'Альбом «{n}» снова виден в «Все фото»', { n: a.n }));
   }
   async function openAlbum(k) {
-    S.albSel = k; S.album = k; S.albumSel = 0; CUR = [];
+    S.albSel = k; S.album = k; S.albumSel = 0; CUR = []; S.filter = null;
     loading(true);
     const r = await P.call('album', { id: ALB[k].id });
     loading(false);
@@ -371,12 +393,12 @@
     show('album');
   }
   function renderAlbum() {
-    const a = ALB[S.album];
-    topbar($('#atop'), a.n, rangeDay(a.from, a.to));
+    const a = S.filter ? null : ALB[S.album];
+    if (S.filter) topbar($('#atop'), S.filter.title, S.filter.sub); else topbar($('#atop'), a.n, rangeDay(a.from, a.to));
     $('#afoot').innerHTML = `<span><b>←↑↓→</b>${T('выбор')}</span><span><b>OK</b>${T('открыть')}</span><span><b>OK</b>${T('удержать — скрыть/вернуть')}</span><span><b>Back</b>${T('назад')}</span><span><b>Home</b>${T('главная')}</span><span class="fc"><b>${CUR.length}</b> ${T('фото')}</span>`;
     $('#agrid').hidden = true; $('#aempty').hidden = true;
     const sc = $('#alscroll'); sc.hidden = false;
-    if (!CUR.length) { sc.hidden = true; emptyBlock($('#aempty'), T('В альбоме пусто'), ''); grid = null; return; }
+    if (!CUR.length) { sc.hidden = true; emptyBlock($('#aempty'), S.filter ? T('Таких снимков нет') : T('В альбоме пусто'), S.filter ? T('Скажите иначе или откройте «Все фото».') : ''); grid = null; return; }
     S.albumSel = Math.min(S.albumSel, CUR.length - 1);
     grid = makeGrid(sc, $('#almount'), CUR, { groups: false, sel: () => S.albumSel, set: i => { S.albumSel = i; }, open: i => openViewer(CUR, i, 'album') });
     requestAnimationFrame(() => grid && grid.ensure());
@@ -684,13 +706,13 @@
       focusAlb(); return;
     }
     if (s === 'album') {
-      if (!grid) { if (back) show('albums'); else if (k === 'ArrowUp') gearOn(); return; }
+      if (!grid) { if (back) show(S.filter ? 'photos' : 'albums'); else if (k === 'ArrowUp') gearOn(); return; }
       if (media === 'play') { openViewer(CUR, S.albumSel, 'album'); ssStart(); return; }
       if (k === 'ArrowLeft') grid.move(-1, 0); else if (k === 'ArrowRight') grid.move(1, 0);
       else if (k === 'ArrowUp') { if (!grid.move(0, -1)) gearOn(); }
       else if (k === 'ArrowDown') grid.move(0, 1);
       else if (k === 'Enter' || k === ' ') { const idx = S.albumSel, al = ALB[S.album]; holdOk(() => togglePhoto(CUR[idx], al), () => { if (S.screen === 'album') openViewer(CUR, idx, 'album'); }); }
-      else if (back) show('albums');
+      else if (back) show(S.filter ? 'photos' : 'albums');
       return;
     }
     if (s === 'viewer') {

@@ -128,14 +128,21 @@ class Client:
                 "w": a.get("width") or exif.get("exifImageWidth") or 0, "h": a.get("height") or exif.get("exifImageHeight") or 0,
                 "n": a.get("originalFileName") or "", "s": exif.get("fileSizeInByte") or 0}
 
-    def photos(self, limit: int = MAX_ASSETS, album_id: str | None = None) -> list[dict]:
-        """Снимки пользователя или одного альбома (не видео, не корзина, не архив), новые первыми."""
+    def photos(self, limit: int = MAX_ASSETS, album_id: str | None = None, person_ids: list[str] | None = None,
+               year: int | None = None) -> list[dict]:
+        """Снимки пользователя или одного альбома (не видео, не корзина, не архив), новые первыми.
+        person_ids — только снимки с этими людьми (распознавание лиц Immich), year — снятые в этот год."""
         out: list[dict] = []
         page = 1
         while page and len(out) < limit:
             body = {"type": "IMAGE", "order": "desc", "withExif": True, "size": PAGE, "page": page}
             if album_id:
                 body["albumIds"] = [album_id]
+            if person_ids:
+                body["personIds"] = list(person_ids)
+            if year:
+                body["takenAfter"] = f"{int(year)}-01-01T00:00:00.000Z"
+                body["takenBefore"] = f"{int(year) + 1}-01-01T00:00:00.000Z"
             r = self.call("POST", "/search/metadata", body=body, timeout=60)
             block = (r or {}).get("assets") or {}
             out += [self.compact(a) for a in block.get("items") or [] if a.get("id")]
@@ -159,6 +166,16 @@ class Client:
                                      "cover": a.get("albumThumbnailAssetId") or "", "from": a.get("startDate") or "",
                                      "to": a.get("endDate") or "", "shared": bool(a.get("shared"))}
         return sorted(seen.values(), key=lambda a: a["to"], reverse=True)
+
+    def people(self) -> list[dict]:
+        """Люди с именами (распознавание лиц Immich), без скрытых: [{id, name}]."""
+        out, page = [], 1
+        while page and page <= 20:
+            r = self.call("GET", "/people", {"withHidden": "false", "size": 500, "page": page}) or {}
+            out += [{"id": x["id"], "name": str(x.get("name") or "").strip()} for x in r.get("people") or []
+                    if x.get("id") and str(x.get("name") or "").strip() and not x.get("isHidden")]
+            page = page + 1 if r.get("hasNextPage") else 0
+        return out
 
     def album(self, album_id: str) -> list[dict]:
         return self.photos(album_id=album_id)

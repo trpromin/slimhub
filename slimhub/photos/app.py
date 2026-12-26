@@ -71,6 +71,7 @@ class PhotosApp(Gtk.Application):
         self.hidden = None      # скрытый старт (preload.HiddenStart), пока окно не показано
         self.watch = None       # проверка отрисовки после показа окна (webshow.ShowWatch)
         self.ready = False
+        self.open_pending = None    # отбор снимков голосовым поиском лаунчера до загрузки страницы (--open)
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="photos-cmd")
         self.img_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="photos-img")
         self.lib = Library(config.config_dir() / "photos.json", docker=(cfg.get("docker") or {}).get("socket"),
@@ -280,6 +281,20 @@ class PhotosApp(Gtk.Application):
     def on_load_changed(self, view, event):
         if event == WebKit.LoadEvent.FINISHED:
             self.ready = True
+            if self.open_pending:       # страница сама дождётся входа и библиотеки (app.js, openFilter)
+                self.push("openFilter", self.open_pending)
+                self.open_pending = None
+
+    def open_filter(self, text: str):
+        """Голосовой поиск лаунчера: снимки человека, альбом, год ({person, name, album, albumName, year})."""
+        f = parse_open(text)
+        if f is None:
+            return
+        log.info("голосовой поиск: %s", ", ".join(k for k in ("person", "album", "year") if f.get(k)))
+        if self.ready:
+            self.push("openFilter", f)
+        else:
+            self.open_pending = f
 
     def on_crash(self, view, reason):
         log.error("Процесс WebKit завершился (%s), перезагружаю страницу", reason)
@@ -339,6 +354,20 @@ class PhotosApp(Gtk.Application):
         return {"ok": True}
 
 
+def parse_open(text) -> dict | None:
+    """--open / действие openFilter: проверенный словарь отбора или None."""
+    try:
+        d = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(d, dict):
+        return None
+    out = {k: str(d[k])[:200] for k in ("person", "name", "album", "albumName") if isinstance(d.get(k), str) and d[k]}
+    if isinstance(d.get("year"), int) and 1900 <= d["year"] <= 2100:
+        out["year"] = d["year"]
+    return out if any(k in out for k in ("person", "album", "year")) else None
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="slimhub-photos", description="Фотографии Slimhub — ТВ-оболочка для Immich")
     p.add_argument("--windowed", action="store_true", help="обычное окно вместо полноэкранного")
@@ -346,6 +375,7 @@ def main(argv=None) -> int:
     p.add_argument("--debug", action="store_true", help="подробный журнал")
     p.add_argument("--version", action="version", version="slimhub-photos " + __version__)
     p.add_argument("--preload", metavar="KEY", help="скрытый старт для быстрого открытия (лаунчер, slimhub/preload.py)")
+    p.add_argument("--open", metavar="JSON", help="голосовой поиск лаунчера: {\"person\", \"album\", \"year\"} — открыть отобранные снимки")
     args = p.parse_args(argv)
     fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO, format=fmt)
@@ -365,6 +395,17 @@ def main(argv=None) -> int:
         app.register(None)
         if app.get_is_remote():
             return 0
+    open_act = Gio.SimpleAction.new("openFilter", GLib.VariantType.new("s"))
+    open_act.connect("activate", lambda _a, v: app.open_filter(v.get_string()))
+    app.add_action(open_act)
+    if args.open:
+        app.register(None)
+        if app.get_is_remote():     # уже запущена: передать ей и показать окно
+            app.activate_action("openFilter", GLib.Variant("s", args.open))
+            app.activate()
+            app.get_dbus_connection().flush_sync(None)
+            return 0
+        app.open_pending = parse_open(args.open)
     watchdog.start("photos", enabled=not args.dev)      # сторожок (watchdog.py): зависший процесс закрывается сам
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])

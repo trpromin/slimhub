@@ -22,7 +22,7 @@ from slimhub import actions, config, files, i18n, keymap
 from slimhub.cinema.player import Player
 from slimhub.cinema.providers import ProviderError, youtube
 
-from . import capture, engine, intent, search, update, ytlogin
+from . import capture, engine, intent, photosindex, search, update, ytlogin
 from .remote import Remote
 
 log = logging.getLogger(__name__)
@@ -34,6 +34,8 @@ REC_FRESH_S = 30 * 60           # рекомендации свежее этог
 REC_EVERY_S = 30 * 60           # заранее (предзагрузка включена) — не чаще; YouTube не любит частые запросы аккаунта
 REC_FIRST_S = 90                # первая загрузка после старта лаунчера
 CINEMA_WS = 3
+MUSIC_WS, PHOTOS_WS = 11, 4             # столы «Музыки» и «Фотографий», если в ярлыках другого нет
+APP_CONTEXT = {"io.github.trpromin.slimhub.music": "music", "io.github.trpromin.slimhub.photos": "photos"}
 TIMER_UNIT = Path("/etc/systemd/user/slimhub-voice-update.timer")
 
 
@@ -176,11 +178,13 @@ class Voice:
         self.player: VoicePlayer | None = None
         self.session: Session | None = None
         self.prev_ws: int | None = None
+        self.context: str | None = None    # где нажали кнопку микрофона: music | photos | None (intent.parse)
         self.tiles: list[dict] = []
 
     def start(self):
         self.remote.start()
         threading.Thread(target=self._rec_loop, daemon=True, name="voice-rec").start()
+        threading.Thread(target=photosindex.get, daemon=True, name="voice-photos").start()      # имена для подсказок модели
 
     def _rec_loop(self):
         """Рекомендации SlimTube заранее: при включённой предзагрузке («Улучшение быстродействия») и входе в аккаунт."""
@@ -310,10 +314,27 @@ class Voice:
             cur = next((w.get("num") for w in json.loads(actions.swaymsg("-t", "get_workspaces") or "[]") if w.get("focused")), None)
         except ValueError:
             pass
+        self.context = APP_CONTEXT.get(self._focused_app()) if cur != 1 else None
         if cur != 1 or self.prev_ws is None:
             self.prev_ws = cur
         if cur != 1:
             actions.goto_workspace(1)
+
+    @staticmethod
+    def _focused_app() -> str:
+        """app_id окна в фокусе (дерево sway)."""
+        def walk(n):
+            if n.get("focused"):
+                return n.get("app_id") or ""
+            for c in (n.get("nodes") or []) + (n.get("floating_nodes") or []):
+                r = walk(c)
+                if r is not None:
+                    return r
+            return None
+        try:
+            return walk(json.loads(actions.swaymsg("-t", "get_tree") or "{}")) or ""
+        except ValueError:
+            return ""
 
     def _listen(self, s: Session):
         self.wake()
@@ -356,7 +377,7 @@ class Voice:
         self.show(s, "recog")
         lang = i18n.get_language()
         try:
-            r = self.engine.recognize(pcm, intent.hotwords(lang, search.titles()), s.stop)
+            r = self.engine.recognize(pcm, intent.hotwords(lang, search.titles() + photosindex.names()), s.stop)
         except engine.EngineError as e:
             return None if e.code == "stopped" else self.error(s, "stt_" + e.code)
         s.phrase = r["text"].strip().rstrip(".!?…")
@@ -368,7 +389,13 @@ class Voice:
         self._act(s)
 
     def describe(self, phrase: str) -> dict:
-        return intent.parse(phrase, i18n.get_language(), self.tiles)
+        ph = photosindex.get() if self._photos_words(phrase) else photosindex.cached()
+        return intent.parse(phrase, i18n.get_language(), self.tiles, ph["people"], ph["albums"], self.context)
+
+    def _photos_words(self, phrase: str) -> bool:
+        """Нужны ли свежие имена людей и альбомов (запрос к Immich): фраза про фото или кнопку нажали в «Фотографиях»."""
+        low = intent.clean(phrase)
+        return self.context == "photos" or any(w in low for code in intent.LANGS for w in intent.PHOTOS[code] + intent.ALBUM[code])
 
     def _act(self, s: Session):
         cmd = self.describe(s.phrase)
@@ -379,10 +406,53 @@ class Voice:
                     self.session = None
             self.prev_ws = None
             return
+        if cmd["kind"] == "music":
+            return self._music(s, cmd)
+        if cmd["kind"] == "photos":
+            return self._photos(s, cmd)
         if not cmd.get("query"):
             return self.error(s, "yt_empty" if cmd["kind"] == "youtube" else "empty")
         s.kind, s.query = cmd["kind"], cmd["query"]
         self._search(s)
+
+    # ---------- «Музыка» и «Фотографии» ----------
+    def _tile_ws(self, target: str, default: int) -> int:
+        tiles = (config.load_settings() or {}).get("tiles") or []
+        ws = next((t.get("ws") for t in tiles if isinstance(t, dict) and t.get("target") == target and t.get("ws")), default)
+        return int(ws) if isinstance(ws, int) or str(ws).isdigit() else default
+
+    def _launch(self, s: Session, target: str, ws: int, argv: list[str]):
+        """Закрыть экран голосового поиска, перейти на стол программы и передать ей команду."""
+        self.show(s, "opened")
+        self.cancel()
+        self.prev_ws = None
+        actions.goto_workspace(ws)
+        actions.spawn([target, *argv])
+
+    def _music(self, s: Session, cmd: dict):
+        """«Включи песню …»: «Музыка» ищет и, если просили включить, играет найденное; пустой запрос — «Моя волна»."""
+        if not shutil.which("slimhub-music"):
+            return self.error(s, "music_missing")
+        s.kind, s.query = "music", cmd["query"]
+        log.info("музыка: %s", "включить" if cmd["play"] else "найти")
+        self._launch(s, "slimhub-music", self._tile_ws("slimhub-music", MUSIC_WS),
+                     ["--voice", json.dumps({"q": cmd["query"], "play": bool(cmd["play"])}, ensure_ascii=False)])
+
+    def _photos(self, s: Session, cmd: dict):
+        """«Фото с Машей 2019 года», «альбом Отпуск»: «Фотографии» открываются с отобранными снимками."""
+        if not shutil.which("slimhub-photos"):
+            return self.error(s, "photos_missing")
+        person, album, year = cmd.get("person"), cmd.get("album"), cmd.get("year")
+        if not (person or album or year):
+            s.query = cmd.get("query") or ""
+            if s.query:
+                return self.error(s, "photos_nothing")
+            return self._launch(s, "slimhub-photos", self._tile_ws("slimhub-photos", PHOTOS_WS), [])    # «покажи фото»
+        log.info("фото: %s", ", ".join(k for k, v in (("человек", person), ("альбом", album), ("год", year)) if v))
+        f = {"person": person and person["id"], "name": person and person["name"], "album": album and album["id"],
+             "albumName": album and album["name"], "year": year}
+        self._launch(s, "slimhub-photos", self._tile_ws("slimhub-photos", PHOTOS_WS),
+                     ["--open", json.dumps({k: v for k, v in f.items() if v}, ensure_ascii=False)])
 
     # ---------- поиск ----------
     def search_argv(self, s: Session) -> list[str]:

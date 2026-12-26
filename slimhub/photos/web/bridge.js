@@ -54,6 +54,14 @@
     hp: new Set(),
     setPhotoHidden(a) { if (a.hidden) demo.hp.add(a.id); else demo.hp.delete(a.id); const l = demo.library(); return { ok: true, commented: a.hidden ? true : null, photos: l.photos.filter(p => !demo.hp.has(p.id)) }; },
     album: a => { const al = DEMO_AL.find(x => x.id === a.id); return { ok: true, photos: al ? DEMO_PH.slice(al.a, al.b).map(p => Object.assign({}, p, { hidden: demo.hp.has(p.id) })) : [] }; },
+    // голосовой поиск лаунчера: человек (в демо — каждый пятый снимок), альбом, год
+    filter: a => {
+      const al = a.album && DEMO_AL.find(x => x.id === a.album);
+      let ph = al ? DEMO_PH.slice(al.a, al.b) : DEMO_PH;
+      if (a.year) ph = ph.filter(p => p.t.slice(0, 4) === String(a.year));
+      if (a.person) ph = ph.filter((p, i) => DEMO_PH.indexOf(p) % 5 === 0);
+      return { ok: true, photos: ph.map(p => Object.assign({}, p, { hidden: demo.hp.has(p.id) })) };
+    },
     home: () => ({ ok: true })
   };
   const demoSrc = {}; DEMO_PH.forEach(p => { demoSrc[p.id] = p.src; });

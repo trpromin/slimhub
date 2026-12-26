@@ -11,6 +11,8 @@
 
 Источник с возможностью search ищет сам; у остальных (Jellyfin) загружается список и сравнивается нечётко, поэтому
 ошибки распознавания в отдельных буквах не мешают. Список хранится CACHE_S, названия из него — подсказки модели.
+Кроме названия ищутся актёры («фильмы с Томом Хэнксом») и слова описания («фильм про акулу»); у таких находок поле
+why: {"actor": имя} или {"plot": true} — карточка показывает, почему фильм найден. Сначала совпадения по названию.
 """
 from __future__ import annotations
 
@@ -36,6 +38,9 @@ CACHE_S = 600
 IMAGES = 27
 IMG_PARAMS = "maxWidth=480&quality=85"
 KEEP = ("id", "type", "name", "originalName", "year", "minutes", "seconds", "tagline", "live", "poster", "backdrop")
+LIB_VERSION = 2          # формат кэша: 2 — с описанием и актёрами (старый перечитывается)
+OVERVIEW_MAX = 700      # описание в кэше списка: для поиска по словам хватает начала
+CAST_MAX = 12
 
 
 class ReadOnlySources(Sources):
@@ -58,13 +63,26 @@ def load_cache() -> dict:
 
 
 def titles() -> list[str]:
-    """Названия из последней загруженной медиатеки: подсказки модели распознавания."""
-    out = [x.get("name") for s in load_cache().values() if isinstance(s, dict) for x in s.get("items") or []]
+    """Названия и актёры из последней загруженной медиатеки: подсказки модели распознавания. Сначала названия."""
+    items = [x for s in load_cache().values() if isinstance(s, dict) for x in s.get("items") or [] if isinstance(x, dict)]
+    out = [x.get("name") for x in items] + [n for x in items for n in x.get("cast") or []]
     return list(dict.fromkeys(t for t in out if isinstance(t, str) and t))
 
 
 def slim(it: dict) -> dict:
     return {k: it[k] for k in KEEP if it.get(k) not in (None, "")}
+
+
+def slim_lib(it: dict) -> dict:
+    """Элемент списка для кэша: как slim, плюс начало описания и актёры (для поиска, наружу не отдаются)."""
+    d = slim(it)
+    if it.get("overview"):
+        d["overview"] = str(it["overview"])[:OVERVIEW_MAX]
+    cast = [p.get("name") for p in it.get("people") or [] if isinstance(p, dict) and p.get("name")
+            and p.get("type") in ("Actor", "GuestStar", "")]
+    if cast:
+        d["cast"] = cast[:CAST_MAX]
+    return d
 
 
 class Search:
@@ -82,7 +100,8 @@ class Search:
     def library(self, conf: dict, prov) -> list[dict]:
         """Все фильмы, сериалы и коллекции источника; свежий список — из кэша, при сбое — прежний."""
         old = self.cache.get(conf["id"]) or {}
-        if old.get("key") == prov.image_key() and time.time() - old.get("ts", 0) < CACHE_S:
+        fresh = old.get("key") == prov.image_key() and time.time() - old.get("ts", 0) < CACHE_S
+        if fresh and old.get("v") == LIB_VERSION:
             return old["items"]
         items, seen = [], set()
         try:
@@ -90,20 +109,32 @@ class Search:
                 for it in prov.cmd_items({"kind": v["kind"], "parent": v["id"]}).get("items") or []:
                     if isinstance(it, dict) and it.get("id") and it["id"] not in seen:
                         seen.add(it["id"])
-                        items.append(slim(it))
+                        items.append(slim_lib(it))
         except ProviderError:
             if old.get("key") == prov.image_key() and old.get("items"):
                 return old["items"]
             raise
         with self.lock:
-            self.cache[conf["id"]] = {"ts": time.time(), "key": prov.image_key(), "items": items}
+            self.cache[conf["id"]] = {"ts": time.time(), "key": prov.image_key(), "items": items, "v": LIB_VERSION}
         return items
 
     def one(self, conf: dict, prov, query: str) -> list[dict]:
         if prov.caps().get("search"):
             res = self.sources.cmd_search({"source": conf["id"], "query": query, "kind": "movies"})
             return [slim(x) for x in res["items"]]
-        return intent.rank(query, self.library(conf, prov))
+        lib = self.library(conf, prov)
+        out = [slim(x) for x in intent.rank(query, lib)]
+        seen = {x["id"] for x in out}
+        actor, with_actor = intent.rank_actor(query, lib)
+        for x in with_actor:
+            if x["id"] not in seen:
+                seen.add(x["id"])
+                out.append(dict(slim(x), why={"actor": actor}))
+        for x in intent.rank_plot(query, lib):
+            if x["id"] not in seen:
+                seen.add(x["id"])
+                out.append(dict(slim(x), why={"plot": True}))
+        return out[:60]
 
     # ---------- всё вместе ----------
     def usable(self) -> list[tuple[dict, object]]:

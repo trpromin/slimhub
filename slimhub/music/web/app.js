@@ -176,6 +176,11 @@
     if (scr.tok !== tok) return;
     if (r.ok) scr.data = r; else { scr.err = errText(r); scr.data = null; }
     if (cur() === scr && S.phase === 'lib') render();
+    // «Включи …» голосом: найденное сразу играет с первой песни
+    if (scr.type === 'search' && S.autoPlay && S.autoPlay === scr.q) {
+      S.autoPlay = null;
+      if (r.ok && songs(scr).length) playFrom(scr, 0); else if (r.ok) toast(T('Песен по запросу «{q}» не нашлось', { q: scr.q }), true);
+    }
   }
   function remember() { const scr = cur(); if (scr) scr.top = scroller().scrollTop; }
   function push(scr) { remember(); S.stack.push(scr); topOff(); load(scr); }
@@ -216,8 +221,21 @@
     load(scr);
   }
   const typing = () => document.activeElement === $('#q');
-  // Модуль голосового ввода присылает готовый текст: поиск ведёт себя так же, как после набора
-  M.on('voiceText', d => { if (S.phase !== 'lib' || !d || !d.text) return; closeSheet(); setQuery(String(d.text).slice(0, 200)); topOff(); runSearch(); });
+  // Голосовой поиск лаунчера ({text, play}): поиск ведёт себя так же, как после набора; play — сразу включить найденное.
+  // Пустой текст с play («включи музыку») — первый поток главной («Моя волна»). До входа и библиотеки команда ждёт.
+  M.on('voiceText', d => { if (!d) return; if (S.phase !== 'lib') { S.voiceWait = d; return; } runVoice(d); });
+  function runVoice(d) {
+    closeSheet();
+    const q = normQ(String(d.text || '').slice(0, 200));
+    if (!q) { if (d.play) playWave(); else tab('home'); return; }
+    S.autoPlay = d.play ? q : null;
+    setQuery(q); topOff(); runSearch();
+  }
+  async function playWave() {
+    const home = roots.home && roots.home.data ? roots.home.data : await M.call('home');
+    const c = ((home && home.sections) || []).flatMap(s => s.items || []).find(x => x.kind === 'radio');
+    if (c) openCard(c); else tab('home');
+  }
 
   // ================= строка плеера =================
   function renderBar() {
@@ -418,7 +436,10 @@
     if (d.id === d.active) startLogin(d.id);
   });
 
-  function enter() { S.phase = 'lib'; showScreen('lib'); renderBar(); if (cur()) render(); else tab('home'); }
+  function enter() {
+    S.phase = 'lib'; showScreen('lib'); renderBar(); if (cur()) render(); else tab('home');
+    if (S.voiceWait) { const d = S.voiceWait; S.voiceWait = null; runVoice(d); }      // голосовая команда пришла раньше входа
+  }
   function afterLogin() { resetRoots(); S.stack = []; S.top = false; setQuery(''); enter(); }
 
   // ================= пульт и клавиатура =================

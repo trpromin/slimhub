@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 from slimhub import i18n, quitkey  # noqa: E402
 from slimhub.cinema.providers import ProviderError, youtube  # noqa: E402
 from slimhub.cinema.player import build_argv  # noqa: E402
-from slimhub.voice import capture, engine, intent, key, remote, search, service, update, ytlogin  # noqa: E402
+from slimhub.voice import capture, engine, intent, key, photosindex, remote, search, service, update, ytlogin  # noqa: E402
 
 TILES = [{"id": "jf", "name": "Кинотеатр", "sub": "Jellyfin"}, {"id": "ff", "name": "Браузер", "sub": "Firefox"},
          {"id": "pf", "name": "Фотографии", "sub": "Immich"}]
@@ -374,6 +374,138 @@ class TestYouTubeLogin(unittest.TestCase):
         with mock.patch.object(ytlogin, "status", return_value={"signedIn": False, "name": ""}):
             v = service.Voice(lambda *a: None)
             self.assertEqual(v.call("account", {}), {"signedIn": False, "name": "", "ok": True})
+
+
+PEOPLE = [{"id": "p1", "name": "Маша"}, {"id": "p2", "name": "Анна Петрова"}, {"id": "p3", "name": "Papa"}]
+PH_ALBUMS = [{"id": "a1", "name": "Отпуск в Крыму"}, {"id": "a2", "name": "Новый год"}]
+LIB = [{"id": "1", "name": "Пираты Карибского моря", "cast": ["Джонни Депп", "Орландо Блум"],
+        "overview": "Капитан Джек Воробей ищет сокровища на острове."},
+       {"id": "2", "name": "Челюсти", "cast": ["Рой Шайдер"], "overview": "Гигантская белая акула нападает на пляж курортного городка."},
+       {"id": "3", "name": "Форрест Гамп", "cast": ["Том Хэнкс"], "overview": "История простого человека, который бежал через всю Америку."}]
+
+
+class TestMusicPhotosIntent(unittest.TestCase):
+    def p(self, text, context=None, lang="ru"):
+        return intent.parse(text, lang, TILES, PEOPLE, PH_ALBUMS, context)
+
+    def test_music(self):
+        self.assertEqual(self.p("включи песню группа крови"), {"kind": "music", "query": "группа крови", "play": True})
+        self.assertEqual(self.p("найди в музыке земфира"), {"kind": "music", "query": "земфира", "play": False})
+        self.assertEqual(self.p("включи музыку"), {"kind": "music", "query": "", "play": True})
+        self.assertEqual(self.p("play the song yesterday", lang="en"), {"kind": "music", "query": "yesterday", "play": True})
+        self.assertEqual(self.p("spiele das lied 99 luftballons", lang="de")["query"], "99 luftballons")
+        self.assertEqual(self.p("альбом the dark side of the moon")["query"], "the dark side of the moon")   # не альбом фото
+
+    def test_photos(self):
+        r = self.p("покажи фото с машей за 2021 год")
+        self.assertEqual((r["kind"], r["person"]["id"], r["year"], r["album"]), ("photos", "p1", 2021, None))
+        self.assertEqual(self.p("покажи фото с анной петровой")["person"]["id"], "p2")       # падежи обоих слов
+        self.assertEqual(self.p("фото где анна")["person"]["id"], "p2")                     # только имя
+        self.assertEqual(self.p("открой альбом отпуск в крыму")["album"]["id"], "a1")
+        self.assertEqual(self.p("альбом новый год")["album"]["id"], "a2")                   # без слова «фото»
+        self.assertEqual(self.p("фотографии 2019 года")["year"], 2019)
+        self.assertEqual(self.p("zeige fotos mit papa", lang="de")["person"]["id"], "p3")
+        r = self.p("фото кота")
+        self.assertEqual((r["person"], r["album"], r["year"], r["query"]), (None, None, None, "кота"))
+
+    def test_context_where_mic_was_pressed(self):
+        self.assertEqual(self.p("земфира", context="music")["kind"], "music")
+        self.assertEqual(self.p("открой настройки звука", context="music"), {"kind": "go", "target": "settings:sound"})
+        self.assertEqual(self.p("маша 2020", context="photos")["person"]["id"], "p1")
+        self.assertEqual(self.p("найди маяк")["kind"], "cinema")                              # без контекста — как раньше
+        self.assertEqual(self.p("покажи на ютубе котов", context="music")["kind"], "youtube")
+
+    def test_cinema_actor_and_plot(self):
+        self.assertEqual(intent.rank_actor("с джонни деппом", LIB), ("Джонни Депп", [LIB[0]]))
+        self.assertEqual(intent.rank_actor("где играет том хэнкс", LIB)[0], "Том Хэнкс")
+        self.assertEqual(intent.rank_actor("маяк", LIB), ("", []))
+        self.assertEqual([x["id"] for x in intent.rank_plot("про акулу на пляже", LIB)], ["2"])
+        self.assertEqual([x["id"] for x in intent.rank_plot("остров сокровища", LIB)], ["1"])
+        self.assertEqual(intent.rank_plot("про", LIB), [])                                   # одни служебные слова
+
+    def test_library_cache_keeps_overview_and_cast(self):
+        it = {"id": "1", "type": "Movie", "name": "X", "overview": "о" * 900,
+              "people": [{"name": "Актёр", "type": "Actor"}, {"name": "Режиссёр", "type": "Director"}]}
+        d = search.slim_lib(it)
+        self.assertEqual((len(d["overview"]), d["cast"]), (search.OVERVIEW_MAX, ["Актёр"]))
+        self.assertNotIn("cast", search.slim(it))                                            # наружу не отдаются
+
+    def test_search_adds_actor_and_plot_matches(self):
+        s = search.Search(mock.MagicMock(), out=lambda d: None)
+        s.library = lambda conf, prov: LIB
+        prov = mock.MagicMock()
+        prov.caps.return_value = {}
+        r = s.one({"id": "jf"}, prov, "с джонни деппом")
+        self.assertEqual((r[0]["id"], r[0]["why"]), ("1", {"actor": "Джонни Депп"}))
+        r = s.one({"id": "jf"}, prov, "челюсти")
+        self.assertEqual((r[0]["id"], "why" in r[0]), ("2", False))                         # по названию — без why
+
+
+class TestMusicPhotosLaunch(unittest.TestCase):
+    def setUp(self):
+        self.v = service.Voice(lambda *a: None)
+        self.spawned = []
+        for target, value in ((service.actions, "spawn"), (service.actions, "goto_workspace")):
+            m = mock.patch.object(target, value, side_effect=lambda *a, n=value: self.spawned.append((n, a)))
+            m.start()
+            self.addCleanup(m.stop)
+        for m in (mock.patch.object(service.shutil, "which", return_value="/usr/local/bin/x"),
+                  mock.patch.object(service.photosindex, "cached", return_value={"people": PEOPLE, "albums": PH_ALBUMS}),
+                  mock.patch.object(service.photosindex, "get", return_value={"people": PEOPLE, "albums": PH_ALBUMS}),
+                  mock.patch("slimhub.config.load_settings", return_value={"tiles": [{"target": "slimhub-music", "ws": 12}]})):
+            m.start()
+            self.addCleanup(m.stop)
+
+    def act(self, phrase):
+        s = service.Session("search", "remote")
+        self.v.session, s.phrase = s, phrase
+        events = []
+        self.v.push = lambda kind, d: events.append(d)
+        self.v._act(s)
+        return events
+
+    def test_music_starts_with_query(self):
+        self.act("включи песню группа крови")
+        self.assertIn(("goto_workspace", (12,)), self.spawned)
+        argv = next(a[0] for n, a in self.spawned if n == "spawn")
+        self.assertEqual(argv[:2], ["slimhub-music", "--voice"])
+        self.assertEqual(json.loads(argv[2]), {"q": "группа крови", "play": True})
+
+    def test_photos_open_filter(self):
+        self.act("фото с машей 2019 года")
+        argv = next(a[0] for n, a in self.spawned if n == "spawn")
+        self.assertEqual(argv[:2], ["slimhub-photos", "--open"])
+        self.assertEqual(json.loads(argv[2]), {"person": "p1", "name": "Маша", "year": 2019})
+        self.assertIn(("goto_workspace", (4,)), self.spawned)                               # стол по умолчанию
+
+    def test_photos_not_found_and_missing(self):
+        ev = self.act("фото кота")
+        self.assertEqual((ev[-1]["step"], ev[-1]["code"]), ("error", "photos_nothing"))
+        with mock.patch.object(service.shutil, "which", return_value=None):
+            ev = self.act("включи песню х")
+        self.assertEqual(ev[-1]["code"], "music_missing")
+        self.assertFalse([1 for n, a in self.spawned if n == "spawn"])
+
+    def test_context_from_focused_window(self):
+        tree = {"nodes": [{"nodes": [{"focused": True, "app_id": "io.github.trpromin.slimhub.music"}]}]}
+        with mock.patch.object(service.actions, "swaymsg", return_value=json.dumps(tree)):
+            self.assertEqual(self.v._focused_app(), "io.github.trpromin.slimhub.music")
+
+
+class TestPhotosIndex(unittest.TestCase):
+    def test_refresh_cache_and_names(self):
+        from slimhub.photos import immich as im
+        with tempfile.TemporaryDirectory() as d, mock.patch("slimhub.config.config_dir", return_value=Path(d)), \
+                mock.patch("slimhub.config.state_dir", return_value=Path(d)):
+            self.assertIsNone(photosindex.refresh())                                         # нет входа
+            (Path(d) / "photos.json").write_text(json.dumps({"server": "http://x", "token": "t"}), encoding="utf-8")
+            with mock.patch.object(im.Client, "people", return_value=[{"id": "p1", "name": "Маша"}]), \
+                    mock.patch.object(im.Client, "albums", return_value=[{"id": "a1", "n": "Дача"}]):
+                d1 = photosindex.get()
+            self.assertEqual((d1["people"], d1["albums"]), ([{"id": "p1", "name": "Маша"}], [{"id": "a1", "name": "Дача"}]))
+            self.assertEqual(photosindex.names(), ["Маша", "Дача"])
+            with mock.patch.object(im.Client, "people", side_effect=im.ImmichError("network")):
+                self.assertEqual(photosindex.get(max_age=0)["people"], [{"id": "p1", "name": "Маша"}])   # сбой — прежние
 
 
 class TestKey(Env):

@@ -295,6 +295,32 @@ class Library:
                 self._cache["photos"] = self._merge()
         return {"ok": True, "commented": commented, "removed": removed, "photos": self._cache.get("photos")}
 
+    def cmd_filter(self, a) -> dict:
+        """Снимки по голосовой команде лаунчера: {person, album, year} (любые вместе). Скрытые снимки помечены, как в альбоме.
+        Основа — альбом или «Все фото» (свои снимки и снимки альбомов, в том числе расшаренных): поиск Immich видит только
+        свои снимки, а у учётной записи ТВ их часто нет совсем. Год — по дате снимка, человек — поиском Immich по лицам."""
+        c = self._need()
+        person, album, year = a.get("person"), a.get("album"), a.get("year")
+        if not any((person, album, year)) or (person and not isinstance(person, str)) or (album and not isinstance(album, str)) \
+                or (year and not (isinstance(year, int) and 1900 <= year <= 2100)):
+            return {"ok": False, "code": "bad_args"}
+        hp = self.hidden_photo_ids()
+        if album:
+            cache = self._cache.setdefault("album", {})
+            if album not in cache:
+                cache[album] = c.album(album)
+            photos = [dict(p, hidden=True) if p["id"] in hp else p for p in cache[album]]
+        else:
+            if "photos" not in self._cache:
+                self.cmd_library({})
+            photos = list(self._cache["photos"])
+        if year:
+            photos = [p for p in photos if str(p.get("t") or "")[:4] == str(year)]
+        if person:
+            with_person = {p["id"] for p in c.photos(person_ids=[person])}
+            photos = [p for p in photos if p["id"] in with_person]
+        return {"ok": True, "photos": photos}
+
     def cmd_album(self, a) -> dict:
         c = self._need()
         aid = a.get("id")

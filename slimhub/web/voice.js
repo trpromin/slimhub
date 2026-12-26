@@ -28,6 +28,9 @@
     timeout: ['Поиск не ответил за 20 секунд', ''],
     yt_empty: ['Что найти на YouTube?', 'Скажите, например: «покажи на YouTube смешных котов».'],
     yt_not_installed: ['Поиск на YouTube не установлен', 'Компонент ещё загружается или не прошёл проверку.'],
+    music_missing: ['«Музыка» не установлена', 'Запустите на сервере установку без параметра --no-music: sudo ./install.sh'],
+    photos_missing: ['«Фотографии» не установлены', 'Запустите установку Slimhub ещё раз.'],
+    photos_nothing: ['Не нашёл таких фото', 'Скажите имя человека, название альбома или год: «фото с Машей», «альбом Отпуск», «фото 2019 года».'],
     yt_timeout: ['YouTube не ответил за 20 секунд', ''],
     yt_network: ['Нет связи с YouTube', 'Проверьте интернет и VPN.'],
     yt_bot: ['YouTube ограничил запросы', 'Так бывает при включённом VPN. Выберите другое место или попробуйте позже.'],
@@ -304,7 +307,9 @@
       const len = it.live ? T('прямой эфир') : n ? (n >= 3600 ? Math.floor(n / 3600) + ':' + p(Math.floor(n / 60) % 60) : Math.floor(n / 60)) + ':' + p(n % 60) : '';
       return [it.tagline, len].filter(Boolean).join(' · ');
     }
-    return [T(VTYPES[it.type] || 'Видео'), it.year, it.sourceName].filter(Boolean).join(' · ');
+    // найдено не по названию — почему: актёр или описание (voice/search.py, поле why)
+    const why = it.why ? (it.why.actor ? T('В ролях: {x}', { x: it.why.actor }) : it.why.plot ? T('по описанию') : '') : '';
+    return [T(VTYPES[it.type] || 'Видео'), it.year, why || it.sourceName].filter(Boolean).join(' · ');
   }
   const picture = (vc, it) => (it.source === 'youtube' ? (S.native ? 'https://i.ytimg.com/vi/' + it.id + '/mqdefault.jpg' : it.demo || '')
     : vc.img[it.source + '|' + it.id] ? (S.native ? 'slimhub://voice/' + vc.img[it.source + '|' + it.id] : vc.img[it.source + '|' + it.id]) : '');
@@ -368,7 +373,11 @@
   function renderCheck(app, vc) {
     const u = vc.understood || {}, bars = 20, on = Math.round(Math.max(0, Math.min(1, (vc.peak + 60) / 50)) * bars);
     const quiet = vc.peak < -38;
-    const does = u.kind === 'youtube' ? T('Искать на YouTube: {q}', { q: u.query }) : u.kind === 'cinema' ? T('Искать в Фильмотеке: {q}', { q: u.query }) : u.kind === 'go' ? T('Открыть окно или ярлык') : T('Команда не распознана');
+    const photoWhat = [u.person && u.person.name, u.album && u.album.name, u.year].filter(Boolean).join(' · ');
+    const does = u.kind === 'youtube' ? T('Искать на YouTube: {q}', { q: u.query }) : u.kind === 'cinema' ? T('Искать в Фильмотеке: {q}', { q: u.query })
+      : u.kind === 'music' ? (u.query ? T(u.play ? 'Включить в «Музыке»: {q}' : 'Искать в «Музыке»: {q}', { q: u.query }) : T('Открыть «Музыку»'))
+      : u.kind === 'photos' ? (photoWhat ? T('Показать фото: {x}', { x: photoWhat }) : T('Фото: не узнано, чьи или какие'))
+      : u.kind === 'go' ? T('Открыть окно или ярлык') : T('Команда не распознана');
     const row = (a, b) => html`<div class="vrow"><span style=${'color: ' + GREY}>${a}</span>${b}</div>`;
     const sec = (vc.ms / 1000).toLocaleString({ ru: 'ru-RU', de: 'de-DE' }[window.SlimhubI18n.lang] || 'en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     return wrap(html`<div class="rtop"><h2>${T('Проверка микрофона')}</h2></div>

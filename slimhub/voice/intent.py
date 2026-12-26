@@ -1,13 +1,19 @@
 """Фраза → команда. Шаблоны на трёх языках интерфейса и нечёткое сравнение: распознавание ошибается в отдельных
 буквах («уралские пемени», «Найди все матеки»), поэтому точного совпадения слов не требуется.
 
-parse(text, lang, tiles) возвращает один из словарей:
+parse(text, lang, tiles, people=…, albums=…, context=…) возвращает один из словарей:
   {"kind": "youtube", "query": …}            искать на YouTube
   {"kind": "cinema", "query": …}             искать в источниках Фильмотеки
+  {"kind": "music", "query": …, "play": b}   «Музыка»: найти (play — сразу включить найденное); пустой запрос — открыть
+  {"kind": "photos", "person": {id, name} | None, "album": {id, name} | None, "year": 2019 | None, "query": …}
+                                             «Фотографии»: снимки человека, альбом, год (можно вместе); query — что
+                                             не узнано среди людей и альбомов Immich
   {"kind": "go", "target": "settings:wifi"}  открыть окно настроек
   {"kind": "go", "target": "tile:<id>"}      открыть ярлык главного экрана
   {"kind": "none"}                           пустая фраза
 Язык интерфейса выбирает шаблоны; чужие слова команд тоже понимаются («find …» при русском интерфейсе).
+context — где нажали кнопку микрофона: в «Музыке» ("music") фраза без явной команды ищется в музыке, в «Фотографиях»
+("photos") — среди людей, альбомов и годов. people и albums — [{id, name}] из Immich (voice/photosindex.py).
 Выключение и перезагрузка голосом не выполняются: «выключи сервер» открывает окно «Питание».
 """
 from __future__ import annotations
@@ -104,6 +110,55 @@ def rank(query: str, items: list[dict], limit: int = 60) -> list[dict]:
     return [x[2] for x in good[:limit]]
 
 
+# ---------- актёры и описание (Фильмотека) ----------
+# «фильмы с Джонни Деппом», «где играет Том Хэнкс», «movies with Tom Hanks», «Filme mit Tom Hanks»
+ACTOR_FILL = {"с", "со", "где", "играет", "играл", "играла", "снимался", "снималась", "в", "главной", "главных", "роли",
+              "ролях", "актер", "актёр", "актриса", "актером", "актёром", "актрисой", "участием", "with", "starring", "actor",
+              "actress", "featuring", "mit", "schauspieler", "schauspielerin", "der", "die", "dem", "in", "hauptrolle"}
+# Служебные слова, которые не ищутся в описании: «фильм про акулу» → «акулу»
+PLOT_STOP = {"про", "о", "об", "обо", "где", "как", "что", "который", "которая", "которые", "и", "в", "во", "на", "с",
+             "со", "из", "за", "по", "для", "это", "фильм", "фильмы", "кино", "сериал", "мультфильм", "история",
+             "about", "a", "an", "the", "of", "with", "and", "in", "on", "film", "movie", "series", "story", "where",
+             "über", "ueber", "ein", "eine", "einen", "der", "die", "das", "und", "mit", "von", "im", "wo", "geschichte"}
+ACTOR = 0.82        # похожесть имени актёра (целиком или по словам в падеже)
+PLOT_SHARE = 0.66   # доля слов запроса, найденных в описании
+
+
+def rank_actor(query: str, items: list[dict], limit: int = 60) -> tuple[str, list[dict]]:
+    """Фильмы с актёром из запроса: (имя актёра, фильмы). Имена берутся из поля cast элементов."""
+    rest = " ".join(w for w in clean(query).split() if w not in ACTOR_FILL)
+    if not rest:
+        return "", []
+    names = {}
+    for it in items:
+        for n in it.get("cast") or []:
+            if isinstance(n, str) and n:
+                names.setdefault(n, {"id": n, "name": n})
+    hit, s = best_name(rest, list(names.values()), ACTOR)
+    if not hit:
+        return "", []
+    return hit["name"], [it for it in items if hit["name"] in (it.get("cast") or [])][:limit]
+
+
+def rank_plot(query: str, items: list[dict], limit: int = 60) -> list[dict]:
+    """Фильмы, в описании которых есть слова запроса (со склонениями: «акулу» — «акула»)."""
+    words = [w for w in clean(query).split() if w not in PLOT_STOP and len(w) >= 3]
+    if not words or (len(words) == 1 and len(words[0]) < 5):
+        return []
+    out = []
+    for i, it in enumerate(items):
+        text = it.get("overview") or ""
+        if not text:
+            continue
+        ow = set(clean(text).split())
+        hit = sum(1 for w in words if w in ow or any(_stem_like(w, o) for o in ow if o[:2] == w[:2]))
+        share = hit / len(words)
+        if share >= PLOT_SHARE:
+            out.append((-share, i, it))
+    out.sort(key=lambda x: x[:2])
+    return [x[2] for x in out[:limit]]
+
+
 # ---------- слова команд ----------
 FIND = {
     "ru": ["найди", "найти", "покажи", "показать", "включи", "включить", "поищи", "ищи", "искать", "запусти", "поставь",
@@ -133,6 +188,126 @@ KIND = {
 }
 YOUTUBE = r"(?:you\s?tube|ю\s?т[уьюа]+б\w*|ю\s?туб\w*|ют[юь]?б\w*|ютьюб\w*|jutub\w*|jutjub\w*|utube)"
 YT_RE = re.compile(r"\b(?:(?:на|в|с|из|on|in|from|auf|bei|von|aus)\s+)?" + YOUTUBE + r"\b")
+
+# «Музыка» и «Фотографии»: слова, по которым фраза относится к ним
+MUSIC = {
+    "ru": ["в яндекс музыке", "на яндекс музыке", "в яндексе музыке", "яндекс музыку", "яндекс музыка", "в музыке",
+           "музыку", "музыка", "песню", "песни", "песня", "песенку", "трек", "треки", "композицию", "исполнителя",
+           "группу", "группы", "радио"],
+    "en": ["on yandex music", "in yandex music", "in music", "music", "the song", "song", "songs", "track", "tracks",
+           "by the band", "the band", "artist", "radio"],
+    "de": ["in yandex musik", "in der musik", "musik", "das lied", "lied", "lieder", "song", "songs", "titel",
+           "die band", "band", "radio"],
+}
+PLAY = {
+    "ru": ["включи", "включить", "поставь", "запусти", "сыграй", "играй", "послушать", "послушаем", "давай послушаем"],
+    "en": ["play", "put on", "listen to", "start"],
+    "de": ["spiele", "spiel", "spiel mal", "abspielen", "höre", "starte"],
+}
+PHOTOS = {
+    "ru": ["фотографии", "фотографию", "фотографий", "фоточки", "фотки", "фото", "снимки", "снимок", "снимков", "картинки"],
+    "en": ["photos", "photo", "pictures", "picture", "pics", "images"],
+    "de": ["fotos", "foto", "bilder", "bild", "aufnahmen"],
+}
+ALBUM = {
+    "ru": ["из альбома", "в альбоме", "альбом", "альбома", "альбоме"],
+    "en": ["from the album", "from album", "the album", "album"],
+    "de": ["aus dem album", "im album", "das album", "album"],
+}
+# Служебные слова вокруг имени и года: «фото с Машей 2019 года», «photos of Anna from 2019», «Fotos mit Anna aus 2019»
+PHOTO_FILL = {"с", "со", "где", "есть", "на", "которых", "которой", "котором", "мои", "мой", "наши", "все", "года", "год",
+              "году", "годов", "в", "за", "из", "от", "про", "лет", "летом", "with", "of", "from", "in", "the", "my", "all",
+              "year", "mit", "von", "aus", "dem", "der", "die", "im", "jahr", "jahres", "meine", "alle"}
+YEAR_RE = re.compile(r"\b(19[5-9]\d|20[0-4]\d)\b")
+PERSON = 0.74       # похожесть имени человека (склонения: «Машей» — «Маша»)
+ALBUM_MATCH = 0.72  # похожесть названия альбома
+
+
+def _has(text: str, table: dict, lang: str) -> list[str]:
+    """Слова таблицы, которые есть во фразе (целыми словами), длинные первыми."""
+    return [p for p in sorted({p for code in _order(lang) for p in table[code]}, key=len, reverse=True)
+            if re.search(rf"(?<!\w){re.escape(p)}(?!\w)", text)]
+
+
+def _cut(text: str, words: list[str]) -> str:
+    for w in words:
+        text = re.sub(rf"(?<!\w){re.escape(w)}(?!\w)", " ", text, count=1)
+    return " ".join(text.split())
+
+
+def _stem_like(word: str, name: str) -> bool:
+    """«машей» — «маша», «анной» — «анна», «papa» — «papas»: общее начало почти во всё имя. Сначала буквы как есть
+    (в key удвоенные схлопываются: «анна» → «ana»), потом латиницей — имя может быть записано другим алфавитом."""
+    for a, b in ((clean(word), clean(name)), (key(word), key(name))):
+        n = 0
+        while n < min(len(a), len(b)) and a[n] == b[n]:
+            n += 1
+        if n >= 3 and n >= len(b) - 2 and len(a) - n <= 3:
+            return True
+    return False
+
+
+def best_name(text: str, items: list[dict], level: float) -> tuple[dict | None, float]:
+    """Самое похожее имя из [{id, name}]: целиком или по словам (имя из одного-двух слов внутри фразы)."""
+    best, bs = None, 0.0
+    words = text.split()
+    for it in items or []:
+        name = clean(str(it.get("name") or ""))
+        if not name:
+            continue
+        s = similar(text, name)
+        nw = name.split()
+        for i in range(len(words)):
+            win = words[i:i + len(nw)]
+            s = max(s, similar(" ".join(win), name))
+            # каждое слово имени в падеже: «с Анной Петровой» — «Анна Петрова»
+            if len(win) == len(nw) and all(_stem_like(w, n) or similar(w, n) >= 0.85 for w, n in zip(win, nw)):
+                s = max(s, 0.9)
+            elif len(nw) > 1 and _stem_like(words[i], nw[0]):      # только имя, без фамилии: «где Анна»
+                s = max(s, 0.85)
+        if s > bs:
+            best, bs = it, s
+    return (best, bs) if bs >= level else (None, bs)
+
+
+def parse_photos(phrase: str, lang: str, people: list[dict] | None, albums: list[dict] | None,
+                 album_hint: bool = False) -> dict:
+    m = YEAR_RE.search(phrase)
+    year = int(m.group(1)) if m else None
+    text = YEAR_RE.sub(" ", phrase)
+    text = _cut(text, _has(text, PHOTOS, lang))
+    album_words = _has(text, ALBUM, lang)
+    album_hint = album_hint or bool(album_words)
+    text = _cut(text, album_words)
+    text, _ = _strip_lead(text, FIND, lang)
+    text, _ = _strip_lead(text, OPEN, lang)
+    rest = " ".join(w for w in text.split() if w not in PHOTO_FILL)
+    person = album = None
+    if rest:
+        al, als = best_name(rest, albums, ALBUM_MATCH)
+        pe, pes = best_name(rest, people, PERSON)
+        if album_hint and al:
+            album = al
+        elif pe and (not al or pes >= als):
+            person = pe
+        elif al:
+            album = al
+    left = rest if rest and not person and not album else ""
+    return {"kind": "photos", "person": {"id": person["id"], "name": person["name"]} if person else None,
+            "album": {"id": album["id"], "name": album["name"]} if album else None, "year": year, "query": left}
+
+
+def parse_music(phrase: str, lang: str) -> dict:
+    words = _has(phrase, MUSIC, lang) + _has(phrase, ALBUM, lang)
+    text = _cut(phrase, words)
+    q, play = _strip_lead(text, PLAY, lang, fuzzy=False)
+    if not play:
+        q, found = _strip_lead(text, FIND, lang)
+        if not found:
+            q, _ = _strip_lead(text, OPEN, lang)
+    q = re.sub(r"^(?:мне|пожалуйста|please|bitte|mir)\s+", "", q)
+    return {"kind": "music", "query": q, "play": play}
+
 
 # Окна лаунчера: что открыть (web/voice.js, go) и как это называют. Порядок не важен: выбирается самое похожее.
 SETTINGS = {
@@ -243,10 +418,30 @@ def find_target(text: str, lang: str, tiles: list[dict] | None = None) -> tuple[
     return best
 
 
-def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None) -> dict:
+def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: list[dict] | None = None,
+          albums: list[dict] | None = None, context: str | None = None) -> dict:
     phrase = clean(text, lang)
     if not phrase:
         return {"kind": "none"}
+    bare_photos = None      # «покажи фото» без условий: если это не окно и не ярлык — просто открыть «Фотографии»
+    if not YT_RE.search(phrase):
+        # «Фотографии»: слово «фото» или «альбом» с названием альбома Immich; в самих «Фотографиях» — любая фраза
+        photo_words = _has(phrase, PHOTOS, lang)
+        album_words = _has(phrase, ALBUM, lang)
+        if photo_words or context == "photos" or (album_words and best_name(_cut(phrase, album_words), albums, ALBUM_MATCH)[0]):
+            r = parse_photos(phrase, lang, people, albums)
+            # «открой фотографии» — ни человека, ни альбома, ни года: это ярлык, а не отбор снимков
+            if (photo_words or context == "photos" or r["album"]) and (r["person"] or r["album"] or r["year"] or r["query"]):
+                return r
+            if photo_words or context == "photos":
+                bare_photos = r
+        # «Музыка»: слова «песня», «музыка», «трек»…; в самой «Музыке» — любая фраза без другой явной команды
+        if _has(phrase, MUSIC, lang) or (album_words and not photo_words):
+            return parse_music(phrase, lang)
+        if context == "music" and not _has(phrase, CINEMA, lang):
+            target, s = find_target(_strip_lead(phrase, OPEN, lang)[0] or phrase, lang, tiles)
+            if not (_strip_lead(phrase, OPEN, lang)[1] and s >= GO):
+                return parse_music(phrase, lang)
     m = YT_RE.search(phrase)
     if m:
         rest = " ".join((phrase[:m.start()] + " " + phrase[m.end():]).split())
@@ -267,6 +462,8 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None) -> dict:
         target, s = find_target(rest or phrase, lang, tiles)
         if s >= (GO if opened and rest else GO_BARE):
             return {"kind": "go", "target": target}
+    if bare_photos:
+        return bare_photos
     q, found = _strip_lead(phrase, FIND, lang)
     if not found:
         q, _ = _strip_lead(phrase, OPEN, lang)
@@ -280,7 +477,7 @@ def hotwords(lang: str, titles: list[str] | None = None, limit: int = 300) -> li
     Сама модель язык определяет по звуку и отдельного параметра «язык» не имеет — подсказки его заменяют."""
     code = lang if lang in LANGS else "en"
     tube = {"ru": ["на ютубе", "Ютуб"], "en": ["on YouTube"], "de": ["auf YouTube"]}[code]
-    cmds = FIND[code] + OPEN[code] + CINEMA[code] + tube
+    cmds = FIND[code] + OPEN[code] + CINEMA[code] + tube + MUSIC[code] + PHOTOS[code] + ALBUM[code]
     cmds += [p for t in SETTINGS.values() for p in t[code] if len(p) > 4]
     out = [w + " :3.0" for w in dict.fromkeys(cmds) if len(w) > 3]
     for t in (titles or [])[:limit]:

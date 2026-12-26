@@ -23,6 +23,8 @@ ASSETS = [{"id": f"a{i}", "type": "IMAGE", "localDateTime": f"2026-12-{18 - i % 
            "originalFileName": f"IMG_{i}.jpg", "exifInfo": {"fileSizeInByte": 3_000_000 + i}} for i in range(25)]
 OWN = ASSETS[5:]
 ALBUM_ASSETS = {"al1": ASSETS[:3] + [ASSETS[5], {"id": "v1", "type": "VIDEO", "localDateTime": "2026-12-01T00:00:00.000Z"}]}
+PEOPLE = [{"id": "pe1", "name": "Маша"}, {"id": "pe2", "name": ""}, {"id": "pe3", "name": "Скрытая", "isHidden": True}]
+PERSON_ASSETS = {"pe1": ("a6", "a7", "a0")}
 ALBUMS = [{"id": "al1", "albumName": "Дача", "assetCount": 4, "albumThumbnailAssetId": "a1", "startDate": "2026-12-01T00:00:00Z", "endDate": "2026-12-10T00:00:00Z"},
           {"id": "al2", "albumName": "Пустой", "assetCount": 0}]
 
@@ -53,6 +55,8 @@ class FakeImmich(BaseHTTPRequestHandler):
             return
         if u.path == "/api/albums":
             return self.send_json(ALBUMS)
+        if u.path == "/api/people":
+            return self.send_json({"people": PEOPLE, "total": len(PEOPLE), "hasNextPage": False})
         if u.path == "/api/albums/al1":     # Immich 3.x: без снимков
             return self.send_json({"id": "al1", "albumName": "Дача", "assetCount": 4})
         if u.path.startswith("/api/assets/") and u.path.endswith("/thumbnail"):
@@ -76,6 +80,8 @@ class FakeImmich(BaseHTTPRequestHandler):
         if u.path == "/api/search/metadata":
             page, size = int(body.get("page", 1)), int(body.get("size", 1000))
             pool = ALBUM_ASSETS.get((body.get("albumIds") or [None])[0], []) if body.get("albumIds") else OWN
+            if body.get("personIds"):                   # лица — только среди своих снимков, как в Immich
+                pool = [a for a in pool if a["id"] in PERSON_ASSETS.get(body["personIds"][0], ())]
             if body.get("type"):
                 pool = [a for a in pool if a.get("type") == body["type"]]
             items = pool[(page - 1) * size: page * size]
@@ -250,6 +256,18 @@ class TestLibraryPairing(Base):
         self.assertNotIn("token", self.lib.load())
         with self.assertRaises(im.ImmichError):
             self.lib.cmd_library({})
+
+    def test_people_and_filter(self):
+        self.lib.account = {"server": self.url, "token": TOKEN}
+        self.lib.client = im.Client(self.url, TOKEN)
+        self.assertEqual(self.lib.client.people(), [{"id": "pe1", "name": "Маша"}])      # без безымянных и скрытых
+        ids = lambda r: sorted(p["id"] for p in r["photos"])                               # noqa: E731
+        self.assertEqual(len(self.lib.cmd_filter({"year": 2026})["photos"]), 23)          # год — по всем фото, и расшаренным
+        self.assertEqual(self.lib.cmd_filter({"year": 2019})["photos"], [])
+        self.assertEqual(ids(self.lib.cmd_filter({"person": "pe1"})), ["a6", "a7"])       # a0 — чужой снимок альбома
+        self.assertEqual(len(self.lib.cmd_filter({"album": "al1", "year": 2026})["photos"]), 4)
+        for bad in ({}, {"year": "2019"}, {"person": 5}, {"year": 1800}):
+            self.assertEqual(self.lib.cmd_filter(bad)["code"], "bad_args", bad)
 
     def test_hide_album_from_all_photos(self):
         self.lib.account = {"server": self.url, "token": TOKEN}

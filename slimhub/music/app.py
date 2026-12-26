@@ -24,6 +24,7 @@ import signal
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 import gi
@@ -54,6 +55,8 @@ MEDIA_GDK = {"AudioPlay": "MediaPlayPause", "AudioPause": "MediaPause", "AudioSt
 MEDIA_GDK.update({"XF86" + k: v for k, v in list(MEDIA_GDK.items())})
 
 MUSIC_ID = remote.MUSIC_ID
+# Голосовой поиск лаунчера поставлен (install.sh без --no-voice) — тогда в «Музыке» есть кнопка микрофона
+VOICE_UNIT = Path("/etc/systemd/user/slimhub-voice-update.timer")
 SCHEME = "slimhub-music"
 WEB_DIR = config.PKG_DIR / "music" / "web"
 MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".woff2": "font/woff2",
@@ -78,6 +81,7 @@ class MusicApp(Gtk.Application):
         self.hidden = None      # скрытый старт (preload.HiddenStart), пока окно не показано
         self.watch = None       # проверка отрисовки после показа окна (webshow.ShowWatch)
         self.ready = False
+        self.voice_pending = None   # команда голосового поиска лаунчера до загрузки страницы (--voice)
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="music-cmd")
         self.img_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="music-img")
         self.music = Music(config.config_dir() / "music.json", config.state_dir() / "music-queue.json", __version__,
@@ -94,6 +98,20 @@ class MusicApp(Gtk.Application):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", lambda a, _v: self.pool.submit(self.on_remote, a.get_name()))
             self.add_action(act)
+        # Голосовой поиск лаунчера: {"q": запрос, "play": включить найденное} (slimhub/voice/service.py)
+        act = Gio.SimpleAction.new("voiceText", GLib.VariantType.new("s"))
+        act.connect("activate", lambda _a, v: self.voice_text(v.get_string()))
+        self.add_action(act)
+
+    def voice_text(self, text: str):
+        d = parse_voice(text)
+        if d is None:
+            return
+        log.info("голосовой поиск: %s", "включить" if d["play"] else "найти")
+        if self.ready:
+            self.push("voiceText", d)
+        else:
+            self.voice_pending = d
 
     def on_remote(self, name: str):
         log.info("команда снаружи: %s", name)
@@ -295,7 +313,7 @@ class MusicApp(Gtk.Application):
         return {"native": True, "version": __version__, "language": i18n.get_language(),
                 "scaleMode": self.settings.get("scaleMode") or "adaptive",
                 "theme": self.theme, "themeVars": themes.css_vars(self.theme), "profiles": self.music.summary(), "state": self.music.state(),
-                "voice": False,      # голосовой ввод: True, когда его модуль готов передавать текст событием voiceText
+                "voice": VOICE_UNIT.exists(),    # голосовой поиск лаунчера установлен: кнопка микрофона (команда voice)
                 "keys": {a: v for a, v in keymap.normalize(self.settings.get("keys")).items() if a in ("play", "rewind", "forward")}}
 
     # ---------- схема ----------
@@ -348,6 +366,9 @@ class MusicApp(Gtk.Application):
     def on_load_changed(self, view, event):
         if event == WebKit.LoadEvent.FINISHED:
             self.ready = True
+            if self.voice_pending:      # страница сама дождётся входа и библиотеки (app.js, voiceText)
+                self.push("voiceText", self.voice_pending)
+                self.voice_pending = None
 
     def on_crash(self, view, reason):
         log.error("Процесс WebKit завершился (%s), перезагружаю страницу", reason)
@@ -395,6 +416,16 @@ class MusicApp(Gtk.Application):
 
         self.pool.submit(run)
 
+    def cmd_voice(self, a):
+        """Кнопка микрофона в «Музыке»: слушает лаунчер (как кнопка микрофона на пульте); фраза вернётся сюда поиском,
+        потому что микрофон нажали в «Музыке» (контекст music в slimhub/voice/service.py)."""
+        if not shutil.which("gdbus"):
+            return {"ok": False, "code": "internal"}
+        subprocess.Popen(["gdbus", "call", "--session", "--dest", APP_ID, "--object-path", "/" + APP_ID.replace(".", "/"),
+                          "--method", "org.freedesktop.Application.ActivateAction", "voice", "[]", "{}"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return {"ok": True}
+
     def cmd_launcher(self, a):
         """Back на первом экране «Музыки»: к лаунчеру, приложение остаётся в фоне (как Home)."""
         if shutil.which("swaymsg"):
@@ -406,6 +437,17 @@ class MusicApp(Gtk.Application):
         return {"ok": True}
 
 
+def parse_voice(text) -> dict | None:
+    """--voice / действие voiceText: {"q": "…", "play": true} → {text, play}; испорченное — None."""
+    try:
+        d = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("q", ""), str):
+        return None
+    return {"text": " ".join(d.get("q", "").split())[:200], "play": bool(d.get("play"))}
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="slimhub-music", description="Музыка Slimhub — ТВ-оболочка для музыкальных сервисов")
     p.add_argument("--windowed", action="store_true", help="обычное окно вместо полноэкранного")
@@ -415,6 +457,7 @@ def main(argv=None) -> int:
     p.add_argument("--type", default=DEFAULT_TYPE, help="тип сервиса для --check (заводской: %(default)s)")
     p.add_argument("--version", action="version", version="slimhub-music " + __version__)
     p.add_argument("--preload", metavar="KEY", help="скрытый старт для быстрого открытия (лаунчер, slimhub/preload.py)")
+    p.add_argument("--voice", metavar="JSON", help="голосовой поиск лаунчера: {\"q\": запрос, \"play\": включить найденное}")
     args = p.parse_args(argv)
     fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO, format=fmt)
@@ -439,6 +482,14 @@ def main(argv=None) -> int:
         app.register(None)
         if app.get_is_remote():
             return 0
+    if args.voice:
+        app.register(None)
+        if app.get_is_remote():     # уже запущена: передать ей и показать окно
+            app.activate_action("voiceText", GLib.Variant("s", args.voice))
+            app.activate()
+            app.get_dbus_connection().flush_sync(None)
+            return 0
+        app.voice_pending = parse_voice(args.voice)
     watchdog.start("music", enabled=not args.dev)      # сторожок (watchdog.py): зависший процесс закрывается сам
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
