@@ -379,6 +379,13 @@ class TestService(unittest.TestCase):
         self.assertTrue(all(ok(x) for x in ("youtube.com", "*.googlevideo.com", "a-b.example.co.uk", "10.0.0.1", "fe80::1")))
         self.assertFalse(any(ok(x) for x in ("bad domain", "a;b.com", "-x.com", "*.*.x.com", "x", "$(id).com")))
 
+    def test_sudoers_allows_wrapper_actions(self):
+        """Правило sudo и обёртка не расходятся: каждое действие службы разрешено (иначе «I'm sorry slimhub-vpn»)."""
+        src = (Path(__file__).resolve().parents[1] / "system" / "vpn" / "sudoers").read_text(encoding="utf-8")
+        for args in ("status", "connect -l *", "site-exclusions show", "site-exclusions mode general",
+                     "site-exclusions mode selective", "site-exclusions add *", "site-exclusions remove *"):
+            self.assertIn("/usr/local/sbin/slimhub-vpn-cli " + args, src)
+
     def test_launcher_client(self):
         self.set_state("connected")
         st = vpn.status(self.cfg)
