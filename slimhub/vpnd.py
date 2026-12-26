@@ -8,6 +8,12 @@
     GET  /api/vpn/locations  → {"ok", "locations": [{"iso", "country", "city", "ping", "connect"}], "premium_hidden", "error"}
     GET  /api/vpn/login      → {"ok", "state": idle|starting|waiting|success|failed|expired|cancelled, "url", "code", "expires_at", "error"}
     POST /api/vpn/login      ← {"action": "start" | "cancel"}   (ответ — то же, что у GET)
+    GET  /api/vpn/exclusions → {"ok", "mode": "general" | "selective", "items": ["example.com", "*.example.org"], "error"}
+    POST /api/vpn/exclusions ← {"action": "add" | "remove", "items": [...]} или {"action": "mode", "mode": "general" | "selective"}
+                               (ответ — как у GET, уже с изменениями)
+
+Исключения сайтов AdGuard VPN: в режиме general через VPN идёт всё, кроме сайтов списка; в режиме selective — только
+сайты списка. У каждого режима свой список; меняется сразу, без переподключения.
 
 Состояние всегда берётся из `adguardvpn-cli status` в момент запроса, без кэша.
 adguardvpn-cli для туннеля требует root (сообщение программы: «Insufficient rights, please try running
@@ -57,7 +63,11 @@ ACTIONS = ("connect", "disconnect")
 # Город, страна или ISO-код (так описан параметр `connect -l` в справке adguardvpn-cli).
 LOCATION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .,()'\-]{0,63}$")
 ANSI_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Za-z0-9]|\x1b[=>]")
-MAX_BODY = 2048
+MAX_BODY = 8192
+# Исключение: домен (можно «*.» в начале) или IP-адрес. Как SITE_RE / IP_RE в обёртке slimhub-vpn-cli.
+EXCL_RE = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$|^([0-9]{1,3}\.){3}[0-9]{1,3}$|^[0-9a-f:]{2,39}$")
+EXCL_PER_CALL = 20
+EXCL_TIMEOUT = 30.0      # add/remove/mode применяют настройки и переподключают туннель
 
 # Строки вывода adguardvpn-cli 1.8.3. «You are not logged in» и коды возврата 11/14 проверены на программе;
 # строки подключённого состояния взяты из самой программы (strings), так как без аккаунта их не увидеть.
@@ -177,6 +187,26 @@ def parse_locations(out: str) -> tuple[list[dict], int]:
     return rows, premium
 
 
+def parse_exclusions(out: str) -> tuple[str | None, list[str]]:
+    """Вывод `site-exclusions show`: заголовок «Exclusions for GENERAL mode:», дальше по сайту в строке.
+    Объявление о новой версии и прочие строки после списка не берём."""
+    mode, items, inside = None, [], False
+    for line in clean(out).splitlines():
+        m = re.match(r"^\s*Exclusions for (GENERAL|SELECTIVE) mode:\s*$", line)
+        if m:
+            mode, inside = m.group(1).lower(), True
+            continue
+        if inside:
+            t = line.strip().lower()
+            if not t:
+                continue
+            if EXCL_RE.match(t):
+                items.append(t)
+            else:
+                inside = False
+    return mode, items
+
+
 def parse_login(out: str) -> tuple[str | None, str | None]:
     """Ссылка и код устройства из вывода `adguardvpn-cli login`. Нет ссылки — (None, None); нет кода — (ссылка, None)."""
     text = clean(out)
@@ -280,6 +310,32 @@ class Runner:
         if rc != 0:
             return HTTPStatus.BAD_GATEWAY, {"ok": False, "error": first_line(text) or i18n.t("vpn.cli_status_code", code=rc)}
         return HTTPStatus.OK, {"ok": True}
+
+
+def exclusions(runner: "Runner") -> tuple[HTTPStatus, dict]:
+    if not runner.installed():
+        return HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": i18n.t("vpn.cli_not_installed"), "mode": None, "items": []}
+    rc, out = runner.run(["site-exclusions", "show"], runner.action_timeout)
+    if rc < 0:
+        return HTTPStatus.BAD_GATEWAY, {"ok": False, "error": out, "mode": None, "items": []}
+    mode, items = parse_exclusions(out)
+    if rc != 0 or mode is None:
+        return HTTPStatus.BAD_GATEWAY, {"ok": False, "error": first_line(clean(out)) or i18n.t("vpn.cli_status_code", code=rc),
+                                        "mode": None, "items": []}
+    return HTTPStatus.OK, {"ok": True, "mode": mode, "items": items, "error": None}
+
+
+def change_exclusions(runner: "Runner", action: str, items: list[str] | None = None, mode: str | None = None) -> tuple[HTTPStatus, dict]:
+    """add / remove сайтов или смена режима; ответ — список после изменения."""
+    if not runner.installed():
+        return HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": i18n.t("vpn.cli_not_installed"), "mode": None, "items": []}
+    args = ["site-exclusions", "mode", mode] if action == "mode" else ["site-exclusions", action, *(items or [])]
+    rc, out = runner.run(args, EXCL_TIMEOUT)
+    if rc < 0 or rc != 0:
+        err = out if rc < 0 else first_line(clean(out)) or i18n.t("vpn.cli_status_code", code=rc)
+        code, res = exclusions(runner)
+        return HTTPStatus.BAD_GATEWAY, dict(res, ok=False, error=err)
+    return exclusions(runner)
 
 
 class LoginSession:
@@ -627,6 +683,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(code, res)
         if path == "/api/vpn/login" and self.login is not None:
             return self.send_json(HTTPStatus.OK, self.login.snapshot())     # без записи в журнал: лаунчер опрашивает раз в 2 с
+        if path == "/api/vpn/exclusions":
+            code, res = exclusions(self.runner)
+            log.info("exclusions: %s (%s, %d)", "ok" if res["ok"] else "ошибка", res.get("mode"), len(res["items"]))
+            return self.send_json(code, res)
         if path != "/api/vpn":
             return self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": i18n.t("vpnd.not_found")})
         st = self.runner.status()
@@ -663,13 +723,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self.guard():
             return
         path = self.path.split("?", 1)[0]
-        if path not in ("/api/vpn", "/api/vpn/login") or (path == "/api/vpn/login" and self.login is None):
+        if path not in ("/api/vpn", "/api/vpn/login", "/api/vpn/exclusions") or (path == "/api/vpn/login" and self.login is None):
             return self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": i18n.t("vpnd.not_found")})
         data = self.read_json()
         if data is None:
             return
         if path == "/api/vpn/login":
             return self.post_login(data)
+        if path == "/api/vpn/exclusions":
+            return self.post_exclusions(data)
         if set(data) - {"action", "location"}:
             return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.only_fields")})
         action = data.get("action")
@@ -691,6 +753,24 @@ class Handler(BaseHTTPRequestHandler):
         if self.keeper is not None and location and res.get("ok") and res["vpn"].get("state") == "connected":
             self.keeper.remember(location)
         log.info("%s%s: %s → %s", action, " (место задано)" if location else "", "ok" if res.get("ok") else "ошибка", res["vpn"]["state"])
+        self.send_json(code, res)
+
+    def post_exclusions(self, data: dict):
+        action = data.get("action")
+        if action == "mode":
+            if set(data) - {"action", "mode"} or data.get("mode") not in ("general", "selective"):
+                return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.exclusions_invalid")})
+            code, res = change_exclusions(self.runner, "mode", mode=data["mode"])
+        elif action in ("add", "remove"):
+            items = data.get("items")
+            if set(data) - {"action", "items"} or not isinstance(items, list) or not 0 < len(items) <= EXCL_PER_CALL \
+                    or not all(isinstance(x, str) and len(x) <= 253 and EXCL_RE.match(x.strip().lower()) for x in items):
+                return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.exclusions_invalid")})
+            items = list(dict.fromkeys(x.strip().lower() for x in items))
+            code, res = change_exclusions(self.runner, action, items=items)
+        else:
+            return self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": i18n.t("vpnd.exclusions_invalid")})
+        log.info("exclusions %s: %s (%s, %d)", action, "ok" if res.get("ok") else "ошибка", res.get("mode"), len(res.get("items") or []))
         self.send_json(code, res)
 
     def post_login(self, data: dict):

@@ -464,6 +464,7 @@
   "ytlogin.ok_noname": "Вход выполнен",
   "ytlogin.key_ok": "нажать",
   "ytlogin.key_back": "отмена",
+  "vpnd.exclusions_invalid": "Нужен список сайтов (домены или IP-адреса, до 20) или режим general / selective",
   "phone.yt.ok_title": "Вход выполнен",
   "phone.yt.ok": "YouTube на телевизоре открывается от имени аккаунта {name}. Страницу можно закрыть.",
   "phone.yt.ok_noname": "YouTube на телевизоре открывается от имени вашего аккаунта. Страницу можно закрыть."

@@ -464,6 +464,7 @@
   "ytlogin.ok_noname": "Angemeldet",
   "ytlogin.key_ok": "drücken",
   "ytlogin.key_back": "abbrechen",
+  "vpnd.exclusions_invalid": "Erwartet wird eine Liste von Websites (Domains oder IP-Adressen, bis zu 20) oder der Modus general / selective",
   "phone.yt.ok_title": "Angemeldet",
   "phone.yt.ok": "YouTube auf dem Fernseher nutzt jetzt das Konto {name}. Sie können die Seite schließen.",
   "phone.yt.ok_noname": "YouTube auf dem Fernseher nutzt jetzt Ihr Konto. Sie können die Seite schließen."

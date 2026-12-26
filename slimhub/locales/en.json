@@ -464,6 +464,7 @@
   "ytlogin.ok_noname": "Signed in",
   "ytlogin.key_ok": "press",
   "ytlogin.key_back": "cancel",
+  "vpnd.exclusions_invalid": "Expected a list of sites (domains or IP addresses, up to 20) or mode general / selective",
   "phone.yt.ok_title": "Signed in",
   "phone.yt.ok": "YouTube on the TV now uses the account {name}. You can close this page.",
   "phone.yt.ok_noname": "YouTube on the TV now uses your account. You can close this page."

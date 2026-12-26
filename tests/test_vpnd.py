@@ -35,6 +35,17 @@ case "$1:$S" in
   list-locations:*)
     printf '%-5s %-20s %-30s %-10s\n' ISO COUNTRY CITY "PING ESTIMATE" DE Germany Frankfurt 24 GB "United Kingdom" London PREMIUM \
       BA "Bosnia and Herzegovina" Sarajevo 61 US "United States" "New York" 98 ;;
+  site-exclusions:*)
+    D=$(dirname "$0"); M=$(cat "$D/exmode" 2>/dev/null || echo general)
+    case "$2" in
+      show) printf '\033[1mExclusions for %s mode:\033[0m\n' "$(echo "$M" | tr a-z A-Z)"; cat "$D/ex_$M" 2>/dev/null; echo
+            echo "> AdGuard VPN v1.9.4 is now available"; echo "You can update to the latest version by running update" ;;
+      mode) if [ -n "$3" ]; then echo "$3" > "$D/exmode"; echo "Exclusion mode set"; else echo "Current exclusion mode is $M"; fi ;;
+      add)  shift 2; for x in "$@"; do grep -qx "$x" "$D/ex_$M" 2>/dev/null || echo "$x" >> "$D/ex_$M"; done
+            echo "Successfully added $# exclusions"; echo "Applying new settings..." ;;
+      remove) shift 2; for x in "$@"; do grep -vx "$x" "$D/ex_$M" > "$D/ex_tmp"; mv "$D/ex_tmp" "$D/ex_$M"; done
+            echo "Successfully removed $# exclusions" ;;
+    esac ;;
 esac
 """
 
@@ -319,6 +330,61 @@ class TestService(unittest.TestCase):
         self.assertEqual(k2.location, "Zurich")
         state.write_text('{"location": "a;b"}')               # испорченный файл — место по умолчанию
         self.assertEqual(vpnd.Keeper(runner, "Frankfurt", probe=lambda: True, state_file=state).location, "Frankfurt")
+
+    # ---------- исключения сайтов ----------
+    def test_exclusions_flow(self):
+        d = self.wrapper.parent
+        for f in ("exmode", "ex_general", "ex_selective"):
+            (d / f).unlink(missing_ok=True)
+        code, r = self.req("GET", path="/api/vpn/exclusions")
+        self.assertEqual((code, r["ok"], r["mode"], r["items"]), (200, True, "general", []))
+        code, r = self.req("POST", {"action": "add", "items": ["YouTube.com", "*.googlevideo.com", "youtube.com"]}, path="/api/vpn/exclusions")
+        self.assertEqual((code, r["ok"], r["items"]), (200, True, ["youtube.com", "*.googlevideo.com"]))     # без повторов, строчные
+        code, r = self.req("POST", {"action": "remove", "items": ["youtube.com"]}, path="/api/vpn/exclusions")
+        self.assertEqual(r["items"], ["*.googlevideo.com"])
+        code, r = self.req("POST", {"action": "mode", "mode": "selective"}, path="/api/vpn/exclusions")
+        self.assertEqual((r["mode"], r["items"]), ("selective", []))                                       # у режима свой список
+        self.assertIn("site-exclusions add youtube.com *.googlevideo.com", (d / "calls").read_text())
+        st = vpn.exclusions(self.cfg)
+        self.assertEqual((st["ok"], st["mode"]), (True, "selective"))
+        r = vpn.change_exclusions(self.cfg, "mode", mode="general")
+        self.assertEqual((r["ok"], r["mode"], r["items"]), (True, "general", ["*.googlevideo.com"]))
+
+    def test_exclusions_bad_requests(self):
+        for body in ({"action": "add", "items": ["bad domain"]}, {"action": "add", "items": ["a;b.com"]}, {"action": "add", "items": []},
+                     {"action": "add", "items": ["x.com"] * 21}, {"action": "add", "items": "x.com"}, {"action": "mode", "mode": "all"},
+                     {"action": "clear"}, {"action": "add", "items": ["x.com"], "mode": "general"}, {"action": "add", "items": ["-x.com"]}):
+            self.assertEqual(self.req("POST", body, path="/api/vpn/exclusions")[0], 400, body)
+
+    def test_parse_exclusions(self):
+        out = ("\x1b[1mExclusions for SELECTIVE mode:\x1b[0m\nexample.com\n*.ytimg.com\n10.0.0.1\n\n"
+               "> AdGuard VPN v1.9.4 is now available\nYou can update to the latest version by running `x update`\n")
+        self.assertEqual(vpnd.parse_exclusions(out), ("selective", ["example.com", "*.ytimg.com", "10.0.0.1"]))
+        self.assertEqual(vpnd.parse_exclusions("Exclusions for GENERAL mode:\n\n"), ("general", []))
+        self.assertEqual(vpnd.parse_exclusions("You are not logged in"), (None, []))
+
+    def test_site_from_user_text(self):
+        for text, want in (("https://www.YouTube.com/watch?v=1", "youtube.com"), ("*.googlevideo.com", "*.googlevideo.com"),
+                           ("http://user@host.example.org:8080/x", "host.example.org"), ("192.168.1.10", "192.168.1.10"),
+                           ("bad domain", None), ("localhost", None), ("", None), ("a;b.com", None)):
+            self.assertEqual(vpn.site(text), want, text)
+
+    def test_wrapper_checks_sites(self):
+        """Обёртка для службы: каждый сайт проверяется отдельно (adguardvpn-cli сам делит строку по пробелам)."""
+        import re
+        src = (Path(__file__).resolve().parents[1] / "system" / "vpn" / "slimhub-vpn-cli").read_text(encoding="utf-8")
+        site = re.search(r"^SITE_RE='(.*)'$", src, re.M).group(1)
+        ip = re.search(r"^IP_RE='(.*)'$", src, re.M).group(1)
+        ok = lambda x: bool(re.fullmatch(site, x) or re.fullmatch(ip, x))      # noqa: E731
+        self.assertTrue(all(ok(x) for x in ("youtube.com", "*.googlevideo.com", "a-b.example.co.uk", "10.0.0.1", "fe80::1")))
+        self.assertFalse(any(ok(x) for x in ("bad domain", "a;b.com", "-x.com", "*.*.x.com", "x", "$(id).com")))
+
+    def test_sudoers_allows_wrapper_actions(self):
+        """Правило sudo и обёртка не расходятся: каждое действие службы разрешено (иначе «I'm sorry slimhub-vpn»)."""
+        src = (Path(__file__).resolve().parents[1] / "system" / "vpn" / "sudoers").read_text(encoding="utf-8")
+        for args in ("status", "connect -l *", "site-exclusions show", "site-exclusions mode general",
+                     "site-exclusions mode selective", "site-exclusions add *", "site-exclusions remove *"):
+            self.assertIn("/usr/local/sbin/slimhub-vpn-cli " + args, src)
 
     def test_launcher_client(self):
         self.set_state("connected")

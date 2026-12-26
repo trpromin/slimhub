@@ -644,6 +644,22 @@ class SlimhubApp(Gtk.Application):
     def cmd_vpnLocations(self, a):
         return vpn.locations(self.cfg["vpn"])
 
+    def cmd_vpnExclusions(self, a):
+        """Сайты без VPN (исключения AdGuard VPN): action = get | add | remove | mode; items — строки как ввёл человек."""
+        action = a.get("action")
+        if action == "get":
+            return vpn.exclusions(self.cfg["vpn"])
+        if action == "mode" and a.get("mode") in ("general", "selective"):
+            return vpn.change_exclusions(self.cfg["vpn"], "mode", mode=a["mode"])
+        if action in ("add", "remove") and isinstance(a.get("items"), list):
+            items = [vpn.site(x) for x in a["items"] if isinstance(x, str)][:20]
+            if not items or None in items:
+                return {"ok": False, "code": "bad_site"}
+            res = vpn.change_exclusions(self.cfg["vpn"], action, items=items)
+            self.collector.kick("internet")
+            return res
+        return {"ok": False, "error": i18n.t("error.bad_args")}
+
     def cmd_vpnLogin(self, a):
         """Вход в AdGuard VPN по QR-коду и коду устройства: action = start | cancel | status."""
         res = vpn.login(self.cfg["vpn"], a.get("action") if isinstance(a.get("action"), str) else "status")
