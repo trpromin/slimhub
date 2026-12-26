@@ -55,12 +55,21 @@ def tool() -> str:
     return exe
 
 
+def cookies_path() -> Path:
+    """Cookies аккаунта Google (вход — slimhub/voice/ytlogin.py). Нет файла — YouTube без входа."""
+    from slimhub import config
+    return config.config_dir() / "youtube-cookies.txt"
+
+
 def run(args: list[str], timeout: float, exe: str | None = None, stop: threading.Event | None = None) -> dict:
-    """yt-dlp с ответом JSON. Настройки пользователя yt-dlp не читаются; Deno лежит рядом с программой."""
+    """yt-dlp с ответом JSON. Настройки пользователя yt-dlp не читаются; Deno лежит рядом с программой.
+    Есть вход в аккаунт — cookies передаются yt-dlp (он же их и обновляет)."""
     exe = exe or tool()
     env = dict(os.environ, PATH=os.path.dirname(exe) + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"))
+    cookies = cookies_path()
+    auth = ["--cookies", str(cookies)] if cookies.is_file() else []
     argv = [exe, "--ignore-config", "--no-warnings", "--no-cache-dir", "--socket-timeout", "10", "--retries", "1",
-            "--extractor-retries", "1", "-J", *args]
+            "--extractor-retries", "1", *auth, "-J", *args]
     try:
         p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
                              text=True, encoding="utf-8", errors="replace")

@@ -76,10 +76,13 @@
   function played(app, d) { if (d.failed) app.notify(T('Не удалось воспроизвести видео')); focusCard(app); }
   function shut(app) {
     clearTimeout(app.vcSlow); clearInterval(app.vcPoll);
-    if (app.state.vcOpen) app.setState({ vcOpen: false, vc: null });
+    if (app.state.vcLogin) stopLogin(app);
+    if (app.state.vcOpen) app.setState({ vcOpen: false, vc: null, vcMenu: null, vcLogin: null });
   }
   function close(app, home) { call('close', { home: !!home }); shut(app); }
   function back(app) {
+    if (app.state.vcLogin) return closeLogin(app);
+    if (app.state.vcMenu) return closeMenu(app);
     const vc = app.state.vc;
     if (vc && vc.step === 'opening') return call('stopOpening', { at: vc.at });
     close(app, !!(vc && vc.mode === 'check'));
@@ -155,13 +158,28 @@
     if (row === COLS - 1) return sel;
     return down < n ? down : Math.floor((n - 1) / COLS) > Math.floor(sel / COLS) ? n - 1 : sel;
   }
+  // Стрелки в шапке (качество, шестерёнка) и в шторке меню: ← → между кнопками; ↓ из шапки — к карточкам
+  function moveAmong(sel, e) {
+    const els = [...document.querySelectorAll(sel)], i = els.indexOf(document.activeElement);
+    if (i < 0) return false;
+    const j = e.key === 'ArrowLeft' ? i - 1 : e.key === 'ArrowRight' ? i + 1 : i;
+    if (els[j] && j !== i) els[j].focus({ preventScroll: true });
+    return true;
+  }
   window.addEventListener('keydown', e => {
     const app = window.__slimhubApp;
-    if (!app || !cardsUp(app) || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    if (!app || !app.state.vcOpen || app.state.vcLogin || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    if (!app.state.vcMenu) return;
+    e.preventDefault(); e.stopImmediatePropagation(); app.wake();
+    if (!moveAmong('[data-vm]', e)) focusSoon('[data-vm]');
+  }, true);
+  window.addEventListener('keydown', e => {
+    const app = window.__slimhubApp;
+    if (!app || app.state.vcMenu || app.state.vcLogin || !cardsUp(app) || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
     e.preventDefault(); e.stopImmediatePropagation(); app.wake();
     if (!app.repeatOk(e)) return;
     const vc = app.state.vc;
-    if (document.activeElement && document.activeElement.hasAttribute('data-vq')) { if (e.key === 'ArrowDown') focusCard(app); return; }
+    if (document.activeElement && document.activeElement.hasAttribute('data-vtop')) { if (e.key === 'ArrowDown') focusCard(app); else moveAmong('[data-vtop]', e); return; }
     if (e.key === 'ArrowUp' && vc.sel % PAGE < COLS && focusQuality()) return;     // с верхнего ряда — к кнопке качества
     const sel = step(vc.sel, vc.items.length, e.key);
     if (sel !== vc.sel) set(app, { sel }, () => focusCard(app)); else focusCard(app);
@@ -179,6 +197,81 @@
     app.notify(T('Качество YouTube по умолчанию: {q}', { q: q + 'p' }));
   }
   const focusQuality = () => { const el = document.querySelector('[data-vq]'); if (el) { el.focus({ preventScroll: true }); return true; } return false; };
+  const focusSoon = sel => setTimeout(() => { const el = document.querySelector(sel); if (el) el.focus({ preventScroll: true }); }, 40);
+
+  // ---------- меню шестерёнки (шторка снизу, как в «Фотографиях» и «Фильмотеке»): качество и аккаунт Google ----------
+  const account = app => call('account').then(r => { if (r && r.ok) app.setState({ vcAcc: { signedIn: !!r.signedIn, name: r.name || '' } }); });
+  function openMenu(app) {
+    app.setState({ vcMenu: { confirm: false } }, () => focusSoon('[data-vm="cancel"]'));
+    account(app);
+  }
+  function closeMenu(app) { app.setState({ vcMenu: null }, () => focusSoon('[data-vg]')); }
+  function menuAct(app, id) {
+    if (id === 'cancel' || id === 'no') return id === 'no' ? app.setState({ vcMenu: { confirm: false } }, () => focusSoon('[data-vm="logout"]')) : closeMenu(app);
+    if (id === 'quality') return nextQuality(app);
+    if (id === 'login') { app.setState({ vcMenu: null }); return startLogin(app); }
+    if (id === 'logout') return app.setState({ vcMenu: { confirm: true } }, () => focusSoon('[data-vm="no"]'));
+    if (id === 'yes') {
+      call('logout').then(() => { app.setState({ vcAcc: { signedIn: false, name: '' } }); app.notify(T('Вы вышли из аккаунта YouTube')); });
+      return closeMenu(app);
+    }
+  }
+  const GEAR = 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z';
+  const ico = (d, size) => html`<svg width=${size || 24} height=${size || 24} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}/></svg>`;
+  const ICONS = { cancel: 'M6 6l12 12M18 6L6 18', quality: 'M3 5h18v12H3zM8 21h8M12 17v4', login: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3',
+    logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9', yes: 'M5 12.5l4.5 4.5L19 7.5', no: 'M6 6l12 12M18 6L6 18' };
+  function renderMenu(app) {
+    const m = app.state.vcMenu, acc = app.state.vcAcc || {};
+    const opts = m.confirm
+      ? [['no', T('Отмена'), ''], ['yes', T('Выйти'), T('YouTube снова будет без входа')]]
+      : [['cancel', T('Отмена'), ''], ['quality', T('Качество: {q}', { q: quality(app) + 'p' }), T('по умолчанию для новых видео')],
+        ['login', acc.signedIn ? T('Сменить аккаунт') : T('Войти в Google'), T('QR-код и файл cookies')]].concat(acc.signedIn ? [['logout', T('Выйти из аккаунта'), '']] : []);
+    const sub = m.confirm ? T('Выйти из аккаунта {x}?', { x: acc.name || 'Google' })
+      : acc.signedIn ? T('Аккаунт: {x}', { x: acc.name || T('вход выполнен') }) : T('Без входа: YouTube может требовать подтверждение «не бот»');
+    return html`<div class="vscrim" onClick=${() => closeMenu(app)}></div>
+      <div class="vsheet" role="dialog" aria-label=${T('Меню YouTube')}><span class="vgrab" aria-hidden="true"></span>
+        <div class="vshead"><b>YouTube</b><span>${sub}</span></div>
+        <div class="vopts">${opts.map(o => html`<button class="vopt" data-vm=${o[0]} onClick=${() => menuAct(app, o[0])}>
+          <span class="vico">${ico(ICONS[o[0]])}</span><span class="vl"><b>${o[1]}</b>${o[2] ? html`<small>${o[2]}</small>` : null}</span></button>`)}</div></div>`;
+  }
+
+  // ---------- вход в аккаунт Google: QR-код ведёт на страницу сервера, туда загружается файл cookies ----------
+  function stopLogin(app) { clearInterval(app.vcLoginT); call('loginStop'); }
+  function closeLogin(app) { stopLogin(app); app.setState({ vcLogin: null }, () => focusSoon('[data-vg]')); }
+  function startLogin(app) {
+    clearInterval(app.vcLoginT);
+    app.setState({ vcLogin: { state: 'busy' } });
+    call('loginStart').then(r => {
+      if (!app.state.vcLogin) return;
+      if (!r || !r.ok) return app.setState({ vcLogin: { state: 'error' } });
+      app.setState({ vcLogin: { state: 'wait', url: r.url, address: r.address } }, () => focusSoon('[data-vlogin] .btn'));
+      app.vcLoginT = setInterval(() => call('loginPoll').then(p => {
+        if (!app.state.vcLogin) return clearInterval(app.vcLoginT);
+        if (p.state === 'expired') { clearInterval(app.vcLoginT); return app.setState({ vcLogin: Object.assign({}, app.state.vcLogin, { state: 'expired' }) }, () => focusSoon('[data-vlogin] .btn')); }
+        if (p.state === 'ok') {
+          clearInterval(app.vcLoginT);
+          app.setState({ vcLogin: { state: 'ok', name: p.name || '' }, vcAcc: { signedIn: true, name: p.name || '' } }, () => focusSoon('[data-vlogin] .btn'));
+        }
+      }), 2000);
+    });
+  }
+  function renderLogin(app) {
+    const l = app.state.vcLogin, ui = app.vcUi || {};
+    const title = T('Вход в YouTube');
+    const steps = [T('Наведите камеру телефона на QR-код или откройте адрес на компьютере.'), T('На компьютере выгрузите cookies YouTube расширением «Get cookies.txt LOCALLY».'), T('Загрузите файл на открывшейся странице.')];
+    const st = l.state === 'ok' ? { state: 'ok', title: T('Вход выполнен'), status: l.name ? T('Аккаунт: {x}', { x: l.name }) : '', note: T('YouTube будет открываться от имени этого аккаунта.') }
+      : l.state === 'error' ? { state: 'error', title: T('Страница входа не открылась'), status: T('Порт страницы занят. Закройте другие окна входа и попробуйте снова.') }
+      : { state: l.state === 'busy' ? 'busy' : 'wait', cap: 'YouTube', title, steps, url: l.state === 'expired' ? '' : l.url, address: l.state === 'expired' ? '' : l.address,
+          note: T('Лучше отдельный аккаунт Google: за автоматические запросы YouTube может ограничить аккаунт. Данные шифруются на странице телефона.'),
+          status: l.state === 'expired' ? T('Код устарел. Получите новый.') : T('Жду файл cookies') };
+    const done = l.state === 'ok' || l.state === 'error';
+    const btns = html`<div data-nav-row style="display: flex; gap: 12px">${l.state === 'expired' || l.state === 'error' ? btn(T('Новый код'), () => startLogin(app), true) : null}
+      ${btn(done ? T('Готово') : T('Отмена'), () => closeLogin(app), done || l.state === 'wait')}</div>`;
+    return html`<div class="rwiz vlogin" data-vlogin role="dialog" aria-label=${title}>
+      <div style="flex: 1; min-height: 0; display: flex; padding: 30px 56px 0">${ui.qr ? ui.qr(st) : null}</div>
+      <div style="flex: none; display: flex; justify-content: flex-end; margin: 0 56px 14px">${btns}</div>
+      ${foot([['OK', T('нажать')], ['Back', T('назад')]])}</div>`;
+  }
 
   // «Слушаю» и «Распознаю»: затемнение, как у часов при бездействии, полосы и подпись — больше ничего
   function overlay(app, color, text) {
@@ -225,9 +318,11 @@
     return wrap(html`
       <div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span>
         <span class="vstat"><span role="status" class="vstat">${busy ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : ''}</span>
-          ${tube ? html`<button class="btn vq" data-vq tabindex="-1" aria-label=${T('Качество YouTube по умолчанию: {q}', { q: quality(app) + 'p' })}
-            onClick=${() => nextQuality(app)}>${T('Качество')}<b>${quality(app) + 'p'}</b></button>` : null}</span></div>
+          ${tube ? html`<button class="btn vq" data-vq data-vtop tabindex="-1" aria-label=${T('Качество YouTube по умолчанию: {q}', { q: quality(app) + 'p' })}
+            onClick=${() => nextQuality(app)}>${T('Качество')}<b>${quality(app) + 'p'}</b></button>
+            <button class="btn vgear" data-vg data-vtop tabindex="-1" aria-label=${T('Меню YouTube')} onClick=${() => openMenu(app)}>${ico(GEAR, 22)}</button>` : null}</span></div>
       <div class="vgrid">${cells}</div>
+      ${app.state.vcMenu ? renderMenu(app) : null}
       <div class="vnote">${(busy || opening) && vc.slow ? (vc.kind === 'youtube' ? T('Ещё работаю… YouTube отвечает дольше обычного') : T('Ещё работаю… Источники отвечают дольше обычного')) : down ? html`<span style=${'color: ' + YELLOW}>${down}</span>` : ''}</div>`,
     foot([['← → ↑ ↓', T('выбор')], ['OK', T('открыть')], ['Back', T('назад')], [MIC[0](), MIC[1]()]],
       pages > 1 ? T('Страница {a} из {b}', { a: page + 1, b: pages }) + (page < pages - 1 ? ' ›' : '') : ''));
@@ -266,14 +361,17 @@
     const said = vc.phrase ? T('Вы сказали: «{x}»', { x: vc.phrase }) : '';
     const text = html`${said}${said && e[1] ? html`<br/>` : null}${e[1] ? T(e[1]) : null}`;
     return center(warn, YELLOW, T(e[0]), said || e[1] ? text : null, [
+      vc.code === 'yt_bot' ? btn(T('Войти в Google'), () => startLogin(app), true) : null,
       tube ? btn(T('Искать на YouTube'), () => call('youtube'), true) : null,
       vc.query && !again ? btn(T('Сказать заново'), () => call('start', { mode: vc.mode })) : btn(T('Повторить'), () => (again ? call('retry') : call('start', { mode: vc.mode })), !tube)
     ], hints(['OK', T('нажать')]));
   }
 
-  function render(app) {
+  function render(app, ui) {
     const vc = app.state.vc;
     if (!vc) return null;
+    app.vcUi = ui || app.vcUi;
+    if (app.state.vcLogin) return html`<div data-modal="vcOpen">${renderLogin(app)}</div>`;
     if (vc.step === 'listen') return overlay(app, GREEN, T('Слушаю…'));
     if (vc.step === 'recog') return overlay(app, BLUE, vc.slow ? T('Распознаю… Модель загружается') : T('Распознаю…'));
     if (['search', 'results', 'opening'].includes(vc.step)) return renderResults(app, vc);

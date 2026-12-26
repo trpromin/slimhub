@@ -444,5 +444,17 @@
   "backup.err.raid_missing": "Auf diesem Server gibt es keinen Verbund {name}. Erstellen Sie ihn unter Laufwerke & RAID oder stellen Sie das Übrige wieder her.",
   "backup.err.dest_storage": "Das Laufwerk ist unter „Speicher“ nur lesbar verbunden, eine Sicherung lässt sich nicht darauf schreiben. Entfernen Sie diesen Speicher oder wählen Sie ein anderes Laufwerk.",
   "backup.err.dest_io": "Das Laufwerk lässt sich nicht lesen oder beschreiben: {output}. Prüfen Sie, ob es angeschlossen und in Ordnung ist.",
-  "backup.err.read_error": "Das Laufwerk liefert einige Dateien nicht, die Sicherung ist unvollständig. Frühere Sicherungen bleiben erhalten. Prüfen Sie Einstellungen → System → Laufwerke & RAID. Datei: {item}"
+  "backup.err.read_error": "Das Laufwerk liefert einige Dateien nicht, die Sicherung ist unvollständig. Frühere Sicherungen bleiben erhalten. Prüfen Sie Einstellungen → System → Laufwerke & RAID. Datei: {item}",
+  "phone.yt.title": "Bei YouTube anmelden",
+  "phone.yt.sub": "Laden Sie die Cookie-Datei aus einem Browser hoch, in dem Sie bei YouTube angemeldet sind. Dann fragt YouTube nicht mehr, ob Sie ein Bot sind.",
+  "phone.yt.step1": "Melden Sie sich am Computer im Browser bei YouTube an. Besser mit einem eigenen Google-Konto: YouTube kann Konten wegen automatischer Anfragen einschränken.",
+  "phone.yt.step2": "Installieren Sie die Erweiterung „Get cookies.txt LOCALLY“, öffnen Sie youtube.com und drücken Sie „Export“:",
+  "phone.yt.step3": "Wählen Sie die Datei unten aus oder fügen Sie ihren Text ein und senden Sie sie an den Fernseher.",
+  "phone.yt.note": "Gespeichert werden nur Cookies von YouTube und Google, auf diesem Server. Abmelden im Zahnradmenü.",
+  "phone.yt.done": "Angemeldet. Sie können die Seite schließen.",
+  "phone.f.cookies": "Cookie-Datei (cookies.txt oder JSON)",
+  "phone.h.cookies": "Sie enthält Zeilen mit youtube.com; ein Passwort steht nicht darin.",
+  "phone.yt.err.format": "Das ist keine Cookie-Datei. Benötigt wird cookies.txt (Netscape-Format) oder JSON aus der Erweiterung.",
+  "phone.yt.err.no_youtube": "Die Datei enthält keine YouTube-Cookies. Exportieren Sie sie auf einer geöffneten youtube.com-Seite.",
+  "phone.yt.err.logged_out": "Dieser Browser ist nicht bei YouTube angemeldet. Melden Sie sich auf youtube.com an und exportieren Sie die Cookies erneut."
 }

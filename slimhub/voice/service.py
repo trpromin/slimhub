@@ -22,7 +22,7 @@ from slimhub import actions, config, files, i18n, keymap
 from slimhub.cinema.player import Player
 from slimhub.cinema.providers import ProviderError, youtube
 
-from . import capture, engine, intent, search, update
+from . import capture, engine, intent, search, update, ytlogin
 from .remote import Remote
 
 log = logging.getLogger(__name__)
@@ -368,7 +368,7 @@ class Voice:
     # ---------- команды интерфейса ----------
     def call(self, action: str, d: dict) -> dict:
         s = self.session
-        if action not in ("tiles", "status"):
+        if action not in ("tiles", "status", "loginPoll", "account"):
             log.info("команда экрана: %s (шаг %s)", action, s.step if s else None)
         if action == "start":
             self.begin("check" if d.get("mode") == "check" else "search")
@@ -405,6 +405,8 @@ class Voice:
         elif action == "status":
             r = self.remote.info()
             return dict(update.summary(), ok=True, installed=installed(), device=r["name"] if r else None)
+        elif action in ("account", "loginStart", "loginPoll", "loginStop", "logout"):
+            return ytlogin.call(action)         # аккаунт Google для YouTube (меню шестерёнки на экране результатов)
         elif action == "update":
             if not installed():
                 return {"ok": False, "code": "not_installed"}

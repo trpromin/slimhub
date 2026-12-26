@@ -30,7 +30,7 @@ PORT = 8420
 PORTS = 5                # 8420…8424: одновременно могут быть открыты экран «Фотографий» и окно лаунчера
 TTL = 15 * 60            # ссылка живёт столько, дальше нужен новый QR
 TRIES = 8                # неудачных отправок на одну ссылку
-MAX_BODY = 64 * 1024
+MAX_BODY = 512 * 1024         # файл cookies YouTube (ytlogin) бывает в десятки КБ
 
 
 class PageError(Exception):
@@ -120,6 +120,9 @@ return new TextDecoder().decode(r)}
 window.slimSeal=function(k,s){return b64(seal(un(k),T.encode(s)))};
 window.slimOpen=function(k,s){return open(un(k),un(s))};
 var f=document.querySelector('form'),m=document.getElementById('m');if(!f)return;var key=location.hash.slice(1),btn=f.querySelector('button'),L=f.dataset;
+// Поле с выбором файла: текст файла ложится в поле рядом (cookies YouTube)
+f.querySelectorAll('input[type=file][data-into]').forEach(function(x){x.addEventListener('change',function(){var t=f.querySelector('[name="'+x.dataset.into+'"]'),r=new FileReader();
+if(!x.files[0]||!t)return;r.onload=function(){t.value=r.result};r.readAsText(x.files[0])})});
 function say(t,c){m.textContent=t;m.className='m '+c;m.hidden=!t;if(t)m.scrollIntoView({block:'center'})}
 var R=document.getElementById('r');
 // Финальный экран вместо формы: значок по центру, заголовок, пояснение; retry — кнопка «Повторить».
@@ -343,7 +346,9 @@ class PhonePage:
         hint = f"<small>{e(f['hint'])}</small>" if f.get("hint") else ""
         attrs = f'name="{e(f["name"])}" autocapitalize="none" autocorrect="off" spellcheck="false"{req}'
         if f.get("multiline"):
-            return f'<label>{e(f["label"])}<textarea {attrs}></textarea>{hint}</label>'
+            pick = (f'<input type="file" data-into="{e(f["name"])}" accept=".txt,.json,text/plain,application/json">'
+                    if f.get("file") else "")
+            return f'<label>{e(f["label"])}{pick}<textarea {attrs}></textarea>{hint}</label>'
         kind = "password" if f.get("secret") else f.get("type") or "text"
         auto = f.get("autocomplete") or "off"
         return (f'<label>{e(f["label"])}<input {attrs} type="{kind}" autocomplete="{e(auto)}" value="{e(f.get("value") or "")}" '

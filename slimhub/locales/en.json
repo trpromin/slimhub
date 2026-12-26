@@ -444,5 +444,17 @@
   "backup.err.raid_missing": "There is no array {name} on this server. Create it in Disks & RAID or restore the rest.",
   "backup.err.dest_storage": "The drive is connected read-only in “Storage”, so a backup cannot be written to it. Remove that storage or choose another drive.",
   "backup.err.dest_io": "The drive cannot be read or written: {output}. Check that it is connected and healthy.",
-  "backup.err.read_error": "The drive does not return some files, the copy is incomplete. Earlier copies are kept. Check Settings → System → Disks & RAID. File: {item}"
+  "backup.err.read_error": "The drive does not return some files, the copy is incomplete. Earlier copies are kept. Check Settings → System → Disks & RAID. File: {item}",
+  "phone.yt.title": "Sign in to YouTube",
+  "phone.yt.sub": "Upload the cookies file from a browser where you are signed in to YouTube. Then YouTube stops asking to confirm you are not a bot.",
+  "phone.yt.step1": "On a computer, sign in to YouTube in a browser. A separate Google account is better: YouTube may restrict accounts for automated requests.",
+  "phone.yt.step2": "Install the “Get cookies.txt LOCALLY” extension, open youtube.com and press “Export”:",
+  "phone.yt.step3": "Choose the file below or paste its text and send it to the TV.",
+  "phone.yt.note": "Only YouTube and Google cookies are kept, on this server. Sign out from the gear menu.",
+  "phone.yt.done": "Signed in. You can close this page.",
+  "phone.f.cookies": "Cookies file (cookies.txt or JSON)",
+  "phone.h.cookies": "It contains lines with youtube.com; no password is stored in it.",
+  "phone.yt.err.format": "This is not a cookies file. Use cookies.txt (Netscape format) or JSON from the extension.",
+  "phone.yt.err.no_youtube": "The file has no YouTube cookies. Export them on an open youtube.com page.",
+  "phone.yt.err.logged_out": "This browser is not signed in to YouTube. Sign in on youtube.com and export the cookies again."
 }

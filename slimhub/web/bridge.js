@@ -507,7 +507,12 @@
       else if (action === 'stopOpening') { vc.seq++; vcShow('results', { at: d.at }); }
       else if (action === 'update') { vc.busy = { name: 'youtube', step: 'check', pct: null }; emit('stats', stats()); setTimeout(() => { vc.busy = null; emit('stats', stats()); }, 3000); }
       else if (action === 'status') return { ok: true, installed: true, ready: true, youtube: true, device: 'G20S PRO', errors: {}, running: vc.busy,
-        components: { model: { version: 'v3-2026-12-25' }, stt: { version: '2.0.4' }, youtube: { version: '2026.12.12' }, remote: { version: '0.3.0' } } };
+        components: { model: { version: 'v3-2026-12-25' }, stt: { version: '2.0.4' }, youtube: { version: '2026.12.12' } } };
+      // Аккаунт Google для YouTube (voice/ytlogin.py): через 6 с после показа QR «файл получен»
+      else if (action === 'account') return { ok: true, signedIn: !!vc.yt, name: vc.yt || '' };
+      else if (action === 'loginStart') { vc.ytAt = Date.now(); return { ok: true, url: 'http://192.168.1.110:8420/pair?t=demo#key', address: '192.168.1.110:8420' }; }
+      else if (action === 'loginPoll') { if (Date.now() - vc.ytAt < 6000) return { ok: true, state: 'wait' }; vc.yt = T('Домашний'); return { ok: true, state: 'ok', name: vc.yt }; }
+      else if (action === 'logout') vc.yt = '';
       return { ok: true };
     };
     function stats() {

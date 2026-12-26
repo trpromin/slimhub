@@ -196,6 +196,22 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .vq{flex:none;height:40px;padding:0 16px;display:flex;align-items:center;gap:8px;font-size:15px;color:#C9D4DF}
 .vq b{font-weight:700;color:#E6EDF3}
 .vpage{margin-left:auto;color:#C9D4DF}
+.vgear{flex:none;width:40px;height:40px;min-height:40px;padding:0;display:flex;align-items:center;justify-content:center}
+/* меню шестерёнки YouTube: шторка снизу, как в «Фотографиях» и «Фильмотеке» */
+.vscrim{position:absolute;inset:0;z-index:30;background:rgba(4,6,10,.62);animation:fade .3s both}
+.vsheet{position:absolute;left:0;right:0;bottom:0;z-index:31;padding:12px 48px 30px;border-radius:28px 28px 0 0;border-top:1px solid rgba(255,255,255,.12);background:linear-gradient(#2B3440,#222A34);box-shadow:0 -24px 60px rgba(0,0,0,.55);display:flex;flex-direction:column;animation:vsheet .45s cubic-bezier(.2,.8,.2,1) both}
+@keyframes vsheet{from{transform:translateY(105%)}to{transform:none}}
+.vgrab{align-self:center;width:44px;height:4px;margin-bottom:14px;border-radius:2px;background:rgba(255,255,255,.25)}
+.vshead{display:flex;flex-direction:column;gap:4px;margin-bottom:18px}
+.vshead b{font:700 24px Manrope,sans-serif;color:#E6EDF3}
+.vshead span{font-size:14px;color:#9FB0C2}
+.vopts{display:flex;gap:16px}
+.vopt{flex:1 1 0;min-width:0;height:116px;padding:0 22px;display:flex;align-items:center;gap:14px;border-radius:18px;border:1px solid transparent;background:#343E4B;color:#E6EDF3;font:inherit;text-align:left;cursor:pointer;transition:background .2s,border-color .2s,transform .2s}
+.vopt:focus-visible,.vopt:focus{outline:none;background:#000;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc);transform:translateY(-3px)}
+.vico{flex:none;width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,.09);display:flex;align-items:center;justify-content:center}
+.vl{display:flex;flex-direction:column;gap:4px;min-width:0}
+.vl b{font-size:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vl small{font-size:14px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vgrid{flex:none;height:534px;padding:8px 48px 0;box-sizing:border-box;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,166px);gap:14px 18px}
 .vcard{padding:0;gap:0;border-radius:16px;overflow:hidden;height:166px;background:#111318}
 .vempty{border:1px solid rgba(255,255,255,.07);animation:vpulse 1.6s ease-in-out infinite}

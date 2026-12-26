@@ -2932,7 +2932,7 @@ ${s.confirm ? html`
     </div>
   </div>` : null}
 
-${s.vcOpen ? window.SlimhubVoice.render(this) : null}
+${s.vcOpen ? window.SlimhubVoice.render(this, { qr: qrBlock }) : null}
 ${s.btReq ? this.renderBtReq() : null}
 
 ${s.osd ? html`
