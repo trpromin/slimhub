@@ -225,7 +225,7 @@
     const opts = m.confirm
       ? [['no', T('Отмена'), ''], ['yes', T('Выйти'), T('YouTube снова будет без входа')]]
       : [['cancel', T('Отмена'), ''], ['quality', T('Качество: {q}', { q: quality(app) + 'p' }), T('по умолчанию для новых видео')],
-        ['login', acc.signedIn ? T('Сменить аккаунт') : T('Войти в Google'), T('QR-код и файл cookies')]].concat(acc.signedIn ? [['logout', T('Выйти из аккаунта'), '']] : []);
+        ['login', acc.signedIn ? T('Сменить аккаунт') : T('Войти в Google'), T('страница Google, телефон — клавиатура')]].concat(acc.signedIn ? [['logout', T('Выйти из аккаунта'), '']] : []);
     const sub = m.confirm ? T('Выйти из аккаунта {x}?', { x: acc.name || 'Google' })
       : acc.signedIn ? T('Аккаунт: {x}', { x: acc.name || T('вход выполнен') }) : T('Без входа: YouTube может требовать подтверждение «не бот»');
     return html`<div class="vscrim" onClick=${() => closeMenu(app)}></div>
@@ -235,43 +235,40 @@
           <span class="vico">${ico(ICONS[o[0]])}</span><span class="vl"><b>${o[1]}</b>${o[2] ? html`<small>${o[2]}</small>` : null}</span></button>`)}</div></div>`;
   }
 
-  // ---------- вход в аккаунт Google: QR-код ведёт на страницу сервера, туда загружается файл cookies ----------
+  // ---------- вход в аккаунт Google: окно WebKit со страницей Google и QR-кодом (voice/ytbrowser.py) ----------
+  // Окно закрывает экран лаунчера; здесь ждём итог: вход выполнен, отменён или окно не открылось.
   function stopLogin(app) { clearInterval(app.vcLoginT); call('loginStop'); }
   function closeLogin(app) { stopLogin(app); app.setState({ vcLogin: null }, () => focusSoon('[data-vg]')); }
   function startLogin(app) {
     clearInterval(app.vcLoginT);
-    app.setState({ vcLogin: { state: 'busy' } });
+    app.setState({ vcLogin: { state: 'open' } }, () => focusSoon('[data-vlogin] .btn'));
     call('loginStart').then(r => {
       if (!app.state.vcLogin) return;
-      if (!r || !r.ok) return app.setState({ vcLogin: { state: 'error' } });
-      app.setState({ vcLogin: { state: 'wait', url: r.url, address: r.address } }, () => focusSoon('[data-vlogin] .btn'));
+      if (!r || !r.ok) return app.setState({ vcLogin: { state: 'error' } }, () => focusSoon('[data-vlogin] .btn'));
       app.vcLoginT = setInterval(() => call('loginPoll').then(p => {
         if (!app.state.vcLogin) return clearInterval(app.vcLoginT);
-        if (p.state === 'expired') { clearInterval(app.vcLoginT); return app.setState({ vcLogin: Object.assign({}, app.state.vcLogin, { state: 'expired' }) }, () => focusSoon('[data-vlogin] .btn')); }
+        if (!p || p.state === 'wait') return;
+        clearInterval(app.vcLoginT);
         if (p.state === 'ok') {
-          clearInterval(app.vcLoginT);
           app.setState({ vcLogin: { state: 'ok', name: p.name || '' }, vcAcc: { signedIn: true, name: p.name || '' } }, () => focusSoon('[data-vlogin] .btn'));
-        }
-      }), 2000);
+        } else if (p.state === 'error') app.setState({ vcLogin: { state: 'error' } }, () => focusSoon('[data-vlogin] .btn'));
+        else app.setState({ vcLogin: null }, () => focusSoon('[data-vg]'));      // отменено в окне входа
+      }), 1500);
     });
   }
   function renderLogin(app) {
-    const l = app.state.vcLogin, ui = app.vcUi || {};
-    const title = T('Вход в YouTube');
-    const steps = [T('Наведите камеру телефона на QR-код или откройте адрес на компьютере.'), T('На компьютере выгрузите cookies YouTube расширением «Get cookies.txt LOCALLY».'), T('Загрузите файл на открывшейся странице.')];
-    const st = l.state === 'ok' ? { state: 'ok', title: T('Вход выполнен'), status: l.name ? T('Аккаунт: {x}', { x: l.name }) : '', note: T('YouTube будет открываться от имени этого аккаунта.') }
-      : l.state === 'error' ? { state: 'error', title: T('Страница входа не открылась'), status: T('Порт страницы занят. Закройте другие окна входа и попробуйте снова.') }
-      : { state: l.state === 'busy' ? 'busy' : 'wait', cap: 'YouTube', title, steps, url: l.state === 'expired' ? '' : l.url, address: l.state === 'expired' ? '' : l.address,
-          note: T('Лучше отдельный аккаунт Google: за автоматические запросы YouTube может ограничить аккаунт. Данные шифруются на странице телефона.'),
-          status: l.state === 'expired' ? T('Код устарел. Получите новый.') : T('Жду файл cookies') };
-    const done = l.state === 'ok' || l.state === 'error';
-    const btns = html`<div data-nav-row style="display: flex; gap: 12px">${l.state === 'expired' || l.state === 'error' ? btn(T('Новый код'), () => startLogin(app), true) : null}
-      ${btn(done ? T('Готово') : T('Отмена'), () => closeLogin(app), done || l.state === 'wait')}</div>`;
-    return html`<div class="rwiz vlogin" data-vlogin role="dialog" aria-label=${title}>
-      <div style="flex: 1; min-height: 0; display: flex; padding: 30px 56px 0">${ui.qr ? ui.qr(st) : null}</div>
-      <div style="flex: none; display: flex; justify-content: flex-end; margin: 0 56px 14px">${btns}</div>
-      ${foot([['OK', T('нажать')], ['Back', T('назад')]])}</div>`;
+    const l = app.state.vcLogin, f = foot([['OK', T('нажать')], ['Back', T('назад')]]);
+    const ok = html`<svg width="80" height="80" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#12302A"/><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#4FC3AB" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const box = body => html`<div class="rwiz vlogin" data-vlogin role="dialog" aria-label=${T('Вход в YouTube')}>${body}${f}</div>`;
+    const mid = (icon, color, title, sub, btns) => html`<div style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 0 80px; text-align: center">
+      ${icon}<span role="status" style=${'font: 800 34px Manrope, sans-serif; color: ' + color}>${title}</span>
+      ${sub ? html`<span style="font-size: 18px; line-height: 1.5; color: #C9D4DF; max-width: 820px">${sub}</span>` : null}
+      <div data-nav-row style="display: flex; gap: 12px; margin-top: 10px">${btns}</div></div>`;
+    if (l.state === 'ok') return box(mid(ok, '#E6EDF3', T('Вход выполнен'), l.name ? T('Аккаунт: {x}', { x: l.name }) + ' · ' + T('YouTube будет открываться от имени этого аккаунта.') : T('YouTube будет открываться от имени этого аккаунта.'), btn(T('Готово'), () => closeLogin(app), true)));
+    if (l.state === 'error') return box(mid(warn, YELLOW, T('Окно входа не открылось'), T('Попробуйте ещё раз. Если не поможет — перезапустите лаунчер.'), [btn(T('Закрыть'), () => closeLogin(app)), btn(T('Попробовать снова'), () => startLogin(app), true)]));
+    return box(mid(spinner, '#E6EDF3', T('Открываю страницу входа Google…'), T('Войдите в аккаунт в открывшемся окне. Закрыть его — кнопка «Назад».'), btn(T('Отмена'), () => closeLogin(app), true)));
   }
+
 
   // «Слушаю» и «Распознаю»: затемнение, как у часов при бездействии, полосы и подпись — больше ничего
   function overlay(app, color, text) {

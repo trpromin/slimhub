@@ -167,5 +167,28 @@ class TestBackupPhone(unittest.TestCase):
         ph.stop()
 
 
+class TestKeyboardMode(unittest.TestCase):
+    """Режим keep: телефон — клавиатура для входа в YouTube (voice/ytbrowser.py)."""
+
+    def test_page_stays_open_and_sends_again(self):
+        got = []
+        p = pp.PhonePage("Клавиатура", "под", [{"name": "text", "label": "Текст", "optional": True},
+                                                {"name": "enter", "label": "Далее", "type": "checkbox", "value": "1", "optional": True}],
+                         lambda v: got.append(v) or "Введено", submit="Ввести", done="Готово", port=0, lang="ru", keep=True)
+        p.start()
+        self.addCleanup(p.stop)
+        base = f"http://127.0.0.1:{p.bound}/pair?t={p.token}"
+        page = urlopen(base, timeout=5).read().decode()
+        self.assertIn('type="checkbox" name="enter" checked', page)
+        for data in ({"text": "me@example.org", "enter": "1"}, {"text": "pa ss ", "enter": ""}, {"text": "", "enter": "1"}):
+            body = pp.b64(pp.seal(p.key, json.dumps(data).encode())).encode()
+            with urlopen(Request(base, data=body), timeout=5) as r:
+                self.assertEqual(json.loads(r.read()), {"ok": True, "done": False, "msg": "Введено"})
+        self.assertFalse(p.done)
+        self.assertTrue(p.alive())
+        self.assertEqual([g["text"] for g in got], ["me@example.org", "pa ss", ""])
+        self.assertEqual([g["enter"] for g in got], ["1", "", "1"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -30,7 +30,7 @@ PORT = 8420
 PORTS = 5                # 8420…8424: одновременно могут быть открыты экран «Фотографий» и окно лаунчера
 TTL = 15 * 60            # ссылка живёт столько, дальше нужен новый QR
 TRIES = 8                # неудачных отправок на одну ссылку
-MAX_BODY = 512 * 1024         # файл cookies YouTube (ytlogin) бывает в десятки КБ
+MAX_BODY = 64 * 1024
 
 
 class PageError(Exception):
@@ -120,9 +120,6 @@ return new TextDecoder().decode(r)}
 window.slimSeal=function(k,s){return b64(seal(un(k),T.encode(s)))};
 window.slimOpen=function(k,s){return open(un(k),un(s))};
 var f=document.querySelector('form'),m=document.getElementById('m');if(!f)return;var key=location.hash.slice(1),btn=f.querySelector('button'),L=f.dataset;
-// Поле с выбором файла: текст файла ложится в поле рядом (cookies YouTube)
-f.querySelectorAll('input[type=file][data-into]').forEach(function(x){x.addEventListener('change',function(){var t=f.querySelector('[name="'+x.dataset.into+'"]'),r=new FileReader();
-if(!x.files[0]||!t)return;r.onload=function(){t.value=r.result};r.readAsText(x.files[0])})});
 function say(t,c){m.textContent=t;m.className='m '+c;m.hidden=!t;if(t)m.scrollIntoView({block:'center'})}
 var R=document.getElementById('r');
 // Финальный экран вместо формы: значок по центру, заголовок, пояснение; retry — кнопка «Повторить».
@@ -139,12 +136,15 @@ try{document.execCommand('copy')}catch(e){}a.remove()}
 function next(n){if(!/^https:\/\//.test(n.url))return;document.querySelector('h1').textContent=n.title;
 var a=el('a','go',n.open);a.href=n.url;a.target='_blank';a.rel='noreferrer noopener';a.addEventListener('click',function(){copy(n.code)});
 m.after(el('p','n',n.hint),el('p','code',n.code),a)}
-f.addEventListener('submit',function(e){e.preventDefault();var d={};f.querySelectorAll('input,textarea').forEach(function(x){d[x.name]=x.value});
+f.addEventListener('submit',function(e){e.preventDefault();var d={};f.querySelectorAll('input,textarea').forEach(function(x){d[x.name]=x.type==='checkbox'?(x.checked?'1':''):x.value});
 var s=JSON.stringify(d);while(T.encode(s).length%256)s+=' ';
 btn.disabled=true;say(L.wait,'');fetch(location.pathname+location.search,{method:'POST',headers:{'Content-Type':'text/plain'},body:window.slimSeal(key,s)})
 .then(function(r){return r.json()}).then(function(r){btn.disabled=false;
 if(r.title){f.remove();return result(r.ok,r.title,r.msg)}
-say(r.msg,r.ok?'ok':'err');if(r.done){f.remove();document.querySelectorAll('.s,.st,.n').forEach(function(x){x.remove()});
+say(r.msg,r.ok?'ok':'err');
+// Режим «клавиатура» (keep): страница остаётся, текстовые поля очищаются для следующего ввода
+if(r.ok&&!r.done){f.querySelectorAll('input:not([type=checkbox]),textarea').forEach(function(x){x.value=''});var t=f.querySelector('input:not([type=checkbox]),textarea');if(t)t.focus()}
+if(r.done){f.remove();document.querySelectorAll('.s,.st,.n').forEach(function(x){x.remove()});
 if(r.next)next(JSON.parse(window.slimOpen(key,r.next)))}})
 .catch(function(){btn.disabled=false;result(false,L.netTitle,L.net,true)})});
 })();
@@ -163,7 +163,9 @@ STYLE = ("body{margin:0;background:#0B0F14;color:#E6EDF3;font:16px/1.45 system-u
          ".go{display:block;text-align:center;font-weight:600;padding:14px;border-radius:12px;background:#317F6F;color:#fff;text-decoration:none}"
          "[hidden]{display:none!important}.r{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:70vh;text-align:center}"
          ".r svg{width:128px;height:128px}.r h2{font-size:26px;line-height:1.25;margin:10px 0 0}.r p{margin:0;color:#C9D4DF;overflow-wrap:anywhere}"
-         ".r button{align-self:stretch;margin-top:14px}")
+         ".r button{align-self:stretch;margin-top:14px}"
+         "label.cb{flex-direction:row;align-items:center;gap:12px;font-size:16px;color:#E6EDF3}"
+         "label.cb input{width:22px;height:22px;margin:0;accent-color:#317F6F}")
 
 
 def _icon(cls: str, fill: str, stroke: str, path: str) -> str:
@@ -182,16 +184,20 @@ class PhonePage:
     on_submit может вернуть следующий шаг {title, hint, code, url, open, done}: страница покажет код и кнопку.
     Шаг уходит на телефон зашифрованным тем же одноразовым ключом.
     steps: пункты инструкции — строки или (текст, ссылка).
+    keep: режим «клавиатура» — после отправки страница не закрывается, можно отправлять снова (вход в YouTube,
+    slimhub/voice/ytbrowser.py); ответ on_submit (строка) показывается на телефоне. Поле type=checkbox — флажок.
     """
 
     def __init__(self, title: str, sub: str, fields: list[dict], on_submit, submit: str, done: str, note: str = "",
-                 steps: list | None = None, port: int | None = None, lang: str | None = None, ttl: int = TTL):
+                 steps: list | None = None, port: int | None = None, lang: str | None = None, ttl: int = TTL,
+                 keep: bool = False):
         self.title, self.sub, self.fields, self.on_submit = title, sub, fields, on_submit
         self.submit, self.done_text, self.note, self.steps = submit, done, note, steps or []
         self.port, self.lang = port, lang
         self.token, self.key = secrets.token_urlsafe(9), secrets.token_bytes(16)
         self.expires = time.monotonic() + ttl
         self.tries, self.done = 0, False
+        self.keep = keep
         self.bound = 0
         self.httpd: ThreadingHTTPServer | None = None
         self._lock = threading.Lock()
@@ -274,6 +280,8 @@ class PhonePage:
                     except PageError as e:
                         owner.tries += 1
                         return self._answer(200, str(e))
+                    if owner.keep:
+                        return self._answer(200, step if isinstance(step, str) else owner.done_text, ok=True, done=False)
                     owner.done = True
                 if not step:
                     return self._answer(200, owner.done_text, ok=True, title=owner.tr("ok"))
@@ -284,8 +292,9 @@ class PhonePage:
                 """Исправить на этой странице нечего: телефон показывает финальный экран."""
                 self._answer(code, owner.tr(why), title=owner.tr(why + "_title"))
 
-            def _answer(self, code: int, msg: str, ok: bool = False, **extra):
-                self._send(code, json.dumps({"ok": ok, "done": ok, "msg": msg, **extra}, ensure_ascii=False), "application/json")
+            def _answer(self, code: int, msg: str, ok: bool = False, done: bool | None = None, **extra):
+                self._send(code, json.dumps({"ok": ok, "done": ok if done is None else done, "msg": msg, **extra},
+                                            ensure_ascii=False), "application/json")
 
         ports = [self.port] if self.port is not None else range(PORT, PORT + PORTS)
         err: OSError | None = None
@@ -345,10 +354,11 @@ class PhonePage:
         req = "" if f.get("optional") else " required"
         hint = f"<small>{e(f['hint'])}</small>" if f.get("hint") else ""
         attrs = f'name="{e(f["name"])}" autocapitalize="none" autocorrect="off" spellcheck="false"{req}'
+        if f.get("type") == "checkbox":
+            on = " checked" if f.get("value") else ""
+            return f'<label class="cb"><input type="checkbox" name="{e(f["name"])}"{on}><span>{e(f["label"])}</span></label>'
         if f.get("multiline"):
-            pick = (f'<input type="file" data-into="{e(f["name"])}" accept=".txt,.json,text/plain,application/json">'
-                    if f.get("file") else "")
-            return f'<label>{e(f["label"])}{pick}<textarea {attrs}></textarea>{hint}</label>'
+            return f'<label>{e(f["label"])}<textarea {attrs}></textarea>{hint}</label>'
         kind = "password" if f.get("secret") else f.get("type") or "text"
         auto = f.get("autocomplete") or "off"
         return (f'<label>{e(f["label"])}<input {attrs} type="{kind}" autocomplete="{e(auto)}" value="{e(f.get("value") or "")}" '

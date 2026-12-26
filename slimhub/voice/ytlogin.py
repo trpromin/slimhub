@@ -1,12 +1,14 @@
-"""Вход в аккаунт Google для YouTube: cookies браузера, присланные с телефона или компьютера.
+"""Вход в аккаунт Google для YouTube: окно WebKit со страницей входа Google, телефон — клавиатура.
 
-Вход по коду устройства YouTube для yt-dlp закрыл в конце 2024 года, поэтому другого пути нет: человек входит в YouTube
-в браузере на компьютере, выгружает cookies (расширение «Get cookies.txt LOCALLY» и подобные, формат Netscape или JSON)
-и загружает файл на страницу, которую открывает QR-код на ТВ (slimhub/phonepage.py — данные шифруются на странице).
+Вход по коду устройства YouTube для yt-dlp закрыл в конце 2024 года, поэтому вход — обычный, в браузере: окно
+slimhub.voice.ytbrowser открывает страницу входа Google, человек вводит почту и пароль пультом, экранной клавиатурой
+или с телефона (QR-код рядом со страницей), подтверждает вход на телефоне, если Google попросит. Когда в хранилище
+WebKit появляется сессия YouTube, окно сохраняет её cookies (только youtube.com и google.com) в
+~/.config/slimhub/youtube-cookies.txt (права 600) и закрывается; yt-dlp берёт их сам (youtube.run).
 
-Сохраняются только cookies youtube.com и google.com, в ~/.config/slimhub/youtube-cookies.txt (права 600); yt-dlp
-берёт их сам (youtube.run) и обновляет по ходу. Имя аккаунта — из меню аккаунта YouTube (youtubei account_menu).
-Лучше отдельный аккаунт: за автоматические запросы YouTube может ограничить аккаунт.
+Профиль окна входа (~/.local/share/slimhub/youtube-login) остаётся: повторный вход, когда cookies устареют, обычно
+не требует пароля. «Выйти» удаляет и cookies, и профиль. Лучше отдельный аккаунт: за автоматические запросы YouTube
+может ограничить аккаунт.
 """
 from __future__ import annotations
 
@@ -14,25 +16,26 @@ import hashlib
 import json
 import logging
 import os
-import threading
+import shutil
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
 
-from slimhub import config, i18n, phonepage
+from slimhub import config
 from slimhub.cinema.providers import youtube
 
 log = logging.getLogger(__name__)
 
 KEEP = ("youtube.com", "google.com")
 AUTH = ("SAPISID", "__Secure-3PAPISID")         # без них YouTube не считает запрос вошедшим
-MAX_LINES = 2000
 ORIGIN = "https://www.youtube.com"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
 
 class CookieError(Exception):
-    """code: format — не cookies; no_youtube — нет cookies YouTube; logged_out — вход в YouTube не выполнен."""
+    """code: logged_out — вход в YouTube не выполнен."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -43,75 +46,42 @@ def account_file():
     return config.config_dir() / "youtube-account.json"
 
 
-# ---------- разбор ----------
-def _keep(domain: str) -> bool:
+def profile_dir():
+    """Профиль окна входа (WebKit): cookies Google остаются для повторного входа без пароля."""
+    return config.data_dir() / "youtube-login"
+
+
+def result_file():
+    """Итог окна входа для лаунчера: {state: ok | cancel | error, name, code}."""
+    return config.state_dir() / "youtube-login.json"
+
+
+# ---------- cookies ----------
+def keep_domain(domain: str) -> bool:
     d = domain.lstrip(".").lower()
     return any(d == k or d.endswith("." + k) for k in KEEP)
 
 
-def _from_json(data) -> list[tuple]:
-    if isinstance(data, dict):
-        data = data.get("cookies") or []
-    out = []
-    for c in data if isinstance(data, list) else []:
-        if not isinstance(c, dict) or not c.get("name") or not c.get("domain"):
-            continue
-        dom = str(c["domain"])
-        host_only = c.get("hostOnly") is True
-        exp = c.get("expirationDate") or c.get("expires") or 0
-        try:
-            exp = int(float(exp))
-        except (TypeError, ValueError):
-            exp = 0
-        out.append((dom if host_only or dom.startswith(".") else "." + dom, "FALSE" if host_only else "TRUE",
-                    str(c.get("path") or "/"), "TRUE" if c.get("secure") else "FALSE", str(max(exp, 0)),
-                    str(c["name"]), str(c.get("value") or "")))
-    return out
+def netscape(rows: list[tuple]) -> str:
+    """Строки (domain, include_subdomains, path, secure, expires, name, value) → файл cookies для yt-dlp.
+    Остаются только youtube.com и google.com."""
+    rows = [tuple(str(x) for x in r) for r in rows if len(r) == 7 and keep_domain(str(r[0]))]
+    rows = [r for r in rows if not any(c in x for x in r for c in "\t\n\r")]
+    return "# Netscape HTTP Cookie File\n# Slimhub: вход в YouTube (окно входа)\n" + "".join("\t".join(r) + "\n" for r in rows)
 
 
-def _from_netscape(text: str) -> list[tuple]:
-    out = []
-    for line in text.splitlines()[:MAX_LINES]:
-        line = line.strip("\r\n")
-        if line.startswith("#HttpOnly_"):
-            line = line[len("#HttpOnly_"):]
-        elif not line.strip() or line.startswith("#"):
-            continue
-        parts = line.split("\t")
-        if len(parts) != 7:
-            continue
-        out.append(tuple(parts))
-    return out
-
-
-def parse(text: str) -> str:
-    """Текст cookies (Netscape или JSON) → файл Netscape только с YouTube и Google. CookieError — не подходит."""
-    text = (text or "").strip().lstrip("﻿")
-    rows: list[tuple] = []
-    if text[:1] in "[{":
-        try:
-            rows = _from_json(json.loads(text))
-        except ValueError:
-            rows = []
-    if not rows:
-        rows = _from_netscape(text)
-    if not rows:
-        raise CookieError("format")
-    rows = [r for r in rows if _keep(r[0]) and "\n" not in "".join(r)]
-    names = {r[5] for r in rows if r[0].lstrip(".").lower().endswith("youtube.com")}
-    if not names:
-        raise CookieError("no_youtube")
-    if not names & set(AUTH):
-        raise CookieError("logged_out")
-    return "# Netscape HTTP Cookie File\n# Slimhub: YouTube и Google, загружено с телефона\n" + "".join("\t".join(r) + "\n" for r in rows)
+def signed_in(rows: list[tuple]) -> bool:
+    """Есть ли среди cookies сессия YouTube."""
+    return any(str(r[5]) in AUTH and str(r[0]).lstrip(".").lower().endswith("youtube.com") for r in rows)
 
 
 def _jar(text: str) -> dict[str, str]:
-    """Cookies youtube.com: имя → значение (для запроса меню аккаунта)."""
+    """Cookies youtube.com из файла Netscape: имя → значение."""
     jar = {}
-    for r in _from_netscape(text):
-        if r[0].lstrip(".").lower().endswith("youtube.com"):
-            jar[r[5]] = r[6]
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 7 and not line.startswith("#") and parts[0].lstrip(".").lower().endswith("youtube.com"):
+            jar[parts[5]] = parts[6]
     return jar
 
 
@@ -191,63 +161,55 @@ def logout() -> None:
             p.unlink()
         except FileNotFoundError:
             pass
+    shutil.rmtree(profile_dir(), ignore_errors=True)
     log.info("YouTube: выход из аккаунта")
 
 
-# ---------- страница для телефона ----------
+def write_result(state: str, name: str = "", code: str = "") -> None:
+    p = result_file()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"state": state, "name": name, "code": code, "ts": time.time()}, ensure_ascii=False), encoding="utf-8")
+
+
+# ---------- окно входа (отдельный процесс) ----------
 class Login:
     def __init__(self):
-        self.page: phonepage.PhonePage | None = None
-        self.name: str | None = None
-        self.lock = threading.Lock()
+        self.proc: subprocess.Popen | None = None
 
     def start(self) -> dict:
-        t = i18n.t
-
-        def submit(values: dict):
-            try:
-                cookies = parse(values.get("cookies") or "")
-                try:
-                    name = account_name(cookies)
-                except OSError as e:          # YouTube не ответил: cookies сохраняем, имя узнаем позже
-                    log.info("YouTube: меню аккаунта недоступно (%s)", e)
-                    name = ""
-            except CookieError as e:
-                raise phonepage.PageError(t("phone.yt.err." + e.code))
-            save(cookies, name)
-            self.name = name
-            log.info("YouTube: вход в аккаунт выполнен")
-
-        fields = [{"name": "cookies", "label": t("phone.f.cookies"), "hint": t("phone.h.cookies"), "multiline": True,
-                   "file": True, "secret": True}]
-        steps = [t("phone.yt.step1"), (t("phone.yt.step2"), "https://chromewebstore.google.com/detail/cclelndahbckbenkjhflpdbgdldlbecc"),
-                 t("phone.yt.step3")]
-        with self.lock:
-            self.stop()
-            self.name = None
-            page = phonepage.PhonePage(t("phone.yt.title"), t("phone.yt.sub"), fields, submit, submit=t("phone.send"),
-                                       done=t("phone.yt.done"), note=t("phone.yt.note"), steps=steps, ttl=60 * 60)
-            try:
-                url = page.start()
-            except OSError:
-                return {"ok": False, "code": "phone_port"}
-            self.page = page
-            return {"ok": True, "url": url, "address": page.address}
+        self.stop()
+        try:
+            result_file().unlink()
+        except FileNotFoundError:
+            pass
+        try:
+            self.proc = subprocess.Popen([sys.executable, "-P", "-m", "slimhub.voice.ytbrowser"], stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            log.warning("YouTube: окно входа не запустилось: %s", e)
+            return {"ok": False, "code": "spawn"}
+        log.info("YouTube: окно входа открыто")
+        return {"ok": True}
 
     def poll(self) -> dict:
-        p = self.page
-        if p and p.done:
-            self.stop()
-            return {"ok": True, "state": "ok", "name": self.name or ""}
-        if not p or not p.alive():
-            self.stop()
-            return {"ok": True, "state": "expired"}
-        return {"ok": True, "state": "wait"}
+        p = self.proc
+        if p is not None and p.poll() is None:
+            return {"ok": True, "state": "wait"}
+        self.proc = None
+        try:
+            r = json.loads(result_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            r = {"state": "cancel" if p is not None else "none"}
+        return {"ok": True, "state": r.get("state") or "cancel", "name": r.get("name") or "", "code": r.get("code") or ""}
 
     def stop(self) -> None:
-        p, self.page = self.page, None
-        if p:
-            p.stop()
+        p, self.proc = self.proc, None
+        if p and p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(3)
+            except subprocess.TimeoutExpired:
+                p.kill()
 
 
 LOGIN = Login()

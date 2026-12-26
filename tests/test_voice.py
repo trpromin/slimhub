@@ -22,7 +22,6 @@ from slimhub import i18n, quitkey  # noqa: E402
 from slimhub.cinema.providers import ProviderError, youtube  # noqa: E402
 from slimhub.cinema.player import build_argv  # noqa: E402
 from slimhub.voice import capture, engine, intent, key, remote, search, service, update, ytlogin  # noqa: E402
-from slimhub import phonepage  # noqa: E402
 
 TILES = [{"id": "jf", "name": "Кинотеатр", "sub": "Jellyfin"}, {"id": "ff", "name": "Браузер", "sub": "Firefox"},
          {"id": "pf", "name": "Фотографии", "sub": "Immich"}]
@@ -243,35 +242,25 @@ class TestRemote(unittest.TestCase):
         self.assertEqual((sent, log), (["0c00"], []))
 
 
-NETSCAPE = ("# Netscape HTTP Cookie File\n"
-            ".youtube.com\tTRUE\t/\tTRUE\t1900000000\tSAPISID\tabc/def\n"
-            "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t1900000000\tLOGIN_INFO\txyz\n"
-            ".google.com\tTRUE\t/\tTRUE\t1900000000\tSID\tg1\n"
-            ".bank.example\tTRUE\t/\tTRUE\t1900000000\tsession\tsecret\n")
+ROWS = [(".youtube.com", "TRUE", "/", "TRUE", "1900000000", "SAPISID", "abc/def"),
+        (".youtube.com", "TRUE", "/", "TRUE", "1900000000", "LOGIN_INFO", "xyz"),
+        (".google.com", "TRUE", "/", "TRUE", "1900000000", "SID", "g1"),
+        ("accounts.google.com", "FALSE", "/", "TRUE", "0", "LSID", "l1"),
+        (".bank.example", "TRUE", "/", "TRUE", "1900000000", "session", "secret")]
 
 
 class TestYouTubeLogin(unittest.TestCase):
     def test_netscape_keeps_only_youtube_and_google(self):
-        out = ytlogin.parse(NETSCAPE)
-        self.assertIn("SAPISID\tabc/def", out)
-        self.assertIn("LOGIN_INFO", out)            # строки #HttpOnly_ — это cookies, а не комментарии
-        self.assertIn(".google.com", out)
+        out = ytlogin.netscape(ROWS)
+        self.assertIn(".youtube.com\tTRUE\t/\tTRUE\t1900000000\tSAPISID\tabc/def\n", out)
+        self.assertIn("accounts.google.com\tFALSE", out)
         self.assertNotIn("bank", out)
+        self.assertNotIn("evil", ytlogin.netscape([(".youtube.com", "TRUE", "/", "TRUE", "0", "x", "a\tevil")]))
 
-    def test_json_export(self):
-        js = json.dumps([{"domain": ".youtube.com", "name": "__Secure-3PAPISID", "value": "v", "path": "/", "secure": True,
-                          "expirationDate": 1900000000.5, "hostOnly": False},
-                         {"domain": "www.youtube.com", "name": "PREF", "value": "f6=8", "hostOnly": True}])
-        out = ytlogin.parse(js)
-        self.assertIn(".youtube.com\tTRUE\t/\tTRUE\t1900000000\t__Secure-3PAPISID\tv", out)
-        self.assertIn("www.youtube.com\tFALSE\t/\tFALSE\t0\tPREF\tf6=8", out)
-
-    def test_bad_files(self):
-        for text, code in (("hello", "format"), (".bank.example\tTRUE\t/\tTRUE\t0\ta\tb", "no_youtube"),
-                           (".youtube.com\tTRUE\t/\tTRUE\t0\tPREF\tx", "logged_out")):
-            with self.assertRaises(ytlogin.CookieError) as c:
-                ytlogin.parse(text)
-            self.assertEqual(c.exception.code, code)
+    def test_signed_in(self):
+        self.assertTrue(ytlogin.signed_in(ROWS))
+        self.assertFalse(ytlogin.signed_in([r for r in ROWS if r[5] != "SAPISID"]))
+        self.assertFalse(ytlogin.signed_in([(".google.com", "TRUE", "/", "TRUE", "0", "SAPISID", "x")]))   # нужен youtube.com
 
     def answer(self, data):
         r = mock.MagicMock()
@@ -283,19 +272,21 @@ class TestYouTubeLogin(unittest.TestCase):
         menu = {"actions": [{"openPopupAction": {"popup": {"multiPageMenuRenderer": {"header": {"activeAccountHeaderRenderer": {
             "accountName": {"simpleText": "Домашний"}, "channelHandle": {"simpleText": "@home"}}}}}}}]}
         with mock.patch("urllib.request.urlopen", return_value=self.answer(menu)) as op:
-            self.assertEqual(ytlogin.account_name(ytlogin.parse(NETSCAPE)), "Домашний")
+            self.assertEqual(ytlogin.account_name(ytlogin.netscape(ROWS)), "Домашний")
         req = op.call_args[0][0]
         self.assertTrue(req.get_header("Authorization").startswith("SAPISIDHASH "))
         self.assertIn("SAPISID=abc/def", req.get_header("Cookie"))
         self.assertNotIn("SID=g1", req.get_header("Cookie"))      # cookies Google на youtube.com не уходят
         with mock.patch("urllib.request.urlopen", return_value=self.answer({"actions": [{"signInEndpoint": {}}]})):
             with self.assertRaises(ytlogin.CookieError):
-                ytlogin.account_name(ytlogin.parse(NETSCAPE))
+                ytlogin.account_name(ytlogin.netscape(ROWS))
 
     def test_save_status_logout_and_ytdlp_gets_cookies(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch("slimhub.config.config_dir", return_value=Path(d)):
+        with tempfile.TemporaryDirectory() as d, mock.patch("slimhub.config.config_dir", return_value=Path(d) / "c"), \
+                mock.patch("slimhub.config.data_dir", return_value=Path(d) / "d"):
             self.assertFalse(ytlogin.status()["signedIn"])
-            ytlogin.save(ytlogin.parse(NETSCAPE), "Домашний")
+            ytlogin.profile_dir().mkdir(parents=True)
+            ytlogin.save(ytlogin.netscape(ROWS), "Домашний")
             self.assertEqual(ytlogin.status(), {"signedIn": True, "name": "Домашний"})
             self.assertEqual(os.stat(youtube.cookies_path()).st_mode & 0o777, 0o600)
             seen = {}
@@ -308,11 +299,26 @@ class TestYouTubeLogin(unittest.TestCase):
             self.assertIn("--cookies", seen["argv"])
             ytlogin.logout()
             self.assertFalse(ytlogin.status()["signedIn"])
+            self.assertFalse(ytlogin.profile_dir().exists())      # профиль окна входа тоже удалён
 
-    def test_phone_page_file_field(self):
-        html = phonepage.PhonePage._field({"name": "cookies", "label": "L", "multiline": True, "file": True})
-        self.assertIn('type="file" data-into="cookies"', html)
-        self.assertIn("<textarea", html)
+    def test_login_window_result(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch("slimhub.config.state_dir", return_value=Path(d)):
+            lg = ytlogin.Login()
+            lg.proc = mock.MagicMock()
+            lg.proc.poll.return_value = None
+            self.assertEqual(lg.poll()["state"], "wait")
+            lg.proc.poll.return_value = 0
+            ytlogin.write_result("ok", "Домашний")
+            self.assertEqual((lg.poll()["state"], ytlogin.Login.poll(lg)["state"]), ("ok", "ok"))
+            lg.proc = mock.MagicMock()
+            lg.proc.poll.return_value = 0
+            ytlogin.result_file().unlink()
+            self.assertEqual(lg.poll()["state"], "cancel")          # окно закрылось без итога
+
+    def test_service_routes_account_actions(self):
+        with mock.patch.object(ytlogin, "status", return_value={"signedIn": False, "name": ""}):
+            v = service.Voice(lambda *a: None)
+            self.assertEqual(v.call("account", {}), {"signedIn": False, "name": "", "ok": True})
 
 
 class TestKey(Env):
