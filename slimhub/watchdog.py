@@ -178,6 +178,7 @@ class Guard:
             log.info("%s: сторож проснулся на %.0f с позже срока — отсчёт зависания заново", self.name, late)
             self.tick_at = now
             self.cpu_t, self.hot_since = None, {}
+            self.pulse()            # перегрузка (RAID пересобирается, не хватает памяти), но программа жива: иначе её убьют снаружи
             return
         age = now - self.tick_at
         if self.stall is not None and age >= self.stall:
@@ -385,9 +386,9 @@ class PageGuard:
     """Проверка страницы: пустой вызов JavaScript раз в PAGE_EVERY секунд. Состояние отделено от GTK (send, kill, giveup)."""
 
     def __init__(self, name: str, send, kill, giveup, *, wait: float = PAGE_WAIT, limit: int = PAGE_LIMIT,
-                 per: float = PAGE_PER, busy=lambda: False, clock=time.monotonic):
+                 per: float = PAGE_PER, busy=lambda: False, asking=lambda: False, clock=time.monotonic):
         self.name, self.send, self.kill, self.giveup = name, send, kill, giveup
-        self.wait, self.limit, self.per, self.busy, self.clock = wait, limit, per, busy, clock
+        self.wait, self.limit, self.per, self.busy, self.asking, self.clock = wait, limit, per, busy, asking, clock
         self.sent: float | None = None
         self.busy_since: float | None = None
         self.kills: list[float] = []
@@ -395,6 +396,9 @@ class PageGuard:
     def tick(self) -> None:
         now = self.clock()
         if self.sent is not None:
+            if self.asking():
+                self.sent = now     # открыто окно страницы «Да / Нет»: её JavaScript ждёт человека, это не зависание
+                return
             if now - self.sent < self.wait:
                 return
             self.sent = None
@@ -423,6 +427,17 @@ class PageGuard:
         self.kill()
 
 
+def dialog_open(view) -> bool:
+    """Показывает ли страница окно alert, confirm или prompt. Сигнала о закрытии у WebKitGTK нет, поэтому ищем само окно:
+    это дочерний виджет WebKitScriptDialogImpl."""
+    w = view.get_first_child()
+    while w is not None:
+        if "ScriptDialog" in w.__gtype__.name:
+            return True
+        w = w.get_next_sibling()
+    return False
+
+
 def page_guard(view, name: str, *, reload_on_crash: bool = False) -> PageGuard | None:
     """Подключить проверку страницы к WebView (после создания окна). None — сторожок выключен."""
     g = _current
@@ -448,7 +463,7 @@ def page_guard(view, name: str, *, reload_on_crash: bool = False) -> PageGuard |
             done()
 
     pg = PageGuard(name, send, view.terminate_web_process, g.trip, wait=PAGE_WAIT, limit=PAGE_LIMIT, per=PAGE_PER,
-                   busy=view.is_loading)
+                   busy=view.is_loading, asking=lambda: dialog_open(view))
     GLib.timeout_add_seconds(PAGE_EVERY, lambda: (pg.tick(), True)[1])
     return pg
 

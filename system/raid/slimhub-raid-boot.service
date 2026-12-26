@@ -5,7 +5,8 @@
 Description=Slimhub: запуск массива RAID без недостающего диска
 Documentation=https://github.com/trpromin/slimhub/blob/main/docs/05-integrations.md
 DefaultDependencies=no
-After=systemd-udevd.service systemd-udev-trigger.service
+# После remount-fs: журнал прерванного создания массива лежит на системном диске, а он до этого только для чтения.
+After=systemd-udevd.service systemd-udev-trigger.service systemd-remount-fs.service
 Conflicts=shutdown.target
 Before=shutdown.target
 ConditionPathExists=/etc/mdadm/mdadm.conf

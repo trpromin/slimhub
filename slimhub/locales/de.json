@@ -256,6 +256,7 @@
   "backup.err.not_configured": "Die Sicherung ist nicht eingerichtet",
   "backup.err.key_hidden": "Die Anzeige des Schlüssels ist ausgeschaltet",
   "backup.err.no_copy_here": "Hier gibt es keine Sicherung",
+  "backup.err.repo_damaged": "Ein Teil dieser Sicherung ist beschädigt, nicht alles lässt sich daraus wiederherstellen. Sichern Sie auf ein anderes Laufwerk oder in eine andere Cloud und löschen Sie diese vorerst nicht",
   "backup.err.test_restore_failed": "Die Probewiederherstellung ist fehlgeschlagen: Die Sicherung könnte beschädigt sein",
   "backup.err.vpn_failed": "VPN wurde nicht verbunden. Das Internet des Servers bleibt gesperrt.",
   "backup.err.interrupted": "Der Vorgang wurde unterbrochen: Der Server wurde ausgeschaltet oder es gab einen Absturz",
@@ -441,5 +442,7 @@
   "storage.err.unsafe_link": "An dieser Stelle der Server-Mediathek liegt eine Verknüpfung statt eines Ordners. Kopieren ist hier unsicher: bitte löschen und erneut versuchen.",
   "backup.err.media_offline": "Die Mediathek ist nicht eingehängt, es gibt nichts zu sichern. Frühere Sicherungen bleiben erhalten. Prüfen Sie Einstellungen → System → Laufwerke & RAID.",
   "backup.err.raid_missing": "Auf diesem Server gibt es keinen Verbund {name}. Erstellen Sie ihn unter Laufwerke & RAID oder stellen Sie das Übrige wieder her.",
-  "backup.err.dest_storage": "Das Laufwerk ist unter „Speicher“ nur lesbar verbunden, eine Sicherung lässt sich nicht darauf schreiben. Entfernen Sie diesen Speicher oder wählen Sie ein anderes Laufwerk."
+  "backup.err.dest_storage": "Das Laufwerk ist unter „Speicher“ nur lesbar verbunden, eine Sicherung lässt sich nicht darauf schreiben. Entfernen Sie diesen Speicher oder wählen Sie ein anderes Laufwerk.",
+  "backup.err.dest_io": "Das Laufwerk lässt sich nicht lesen oder beschreiben: {output}. Prüfen Sie, ob es angeschlossen und in Ordnung ist.",
+  "backup.err.read_error": "Das Laufwerk liefert einige Dateien nicht, die Sicherung ist unvollständig. Frühere Sicherungen bleiben erhalten. Prüfen Sie Einstellungen → System → Laufwerke & RAID. Datei: {item}"
 }

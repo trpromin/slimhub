@@ -256,6 +256,7 @@
   "backup.err.not_configured": "Backup is not set up",
   "backup.err.key_hidden": "Showing the key is turned off",
   "backup.err.no_copy_here": "There is no backup here",
+  "backup.err.repo_damaged": "Part of this backup is damaged, not everything can be restored from it. Make a backup to another drive or cloud and do not delete this one yet",
   "backup.err.test_restore_failed": "The test restore failed: the backup may be damaged",
   "backup.err.vpn_failed": "VPN did not connect. The server's internet access stays blocked.",
   "backup.err.interrupted": "The operation was interrupted: the server was switched off or something crashed",
@@ -441,5 +442,7 @@
   "storage.err.unsafe_link": "There is a link instead of a folder at this place in the server library. Copying through it is unsafe: delete it and try again.",
   "backup.err.media_offline": "The media library is not mounted, there is nothing to back up. Earlier copies are kept. Check Settings → System → Disks & RAID.",
   "backup.err.raid_missing": "There is no array {name} on this server. Create it in Disks & RAID or restore the rest.",
-  "backup.err.dest_storage": "The drive is connected read-only in “Storage”, so a backup cannot be written to it. Remove that storage or choose another drive."
+  "backup.err.dest_storage": "The drive is connected read-only in “Storage”, so a backup cannot be written to it. Remove that storage or choose another drive.",
+  "backup.err.dest_io": "The drive cannot be read or written: {output}. Check that it is connected and healthy.",
+  "backup.err.read_error": "The drive does not return some files, the copy is incomplete. Earlier copies are kept. Check Settings → System → Disks & RAID. File: {item}"
 }

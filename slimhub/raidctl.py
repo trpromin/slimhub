@@ -31,6 +31,7 @@ import fcntl
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,7 @@ MD_TYPES = ("raid0", "raid1", "raid4", "raid5", "raid6", "raid10", "linear", "md
 SYS_BLOCK = Path(os.environ.get("SLIMHUB_RAID_SYS", "/sys/block"))
 PROC_MOUNTS = Path(os.environ.get("SLIMHUB_RAID_MOUNTS", "/proc/self/mounts"))
 STATE_DIR = Path(os.environ.get("SLIMHUB_RAID_STATE", "/run/slimhub-raid"))
+LIB_DIR = Path(os.environ.get("SLIMHUB_RAID_LIB", "/var/lib/slimhub-raid"))       # переживает перезагрузку: журнал создания массива
 FSTAB = Path(os.environ.get("SLIMHUB_RAID_FSTAB", "/etc/fstab"))
 MDADM_CONF = Path(os.environ.get("SLIMHUB_RAID_MDADM_CONF", "/etc/mdadm/mdadm.conf"))
 DOCKER_DROPIN = Path(os.environ.get("SLIMHUB_RAID_DOCKER_DROPIN", "/etc/systemd/system/docker.service.d/slimhub-media.conf"))
@@ -601,10 +603,7 @@ def _append_once(path: Path, line: str, key: str):
         shutil.copy2(path, bak)
     if text and not text.endswith("\n"):
         text += "\n"
-    tmp = path.with_name(path.name + ".slimhub-new")
-    tmp.write_text(text + line + "\n")
-    shutil.copymode(path, tmp) if path.exists() else os.chmod(tmp, 0o644)
-    os.replace(tmp, path)
+    _replace(path, text + line + "\n")
 
 
 def _comment_out(path: Path, lines: list[str]) -> None:
@@ -618,10 +617,19 @@ def _comment_out(path: Path, lines: list[str]) -> None:
 
 
 def _replace(path: Path, text: str) -> None:
+    """Замена файла целиком и сразу на диск: сбой питания оставит либо прежний текст, либо новый."""
     tmp = path.with_name(path.name + ".slimhub-new")
-    tmp.write_text(text)
-    shutil.copymode(path, tmp)
+    with open(tmp, "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    shutil.copymode(path, tmp) if path.exists() else os.chmod(tmp, 0o644)
     os.replace(tmp, path)
+    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _drop_line(path: Path, line: str):
@@ -709,7 +717,8 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
     Файлы, которые уже лежат в mount, переносятся в два приёма: основная часть — пока приложения работают, затем приложения
     останавливаются и переносится то, что изменилось. Массив подключается до их запуска, поэтому ничего не остаётся
     под точкой подключения. fstab пишется последним. Ошибка до подключения отменяет всё: исходные файлы на месте,
-    диски снова свободны, приложения запущены.
+    диски снова свободны, приложения запущены. Выключение сервера посреди создания отменяет undo_create при загрузке:
+    всё, что нужно для отмены, заранее записано в журнал.
 
     extra — имя дополнительного массива (raid2): своя папка /srv/raid2, приложения не останавливаются. in_media — сразу
     показать его в медиатеке; если это не удалось, массив остаётся, а причина — в result.link_error."""
@@ -732,9 +741,18 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
     dropin = False
     before: dict[Path, str] = {}                             # файлы, где закомментированы строки прежнего диска
 
+    note = {"uuid": ":".join(secrets.token_hex(4) for _ in range(4)), "fs": "", "added": [], "before": {}, "dropin": False,
+            "extra": extra, "n": len(disks)}
+
+    def remember(**kw):
+        note.update(kw)
+        LIB_DIR.mkdir(parents=True, exist_ok=True)
+        _replace(journal_file(), json.dumps(note))
+
     def retire(path: Path, lines: list[str]):
         if lines:
             before[path] = path.read_text()
+            remember(before={str(p): t for p, t in before.items()})
             _comment_out(path, lines)
 
     def step(sid):
@@ -745,10 +763,10 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
         job.step(sid, "run")
 
     def append(path: Path, line: str, key: str):
-        before = path.read_text() if path.exists() else ""
-        _append_once(path, line, key)
-        if key not in before:
+        if key not in (path.read_text() if path.exists() else ""):
             added.append((path, line))
+            remember(added=[[str(p), ln] for p, ln in added])
+        _append_once(path, line, key)
 
     try:
         step("wipe")
@@ -756,15 +774,17 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
             _wipe(runner, d)
         runner.run(["udevadm", "settle"], check=False, timeout=60)
         step("array")
+        remember()
         created = True
         runner.run(["mdadm", "--create", dev, "--run", "--level=" + level, f"--raid-devices={len(disks)}",
-                    "--metadata=1.2"] + [d["path"] for d in disks], timeout=300)
+                    "--metadata=1.2", "--uuid=" + note["uuid"]] + [d["path"] for d in disks], timeout=300)
         runner.run(["udevadm", "settle"], check=False, timeout=60)
         step("format")
         runner.run(["mkfs.ext4", "-F", "-q", "-L", extra or FS_LABEL, "-m", "1", dev], timeout=3600)
         uuid = runner.run(["blkid", "-s", "UUID", "-o", "value", dev]).stdout.strip()
         if not uuid:
             raise RaidError("no_uuid")
+        remember(fs=uuid)
         step("copy")
         _copy_existing(runner, dev, mount, owner_uid, last=False)
         step("config")
@@ -777,6 +797,7 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
             m = re.search(r"UUID=(\S+)", scan_line)
             append(MDADM_CONF, scan_line, m.group(1) if m else scan_line)
         if mount == DEFAULT_MOUNT and not DOCKER_DROPIN.exists():
+            remember(dropin=True)
             DOCKER_DROPIN.parent.mkdir(parents=True, exist_ok=True)
             DOCKER_DROPIN.write_text(DOCKER_AFTER_MEDIA)
             dropin = True
@@ -800,6 +821,7 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
             Path(mount).mkdir(parents=True, exist_ok=True)
         _mount(runner, mount)
         mounted = True
+        journal_file().unlink(missing_ok=True)
         if not extra:
             step("docker")
             resume_apps(runner, paused)
@@ -811,6 +833,7 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
                 _rollback(runner, dev, disks, added, dropin, before)
                 if extra:
                     _unseal(mount)
+                journal_file().unlink(missing_ok=True)
             resume_apps(runner, paused)
         job.fail(err)
         raise err from None
@@ -830,6 +853,51 @@ def create(level: str, names: list[str], mount: str, owner_uid: int, runner: Run
                 result["link_error"] = e.as_dict()
     job.done(result)
     return result
+
+
+def journal_file() -> Path:
+    return LIB_DIR / "create.json"
+
+
+def undo_create(runner: Runner, wait: float = 15.0, sleep=time.sleep, clock=time.monotonic, look=None) -> bool:
+    """Создание массива оборвало выключение сервера: отменить его, чтобы диски снова были свободны и мастер можно было
+    пройти заново. Файлы медиатеки при этом на прежнем месте: на массив они только копировались.
+
+    Массив узнаётся по UUID, который мастер выбрал сам. Записан в fstab или подключён — создание закончено, не трогаем.
+    True — отменено."""
+    try:
+        j = json.loads(journal_file().read_text())
+        uuid, added, before = _uuid(j["uuid"]), [(Path(p), ln) for p, ln in j["added"]], {Path(p): t for p, t in j["before"].items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    end = clock() + wait
+    while True:
+        st = (look or scan)()
+        arr = next((a for a in st["arrays"] if uuid and a.get("uuid") == uuid), None)
+        if (arr and len(arr["members"]) >= int(j.get("n") or 0)) or clock() >= end:
+            break                                            # собран из всех дисков; недостающие ждём до конца срока
+        sleep(1)
+    names = {"UUID=" + str(j.get("fs") or "-")} | ({arr["path"]} if arr else set())
+    used = [ln.split()[0].replace('"', "") for ln in _read(FSTAB).splitlines() if ln.split() and not ln.lstrip().startswith("#")]
+    if any(u in names for u in used) or (arr and arr["mount"]):
+        journal_file().unlink(missing_ok=True)
+        return False
+    disks = [{"path": "/dev/" + m["name"]} for m in arr["members"]] if arr else []
+    _rollback(runner, arr["path"] if arr else "", disks, added, bool(j.get("dropin")), before, initramfs=False)
+    if j.get("extra"):
+        _unseal(extra_mount(j["extra"]))
+    # Настройки возвращены один раз; если журнал ещё понадобится для дисков, позднейшие правки он не тронет
+    _replace(journal_file(), json.dumps({**j, "added": [], "before": {}, "dropin": False, "extra": None}))
+    if not arr:
+        return False                                         # диски ещё не появились: журнал остаётся до следующей загрузки
+    if any(a.get("uuid") == uuid for a in (look or scan)()["arrays"]):
+        print("<3>незаконченный массив не удалось убрать", flush=True)
+        return False
+    if len(disks) < int(j.get("n") or 0):
+        return False                                         # остальные диски освободим, когда они появятся
+    journal_file().unlink(missing_ok=True)
+    print("<4>создание массива было прервано и отменено: диски свободны, файлы на прежнем месте", flush=True)
+    return True
 
 
 def link_dropin(name: str) -> Path:
@@ -913,7 +981,8 @@ def _mount(runner: Runner, mount: str):
     runner.run(["mount", *(["-T", str(FSTAB)] if str(FSTAB) != "/etc/fstab" else []), mount], timeout=300)
 
 
-def _rollback(runner: Runner, dev: str, disks: list[dict], added: list[tuple[Path, str]], dropin: bool, before: dict[Path, str]):
+def _rollback(runner: Runner, dev: str, disks: list[dict], added: list[tuple[Path, str]], dropin: bool, before: dict[Path, str],
+              initramfs: bool = True):
     """Отменяет неудавшееся создание: массив ещё не подключён, на нём только копия, исходные файлы целы."""
     for path, line in added:
         try:
@@ -927,8 +996,8 @@ def _rollback(runner: Runner, dev: str, disks: list[dict], added: list[tuple[Pat
             pass
     if dropin:
         DOCKER_DROPIN.unlink(missing_ok=True)
-    todo = [["mdadm", "--stop", dev]] + [["mdadm", "--zero-superblock", "--force", d["path"]] for d in disks]
-    if any(path == MDADM_CONF for path, _ in added) and shutil.which("update-initramfs") and not SKIP_INITRAMFS:
+    todo = ([["mdadm", "--stop", dev]] if dev else []) + [["mdadm", "--zero-superblock", "--force", d["path"]] for d in disks]
+    if initramfs and any(path == MDADM_CONF for path, _ in added) and shutil.which("update-initramfs") and not SKIP_INITRAMFS:
         todo.append(["update-initramfs", "-u"])
     for cmd in [["systemctl", "daemon-reload"], *todo, ["udevadm", "settle"]]:
         try:
@@ -997,15 +1066,15 @@ def start(runner: Runner, state: dict | None = None, job: Job | None = None) -> 
     paused: list[str] = []
     try:
         job.step("assemble", "run")
-        for a in arrays:
-            why = _run_array(runner, a)
-            if why:
-                raise RaidError("array_not_started", array=a["name"], output=why)
+        dead = [RaidError("array_not_started", array=a["name"], output=why) for a in arrays if (why := _run_array(runner, a))]
         if not arrays and known_arrays():                    # массив не собран вовсе: диски появились после загрузки
             runner.run(["mdadm", "--assemble", "--scan", "--run"], check=False, timeout=120)
         runner.run(["udevadm", "settle"], check=False, timeout=60)
         job.step("assemble", "ok")
         todo = offline_mounts()
+        # Один массив не запустился — остальные всё равно подключаем. Подключать нечего — приложения не останавливаем.
+        if dead and len([m for m in todo if not m.startswith(DEFAULT_MOUNT + "/")]) <= len(dead):
+            raise dead[0]
         if todo:
             job.step("stop", "run")
             if any(m == DEFAULT_MOUNT or m.startswith(DEFAULT_MOUNT + "/") for m in todo):
@@ -1013,7 +1082,7 @@ def start(runner: Runner, state: dict | None = None, job: Job | None = None) -> 
                 pause_apps(runner, paused)
             job.step("stop", "ok")
             job.step("mount", "run")
-            bad = None
+            bad = dead[0] if dead else None
             for m in todo:                                   # неудача с одним массивом не мешает подключить другой
                 try:
                     if os.path.dirname(m) == f"{DEFAULT_MOUNT}/data" and not mounted_at(extra_mount(os.path.basename(m))):
@@ -1023,6 +1092,8 @@ def start(runner: Runner, state: dict | None = None, job: Job | None = None) -> 
                     bad = bad or RaidError("media_not_mounted", mount=m, output=e.detail.get("output") or e.code)
             if bad:
                 raise bad
+        elif dead:
+            raise dead[0]
         for s in ("stop", "mount"):
             job.step(s, "ok")
         job.step("docker", "run")
@@ -1139,6 +1210,9 @@ class _Lock:
         except OSError:
             raise RaidError("busy")
 
+    def release(self):
+        fcntl.flock(self.f, fcntl.LOCK_UN)
+
 
 def _emit(obj: dict):
     sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
@@ -1196,11 +1270,17 @@ def main(argv=None) -> int:
             return 0
         if os.geteuid() != 0:
             raise RaidError("need_root")
+        lock = _Lock()
         if args.cmd == "boot":
+            if journal_file().exists():
+                lock.acquire()                               # мастер работает прямо сейчас — отменять нечего (busy)
+                undo_create(Runner())
+                lock.release()
             boot(Runner())
             return 0
-        lock = _Lock()
         lock.acquire()
+        if args.cmd == "create":
+            undo_create(Runner(), wait=0)                    # прошлая попытка оборвалась, а при загрузке отменить её не вышло
         state = scan()
         if args.cmd == "create":
             names = [x for x in args.disks.split(",") if x]
