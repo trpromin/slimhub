@@ -16,7 +16,7 @@ LEVELS=("$@"); [ ${#LEVELS[@]} -eq 0 ] && LEVELS=(1 5 6 10)
 declare -A NEED=([1]=2 [5]=3 [6]=4 [10]=4)          # дисков в массиве
 declare -A LOSE=([1]=1 [5]=1 [6]=2 [10]=1)          # сколько дисков «ломаем» (больше нельзя потерять без потери данных)
 export SLIMHUB_RAID_ALLOW_LOOP=1 SLIMHUB_RAID_MIN_BYTES=1000000000 SLIMHUB_RAID_FSTAB=$D/fstab SLIMHUB_RAID_MDADM_CONF=$D/mdadm.conf
-export SLIMHUB_RAID_DOCKER_DROPIN=$D/docker.conf SLIMHUB_RAID_STATE=$D/state SLIMHUB_RAID_SKIP_INITRAMFS=1
+export SLIMHUB_RAID_DOCKER_DROPIN=$D/docker.conf SLIMHUB_RAID_STATE=$D/state SLIMHUB_RAID_LIB=$D/lib SLIMHUB_RAID_SKIP_INITRAMFS=1
 FAIL=0; PASS=0
 ok()  { PASS=$((PASS+1)); echo "  ✓ $*"; }
 bad() { FAIL=$((FAIL+1)); echo "  ✗ $*"; }

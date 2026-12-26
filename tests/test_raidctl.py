@@ -279,7 +279,8 @@ class CreateTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         t = Path(self.tmp.name)
-        self._old = (raidctl.FSTAB, raidctl.MDADM_CONF, raidctl.DOCKER_DROPIN, raidctl.STATE_DIR, raidctl.DEV_DIR)
+        self._old = (raidctl.FSTAB, raidctl.MDADM_CONF, raidctl.DOCKER_DROPIN, raidctl.STATE_DIR, raidctl.DEV_DIR, raidctl.LIB_DIR)
+        raidctl.LIB_DIR = t / "lib"
         raidctl.DEV_DIR = t / "dev"                                              # без настоящих /dev/md*
         raidctl.DEV_DIR.mkdir()
         raidctl.FSTAB, raidctl.MDADM_CONF = t / "fstab", t / "mdadm.conf"
@@ -291,15 +292,64 @@ class CreateTest(unittest.TestCase):
         self.state = {"ok": True, "mdadm": True, "arrays": [], "disks": raidctl.analyze_disks([disk("sdb"), disk("sdc"), disk("sdd", children=[part("sdd1", "ext4", ["/"])])])}
 
     def tearDown(self):
-        raidctl.FSTAB, raidctl.MDADM_CONF, raidctl.DOCKER_DROPIN, raidctl.STATE_DIR, raidctl.DEV_DIR = self._old
+        raidctl.FSTAB, raidctl.MDADM_CONF, raidctl.DOCKER_DROPIN, raidctl.STATE_DIR, raidctl.DEV_DIR, raidctl.LIB_DIR = self._old
         raidctl.MOUNT_PREFIXES = self._prefixes
         self.tmp.cleanup()
+
+    def lose_power(self, at):
+        """Выключение, когда мастер дошёл до команды at: журнал остаётся, отменять некому."""
+        r = FakeRunner()
+
+        def hook(cmd):
+            if cmd[:len(at)] == at:
+                raise KeyboardInterrupt
+        r.hook = hook
+        with self.assertRaises(KeyboardInterrupt):
+            raidctl.create("1", ["sdb", "sdc"], self.mount, 1000, r, self.state)
+        return json.loads(raidctl.journal_file().read_text())
+
+    def undo(self, uuid, mount=None, gone=False, members=("sdx", "sdy")):
+        """После перезагрузки диски могли сменить имена, а массив — называться md127."""
+        arr = {"name": "md127", "path": "/dev/md127", "uuid": raidctl._uuid(uuid), "mount": mount, "members": [{"name": m} for m in members]}
+        r, now = FakeRunner(), [0.0]
+        look = lambda: {"arrays": [] if gone or ["mdadm", "--stop", "/dev/md127"] in r.calls else [arr]}      # noqa: E731
+        res = raidctl.undo_create(r, 15, sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0], look=look)
+        return res, [" ".join(c) for c in r.calls if c[0] == "mdadm"]
+
+    def test_power_loss_during_create_is_undone_at_boot(self):
+        fstab, conf = raidctl.FSTAB.read_text(), "ARRAY /dev/md5 UUID=1:2:3:4\n"
+        raidctl.MDADM_CONF.write_text(conf)
+        for at in (["mkfs.ext4"], ["blkid"], ["mdadm", "--detail"], ["systemctl", "daemon-reload"][:1]):
+            with self.subTest(at=at):
+                j = self.lose_power(at)
+                if at == ["systemctl"]:
+                    self.assertIn("/media ext4", raidctl.FSTAB.read_text())      # запись в fstab — создание закончено
+                    self.assertEqual(self.undo(j["uuid"]), (False, []))
+                    self.assertIn("/media ext4", raidctl.FSTAB.read_text())
+                else:
+                    self.assertEqual(self.undo(j["uuid"]), (True, ["mdadm --stop /dev/md127", "mdadm --zero-superblock --force /dev/sdx",
+                                                                   "mdadm --zero-superblock --force /dev/sdy"]))
+                    self.assertEqual((raidctl.FSTAB.read_text(), raidctl.MDADM_CONF.read_text()), (fstab, conf))
+                self.assertFalse(raidctl.journal_file().exists())
+
+    def test_undo_never_touches_a_mounted_or_foreign_array(self):
+        j = self.lose_power(["mkfs.ext4"])
+        self.assertEqual(self.undo("0:0:0:0"), (False, []))                      # нашего массива нет: ждём следующей загрузки
+        self.assertEqual([json.loads(raidctl.journal_file().read_text())[k] for k in ("added", "before")], [[], {}])   # правки не вернёт дважды
+        self.assertEqual(self.undo(j["uuid"], members=("sdx",))[0], False)       # второй диск ещё не появился: освободим и его
+        self.assertTrue(raidctl.journal_file().exists())
+        self.assertEqual(self.undo(j["uuid"], mount="/mnt/x"), (False, []))      # его уже подключили вручную
+        self.assertFalse(raidctl.journal_file().exists())
+        raidctl.journal_file().write_text("{оборвано")
+        self.assertEqual(self.undo(j["uuid"]), (False, []))
 
     def test_create_raid1_commands_and_config(self):
         r = FakeRunner()
         res = raidctl.create("1", ["sdb", "sdc"], self.mount, 1000, r, self.state)
         cmds = [" ".join(c) for c in r.calls]
-        self.assertIn("mdadm --create /dev/md0 --run --level=1 --raid-devices=2 --metadata=1.2 /dev/sdb /dev/sdc", cmds)
+        made = next(c for c in cmds if c.startswith("mdadm --create"))
+        self.assertRegex(made, r"^mdadm --create /dev/md0 --run --level=1 --raid-devices=2 --metadata=1\.2 --uuid=[0-9a-f]{8}(:[0-9a-f]{8}){3} /dev/sdb /dev/sdc$")
+        self.assertFalse(raidctl.journal_file().exists())
         self.assertTrue(any(c.startswith("mkfs.ext4 -F -q -L media -m 1 /dev/md0") for c in cmds))
         order = [next(i for i, c in enumerate(cmds) if c.startswith(p)) for p in ("wipefs", "mdadm --create", "mkfs.ext4", "mount /dev/md0", "mount -T " + str(raidctl.FSTAB) + " " + self.mount)]
         self.assertEqual(order, sorted(order))
@@ -445,7 +495,7 @@ class ExtraArrayTest(unittest.TestCase):
         t = Path(self.tmp.name)
         self.media, self.srv = str(t / "media"), str(t / "srv")
         os.makedirs(self.media + "/data")
-        for k, v in {"FSTAB": t / "fstab", "MDADM_CONF": t / "mdadm.conf", "PROC_MOUNTS": t / "mounts", "STATE_DIR": t / "state", "DEV_DIR": t / "dev",
+        for k, v in {"FSTAB": t / "fstab", "MDADM_CONF": t / "mdadm.conf", "PROC_MOUNTS": t / "mounts", "STATE_DIR": t / "state", "DEV_DIR": t / "dev", "LIB_DIR": t / "lib",
                      "DEFAULT_MOUNT": self.media, "EXTRA_DIR": self.srv, "DOCKER_DROPIN": t / "docker.d" / "slimhub-media.conf",
                      "MOUNT_PREFIXES": (str(t) + "/",), "SHARES_HELPER": "/нет", "_attr": lambda flag, path: self.attrs.append((flag, path))}.items():
             p = mock.patch.object(raidctl, k, v)
@@ -566,7 +616,7 @@ class StoppedArrayTest(unittest.TestCase):
         t = Path(self.tmp.name)
         self.sys = t / "block"
         self.mount = str(t / "media")
-        for k, v in {"FSTAB": t / "fstab", "MDADM_CONF": t / "mdadm.conf", "PROC_MOUNTS": t / "mounts", "STATE_DIR": t / "state",
+        for k, v in {"FSTAB": t / "fstab", "MDADM_CONF": t / "mdadm.conf", "PROC_MOUNTS": t / "mounts", "STATE_DIR": t / "state", "LIB_DIR": t / "lib",
                      "SYS_BLOCK": self.sys, "DEFAULT_MOUNT": self.mount}.items():
             p = mock.patch.object(raidctl, k, v)
             p.start()
@@ -645,6 +695,19 @@ class StoppedArrayTest(unittest.TestCase):
         c = [" ".join(x) for x in r.calls if x[:2] != ["systemctl", "is-active"]]
         self.assertEqual([x.split()[:2] for x in c], [["mdadm", "--run"], ["udevadm", "settle"], ["systemctl", "stop"], ["mount", "-T"], ["systemctl", "start"]])
         self.assertEqual((raidctl.read_job()["kind"], raidctl.read_job()["state"], r.active), ("start", "done", set(raidctl.APPS)))
+
+    def test_dead_array_does_not_hold_the_healthy_one(self):
+        self.md("md1", "sdb", "inactive")
+        srv = str(Path(self.tmp.name) / "srv")
+        raidctl.FSTAB.write_text(f"UUID=1 {self.mount} ext4 defaults,nofail 0 2\nUUID=2 {srv}/raid2 ext4 defaults,nofail 0 2\n")
+        raidctl.MDADM_CONF.write_text(raidctl.MDADM_CONF.read_text() + "ARRAY /dev/md1 UUID=11111111:22222222:33333333:44444444\n")
+        tree = [*self.tree, disk("sdb", fstype="linux_raid_member", uuid="11111111-2222-2222-3333-333344444444")]
+        r = self.runner()
+        with mock.patch.object(raidctl, "EXTRA_DIR", srv), self.assertRaises(raidctl.RaidError) as cm:
+            raidctl.start(r, self.scan(tree))
+        self.assertEqual((cm.exception.code, cm.exception.detail["array"]), ("array_not_started", "md1"))
+        self.assertIn(self.mount, [c[-1] for c in r.calls if c[0] == "mount"])
+        self.assertEqual(r.active, set(raidctl.APPS))
 
     def test_start_failures(self):
         with self.assertRaises(raidctl.RaidError) as cm:
