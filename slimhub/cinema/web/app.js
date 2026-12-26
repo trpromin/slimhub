@@ -176,7 +176,11 @@
     }
 
     // ================= вход =================
+    // LOGIN "link": вход по коду на сайте службы (Plex) — адрес сервера не спрашивается, тексты даёт модуль
+    linkLogin() { return (this.activeSrc() || {}).login === 'link'; }
+
     async startLogin() {
+      if (this.linkLogin()) return this.requestCode(this.state.server);
       let server = this.state.server;
       if (!server) {
         this.setState({ qc: { state: 'search' } });
@@ -190,7 +194,7 @@
     async requestCode(server) {
       this.setState({ qc: { state: 'loading' }, server, editServer: false, lf: 0 });
       const r = await C.call('qcStart', { server });
-      if (r.ok) this.setState({ qc: { state: 'wait', code: r.code, url: r.phoneUrl }, server: r.server, serverName: r.serverName });
+      if (r.ok) this.setState({ qc: { state: 'wait', code: r.code, url: r.phoneUrl, screen: r.screen }, server: r.server, serverName: r.serverName });
       else if (r.code === 'qc_disabled') this.setState({ qc: { state: 'disabled' }, serverName: r.serverName || '' });
       else this.setState({ qc: { state: 'error', err: errText(r) } });
     }
@@ -224,7 +228,7 @@
     loginButtons() {
       const s = this.state;
       if (s.editServer) return ['input', 'cancel', 'connect'];
-      const b = ['code', 'server'];
+      const b = this.linkLogin() ? ['code'] : ['code', 'server'];
       if (s.sources.length > 1) b.push('sources');
       b.push('close');
       return b;
@@ -666,12 +670,12 @@
       const caps = (this.activeSrc() || {}).caps || {};
       if (sh.kind === 'account' && sh.confirm) {
         return [{ id: 'close', icon: I.x, label: T('Отмена'), sub: T('остаться в профиле') },
-          { id: 'logoutYes', icon: I.logout, label: T('Выйти'), sub: T('выйти из Jellyfin на этом ТВ?') }];
+          { id: 'logoutYes', icon: I.logout, label: T('Выйти'), sub: T('выйти из {x} на этом ТВ?', { x: (this.activeSrc() || {}).typeTitle || 'Jellyfin' }) }];
       }
       if (sh.kind === 'account') {
         const o = [{ id: 'close', icon: I.x, label: T('Отмена'), sub: '' }];
         o.push({ id: 'refresh', icon: I.restart, label: T('Обновить медиатеку'), sub: T('загрузить списки заново') });
-        if (caps.logout && (this.state.account || {}).loggedIn) o.push({ id: 'logout', icon: I.logout, label: T('Выход из профиля'), sub: T('из Jellyfin на этом ТВ') });
+        if (caps.logout && (this.state.account || {}).loggedIn) o.push({ id: 'logout', icon: I.logout, label: T('Выход из профиля'), sub: T('из {x} на этом ТВ', { x: (this.activeSrc() || {}).typeTitle || 'Jellyfin' }) });
         return o;
       }
       const it = this.full(sh.it);
@@ -1376,7 +1380,7 @@
         const ok = tst.state === 'online';
         const txt = tst.state === 'checking' ? T('Проверка подключения…')
           : tst.state === 'online' ? T('Подключение установлено.')
-          : tst.state === 'login' ? T('Сервер доступен. После сохранения выполните вход через Quick Connect.')
+          : tst.state === 'login' ? (t.login === 'link' ? T('Сервер доступен. После сохранения выполните вход по коду.') : T('Сервер доступен. После сохранения выполните вход через Quick Connect.'))
           : tst.state === 'auth' ? T('Сервер доступен, но требуется повторный вход.')
           : tst.text || T('Что-то пошло не так.');
         msg = html`<div class=${'tmsg' + (ok || tst.state === 'login' ? ' ok' : tst.state === 'checking' ? '' : ' err')}>
@@ -1518,7 +1522,16 @@
         error: q.err, noserver: T('Jellyfin не найден на этом компьютере. Введите адрес сервера.'), search: T('Ищем сервер Jellyfin…')
       }[q.state] || T('Получаем код…');
       // Экран — общий для всех входов по QR (web/qrlogin.js). QR ведёт на страницу Quick Connect, код там уже подставлен.
-      const block = window.SlimhubQr.block({
+      const bad = ['expired', 'disabled', 'error', 'noserver'].includes(q.state);
+      const link = this.linkLogin(), screen = q.screen || {};
+      const block = window.SlimhubQr.block(link ? {
+        cap: [screen.cap || src.typeTitle, many ? src.name : null].filter((x, i, a) => x && a.indexOf(x) === i).join(' · '),
+        title: q.state === 'ok' ? T('Вход выполнен') : bad ? T('Вход не выполнен') : T('Войдите с телефона'),
+        steps: screen.steps, note: screen.note,
+        state: q.state === 'wait' ? 'wait' : q.state === 'ok' ? 'ok' : bad ? 'error' : 'busy',
+        url: q.url, label: T('Вход по коду'), status: q.state === 'ok' ? '' : status, address: q.state === 'wait' ? window.SlimhubQr.shortUrl(q.url) : '',
+        code: q.state === 'wait' ? q.code : ''
+      } : {
         cap: ['Jellyfin', where && where !== 'Jellyfin' ? where : null, window.SlimhubQr.shortUrl(s.server)].filter(Boolean).join(' · '),
         title: q.state === 'ok' ? T('Вход выполнен') : ['expired', 'disabled', 'error', 'noserver'].includes(q.state) ? T('Вход не выполнен') : T('Войдите с телефона'),
         steps: [T('Наведите камеру телефона на QR-код.'), T('Войдите в Jellyfin, если он попросит.'), T('Сверьте код с экраном и подтвердите.')],
@@ -1542,7 +1555,7 @@
         </div>
         <div class="qrw-nav" style=${q.state === 'ok' ? 'visibility: hidden' : ''}>${s.editServer
           ? html`<div></div><div>${btn('cancel', T('Отмена'))}${btn('connect', T('Подключиться'))}</div>`
-          : html`<div>${btn('code', T('Новый код'), ['expired', 'error'].includes(q.state) ? ' go' : '')}${btn('server', T('Другой сервер'))}${btns.includes('sources') ? btn('sources', T('Другой источник')) : null}</div><div>${btn('close', T('Закрыть'))}</div>`}</div>
+          : html`<div>${btn('code', T('Новый код'), ['expired', 'error'].includes(q.state) ? ' go' : '')}${link ? null : btn('server', T('Другой сервер'))}${btns.includes('sources') ? btn('sources', T('Другой источник')) : null}</div><div>${btn('close', T('Закрыть'))}</div>`}</div>
         <div class="qrw-foot"><span><kbd>← →</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('нажать')}</span><span><kbd>Back</kbd>${s.editServer ? T('назад') : many ? T('источники') : T('в лаунчер')}</span></div>
       </div>`;
     }
