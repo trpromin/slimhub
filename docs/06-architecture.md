@@ -38,6 +38,7 @@ flowchart LR
 | Голосовой поиск | `/opt/slimhub/slimhub/voice/` | Кнопка микрофона, распознавание на сервере, поиск в Фильмотеке и на YouTube; службы `slimhub-voice-remote`, `slimhub-voice-update.timer` ([Голосовой поиск](18-voice.md)) |
 | Фильмотека | `/opt/slimhub/slimhub/cinema/` | ТВ-оболочка для Jellyfin: окно GTK4 + WebKit, плеер mpv ([Фильмотека](11-cinema.md)) |
 | Фотографии | `/opt/slimhub/slimhub/photos/` | ТВ-оболочка для Immich: окно GTK4 + WebKit, вход по QR ([Фотографии](12-photos.md)) |
+| Музыка | `/opt/slimhub/slimhub/music/` | ТВ-оболочка для музыкальных сервисов: окно GTK4 + WebKit, звук — mpv без окна ([Музыка](18-music.md)) |
 
 Лаунчер работает нативно, не в Docker: ему нужен прямой доступ к Wayland, `/dev/dri`, sway IPC, `/proc`,
 `zpool`/`mdstat` и `systemctl`. Docker остаётся для сервисов: Runtipi и его приложения (Jellyfin, Immich и др.).
@@ -52,6 +53,7 @@ flowchart LR
 | 4 | Фотографии (Immich) | Поле `ws` ярлыка «Фотографии» |
 | 5–6 | Киоски заводских ярлыков: Runtipi, Cockpit | Поле `ws` ярлыка |
 | 7–10 | Примеры («Медиасервер», «Фото и видео», «Музыка», «Защита сети»): страница приложения в магазине Runtipi | Поле `ws` ярлыка |
+| 11 | Музыка | Поле `ws` ярлыка «Музыка» (у прежних установок — следующий свободный) |
 | 4, 10+ | Добавленные программы, киоски и ярлыки приложений Runtipi | Следующий свободный номер при добавлении ярлыка |
 
 Открытие ярлыка-программы: `swaymsg workspace number N`; если на столе уже есть окно — всё; если окно ярлыка
@@ -68,10 +70,10 @@ flowchart LR
   заставка первого фильма) и плитки «Все фото» с обложками альбомов — в дисковые кэши `~/.cache/slimhub/{cinema,photos}/img`
   с теми же ключами, что просит окно (`cinema/service.py → cached_image`, `photos/service.py → cached_thumb`).
 - **Скрытые окна** («Среднее» — 3, «Высокое» — 5, «Максимальное» — все): киоск `slimhub.webapp --preload <ключ>`,
-  `slimhub-cinema --preload <ключ>`, `slimhub-photos --preload <ключ>`. Ключ — id ярлыка, приведённый к имени файла.
+  `slimhub-cinema --preload <ключ>`, `slimhub-photos --preload <ключ>`, `slimhub-music --preload <ключ>`. Ключ — id ярлыка, приведённый к имени файла.
   Программа создаёт окно и грузит страницу, но не показывает окно (в дереве sway его нет), у киоска выключены звук
   и автовоспроизведение. Пока окно скрыто, программа держит `$XDG_RUNTIME_DIR/slimhub-preload/<ключ>.pid`.
-  Фильмотека и Фотографии — единственные копии (GApplication): с `--preload` при уже запущенной копии программа
+  Фильмотека, Фотографии и Музыка — единственные копии (GApplication): с `--preload` при уже запущенной копии программа
   сразу выходит, не трогая её.
 - **Показ:** `open` → переключить стол → на нём нет окон → `preload.reveal`: pid из файла, проверка `/proc/<pid>/cmdline`
   (`--preload <ключ>`), `SIGUSR1`. Программа удаляет pid-файл, включает звук и показывает окно на текущем столе
@@ -407,6 +409,7 @@ slimhub/
 │       ├── wallpapers/           встроенные заставки
 │       └── vendor/               Preact + htm (MIT), qrcode-generator (MIT, QR-код входа в VPN)
 │   ├── photos/                   «Фотографии» — ТВ-оболочка для Immich (slimhub-photos, docs/12-photos.md)
+│   ├── music/                    «Музыка» — музыкальные сервисы (slimhub-music, docs/18-music.md)
 │   └── cinema/                   «Фильмотека» — ТВ-оболочка для Jellyfin (slimhub-cinema, docs/11-cinema.md)
 │       ├── app.py                окно GTK4 + WebKitGTK, схема slimhub-cinema://, мост, кэш картинок, журнал
 │       ├── providers/            общий интерфейс источника и поиск модулей (~/.config/slimhub/providers)

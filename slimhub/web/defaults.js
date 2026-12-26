@@ -88,6 +88,8 @@ window.SLIMHUB_DEFAULTS = {
     { id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin', kind: 'app', icon: 'film', ws: 3, visible: true, target: 'slimhub-cinema' },
     // «Фотографии» (slimhub/photos): ТВ-оболочка для Immich, вход по QR-коду с телефона
     { id: 'pf', name: 'Фотографии', sub: 'Immich', kind: 'app', icon: 'photo', ws: 4, visible: true, target: 'slimhub-photos' },
+    // «Музыка» (slimhub/music): ТВ-оболочка для музыкального сервиса, вход по коду с телефона
+    { id: 'mu', name: 'Музыка', sub: 'Яндекс Музыка', kind: 'app', icon: 'music', ws: 11, visible: true, target: 'slimhub-music' },
     // «SlimTube» (web/voice.js, режим tube): YouTube в самом лаунчере — недавние видео и поиск; своего окна и стола нет
     { id: 'yt', name: 'SlimTube', sub: 'YouTube', kind: 'app', icon: 'play', ws: 1, visible: true, target: 'slimtube' },
     { id: 'ph-jellyfin', ph: 'jellyfin', name: 'Медиасервер', sub: 'Jellyfin Server', kind: 'url', mode: 'app', icon: 'mediaserver', ws: 7, visible: true, target: 'http://localhost/app-store/migrated/jellyfin' },
@@ -104,6 +106,8 @@ window.SLIMHUB_DEFAULTS = {
   phSeeded: true,
   // Ярлык «Фотографии» добавлен в этой версии: прежним установкам он добавляется один раз (после «Кинотеатра»).
   pfSeeded: true,
+  // Ярлык «Музыка» — то же (после «Фотографий»).
+  muSeeded: true,
   // Пример AdGuard Home добавлен позже: прежним установкам — один раз.
   agSeeded: true,
   // Ярлык «SlimTube» добавлен позже: прежним установкам — один раз (после «Фотографий»).

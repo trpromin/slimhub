@@ -54,6 +54,7 @@ class KindTest(unittest.TestCase):
         self.assertEqual(preload.tile_kind(HA), "kiosk")
         self.assertEqual(preload.tile_kind(JF), "cinema")
         self.assertEqual(preload.tile_kind(PF), "photos")
+        self.assertEqual(preload.tile_kind({**PF, "id": "mu", "target": "slimhub-music"}), "music")
         self.assertEqual(preload.tile_kind({**JF, "target": "/usr/local/bin/slimhub-cinema --windowed"}), "cinema")
 
     def test_not_preloadable(self):
