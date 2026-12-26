@@ -786,12 +786,25 @@
       this.fp = r.fp;
       if (!old) return;
       const ids = Object.keys(r.fp);
-      if (ids.length !== Object.keys(old).length || ids.some(id => !(id in old))) { this.cache = {}; this.setState({ details: {} }); return this.loadViews(); }   // медиатеку добавили или убрали
+      if (ids.length !== Object.keys(old).length || ids.some(id => !(id in old))) { this.cache = {}; this.setState({ details: {} }); return this.reloadViews(old); }   // медиатеку добавили или убрали
       const changed = ids.filter(id => r.fp[id] !== old[id]);
       // детали несут свои poster/backdrop и перекрывают свежий список (см. full()), поэтому при любых изменениях их сбрасываем
       if (changed.length) this.setState({ details: {} });
       for (const id of changed) delete this.cache[id];
       if (changed.includes(this.viewId)) this.refreshView(this.viewId);
+    }
+
+    // Состав медиатек изменился, пока Фильмотека открыта: список обновляется на месте, без экрана загрузки и без возврата
+    // в начало. Экран загрузки появится, только если открытую медиатеку убрали и нужно показать другую.
+    async reloadViews(old) {
+      const src = this.state.active, now = this.fp || {};
+      const r = await C.call('views');
+      if (src !== this.state.active) return;
+      if (!r.ok) { this.fp = old; return; }      // не вышло — следующая проверка увидит то же изменение
+      this.setState({ views: r.views, account: Object.assign({}, this.state.account, r.account), loadErr: null });
+      if (r.views.some(v => v.id === this.viewId)) { if (now[this.viewId] !== old[this.viewId]) this.refreshView(this.viewId); }
+      else if (r.views.length) this.openView(r.views[0].id, r.views);
+      else { this.viewId = null; this.setStack([]); }
     }
 
     // Ручное обновление (меню профиля): всегда перечитывает медиатеки и открытый список, даже если сервер «ничего не менял»

@@ -1,0 +1,26 @@
+/* Экран загрузки Slimhub (#cload) — общий для Фильмотеки и Фотографий: знак и название, как в заставке лаунчера
+ * (#splash в app.css), дуга крутится по кругу, подписей нет.
+ *
+ * Размер. Все величины — в «точках сцены» × --u, где --u — длина одной точки на экране. Знак поэтому занимает на
+ * экране столько же, сколько в лаунчере, при любом разрешении. Точное значение --u ставит stage.js; до запуска
+ * скриптов действует расчёт для режима adaptive, чтобы знак не менял размер после первого кадра.
+ * Элемент не масштабируется через transform: иначе слой с дугой рисовался бы мелким и растягивался.
+ *
+ * Дуга — отдельный слой (.cl-spin): картинка рисуется один раз, видеокарта её только поворачивает. Анимация элемента
+ * внутри SVG заставляла WebKitGTK перерисовывать знак в каждом кадре, и на больших экранах она шла рывками.
+ *
+ * Цвета --acc, --acc2, --acc-rgb задаёт app.css приложения. */
+:root{--u:min(100vh / 720,100vw / 960)}
+#cload{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:radial-gradient(60% 62% at 50% 44%,rgba(var(--acc-rgb),.2),transparent 72%),#040508;opacity:0;visibility:hidden;transition:opacity .45s ease,visibility 0s linear .45s}
+#cload.on{opacity:1;visibility:visible;transition:opacity .2s ease,visibility 0s}
+.cl-in{display:flex;flex-direction:column;align-items:center}
+.cl-mark{position:relative;width:calc(180 * var(--u));height:calc(180 * var(--u))}
+.cl-mark svg{display:block;width:100%;height:100%;overflow:visible}
+.cl-spin{position:absolute;inset:0;will-change:transform;animation:clSpin 1.4s linear infinite}
+.cl-trk{fill:none;stroke:rgba(255,255,255,.1);stroke-width:3.2}
+.cl-arc{fill:none;stroke:var(--acc);stroke-width:3.2;stroke-linecap:round;stroke-dasharray:90 236.73}
+.cl-gl{fill:none;stroke:#E6EDF3;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.cl-word{margin-top:calc(33 * var(--u));font:800 calc(69 * var(--u))/1 Manrope,sans-serif;letter-spacing:-.03em}
+.cl-word i{font-style:normal;color:var(--acc2)}
+@keyframes clSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.cl-spin{animation:clSpin 3s linear infinite!important}}

@@ -24,12 +24,14 @@
     return { w, h, sc, x: (iw - w * sc) / 2, y: (ih - h * sc) / 2 };
   }
 
-  // Применить к элементу: размер полотна и преобразование. Возвращает расчёт.
+  // Применить к элементу: размер полотна и преобразование; --u на странице — длина точки сцены. Возвращает расчёт.
   function apply(el, mode) {
     const r = size(mode, window.innerWidth, window.innerHeight);
     el.style.width = r.w + 'px';
     el.style.height = r.h + 'px';
     el.style.transform = 'translate(' + r.x + 'px,' + r.y + 'px) scale(' + r.sc + ')';
+    // точка сцены в пикселях экрана — для экрана загрузки (loader.css)
+    document.documentElement.style.setProperty('--u', r.sc + 'px');
     return r;
   }
 

@@ -33,6 +33,7 @@
     dark: '#0B0F14',
     black: '#000'
   };
+  const NOTE = () => html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 2 0 1 1-6 0 3 2 0 0 1 6 0zM19 16a3 2 0 1 1-6 0 3 2 0 0 1 6 0z"/></svg>`;
   const GREEN = '#4ADE80', YELLOW = '#FFE600' /* любая проблема, как блок «Требует внимания» */, GREY = '#8B98A7', BLUE = '#60A5FA';
   // Названия стран по-русски по ISO-коду (Intl есть в WebKitGTK и Chromium); иначе — название от AdGuard.
   // Названия стран — на языке интерфейса (Intl.DisplayNames), запасной вариант — название от службы VPN.
@@ -313,11 +314,20 @@
         }
         base.pfSeeded = true;
       }
-      // Ярлык «SlimTube» (YouTube в лаунчере) появился позже: добавляем один раз после «Фотографий» или «Кинотеатра».
+      // Ярлык «Музыка» (slimhub-music) — так же, один раз; стол — следующий свободный: 11-й мог достаться другой программе.
+      if (Array.isArray(saved.tiles) && saved.muSeeded === undefined) {
+        if (!base.tiles.some(t => t.id === 'mu' || t.target === 'slimhub-music')) {
+          const mu = { ...clone(DEFAULTS.tiles.find(t => t.id === 'mu')), ws: Math.max(10, ...base.tiles.map(t => t.ws || 0)) + 1 };
+          const at = base.tiles.findIndex(t => t.id === 'pf' || t.target === 'slimhub-photos');
+          base.tiles.splice(at < 0 ? 0 : at + 1, 0, mu);
+        }
+        base.muSeeded = true;
+      }
+      // Ярлык «SlimTube» (YouTube в лаунчере) появился позже: добавляем один раз после «Музыки», «Фотографий» или «Кинотеатра».
       if (Array.isArray(saved.tiles) && saved.ytSeeded === undefined) {
         if (!base.tiles.some(t => t.id === 'yt' || t.target === 'slimtube')) {
           const yt = clone(DEFAULTS.tiles.find(t => t.id === 'yt'));
-          const at = Math.max(base.tiles.findIndex(t => t.id === 'pf'), base.tiles.findIndex(t => t.id === 'jf'));
+          const at = Math.max(base.tiles.findIndex(t => t.id === 'mu'), base.tiles.findIndex(t => t.id === 'pf'), base.tiles.findIndex(t => t.id === 'jf'));
           base.tiles.splice(at < 0 ? 0 : at + 1, 0, yt);
         }
         base.ytSeeded = true;
@@ -345,7 +355,7 @@
         btReq: null,
         outData: null, outGuard: null, outConfirm: null, cycleOpen: null,   // Настройки → Выходы
         vcOpen: false, vc: null, vcStatus: null,   // голосовой поиск (voice.js)
-        stats: null, containers: null, weather: null, apps: null, fault: 'none',
+        stats: null, containers: null, weather: null, music: null, apps: null, fault: 'none',
         enPriceText: null,   // поле «Цена за 1 кВт·ч», пока его правят (null — показывается energyPrice)
         tileEdit: null, eName: '', eSub: '', eIcon: 'apps', eMode: 'app', eTarget: '', eErr: ''   // окно «Ярлык»
       };
@@ -548,6 +558,7 @@
       });
       S.on('containers', d => { this.trackDown(d); this.setState({ containers: d }); this.syncRuntipi(d); });
       S.on('weather', d => this.setState({ weather: d }));
+      S.on('music', d => this.setState({ music: d }));   // что играет в «Музыке»; null — ничего
       S.on('btReq', d => {
         const r = (d && d.req) || null;
         this.setState({ btReq: r });
@@ -1434,6 +1445,21 @@
       clearTimeout(this.ktTimer);
       (this.ktTypes || []).forEach(t => window.removeEventListener(t, this.kt, { capture: true }));
       this.setState({ keyTest: null });
+    }
+
+    // «Музыка» играет в фоне: виджет того же размера, что погода. Время идёт от последнего события (now.at).
+    // Фокуса у него нет, как и у погоды: управляют кнопки пульта. Нажатие мышью открывает «Музыку».
+    renderNow() {
+      const m = this.state.music;
+      if (!m) return null;
+      const pos = m.pos + (m.playing ? Math.max(0, this.state.now / 1000 - m.at) : 0), tile = this.state.tiles.find(t => t.target === 'slimhub-music');
+      return html`
+    <div class=${'glass wxbox nowbox' + (m.playing ? '' : ' paused')} role="status" aria-label=${(m.playing ? T('Сейчас играет') : T('Музыка на паузе')) + ': ' + m.title}
+      onClick=${() => { if (tile) this.openTile(tile.id); }}>
+      <span class="nowcov">${m.cover ? html`<img src=${'slimhub://music/' + m.cover} alt=""/>` : m.playing ? NOTE() : null}${m.playing ? null : html`<svg class="nowpause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>`}</span>
+      <span class="nowtxt"><b>${m.title}</b><small>${m.artist}</small></span>
+      ${m.dur ? html`<i class="nowbar"><i style=${'width: ' + Math.min(100, pos / m.dur * 100).toFixed(1) + '%'}></i></i>` : null}
+    </div>`;
     }
 
     renderKeyTest() {
@@ -2751,12 +2777,15 @@
     <div style="font-size: 20px; color: #B4C0CC; text-transform: capitalize">${date}</div>
   </div>
   <div style="display: flex; align-items: center; gap: 20px">
+    <div class="wxrow">
+    ${this.renderNow()}
     <div class="glass wxbox" style="height: 56px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 18px 0 12px; border: 1px solid transparent; border-radius: 16px; background: rgba(0,0,0,.32)">
       <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#DCE4EC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${wIcon()}</svg>
       <div style="display: flex; flex-direction: column">
         <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 20px; line-height: 1.1">${temp}</span>
         <span style="font-size: 12px; color: #8B98A7">${wSub}</span>
       </div>
+    </div>
     </div>
     <button class="tb" data-nav data-zone="top" aria-label=${T('Настройки') + (sys.attn.length ? '. ' + T('Требует внимания: {n}', { n: sys.attn.length }) : '')} onClick=${() => this.setState({ settings: true, tab: 'system' })}>
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -2869,6 +2898,8 @@ ${s.ctOpen ? html`
   ${s.clockOnDim ? html`
     <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 140px; line-height: 1; color: #C9D4DF"><span>${hh}</span><span class=${s.blink ? 'colon' : ''}>:</span><span>${mm}</span></span>
     <span style="font-size: 24px; color: #8B98A7; text-transform: capitalize">${date} · ${temp}</span>` : null}
+  ${s.music && s.music.playing ? html`
+    <span class="dimnow">${NOTE()}<span>${s.music.title}${s.music.artist ? html` <i>· ${s.music.artist}</i>` : null}</span></span>` : null}
   <span style="position: absolute; bottom: 30px; font-size: 14px; color: #8B98A7">${s.preview ? T('Предпросмотр затемнения · {x} %', { x: s.dimLevel }) : T('Нажмите любую клавишу или пошевелите мышью')}</span>
 </div>
 

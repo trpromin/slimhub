@@ -33,6 +33,7 @@ from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402
 from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
+from slimhub.music import mediakeys as music_keys, now as music_now, remote as music_remote  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 from slimhub.voice import key as voicekey, service as voiceservice, setup_log as voice_setup_log  # noqa: E402
 
@@ -151,6 +152,8 @@ class SlimhubApp(Gtk.Application):
         self.view: WebKit.WebView | None = None
         self.ready = False
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="slimhub-cmd")
+        self.media_held: set[int] = set()     # нажатые мультимедийные кнопки (on_key_capture)
+        self.media_last = (0, 0)              # последняя обработанная: клавиша и время события
         self.img_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="slimhub-img")     # снимки окна «Файлы»
         files.PLAY.push = self.push_event
         self.idle = actions.IdleManager(self.cfg["idle"])
@@ -224,7 +227,7 @@ class SlimhubApp(Gtk.Application):
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.on_key_capture)
         # отпускание Menu — для удержания в окне «Страна VPN» (избранное); нажатие ушло событием menukey
-        keys.connect("key-released", lambda _c, kv, _kc, _st: self.push("menukeyUp", {}) if kv == Gdk.KEY_Menu else None)
+        keys.connect("key-released", self.on_key_release)
         win.add_controller(keys)
         if not self.args.windowed:
             win.fullscreen()
@@ -235,6 +238,7 @@ class SlimhubApp(Gtk.Application):
         self.collector.start()
         self.voice.start()
         self.start_bt_agent()
+        self.watch_music()
         threading.Thread(target=self.watch_outputs, name="slimhub-outputs", daemon=True).start()
 
     # Выходы изображения: при старте и при каждом подключении или отключении выхода картинка ставится на свои места;
@@ -277,6 +281,22 @@ class SlimhubApp(Gtk.Application):
             if self.collector.stop_ev.wait(5):
                 return
 
+    # Что играет в «Музыке» (music/now.py): виджет рядом с погодой и строка на затемнённом экране
+    def watch_music(self):
+        def changed(*_):
+            self.push("music", music_now.read())
+
+        def gone(*_):
+            # «Музыка» закрылась, в том числе аварийно: убрать виджет и вернуть кнопки пульта программам
+            music_now.clear()
+            changed()
+            self.pool.submit(music_keys.release)
+
+        self.music_file = Gio.File.new_for_path(str(music_now.path())).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.music_file.connect("changed", changed)
+        self.music_name = Gio.bus_watch_name(Gio.BusType.SESSION, music_remote.MUSIC_ID, Gio.BusNameWatcherFlags.NONE, None, gone)
+        changed()
+
     # Постоянный агент BlueZ: сопряжение, которое начинает само устройство (телефон-пульт, клавиатура),
     # показывается окном «Разрешить / Отклонить». Без адаптера Bluetooth агент не нужен.
     def start_bt_agent(self):
@@ -294,12 +314,26 @@ class SlimhubApp(Gtk.Application):
     # Кнопка Menu пульта (CEC «Setup Menu» → KEY_COMPOSE → Menu): GTK/WebKit по ней показывал меню
     # Cut/Copy/Paste/Undo/Redo/Select All в углу экрана и включал экранную клавиатуру, хотя страница клавишу уже
     # обработала и событие contextmenu в странице не приходит. Забираем клавишу на уровне окна, до WebKit.
-    def on_key_capture(self, _ctl, keyval, _keycode, state):
+    def on_key_release(self, _ctl, keyval, _keycode, _state):
+        self.media_held.discard(keyval)
+        if keyval == Gdk.KEY_Menu:
+            self.push("menukeyUp", {})
+
+    def on_key_capture(self, ctl, keyval, _keycode, state):
         if keyval == Gdk.KEY_Menu:
             self.push("menukey", {})   # лаунчер сам открывает настройки (по настройке «Управление → Меню»)
             return True
         if keyval == Gdk.KEY_F10 and state & Gdk.ModifierType.SHIFT_MASK:
             return True
+        # «Пуск/пауза» и перемотка на главном экране управляют музыкой, которая играет в фоне (music/remote.py)
+        act = music_remote.MEDIA.get(Gdk.keyval_name(keyval) or "")
+        # Нажатие, которое страница не обработала, WebKit возвращает в GTK ещё раз, иногда уже после отпускания: у такого
+        # повтора то же время события. Автоповтор при удержании тоже не считается.
+        when = ctl.get_current_event_time()
+        if act and keyval not in self.media_held and (keyval, when) != self.media_last:
+            self.media_held.add(keyval)
+            self.media_last = (keyval, when)
+            music_remote.send(act)
         return False
 
     def do_shutdown(self):
@@ -351,6 +385,13 @@ class SlimhubApp(Gtk.Application):
                 if got is None:
                     raise FileNotFoundError(k)
                 req.finish(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(got[0])), len(got[0]), got[1])
+            elif u.netloc == "music":          # обложка из кэша «Музыки»
+                name = u.path.lstrip("/")
+                if not music_now.COVER_RE.match(name):
+                    raise FileNotFoundError(name)
+                p = config.cache_dir() / "music" / "img" / name
+                data = p.read_bytes()
+                req.finish(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data)), len(data), p.with_name(name + ".t").read_text())
                 return
             bases = {"app": config.WEB_DIR, "wallpaper": config.wallpaper_dir()}
             base = bases.get(u.netloc)

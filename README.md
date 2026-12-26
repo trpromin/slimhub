@@ -82,6 +82,7 @@ Full documentation (Russian): [docs/README.md](docs/README.md)
 | [Development](docs/07-development.md) | Demo mode, dev run, tests, navigation model, adding translations |
 | [Troubleshooting](docs/08-troubleshooting.md) | Logs and common problems |
 | [Cinema](docs/11-cinema.md) | Jellyfin on the TV: Quick Connect, library, search, mpv player |
+| [Music](docs/18-music.md) | Yandex Music on the TV (unofficial API): sign-in with a code from the phone, collections, favourites, search, family profiles, background playback |
 | [Photos](docs/12-photos.md) | Immich on the TV: QR sign-in from the phone, photos by month, shared and hideable albums, full-screen viewer, slideshow |
 | [Backups](docs/13-backup.md) | Scheduled copies to RAID, a USB drive or the cloud, recovery key, restore |
 | [Files and USB drives](docs/15-files.md) | Browse a USB drive on the TV, play and view files, copy them to the server |

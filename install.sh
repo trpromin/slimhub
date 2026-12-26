@@ -27,6 +27,7 @@ HEALTH_LOG=1
 COCKPIT=1
 VPN=1
 CINEMA=1
+MUSIC=1
 RUNTIPI=1
 CEC=1
 WIFI=1
@@ -59,6 +60,7 @@ usage() {
   --no-cockpit        не устанавливать Cockpit (веб-панель сервера, порт 9090)
   --no-vpn            не устанавливать AdGuard VPN (adguardvpn-cli и служба slimhub-vpn, см. install-vpn.sh)
   --no-cinema         не ставить mpv для «Фильмотеки» (ярлык «Кинотеатр»: ТВ-оболочка для Jellyfin); --no-jellyfin — то же
+  --no-music          не ставить модуль «Музыки» (библиотека yandex-music в /opt/slimhub-music)
   --no-runtipi        не устанавливать Runtipi (магазин приложений: Jellyfin, Immich и др., порты 80/443)
   --no-cec            не настраивать HDMI-CEC (пульт телевизора через USB-адаптер Pulse-Eight)
   --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi из лаунчера)
@@ -103,6 +105,7 @@ while [ $# -gt 0 ]; do
     --no-cockpit) COCKPIT=0 ;;
     --no-vpn) VPN=0 ;;
     --no-cinema|--no-jellyfin) CINEMA=0 ;;
+    --no-music) MUSIC=0 ;;
     --no-runtipi) RUNTIPI=0 ;;
     # Jellyfin Server и Immich больше не разворачиваются отдельно — ставятся в Runtipi
     --no-immich|--no-jellyfin-server) echo "!! $1 больше не нужен: Jellyfin и Immich ставятся в Runtipi" >&2 ;;
@@ -230,6 +233,8 @@ if [ "$APT" -eq 1 ]; then
   [ "$RUNTIPI" -eq 1 ] && PKGS+=(intel-gpu-tools)
   # «Фильмотека»: плеер mpv (прямое воспроизведение с аппаратным декодированием), шрифт Inter для его кнопок
   [ "$CINEMA" -eq 1 ] && PKGS+=(mpv fonts-inter)
+  # «Музыка»: тот же mpv (без окна) и pip — им ставится библиотека сервиса, в Ubuntu её нет
+  [ "$MUSIC" -eq 1 ] && PKGS+=(mpv python3-pip)
   # Звук и видео в окне-киоске (WebKitGTK играет через GStreamer): потоковые AAC/MP3/H.264 музыкальных и видеосайтов
   PKGS+=(gstreamer1.0-plugins-bad gstreamer1.0-libav)
   # HDMI-CEC: cec-ctl и cec-follower (v4l-utils), inputattach для Pulse-Eight, ir-keytable для раскладки пульта
@@ -354,6 +359,25 @@ if [ "$APT" -eq 1 ]; then
 
 fi
 
+# ---------- «Музыка»: библиотека сервиса ----------
+# Неофициальная библиотека yandex-music (LGPL-3.0) ставится отдельно от системного Python и обновляется при каждом запуске
+# install.sh: API сервиса меняется, и новая версия — первое, что стоит попробовать, если «Музыка» перестала отвечать.
+# Новая версия кладётся рядом и подменяет прежнюю целиком: обрыв сети не оставит половину. Не вышло — остаётся прежняя.
+MUSIC_LIB=/opt/slimhub-music
+if [ "$MUSIC" -eq 1 ] && [ "$APT" -eq 1 ]; then
+  say "Модуль «Музыки» (yandex-music) в $MUSIC_LIB"
+  rm -rf "$MUSIC_LIB.new"
+  if PIP_ROOT_USER_ACTION=ignore /usr/bin/python3 -m pip install --quiet --disable-pip-version-check --no-cache-dir \
+       --target "$MUSIC_LIB.new" 'yandex-music>=3.3,<4'; then
+    rm -rf "$MUSIC_LIB"
+    mv "$MUSIC_LIB.new" "$MUSIC_LIB"
+    chmod -R a+rX "$MUSIC_LIB"
+  else
+    rm -rf "$MUSIC_LIB.new"
+    warn "библиотека yandex-music не установлена (нет сети?): «Музыка» предложит запустить install.sh ещё раз"
+  fi
+fi
+
 # ---------- файлы Slimhub ----------
 say "Копирую Slimhub в $PREFIX"
 rm -rf "$PREFIX.new"
@@ -401,6 +425,12 @@ cat > "$BIN/slimhub-photos" <<EOF
 export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -P -m slimhub.photos "\$@"
 EOF
+cat > "$BIN/slimhub-music" <<EOF
+#!/bin/sh
+# Slimhub: «Музыка», ТВ-оболочка для музыкальных сервисов (ярлык «Музыка»); slimhub-music --check — проверка сервиса
+export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
+exec /usr/bin/python3 -P -m slimhub.music "\$@"
+EOF
 cat > "$BIN/slimhub-outputs" <<EOF
 #!/bin/sh
 # Slimhub: выходы изображения и звука (slimhub-outputs status | reset | picture | audio | idle-off | idle-on)
@@ -413,7 +443,7 @@ cat > "$BIN/slimhub-voice" <<EOF
 export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -P -m slimhub.voice.update "\$@"
 EOF
-chmod 755 "$BIN/slimhub-voice" "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema" "$BIN/slimhub-photos" "$BIN/slimhub-remote" "$BIN/slimhub-outputs"
+chmod 755 "$BIN/slimhub-voice" "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema" "$BIN/slimhub-photos" "$BIN/slimhub-music" "$BIN/slimhub-remote" "$BIN/slimhub-outputs"
 # Радиопульты: общие привязки кнопок (hwdb). Свои привязки лежат в 71-slimhub-remotes-user.hwdb и при обновлении не трогаются.
 install -Dm644 "$REPO/system/remotes/70-slimhub-remotes.hwdb" /etc/udev/hwdb.d/70-slimhub-remotes.hwdb
 systemd-hwdb update 2>/dev/null || true
@@ -424,6 +454,8 @@ rm -f "$BIN/slimhub-pip"   # прежняя «картинка в картинк
 
 # «Фотографии» — то же: после выхода в лаунчер остаются в фоне со старым кодом
 pkill -TERM -f '^/usr/bin/python3 -P -m slimhub\.photos' 2>/dev/null || true
+# «Музыка» — тоже; её mpv закрывается вместе с ней (ниже по mpv определяется, что идёт фильм)
+pkill -TERM -f '^/usr/bin/python3 -P -m slimhub\.music' 2>/dev/null && sleep 1 || true
 
 # «Кинотеатр» работает в одном экземпляре и после выхода в лаунчер остаётся в фоне со старым кодом: вход из
 # лаунчера лишь показывает его. Закрываем, чтобы следующий запуск взял обновлённые файлы. Пока играет mpv — не трогаем.
