@@ -14,6 +14,12 @@ ExecStartPre=-/usr/bin/pkill -f 'python.* -m slimhub[.](photos|cinema)'
 ExecStartPre=-/usr/bin/pkill -f 'slimhub-cinema-mpv'
 Restart=on-failure
 RestartSec=2
+# Сторожок (slimhub/watchdog.py): лаунчер сообщает «жив» (WATCHDOG=1), пока отвечает его главный цикл. Встал весь процесс
+# (в том числе поток-сторож внутри него) — через WatchdogSec systemd убивает лаунчер и Restart= запускает заново.
+# Своя проверка внутри программы срабатывает раньше (45 с): это страховка от полностью зависшего интерпретатора.
+WatchdogSec=120
+NotifyAccess=main
+WatchdogSignal=SIGKILL
 # Остальные программы, запущенные из лаунчера, живут в своих scope-юнитах (systemd-run --scope)
 # и не останавливаются при перезапуске лаунчера; Фото и Кино закрываются через ExecStartPre выше.
 

@@ -11,6 +11,7 @@
 | Нагрузка и перегрузки системы | `journalctl -t slimhub-health --since "-1h"`; только перегрузки: `journalctl -t slimhub-health -p warning` |
 | Ядро (зависания, soft lockup) | `sudo journalctl -k --since "-1h"`; после перезагрузки — `sudo journalctl -k -b -1` |
 | Фильмотека (Jellyfin) | `less ~/.local/state/slimhub/cinema.log`; подробно — `slimhub-cinema --windowed --debug` из терминала |
+| Зависания (сторожок) | `less ~/.local/state/slimhub/watchdog.log`: причина, потоки и стеки; см. «Программа закрылась сама» ниже |
 | Состояние службы | `systemctl --user status slimhub` |
 | Перезапуск лаунчера | `systemctl --user restart slimhub` |
 
@@ -18,6 +19,15 @@
 Если вы вошли по SSH под другим пользователем: `sudo machinectl shell ИМЯ@ --uid ИМЯ`.
 
 ## Типичные проблемы
+
+**Программа закрылась сама (Фильмотека, Фотографии, киоск, иногда лаунчер перезапустился).** Сторожок
+(`slimhub/watchdog.py`) нашёл зависание: главный цикл не отвечал 45 с, один поток 5 мин занимал ядро или страница
+не отвечала. Запись с причиной и стеками потоков — в `~/.local/state/slimhub/watchdog.log`; в журнале программы
+(`cinema.log`, `photos.log`, `journalctl --user -u slimhub`) та же причина строкой `CRITICAL`. Откройте программу
+снова. Частые срабатывания — пришлите `watchdog.log`: зависания внутри WebKitGTK (`libjavascriptcoregtk`,
+`pas_lock_lock_slow`) лечатся только обновлением WebKitGTK (`apt list --upgradable | grep -i webkit`). Ложное
+срабатывание при тяжёлой нагрузке — поднимите порог: `SLIMHUB_WATCHDOG_STALL=120` в окружении программы; отключить
+завершение — `SLIMHUB_WATCHDOG=0`.
 
 **Нет картинки после смены выходов.** Подождите 12 с — без подтверждения настройки возвращаются. Не помогло — по SSH
 (или в терминале Cockpit) от имени пользователя Slimhub: `slimhub-outputs reset`. Картинка вернётся на первый выход,

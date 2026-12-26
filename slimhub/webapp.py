@@ -38,7 +38,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
-from slimhub import APP_ID, keymap, preload  # noqa: E402
+from slimhub import APP_ID, keymap, preload, watchdog  # noqa: E402
 from slimhub.warm import is_local_host  # noqa: E402
 from slimhub.config import cache_dir, data_dir, load_config, load_settings  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
@@ -141,6 +141,8 @@ class WebApp(Gtk.Application):
         rgba.parse("#000000")
         view.set_background_color(rgba)
         view.connect("load-failed-with-tls-errors", self.on_tls, session)
+        # Сторожок страницы (watchdog.py): у киоска нет своего обработчика падения WebKit — он перезагрузит страницу сам
+        self.page_guard = watchdog.page_guard(view, self.title, reload_on_crash=True)
         win = Gtk.ApplicationWindow(application=self, title=self.title)
         prepare_text_input(win)   # экранная клавиатура slimhub-osk (imfix.py)
         win.set_default_size(1280, 720)
@@ -273,6 +275,7 @@ def main(argv=None) -> int:
     p.add_argument("--preload", metavar="KEY", help="скрытый старт для быстрого открытия (лаунчер, slimhub/preload.py)")
     a = p.parse_args(argv)
     GLib.set_prgname(APP_ID + ".webapp")
+    watchdog.start("webapp")        # зависший процесс закрывается сам; скрытое окно поднимет «Улучшение быстродействия»
     return WebApp(a.url, a.title, a.windowed, a.preload).run([sys.argv[0]])
 
 

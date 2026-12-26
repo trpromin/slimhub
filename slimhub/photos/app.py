@@ -29,7 +29,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
-from slimhub import APP_ID, __version__, config, i18n, keymap, preload, webshow  # noqa: E402
+from slimhub import APP_ID, __version__, config, i18n, keymap, preload, watchdog, webshow  # noqa: E402
 from slimhub.cinema import themes  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402
@@ -115,6 +115,7 @@ class PhotosApp(Gtk.Application):
         view.connect("load-changed", self.on_load_changed)
         view.connect("decide-policy", self.on_decide_policy)
         view.connect("web-process-terminated", self.on_crash)
+        self.page_guard = watchdog.page_guard(view, "Фотографии")   # страница не отвечает — перезапуск процесса WebKit
         if not self.args.dev:
             view.connect("context-menu", lambda *a: True)
 
@@ -364,6 +365,7 @@ def main(argv=None) -> int:
         app.register(None)
         if app.get_is_remote():
             return 0
+    watchdog.start("photos", enabled=not args.dev)      # сторожок (watchdog.py): зависший процесс закрывается сам
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
     return app.run([sys.argv[0]])

@@ -31,7 +31,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -206,6 +206,7 @@ class SlimhubApp(Gtk.Application):
         view.connect("load-changed", self.on_load_changed)
         view.connect("decide-policy", self.on_decide_policy)
         view.connect("web-process-terminated", self.on_crash)
+        self.page_guard = watchdog.page_guard(view, "Slimhub")      # страница не отвечает — перезапуск процесса WebKit
         if not self.args.dev:
             view.connect("context-menu", lambda *a: True)
 
@@ -815,6 +816,9 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # Сторожок (watchdog.py): зависший главный цикл — выход с кодом 70, systemd перезапустит лаунчер; пульс systemd
+    # (WatchdogSec) и наблюдение за остальными программами Slimhub. С --dev (отладчик останавливает программу) не завершает.
+    watchdog.start("launcher", enabled=not args.dev, systemd=True, supervise=True)
     # app_id окна на Wayland = prgname. Нужен для правил sway (assign … workspace 1).
     GLib.set_prgname(APP_ID)
     GLib.set_application_name("Slimhub")

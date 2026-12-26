@@ -30,7 +30,7 @@ try:
 except ImportError:
     _HAS_CAIRO = False
 
-from .. import APP_ID, config, i18n  # noqa: E402
+from .. import APP_ID, config, i18n, watchdog  # noqa: E402
 from . import icons, layouts  # noqa: E402
 from .im import STALE_KEY_S, FieldState, InputMethod, Listener  # noqa: E402
 from .policy import MODES, Controller, Policy  # noqa: E402
@@ -552,6 +552,7 @@ def main(argv=None) -> int:
     except WaylandError as e:
         log.error("%s", e)
         return 1
+    watchdog.start("osk")       # зависший главный цикл — выход с кодом 70, systemd перезапустит службу
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, Gtk.main_quit)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, Gtk.main_quit)
     Gtk.main()
