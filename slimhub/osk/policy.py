@@ -130,6 +130,10 @@ class Controller:
     def key(self, key: int) -> dict:
         """Нажатие клавиши во время захвата (поле ввода активно)."""
         st = self.state
+        if not self.field_active:
+            # Поля ввода нет (захват клавиатуры мог остаться от прошлого поля): клавиша — программе,
+            # а OK и Menu не должны открывать клавиатуру «на ровном месте».
+            return self._r(forward=True)
         if key in TYPING_KEYS:
             # Печать на настоящей клавиатуре: символ уходит в поле, экранная прячется (в auto).
             self.policy.physical_typed()

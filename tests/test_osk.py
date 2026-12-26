@@ -201,6 +201,17 @@ class TestPolicy(unittest.TestCase):
         r = self.c.key(policy.KEY_COMPOSE)              # Menu клавиатуру не прячет, прячет только «Назад»
         self.assertEqual((r["view"], r["forward"], self.c.state), (None, True, "active"))
 
+    def test_no_field_no_keyboard(self):
+        # захват остался, а поля ввода нет: ни Menu, ни OK (даже после «Назад») клавиатуру не открывают
+        for k in (policy.KEY_COMPOSE, policy.KEY_MENU, policy.KEY_ENTER, policy.KEY_OK):
+            r = self.c.key(k)
+            self.assertEqual((r["view"], r["forward"], self.c.state), (None, True, "hidden"))
+        self.c.focus_in()
+        self.c.key(policy.KEY_BACK)
+        self.c.focus_out()
+        r = self.c.key(policy.KEY_ENTER)
+        self.assertEqual((r["view"], r["forward"]), (None, True))
+
     def test_modes(self):
         self.p.set_mode("always")
         self.p.physical_typed()
@@ -274,7 +285,7 @@ def make_im(listener):
     im.field, im._pending = FieldState(), FieldState()
     im.serial, im.available = 0, True
     im.grab, im._release_pending = None, False
-    im._consumed, im._forwarded = set(), set()
+    im._consumed, im._consumed_t, im._forwarded = set(), {}, set()
     im._vk_keymap, im._mods = True, (0, 0, 0, 0)
     return im, conn
 
@@ -311,6 +322,18 @@ class TestInputMethod(unittest.TestCase):
         self.assertIsNone(im.grab)
         self.assertIn(("grab", "release", ()), conn.sent)
         self.assertNotIn(("vk", "key", (6, 103, 1)), conn.sent)
+
+    def test_stale_consumed_key_does_not_hold_grab(self):
+        rec = Rec(consume={28})
+        im, conn = make_im(rec)
+        im.grab_keyboard()
+        im._on_key(1, 5, 28, 1)            # OK наша, а отпускание так и не пришло
+        im.release_keyboard()
+        self.assertIsNotNone(im.grab)      # свежая клавиша: ждём отпускания
+        im._consumed_t[28] -= 10           # прошло много времени
+        im.release_keyboard()
+        self.assertIsNone(im.grab)
+        self.assertFalse(im._consumed)
 
     def test_tap_resets_modifiers(self):
         im, conn = make_im(Rec())

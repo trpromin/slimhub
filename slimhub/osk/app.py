@@ -32,7 +32,7 @@ except ImportError:
 
 from .. import APP_ID, config, i18n  # noqa: E402
 from . import icons, layouts  # noqa: E402
-from .im import FieldState, InputMethod, Listener  # noqa: E402
+from .im import STALE_KEY_S, FieldState, InputMethod, Listener  # noqa: E402
 from .policy import MODES, Controller, Policy  # noqa: E402
 from .wire import WaylandError  # noqa: E402
 
@@ -94,6 +94,7 @@ class OskApp(Listener):
         self.buttons: dict[tuple[int, int], Gtk.Button] = {}
         self.visible = False
         self._hide_t = 0
+        self._rel_t = 0
         self._rep_t = 0
         self._rep_key = None
         self.repeat = (25, 400)    # знаков в секунду, задержка мс
@@ -445,8 +446,20 @@ class OskApp(Listener):
         self._hide_t = 0
         if not self.field.active:
             self._apply(self.ctl.focus_out())
-            self.im.release_keyboard()
+            self._release_grab()
             self.sel = None
+        return False
+
+    def _release_grab(self):
+        """Снять захват клавиатуры. Ждёт отпускания нашей клавиши; не придёт — через несколько секунд снимет сам."""
+        self.im.release_keyboard()
+        if self.im.grab is not None and not self._rel_t:
+            self._rel_t = GLib.timeout_add(int(STALE_KEY_S * 1000) + 200, self._retry_release)
+
+    def _retry_release(self):
+        self._rel_t = 0
+        if not self.field.active:
+            self._release_grab()
         return False
 
     def on_key(self, key: int, pressed: bool) -> bool:

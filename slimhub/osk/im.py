@@ -72,6 +72,7 @@ ZWP_VIRTUAL_KEYBOARD_MANAGER_V1 = Interface(
 )
 
 KEYMAP_FORMAT_XKB_V1 = 1
+STALE_KEY_S = 3.0      # дольше клавишу без отпускания не ждём при снятии захвата
 
 # Назначение поля (text-input-v3, content_purpose)
 PURPOSE = {
@@ -149,6 +150,7 @@ class InputMethod:
         self.grab = None
         self._release_pending = False
         self._consumed: set[int] = set()      # нажаты и обработаны нами: отпускание тоже не пересылаем
+        self._consumed_t: dict[int, float] = {}   # когда нажата (для залипших записей)
         self._forwarded: set[int] = set()     # нажаты и переданы программе
         self._vk_keymap = False
         self._mods = (0, 0, 0, 0)             # depressed, latched, locked, group
@@ -215,6 +217,12 @@ class InputMethod:
         иначе программа получила бы «отпускание» без нажатия."""
         if self.grab is None:
             return
+        # Отпускание «нашей» клавиши могло не прийти (фокус ушёл, привязка sway забрала клавишу): такая запись
+        # залипает навсегда, а захват с ней не снимается — клавиатура потом появляется без поля ввода.
+        now = time.monotonic()
+        for key in [k for k in self._consumed if now - self._consumed_t.get(k, 0) > STALE_KEY_S]:
+            self._consumed.discard(key)
+            self._consumed_t.pop(key, None)
         if self._consumed:
             self._release_pending = True
             return
@@ -250,12 +258,14 @@ class InputMethod:
                 return  # повтор от сервера (не должен приходить) — игнорируем
             if self.listener.on_key(key, True):
                 self._consumed.add(key)
+                self._consumed_t[key] = time.monotonic()
             else:
                 self._forward(t, key, 1)
                 self._forwarded.add(key)
         else:
             if key in self._consumed:
                 self._consumed.discard(key)
+                self._consumed_t.pop(key, None)
                 self.listener.on_key(key, False)
             else:
                 # В том числе клавиши, нажатые до захвата: программа должна получить отпускание,
