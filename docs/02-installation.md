@@ -68,6 +68,7 @@ sudo reboot
 | `--no-cockpit` | Не ставить Cockpit (веб-панель, `https://localhost:9090`) |
 | `--no-vpn` | Не запускать `install-vpn.sh` (AdGuard VPN CLI и служба `slimhub-vpn`). Его можно запустить отдельно |
 | `--no-cinema` (`--no-jellyfin`) | Не ставить mpv для [Фильмотеки](11-cinema.md) (ярлык «Кинотеатр»). Сервер Jellyfin это не затрагивает |
+| `--no-music` | Не ставить модуль [Музыки](18-music.md) (библиотека yandex-music в `/opt/slimhub-music`) |
 | `--no-runtipi` | Не ставить Runtipi (`/opt/runtipi`, порты 80/443) и не готовить `user-config` для его приложений |
 | `--no-chromium` | Устарел и ничего не делает: Chromium больше не ставится, киоски открываются во встроенном окне WebKit |
 | `--no-immich`, `--no-jellyfin-server`, `--media-dir` | Устарели и ничего не делают: Jellyfin и Immich ставятся в Runtipi, а Jellyfin видит `/mnt`, `/srv` и `/media` целиком |

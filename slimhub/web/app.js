@@ -313,6 +313,15 @@
         }
         base.pfSeeded = true;
       }
+      // Ярлык «Музыка» (slimhub-music) — так же, один раз; стол — следующий свободный: 11-й мог достаться другой программе.
+      if (Array.isArray(saved.tiles) && saved.muSeeded === undefined) {
+        if (!base.tiles.some(t => t.id === 'mu' || t.target === 'slimhub-music')) {
+          const mu = { ...clone(DEFAULTS.tiles.find(t => t.id === 'mu')), ws: Math.max(10, ...base.tiles.map(t => t.ws || 0)) + 1 };
+          const at = base.tiles.findIndex(t => t.id === 'pf' || t.target === 'slimhub-photos');
+          base.tiles.splice(at < 0 ? 0 : at + 1, 0, mu);
+        }
+        base.muSeeded = true;
+      }
       this.state = {
         ...base,
         now: new Date(), openId: null, settings: false, tab: 'system', dimmed: false, preview: false, ci: 0,

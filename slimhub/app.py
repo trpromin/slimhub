@@ -32,6 +32,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
+from slimhub.music import remote as music_remote  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 
 log = logging.getLogger("slimhub")
@@ -148,6 +149,8 @@ class SlimhubApp(Gtk.Application):
         self.view: WebKit.WebView | None = None
         self.ready = False
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="slimhub-cmd")
+        self.media_held: set[int] = set()     # нажатые мультимедийные кнопки (on_key_capture)
+        self.media_last = (0, 0)              # последняя обработанная: клавиша и время события
         self.img_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="slimhub-img")     # снимки окна «Файлы»
         files.PLAY.push = self.push_event
         self.idle = actions.IdleManager(self.cfg["idle"])
@@ -218,7 +221,7 @@ class SlimhubApp(Gtk.Application):
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.on_key_capture)
         # отпускание Menu — для удержания в окне «Страна VPN» (избранное); нажатие ушло событием menukey
-        keys.connect("key-released", lambda _c, kv, _kc, _st: self.push("menukeyUp", {}) if kv == Gdk.KEY_Menu else None)
+        keys.connect("key-released", self.on_key_release)
         win.add_controller(keys)
         if not self.args.windowed:
             win.fullscreen()
@@ -287,12 +290,26 @@ class SlimhubApp(Gtk.Application):
     # Кнопка Menu пульта (CEC «Setup Menu» → KEY_COMPOSE → Menu): GTK/WebKit по ней показывал меню
     # Cut/Copy/Paste/Undo/Redo/Select All в углу экрана и включал экранную клавиатуру, хотя страница клавишу уже
     # обработала и событие contextmenu в странице не приходит. Забираем клавишу на уровне окна, до WebKit.
-    def on_key_capture(self, _ctl, keyval, _keycode, state):
+    def on_key_release(self, _ctl, keyval, _keycode, _state):
+        self.media_held.discard(keyval)
+        if keyval == Gdk.KEY_Menu:
+            self.push("menukeyUp", {})
+
+    def on_key_capture(self, ctl, keyval, _keycode, state):
         if keyval == Gdk.KEY_Menu:
             self.push("menukey", {})   # лаунчер сам открывает настройки (по настройке «Управление → Меню»)
             return True
         if keyval == Gdk.KEY_F10 and state & Gdk.ModifierType.SHIFT_MASK:
             return True
+        # «Пуск/пауза» и перемотка на главном экране управляют музыкой, которая играет в фоне (music/remote.py)
+        act = music_remote.MEDIA.get(Gdk.keyval_name(keyval) or "")
+        # Нажатие, которое страница не обработала, WebKit возвращает в GTK ещё раз, иногда уже после отпускания: у такого
+        # повтора то же время события. Автоповтор при удержании тоже не считается.
+        when = ctl.get_current_event_time()
+        if act and keyval not in self.media_held and (keyval, when) != self.media_last:
+            self.media_held.add(keyval)
+            self.media_last = (keyval, when)
+            music_remote.send(act)
         return False
 
     def do_shutdown(self):

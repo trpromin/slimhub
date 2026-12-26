@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Музыка</title>
+<!-- Общие файлы лаунчера (шрифты, масштаб сцены, QR) — из slimhub/web; в окне «Музыки» это slimhub-music://app/web/… -->
+<link rel="stylesheet" href="../../web/fonts/fonts.css">
+<link rel="stylesheet" href="../../web/qrlogin.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="stage">
+
+  <!-- вход с телефона -->
+  <div class="screen" id="login">
+    <div class="qrw">
+      <div class="qrw-top"><h2 id="ltitle"></h2></div>
+      <div class="qrw-body"><div id="lblock"></div></div>
+      <div class="qrw-nav"><div><button class="btn" id="lbtn"></button></div><div><button class="btn" id="lclose"></button></div></div>
+      <div class="qrw-foot" id="lfoot"></div>
+    </div>
+  </div>
+
+  <!-- каталог, списки, поиск, очередь -->
+  <div class="screen" id="lib">
+    <div class="top">
+      <button class="pill" id="tabH"></button>
+      <button class="pill" id="tabF"></button>
+      <div class="find" id="find"><span id="findico"></span><input id="q" type="text" autocomplete="off" spellcheck="false" maxlength="200"></div>
+      <button class="tb" id="mic" hidden></button>
+      <span class="sp"></span>
+      <span class="count who" id="who"></span>
+      <button class="tb" id="gear"></button>
+    </div>
+    <div id="main"></div>
+    <div class="pbar" id="pbar">
+      <span id="pcov"></span>
+      <div class="meta"><b id="pt"></b><small id="pa"></small></div>
+      <button class="tb" id="bprev" tabindex="-1"></button>
+      <button class="tb" id="bplay" tabindex="-1"></button>
+      <button class="tb" id="bnext" tabindex="-1"></button>
+      <small class="tm" id="ppos"></small>
+      <div class="track" id="track"><span><i id="pfill"></i></span></div>
+      <small class="tm" id="pdur"></small>
+      <button class="tb" id="blike" tabindex="-1"></button>
+      <button class="tb" id="brep" tabindex="-1"></button>
+      <button class="tb" id="bqueue" tabindex="-1"></button>
+    </div>
+    <div class="foot" id="foot"></div>
+  </div>
+
+  <!-- шторка снизу: профили или меню песни -->
+  <button class="scrim" id="scrim" tabindex="-1"></button>
+  <div class="sheet" id="sheet" role="dialog">
+    <div class="grab"></div>
+    <div class="shead"><b id="shname"></b><span id="shsub"></span></div>
+    <div class="opts" id="opts"></div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<!-- Загрузка: знак и название Slimhub, как в заставке лаунчера. Видна с первого кадра, прячется из app.js. -->
+<div id="cload" class="on" role="status" aria-label="Slimhub">
+  <div class="cl-in">
+    <svg class="cl-mark" viewBox="0 0 120 120" aria-hidden="true">
+      <circle class="cl-trk" cx="60" cy="60" r="52"/>
+      <circle class="cl-arc" cx="60" cy="60" r="52"/>
+      <rect class="cl-gl" x="35" y="38" width="50" height="32" rx="6"/>
+      <path class="cl-gl" d="M60 70v8M47 80h26"/>
+      <circle class="cl-dot" cx="60" cy="54" r="3.4"/>
+    </svg>
+    <div class="cl-word"><span>slim</span><i>hub</i></div>
+  </div>
+</div>
+<script src="../../web/vendor/qrcode.js"></script>
+<script src="../../web/qrlogin.js"></script>
+<script src="../../web/stage.js"></script>
+<script src="i18n.js"></script>
+<script src="bridge.js"></script>
+<script src="theme.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

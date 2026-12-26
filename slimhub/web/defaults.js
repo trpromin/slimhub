@@ -83,6 +83,8 @@ window.SLIMHUB_DEFAULTS = {
     { id: 'jf', name: 'Кинотеатр', sub: 'Jellyfin', kind: 'app', icon: 'film', ws: 3, visible: true, target: 'slimhub-cinema' },
     // «Фотографии» (slimhub/photos): ТВ-оболочка для Immich, вход по QR-коду с телефона
     { id: 'pf', name: 'Фотографии', sub: 'Immich', kind: 'app', icon: 'photo', ws: 4, visible: true, target: 'slimhub-photos' },
+    // «Музыка» (slimhub/music): ТВ-оболочка для музыкального сервиса, вход по коду с телефона
+    { id: 'mu', name: 'Музыка', sub: 'Яндекс Музыка', kind: 'app', icon: 'music', ws: 11, visible: true, target: 'slimhub-music' },
     { id: 'ph-jellyfin', ph: 'jellyfin', name: 'Медиасервер', sub: 'Jellyfin Server', kind: 'url', mode: 'app', icon: 'mediaserver', ws: 7, visible: true, target: 'http://localhost/app-store/migrated/jellyfin' },
     { id: 'ph-immich', ph: 'immich', name: 'Фото и видео', sub: 'Immich', kind: 'url', mode: 'app', icon: 'photo', ws: 8, visible: true, target: 'http://localhost/app-store/migrated/immich' },
     { id: 'ph-navidrome', ph: 'navidrome', name: 'Музыка', sub: 'Navidrome', kind: 'url', mode: 'app', icon: 'music', ws: 9, visible: true, target: 'http://localhost/app-store/migrated/navidrome' },
@@ -97,6 +99,8 @@ window.SLIMHUB_DEFAULTS = {
   phSeeded: true,
   // Ярлык «Фотографии» добавлен в этой версии: прежним установкам он добавляется один раз (после «Кинотеатра»).
   pfSeeded: true,
+  // Ярлык «Музыка» — то же (после «Фотографий»).
+  muSeeded: true,
   // Пример AdGuard Home добавлен позже: прежним установкам — один раз.
   agSeeded: true
 };
