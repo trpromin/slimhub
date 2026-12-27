@@ -288,7 +288,9 @@
     $('#np').classList.add('on'); $('#np').dataset.t = ''; renderNow();
     return true;
   }
-  function closeNow() { S.np = false; $('#np').classList.remove('on'); }
+  function closeNow() { S.np = false; $('#np').classList.remove('on'); resetShift(); }
+  // Страница никогда не прокручивается целиком: если что-то сдвинуло окно (фокус, scrollIntoView), возвращаем на место
+  function resetShift() { for (const e of [document.documentElement, document.body, $('#np'), $('#lib')]) if (e && (e.scrollTop || e.scrollLeft)) { e.scrollTop = 0; e.scrollLeft = 0; } }
   function loadNowQueue() {
     M.call('queue').then(r => { if (!S.np || !r || !r.ok) return; S.npQ = r.tracks || []; if (S.npz === 'q') S.npi = Math.min(S.npi, Math.max(0, S.npQ.length - 1)); renderQueue(true); });
   }
@@ -299,7 +301,8 @@
       + `<span class="n">${i === cur ? (S.st.playing ? I.play : I.pause) : i + 1}</span><span class="t">${esc(t.title)}</span><span class="a">${esc(t.artist || '')}</span></button>`).join('')
       || `<div class="npempty">${esc(T('Очередь пуста'))}</div>`;
     box.querySelectorAll('.nprow').forEach(b => { b.onclick = () => { M.call('jump', { index: +b.dataset.i }); }; });
-    if (scroll) { const el = box.querySelector(S.npz === 'q' ? '.nprow.f' : '.nprow.cur'); if (el) el.scrollIntoView({ block: 'center' }); }
+    // Прокручивается только сам список: scrollIntoView сдвигал и окно целиком (оно overflow: hidden, вернуть его нечем)
+    if (scroll) { const el = box.querySelector(S.npz === 'q' ? '.nprow.f' : '.nprow.cur'); if (el) box.scrollTop = el.offsetTop - (box.clientHeight - el.offsetHeight) / 2; }
   }
   function renderNow() {
     const s = S.st, t = s.track;
