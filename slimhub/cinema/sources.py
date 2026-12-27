@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .providers import SEARCH_MAX, Context, Provider, ProviderError, Registry, clean_choice, text
 from .service import write_private
+from slimhub.voice.intent import numbers_to_digits
 
 log = logging.getLogger(__name__)
 
@@ -309,6 +310,15 @@ class Sources:
                 args[k] = a[k]
         res = p.cmd_search(args) or {}
         items = [x for x in (res.get("items") or []) if isinstance(x, dict) and isinstance(x.get("id"), str)]
+        # Числа словами («ноль ноль семь», «две тысячи двенадцатый») источник не найдёт: дополнительный поиск цифрами, без повторов
+        digits = " ".join(numbers_to_digits(q).split())
+        if digits.lower() != q.lower():
+            try:
+                more = p.cmd_search(dict(args, query=digits)) or {}
+            except ProviderError:
+                more = {}
+            have = {x["id"] for x in items}
+            items += [x for x in (more.get("items") or []) if isinstance(x, dict) and isinstance(x.get("id"), str) and x["id"] not in have]
         return {"ok": True, "query": q, "items": items[:SEARCH_MAX]}
 
     def cmd_streamOptions(self, a) -> dict:

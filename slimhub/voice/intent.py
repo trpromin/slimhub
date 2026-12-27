@@ -87,7 +87,7 @@ def _words(table: str) -> dict:
     return out
 
 
-UNITS = _words("0:ноль нуль zero null;1:один одна одно one eins ein;2:два две two zwei;3:три three drei;"
+UNITS = _words("0:ноль нуль zero null oh;1:один одна одно one eins ein;2:два две two zwei;3:три three drei;"
                "4:четыре four vier;5:пять five fünf funf;6:шесть six sechs;7:семь seven sieben;8:восемь eight acht;"
                "9:девять nine neun")
 TEENS = _words("10:десять ten zehn;11:одиннадцать eleven elf;12:двенадцать twelve zwölf zwolf;13:тринадцать thirteen dreizehn;"
@@ -144,10 +144,37 @@ def _value(run: list[tuple[str, int]]) -> str:
     return str(total + cur)
 
 
+DOUBLE = {"двойной", "двойное", "double", "doppel", "doppelte"}      # «двойной ноль семь», «double oh seven»
+
+
+def _join_digits(words: list[str]) -> list[str]:
+    """Модель иногда пишет цифры сама, но по частям: «0 0 7», «00 7» → «007». Склеиваются подряд идущие цифровые слова,
+    если первое начинается с нуля или это три и больше однозначных («брат 2» и «часть 3 из 5» не трогаем)."""
+    out, i = [], 0
+    while i < len(words):
+        j = i
+        while j < len(words) and words[j].isdigit():
+            j += 1
+        run = words[i:j]
+        if len(run) >= 2 and (run[0].startswith("0") or (len(run) >= 3 and all(len(x) == 1 for x in run))):
+            out.append("".join(run))
+        else:
+            out.extend(run)
+        if j == i:
+            out.append(words[i])
+            j = i + 1
+        i = j
+    return out
+
+
 def numbers_to_digits(text: str) -> str:
-    """«агент ноль ноль семь» → «агент 007», «две тысячи девятнадцатого года» → «2019 года»."""
+    """«агент ноль ноль семь» → «агент 007», «две тысячи девятнадцатого года» → «2019 года»; «0 0 7» → «007»."""
     out, run = [], []
-    for w in text.split():
+    src = text.split()
+    for k, w in enumerate(src):        # «двойной ноль» → «ноль ноль»
+        if w.lower() in DOUBLE and k + 1 < len(src) and _num(src[k + 1].lower()) and _num(src[k + 1].lower())[0] == "unit":
+            src[k] = src[k + 1]
+    for w in src:
         n = _num(w.lower())
         if n and n[0] == "ord":
             run.append(n)
@@ -163,7 +190,7 @@ def numbers_to_digits(text: str) -> str:
         out.append(w)
     if run:
         out.append(_value(run))
-    return " ".join(out)
+    return " ".join(_join_digits(out))
 
 
 def score(query: str, title: str) -> float:
@@ -669,6 +696,8 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
     if not found:
         q, _ = _strip_lead(phrase, OPEN, lang)
     q = _strip_kind(q, lang)
+    if re.search(r"(?<!\w)0\d+(?!\w)", numbers_to_digits(q)):     # «ноль ноль семь» → «007»: так называется фильм и так его ищет источник
+        q = numbers_to_digits(q)
     if q in ("мне", "нам", "пожалуйста", "me", "please", "mir", "bitte"):        # «покажи мне кинотеку»: от запроса остались одни слова-связки
         q = ""
     return {"kind": "cinema", "query": q} if q else {"kind": "go", "target": "tile:jf"} if in_cinema else {"kind": "none"}

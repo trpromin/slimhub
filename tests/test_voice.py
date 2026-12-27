@@ -114,6 +114,16 @@ class TestIntent(unittest.TestCase):
             self.assertEqual(self.go(text), {"kind": "go", "target": "tile:jf"}, text)
         self.assertEqual(self.go("can you show me Interstellar please", "en")["query"], "interstellar")
 
+    def test_spoken_digits(self):
+        """«Ноль ноль семь» ищется цифрами: 007 (а не буквами, которых нет в названии)."""
+        for text, q in (("ноль ноль семь", "007"), ("найди ноль ноль семь", "007"), ("Ноль-ноль-семь.", "007"), ("найди 0 0 7", "007"),
+                        ("двойной ноль семь", "007"), ("агент ноль ноль семь", "агент 007"), ("ноль ноль семь координаты скайфолл", "007 координаты скайфолл"),
+                        ("найди брат 2", "брат 2"), ("двенадцать стульев", "двенадцать стульев")):
+            self.assertEqual(self.go(text), {"kind": "cinema", "query": q}, text)
+        self.assertEqual(self.go("double oh seven", "en")["query"], "007")
+        self.assertEqual(intent.numbers_to_digits("00 7"), "007")
+        self.assertEqual(intent.numbers_to_digits("часть 3 из 5"), "часть 3 из 5")
+
     def test_empty(self):
         for text in ("", "...", "найди"):
             self.assertEqual(self.go(text), {"kind": "none"}, text)
