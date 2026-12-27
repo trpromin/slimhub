@@ -7,6 +7,7 @@ YouTube время от времени меняется, и до обновле�
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import subprocess
@@ -16,6 +17,8 @@ import urllib.request
 from pathlib import Path
 
 from . import Context, Provider, ProviderError
+
+log = logging.getLogger(__name__)
 
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 TEST_VIDEO = "jNQXAC9IVRw"      # первое видео YouTube: проверка обновления (voice/update.py)
@@ -136,13 +139,29 @@ def recommended(limit: int = 30, exe: str | None = None, stop=None) -> list[dict
     return [x for x in (entry(e) for e in d.get("entries") or [] if isinstance(e, dict)) if x]
 
 
+# Быстрый путь получения адреса (только со входом в аккаунт): один клиент YouTube и без загрузки страницы видео.
+# Замер на сервере: 6,7 с против 9,1 с — yt-dlp по умолчанию решает JS-задачи YouTube в Deno дважды (плееры web и tv),
+# а страница видео — лишний запрос. Высоты те же (до 1080p). Не вышло — повтор обычным способом.
+FAST_ARGS = ["--extractor-args", "youtube:player_client=tv_downgraded;player_skip=webpage"]
+
+
 def resolve(vid: str, exe: str | None = None, stop=None, height: int | None = None) -> dict:
     """Адреса потоков видео: {url, audio, headers, item, duration}. Адреса действуют несколько часов.
     height — предел качества; по умолчанию из настроек (quality())."""
     if not ID_RE.match(vid or ""):
         raise ProviderError("bad_args")
     fmt = video_format(height or quality())
-    d = run(["--no-playlist", "-f", fmt, "--", "https://www.youtube.com/watch?v=" + vid], RESOLVE_S, exe, stop)
+    args = ["--no-playlist", "-f", fmt, "--", "https://www.youtube.com/watch?v=" + vid]
+    d = None
+    if cookies_path().is_file():
+        try:
+            d = run(FAST_ARGS + args, RESOLVE_S, exe, stop)
+        except ProviderError as e:
+            if e.code in ("stopped", "not_installed"):
+                raise
+            log.info("YouTube: быстрый путь не сработал (%s), обычный", e.code)
+    if d is None:
+        d = run(args, RESOLVE_S, exe, stop)
     parts = d.get("requested_formats") or [d]
     video = next((f for f in parts if f.get("vcodec") not in (None, "none")), parts[0])
     audio = next((f for f in parts if f is not video and f.get("acodec") not in (None, "none")), None)

@@ -595,6 +595,29 @@ class TestYouTube(Env):
         with self.assertRaises(ProviderError):
             youtube.resolve("--help", exe="/bin/false")
 
+    def test_resolve_fast_path_with_account_and_fallback(self):
+        calls = []
+
+        def fake_run(args, timeout, exe=None, stop=None):
+            calls.append(args[:2] == youtube.FAST_ARGS)
+            if args[:2] == youtube.FAST_ARGS and fail:
+                raise ProviderError("youtube", "x")
+            return {"requested_formats": [{"url": "https://v", "vcodec": "vp9", "height": 720}, {"url": "https://a", "acodec": "opus", "vcodec": "none"}],
+                    "id": "abcdefghijk", "title": "T", "duration": 10}
+        with tempfile.TemporaryDirectory() as d, mock.patch("slimhub.config.config_dir", return_value=Path(d)), \
+                mock.patch.object(youtube, "run", fake_run):
+            fail = False
+            self.assertEqual(youtube.resolve("abcdefghijk")["badge"], "720p")
+            self.assertEqual(calls, [False])                                   # без входа — обычный путь
+            youtube.cookies_path().write_text("# cookies", encoding="utf-8")
+            calls.clear()
+            youtube.resolve("abcdefghijk")
+            self.assertEqual(calls, [True])                                    # со входом — быстрый
+            calls.clear()
+            fail = True
+            self.assertEqual(youtube.resolve("abcdefghijk")["audio"], "https://a")
+            self.assertEqual(calls, [True, False])                             # не вышло — повтор обычным
+
     def test_player_audio(self):
         self.assertIn("--audio-files-append=https://a,b/1", build_argv("mpv", "https://v", "/s", 0, "", "", "", "ru", audio="https://a,b/1"))
 
