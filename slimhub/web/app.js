@@ -3960,15 +3960,10 @@ ${s.toasts.length > 0 ? html`
 <section class="grp"><span class="gh">${T('Ресурсы')}</span>
           ${sys.meters.slice(0, 3).map(mrow)}
         </section>
-`, html`
-${en.ok ? html`<section class="grp"><span class="gh">${T('Питание')}</span>
-          <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px">
-            <div style="display: flex; align-items: baseline; gap: 6px; font-family: Manrope, sans-serif; font-weight: 700"><span style="font-size: 40px; line-height: 1">${en.wText}</span><span style="font-size: 18px; color: #B4C0CC">${T('Вт')}</span></div>
-            <span style="font-size: 13px; color: #8B98A7">${T('Текущее потребление')}</span></div></section>` : null}
-        ${!S.native ? html`
+`, !S.native ? html`
         <section class="grp"><span class="gh">${T('Проверить оповещения (только в демо-режиме)')}</span>
           <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['raidstop', T('RAID не запущен')], ['raidlost', T('RAID: оба диска новые')], ['raidpick', T('RAID: выбор диска')], ['raidtwo', T('RAID: второй массив')], ['jfwait', T('Медиатека ждёт Jellyfin')], ['usb', T('USB-диск вставлен')], ['voicefail', T('Голосовой поиск не обновлён')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['tipiip', T('Runtipi: старый адрес')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')], ['clash', T('Совпадающие файлы')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
-        </section>` : null}`);
+        </section>` : null);
       if (cur[0] === 'storage') content = layout(html`
 <section class="grp"><span class="gh">${T('Хранилище')}</span>
           ${mrow(sys.meters[3])}
