@@ -37,6 +37,7 @@
     gear: ico('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'),
     photos: ico('M3 7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM9 10m-1.8 0a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0M21 16l-5-5-8 8'),
     albums: ico('M3 9a2.5 2.5 0 0 1 2.5-2.5h9A2.5 2.5 0 0 1 17 9v9a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 3 18zM7 4h12a2 2 0 0 1 2 2v10'),
+    search: ico('M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4'), mic: ico('M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3'),
     back: ico('M15 5l-7 7 7 7'), left: ico('M15 5l-7 7 7 7'), right: ico('M9 5l7 7-7 7'),
     x: ico('M6 6l12 12M18 6L6 18'),
     re: ico('M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5'),
@@ -126,10 +127,10 @@
       status: wait ? T('Жду подтверждения на телефоне') : busy || ok ? '' : L.state === 'expired' ? T('Ссылка устарела. Нажмите «Новый код».') : L.err
     });
     $('#lfoot').innerHTML = `<span><kbd>← →</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('нажать')}</span><span><kbd>Back</kbd>${T('главная')}</span>`;
-    $('#lbtn').textContent = T('Новый код'); $('#lclose').textContent = T('Закрыть');
-    $('#lbtn').hidden = busy || ok; $('#lclose').hidden = ok;
+    $('#lbtn').textContent = T('Новый код'); $('#lclose').textContent = ok ? T('Готово') : T('Закрыть'); $('#lclose').classList.toggle('go', ok);
+    $('#lbtn').hidden = busy || ok; $('#lclose').hidden = false;
     $('#lbtn').classList.toggle('go', !wait);
-    const f = busy ? 1 : S.lf;
+    const f = busy || ok ? 1 : S.lf;
     $('#lbtn').classList.toggle('f', f === 0); $('#lclose').classList.toggle('f', f === 1);
   }
   P.on('pair', d => {
@@ -151,7 +152,8 @@
     if (S.gear) gearOff(); else gearOn(0);
   });
   $('#lbtn').onclick = () => startLogin();
-  $('#lclose').onclick = () => P.call('home');
+  const finishLogin = () => { if (S.phase === 'login' && S.login.state === 'ok') { S.phase = 'lib'; loadLibrary(); } };
+  $('#lclose').onclick = () => (S.login && S.login.state === 'ok' ? finishLogin() : P.call('home'));
 
   // ================= библиотека =================
   const MIN_SPLASH = 2500;      // ручное обновление: заставка Slimhub не короче 2,5 с, чтобы было видно, что оно было
@@ -342,10 +344,28 @@
       flipFrom(before, $$('#almount .tile').map(e => [CUR[+e.dataset.i].id, e]));
     }
   }
+  // Поиск (как в «Музыке»): название альбома или год; микрофон — голосовой поиск лаунчера
+  const findHtml = () => `<div class="find" data-find>${I.search}<input class="fq" type="text" autocomplete="off" spellcheck="false" maxlength="80" placeholder="${esc(T('Альбом или год'))}" value="${esc(S.q || '')}"></div>`
+    + (P.boot.voice ? `<button class="tb" data-mic aria-label="${esc(T('Голосовой поиск'))}">${I.mic}</button>` : '');
+  function wireFind(root) {
+    root.querySelectorAll('[data-find]').forEach(f => { f.onclick = () => { S.gear = true; S.topIdx = Math.max(0, topEls().indexOf(f)); gearFocus(); openFind(f); }; });
+    root.querySelectorAll('.fq').forEach(i => { i.oninput = () => { S.q = i.value; }; });
+    root.querySelectorAll('[data-mic]').forEach(b => { b.onclick = () => P.call('voice'); });
+  }
+  function openFind(f) { const i = f.querySelector('input'); if (window.SlimInputGate) window.SlimInputGate.activate(i); else i.focus(); }
+  function runFind(q) {
+    S.q = q.trim();
+    const n = S.q.toLowerCase();
+    if (!n) return;
+    const a = ALB.findIndex(x => x.n.toLowerCase().includes(n));
+    if (/^(19|20)\d\d$/.test(n)) return applyFilter({ year: +n });
+    if (a >= 0) return applyFilter({ album: ALB[a].id, albumName: ALB[a].n });
+    toast(T('Ничего не найдено. Попробуйте название альбома или год.'), true);
+  }
   function topbar(el, title, sub) {
     el.innerHTML = '';
     if (title == null) {
-      el.innerHTML = `<button class="pill" data-tab="photos">${I.photos}${esc(T('Все фото'))}</button><button class="pill on" data-tab="albums">${I.albums}${esc(T('Альбомы'))}</button><span class="sp"></span>${sortBtn()}<button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
+      el.innerHTML = `<button class="pill" data-tab="photos">${I.photos}${esc(T('Все фото'))}</button><button class="pill on" data-tab="albums">${I.albums}${esc(T('Альбомы'))}</button>${findHtml()}<span class="sp"></span>${sortBtn()}<button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
     } else {
       el.innerHTML = `<button class="pill" id="aback">${I.back}${esc(S.filter ? T('Все фото') : T('Альбомы'))}</button><div class="atitle"><h2>${esc(title)}</h2><span>${esc(sub)}</span></div><span class="sp"></span>${sortBtn()}<button class="tb" data-gear aria-label="${esc(T('Настройки'))}">${I.gear}</button>`;
       $('#aback').onclick = () => show(S.filter ? 'photos' : 'albums');
@@ -353,6 +373,7 @@
     el.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => show(b.dataset.tab); });
     el.querySelectorAll('[data-gear]').forEach(b => { b.onclick = openMenu; });
     $('#asort').onclick = sortAct;
+    wireFind(el);
   }
   function albCols() { return $('#albums').clientWidth > 1500 ? 5 : 4; }
   function renderAlbums() {
@@ -442,14 +463,15 @@
   $('#tabP').onclick = () => show('photos'); $('#tabA').onclick = () => show('albums');
   $('#scrim').setAttribute('aria-label', T('Закрыть меню')); $('#sheet').setAttribute('aria-label', T('Меню'));
   $$('[data-gear]').forEach(b => { b.onclick = openMenu; });
+  $('#findP').outerHTML = findHtml().replace('data-find>', 'data-find id="findP">'); wireFind($('#photos'));
   // Верхняя строка: вкладки «Все фото» / «Альбомы» (или «← Альбомы»), шестерёнка. ↑ из верхнего ряда — сюда, ←/→ — выбор, OK — нажать, ↓ — обратно.
-  function topEls() { return S.screen === 'photos' ? [$('#tabP'), $('#tabA'), $('#gearP')] : $$('#atop button'); }
+  function topEls() { return S.screen === 'photos' ? [$('#tabP'), $('#tabA'), $('#findP'), ...$$('#photos [data-mic]'), $('#gearP')].filter(Boolean) : $$('#atop button, #atop [data-find]'); }
   function gearFocus() {
     // Фокус рисует класс .f (логический, по стрелкам). Настоящий фокус браузера остаётся на нажатой кнопке и рисовал
     // вторую рамку: «Все фото» оставалась выделенной, когда фокус уже ушёл в сетку. Снимаем его.
     const ae = document.activeElement;
     if (ae && ae.blur && ae.closest && ae.closest('.top')) ae.blur();
-    $$('.top button').forEach(b => b.classList.remove('f'));
+    $$('.top button, .top .find').forEach(b => b.classList.remove('f'));
     if (S.gear) { const el = topEls()[S.topIdx]; if (el) el.classList.add('f'); }
   }
   function gearOn(idx) {
@@ -652,6 +674,13 @@
   document.addEventListener('keydown', e => {
     const k = e.key, s = S.screen;
     if (S.phase === 'boot') return;
+    const ae = document.activeElement;
+    if (ae && ae.classList && ae.classList.contains('fq')) {     // поле поиска: OK ищет, ↓ и Back выходят из поля
+      if (k === 'Enter') { e.preventDefault(); ae.blur(); runFind(ae.value); }
+      else if (k === 'Escape' || k === 'BrowserBack' || k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); if (k === 'Escape' || k === 'BrowserBack') { ae.value = ''; S.q = ''; } ae.blur(); if (k === 'ArrowUp') { S.gear = true; gearFocus(); } else gearOff(); }
+      else if (k === 'ArrowLeft' || k === 'ArrowRight') { const edge = k === 'ArrowLeft' ? ae.selectionStart === 0 : ae.selectionEnd === ae.value.length; if (edge) { e.preventDefault(); ae.blur(); S.gear = true; S.topIdx = Math.max(0, Math.min(topEls().length - 1, S.topIdx + (k === 'ArrowLeft' ? -1 : 1))); gearFocus(); } }
+      return;
+    }
     const media = mediaAct(e);
     if (NAV.includes(k) || isBack(e) || media) e.preventDefault(); else return;
     const back = isBack(e);
@@ -660,7 +689,7 @@
 
     if (s === 'login') {
       if (k === 'ArrowLeft' || k === 'ArrowRight') { S.lf = k === 'ArrowLeft' ? 0 : 1; renderLogin(); }
-      else if (k === 'Enter' || k === ' ') { if (S.lf === 1 || $('#lbtn').hidden) P.call('home'); else startLogin(); }
+      else if (k === 'Enter' || k === ' ') { if (S.login.state === 'ok') finishLogin(); else if (S.lf === 1 || $('#lbtn').hidden) P.call('home'); else startLogin(); }
       else if (back) P.call('home');
       return;
     }

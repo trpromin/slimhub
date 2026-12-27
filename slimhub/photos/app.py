@@ -19,6 +19,7 @@ import shutil
 import signal
 import subprocess
 import sys
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -47,6 +48,7 @@ MEDIA_GDK = {"AudioPlay": "MediaPlayPause", "AudioPause": "MediaPause", "AudioSt
 MEDIA_GDK.update({"XF86" + k: v for k, v in list(MEDIA_GDK.items())})
 
 PHOTOS_ID = APP_ID + ".photos"
+VOICE_UNIT = Path("/etc/systemd/user/slimhub-voice-update.timer")   # голосовой поиск лаунчера поставлен: кнопка микрофона
 SCHEME = "slimhub-photos"
 WEB_DIR = config.PKG_DIR / "photos" / "web"
 MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".woff2": "font/woff2",
@@ -221,7 +223,7 @@ class PhotosApp(Gtk.Application):
     def boot_data(self) -> dict:
         return {"native": True, "version": __version__, "language": i18n.get_language(),
                 "scaleMode": self.settings.get("scaleMode") or "adaptive",
-                "theme": self.theme, "themeVars": themes.css_vars(self.theme), "account": self.lib.account_public(),
+                "theme": self.theme, "themeVars": themes.css_vars(self.theme), "account": self.lib.account_public(), "voice": VOICE_UNIT.exists(),
                 "keys": {a: v for a, v in keymap.normalize(self.settings.get("keys")).items() if a in ("play", "rewind", "forward")}}
 
     # ---------- схема ----------
@@ -342,6 +344,15 @@ class PhotosApp(Gtk.Application):
             GLib.idle_add(self.reply, mid, res)
 
         self.pool.submit(run)
+
+    def cmd_voice(self, a):
+        """Кнопка микрофона: слушает лаунчер (как кнопка микрофона на пульте); фраза вернётся поиском в этой программе."""
+        if not shutil.which("gdbus"):
+            return {"ok": False, "code": "internal"}
+        subprocess.Popen(["gdbus", "call", "--session", "--dest", APP_ID, "--object-path", "/" + APP_ID.replace(".", "/"),
+                          "--method", "org.freedesktop.Application.ActivateAction", "voice", "[]", "{}"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return {"ok": True}
 
     def cmd_home(self, a):
         """Back на главном экране «Фотографий»: к лаунчеру, приложение остаётся в фоне (как Home)."""

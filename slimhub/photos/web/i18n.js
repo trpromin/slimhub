@@ -10,6 +10,10 @@
 
   const D = {
     en: {
+      'Готово': 'Done',
+      'Альбом или год': 'Album or year',
+      'Голосовой поиск': 'Voice search',
+      'Ничего не найдено. Попробуйте название альбома или год.': 'Nothing found. Try an album name or a year.',
       'Вход не выполнен': 'Sign-in failed',
       'Фотографии': 'Photos', 'Все фото': 'All photos', 'Альбомы': 'Albums', 'Настройки': 'Settings', 'фото': 'photos', 'альбомов': 'albums',
       'Отмена': 'Cancel', 'Обновить библиотеку': 'Refresh library', 'загрузить списки заново': 'load the lists again',
@@ -35,6 +39,10 @@
       'листать': 'browse', 'Сначала старые': 'Oldest first', 'Сначала новые': 'Newest first', 'масштаб': 'zoom', 'скрыть фото': 'hide photo', 'выход': 'exit', 'OK·удерж.': 'OK·hold', 'приблизить': 'zoom in', 'отдалить': 'zoom out', 'панель': 'controls', 'нажать': 'press', 'скрыть панель': 'hide controls', 'скрыть': 'hide', 'Альбом: «{n}» · {i} из {m}': 'Album: “{n}” · {i} of {m}', 'Других альбомов нет': 'No other albums', 'Перемотка листает альбомы: откройте снимок из альбома': 'Rewind and forward switch albums: open a photo from an album', 'другой альбом': 'other album', 'Скрыт': 'Hidden', 'удержать — скрыть из «Все фото»': 'hold — hide from “All photos”', 'Альбом «{n}» скрыт из «Все фото»': 'Album “{n}” is hidden from “All photos”', 'Альбом «{n}» снова виден в «Все фото»': 'Album “{n}” is shown in “All photos” again', 'Скрыть фото': 'Hide photo', 'удержать — скрыть/вернуть': 'hold — hide/restore', 'Вернуть': 'Restore', 'Фото скрыто, запрошено удаление': 'Photo hidden, deletion requested', 'Фото скрыто, комментарий не добавлен': 'Photo hidden, comment not added', 'Фото скрыто (вне альбома, без комментария)': 'Photo hidden (not in an album, no comment)', 'Фото снова видно в «Все фото»': 'Photo is shown in “All photos” again', 'Назад': 'Back', 'Вперёд': 'Forward', '{n} / {m}': '{n} / {m}'
     },
     de: {
+      'Готово': 'Fertig',
+      'Альбом или год': 'Album oder Jahr',
+      'Голосовой поиск': 'Sprachsuche',
+      'Ничего не найдено. Попробуйте название альбома или год.': 'Nichts gefunden. Versuchen Sie einen Albumnamen oder ein Jahr.',
       'Вход не выполнен': 'Anmeldung fehlgeschlagen',
       'Фотографии': 'Fotos', 'Все фото': 'Alle Fotos', 'Альбомы': 'Alben', 'Настройки': 'Einstellungen', 'фото': 'Fotos', 'альбомов': 'Alben',
       'Отмена': 'Abbrechen', 'Обновить библиотеку': 'Bibliothek aktualisieren', 'загрузить списки заново': 'Listen neu laden',
