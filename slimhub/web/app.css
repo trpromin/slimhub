@@ -187,6 +187,12 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .rdot.run{border:2px solid #FFE600;color:#FFE600}
 .rdot.err{border-color:#F87171;color:#F87171}
 .rled{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+/* Полоса состояния первой строкой в мастерах («Диски и копии»: RAID, резервные копии, хранилища, сетевые папки): одна высота
+   и одинаковые отступы, с кнопкой и без; цвет состояния задаёт style (border-color, background) */
+.rstrip{flex:none;display:flex;align-items:center;gap:14px;min-height:56px;box-sizing:border-box;padding:7px 8px 7px 20px;border-radius:14px;border:1px solid transparent;background:#181A20!important;font-size:16px;line-height:1.4}
+.rstrip>.rled{width:12px;height:12px}
+.rstrip .btn{flex:none;height:40px!important;min-height:40px!important;padding:0 20px!important;font-size:16px!important}
+.rstrip .btn:not(.go){background-color:#262932!important}   /* как кнопки внутри карточек: на фоне полосы #181A20 видна */
 .rblk{width:20px;height:20px;border-radius:5px;background:#4ADE80}
 .rblk.p{background:#F4A261}.rblk.m{background:#60A5FA}
 /* Сетка ярлыков листается страницами (app.js: gridPages): лента сдвигается по горизонтали, галочки — по краям окна. */

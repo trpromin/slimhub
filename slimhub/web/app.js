@@ -3609,8 +3609,8 @@ ${s.toasts.length > 0 ? html`
         };
         return wrap(T('Диски и RAID'), null, html`
           ${!info.installed ? html`<span style="font-size: 14px; color: #FCA5A5">${T('Мастер RAID не установлен: sudo ./install.sh')}</span>` : (!info.mdadm ? html`<span style="font-size: 14px; color: #FCA5A5">${T('Не установлен mdadm: sudo apt install mdadm')}</span>` : null)}
-          <div style=${'display: flex; align-items: center; gap: 14px; padding: 12px 20px; border-radius: 14px; font-size: 16px; border: 1px solid ' + strip[0] + '66; background: ' + strip[0] + '14'}>
-            <span class="rled" style=${'background: ' + strip[0] + '; width: 12px; height: 12px'}></span><span>${strip[1]}</span>
+          <div class="rstrip" style=${'border-color: ' + strip[0] + '66; background: ' + strip[0] + '14'}>
+            <span class="rled" style=${'background: ' + strip[0]}></span><span style="flex: 1">${strip[1]}</span>
           </div>
           <div data-nav-row style=${'display: grid; grid-template-columns: repeat(' + (sm ? 3 : 2) + ', minmax(0, 1fr)); gap: 20px; flex: none'}>
             ${offline ? html`

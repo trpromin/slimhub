@@ -156,8 +156,8 @@
       <div style="display: flex; gap: 12px; flex-wrap: wrap">${left}</div><div style="display: flex; gap: 12px">${right}</div></div>`;
     const cancel = btn(T('Отмена'), () => (sh.flow === 'setup' ? close(app) : go('home'))), prev = btn(T('Назад'), () => back(app));
     const err = sh.err ? html`<span role="alert" style=${'font-size: 15px; color: ' + YELLOW}>${sh.err}</span>` : null;
-    const strip = (c, text, action) => html`<div data-nav-row style=${'display: flex; align-items: center; gap: 14px; min-height: 52px; box-sizing: border-box; padding: 6px 8px 6px 20px; border-radius: 14px; font-size: 16px; line-height: 1.4; flex: none; border: 1px solid ' + c + '66; background: ' + c + '14'}>
-      <span class="rled" style=${'background: ' + c + '; width: 12px; height: 12px'}></span><span style="flex: 1">${text}</span>${action || null}</div>`;
+    const strip = (c, text, action) => html`<div class="rstrip" data-nav-row style=${'border-color: ' + c + '66; background: ' + c + '14'}>
+      <span class="rled" style=${'background: ' + c}></span><span style="flex: 1">${text}</span>${action || null}</div>`;
     const panelHead = t => html`<span style="font-size: 14px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; color: #8B98A7">${t}</span>`;
     const kv = (k, v) => html`<div class="rkv"><span style="color: #8B98A7; flex: none">${k}</span><span style="font-weight: 600; text-align: right; min-width: 0; overflow-wrap: anywhere">${v}</span></div>`;
     const toggle = (title, note, on, fn) => html`<div data-nav-row style="display: flex; justify-content: space-between; align-items: center; gap: 24px; min-height: 58px">

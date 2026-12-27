@@ -344,8 +344,8 @@
       <div style="display: flex; gap: 12px; flex-wrap: wrap">${left}</div><div style="display: flex; gap: 12px">${right}</div></div>`;
     const cancel = btn(T('Отмена'), 'btn', () => close(app)), prev = btn(T('Назад'), 'btn', () => back(app));
     const err = st.err ? html`<span role="alert" style=${'font-size: 15px; color: ' + YELLOW}>${st.err}</span>` : null;
-    const strip = (c, text, action) => html`<div data-nav-row style=${'display: flex; align-items: center; gap: 14px; padding: 12px 20px; border-radius: 14px; font-size: 16px; flex: none; border: 1px solid ' + c + '66; background: ' + c + '14'}>
-      <span class="rled" style=${'background: ' + c + '; width: 12px; height: 12px'}></span><span style="flex: 1">${text}</span>${action || null}</div>`;
+    const strip = (c, text, action) => html`<div class="rstrip" data-nav-row style=${'border-color: ' + c + '66; background: ' + c + '14'}>
+      <span class="rled" style=${'background: ' + c}></span><span style="flex: 1">${text}</span>${action || null}</div>`;
     const mini = o => html`<button class=${'rcard' + (o.sel ? ' sel' : '')} disabled=${!!o.dis} data-autofocus=${o.af ? 'true' : null} aria-pressed=${o.sel ? 'true' : 'false'} onClick=${o.fn}
       style="gap: 3px; padding: 11px 44px 11px 18px; min-height: 68px; border-radius: 16px">
       <span class="rchk" style="top: 50%; margin-top: -12px"></span>

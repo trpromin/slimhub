@@ -314,8 +314,8 @@
       <div style="display: flex; gap: 12px; flex-wrap: wrap">${left}</div><div style="display: flex; gap: 12px">${right}</div></div>`;
     const cancel = btn(T('Отмена'), 'btn', () => close(app)), prev = btn(T('Назад'), 'btn', () => back(app));
     const err = bk.err ? html`<span role="alert" style=${'font-size: 15px; color: ' + YELLOW}>${bk.err}</span>` : null;
-    const strip = (c, text, action) => html`<div data-nav-row style=${'display: flex; align-items: center; gap: 14px; padding: 12px 20px; border-radius: 14px; font-size: 16px; flex: none; border: 1px solid ' + c + '66; background: ' + c + '14'}>
-      <span class="rled" style=${'background: ' + c + '; width: 12px; height: 12px'}></span><span style="flex: 1">${text}</span>${action || null}</div>`;
+    const strip = (c, text, action) => html`<div class="rstrip" data-nav-row style=${'border-color: ' + c + '66; background: ' + c + '14'}>
+      <span class="rled" style=${'background: ' + c}></span><span style="flex: 1">${text}</span>${action || null}</div>`;
     const card = (o) => html`<button class=${'rcard' + (o.sel ? ' sel' : '')} disabled=${!!o.dis} data-autofocus=${o.af ? 'true' : null} aria-pressed=${o.check ? (o.sel ? 'true' : 'false') : null} onClick=${o.fn} style=${'min-height: ' + (o.h || 170) + 'px'}>
       ${o.badge ? html`<span class="rbadge">${T('РЕКОМЕНДУЕМ')}</span>` : null}
       ${o.check ? html`<span class="rchk"></span>` : null}
@@ -947,7 +947,6 @@
         ${err}${nav(sent.length ? logBtn : null, btn(closeLbl, 'btn', () => back(app), false, true))}`);
       // 3. включены: о чём сообщать и QR-код для подписки
       return wrap(html`
-        ${cap(T('Когда присылать'))}
         <div data-nav-row style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; flex: none">
           ${EVENTS.map(e => html`<button class=${'rcard' + (n.events[e[0]] ? ' sel' : '')} role="checkbox" aria-checked=${n.events[e[0]] ? 'true' : 'false'} onClick=${() => change({ events: { [e[0]]: !n.events[e[0]] } })}
             style="min-width: 0; min-height: 60px; justify-content: center; padding: 10px 12px; border-radius: 14px"><span class="rchk" style="top: 50%; margin-top: -12px; right: 10px"></span><span style="font: 700 14px Manrope, sans-serif; line-height: 1.25; padding-right: 30px; overflow-wrap: anywhere">${e[1]}</span></button>`)}
