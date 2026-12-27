@@ -21,9 +21,12 @@ from typing import Callable
 log = logging.getLogger(__name__)
 
 CLIENT = "slimhub-music"      # имя в PipeWire: по нему свой звук отличается от чужого (others.py)
+# seekable=0: ffmpeg не прыгает в конец файла за тегами MP3 и обратно — это два лишних соединения (DNS, TLS) до
+# первого звука: замерено 10,5 с против 3,6 с. Перемотка внутри песни остаётся: песня целиком помещается в кэш mpv.
 ARGS = ["--no-config", "--idle=yes", "--no-video", "--audio-display=no", "--no-terminal", "--ytdl=no", "--load-scripts=no",
         "--input-default-bindings=no", "--input-media-keys=no", "--cache=yes", "--demuxer-max-bytes=64MiB",
-        "--network-timeout=20", "--keep-open=no", "--audio-client-name=" + CLIENT, "--title=Slimhub"]
+        "--stream-lavf-o=seekable=0", "--network-timeout=20", "--keep-open=no", "--audio-client-name=" + CLIENT,
+        "--title=Slimhub"]
 
 
 class MusicPlayer:

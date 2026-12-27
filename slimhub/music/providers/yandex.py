@@ -15,7 +15,6 @@ import sys
 import threading
 import time
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
 
 from . import MusicProvider, ProviderError, Stream
 
@@ -66,6 +65,72 @@ def library():
         return yandex_music
     except ImportError as e:
         raise ProviderError("no_module", str(e)) from e
+
+
+# ---------- постоянное соединение ----------
+# Библиотека делает каждый запрос через requests.request — новое соединение: заново DNS, TCP и TLS. На сервере с
+# медленным DNS это секунды на каждый запрос, а старт песни — это три запроса подряд (адрес, ссылка, поток).
+# SessionRequest — тот же Request библиотеки, но через одну requests.Session: соединения с api.music.yandex.net и
+# avatars.yandex.net переиспользуются, повторный запрос — десятые доли секунды.
+_http = None
+_http_lock = threading.Lock()
+
+
+def http():
+    """Общая requests.Session «Музыки» (пул соединений на несколько потоков)."""
+    global _http
+    with _http_lock:
+        if _http is None:
+            import requests
+            s = requests.Session()
+            adapter = requests.adapters.HTTPAdapter(pool_connections=8, pool_maxsize=16)
+            s.mount("https://", adapter)
+            s.mount("http://", adapter)
+            _http = s
+        return _http
+
+
+def session_request():
+    """Request библиотеки yandex_music, у которого запросы идут через http(). None — у библиотеки другое устройство."""
+    library()
+    try:
+        from yandex_music.utils import request as rq
+    except ImportError:
+        return None
+    if not hasattr(rq.Request, "_request_wrapper") or not hasattr(rq.Request, "_prepare_kwargs"):
+        return None
+
+    class SessionRequest(rq.Request):
+        def _request_wrapper(self, *args, **kwargs):
+            import requests
+            if hasattr(rq, "set_current_endpoint"):
+                rq.set_current_endpoint(*args[:2])
+            kwargs = self._prepare_kwargs(kwargs)
+            try:
+                resp = http().request(*args, **kwargs)
+            except requests.Timeout as e:
+                raise rq.TimedOutError from e
+            except requests.RequestException as e:
+                raise rq.NetworkError(e) from e
+            if not 200 <= resp.status_code < 300:
+                self._handle_error_response(resp.status_code, resp.content)
+            return rq.NoContent() if resp.status_code == 204 else resp.content
+
+    return SessionRequest()
+
+
+def final_url(url: str) -> str:
+    """Прямая ссылка ведёт на api.music.yandex.net, а тот перенаправляет на сервер потока (strm.yandex.net). Пройти
+    перенаправление здесь — по уже открытому соединению; mpv получает конечный адрес и ищет на одно имя меньше."""
+    import requests
+    if (urlsplit(url).hostname or "") != "api.music.yandex.net":
+        return url
+    try:
+        r = http().head(url, allow_redirects=False, timeout=8)
+    except requests.RequestException:
+        return url
+    loc = r.headers.get("Location") or ""
+    return loc if r.is_redirect and loc.startswith("https://") else url
 
 
 def call(fn, *args, **kw):
@@ -128,7 +193,10 @@ class YandexMusic(MusicProvider):
     # ---------- клиент и вход ----------
     def _new_client(self, token: str | None = None):
         lang = self.ctx.lang if self.ctx.lang in ("ru", "en") else "en"
-        return library().Client(token, base_url=self.BASE_URL, language=lang)
+        req = session_request()
+        if req is None:
+            return library().Client(token, base_url=self.BASE_URL, language=lang)
+        return library().Client(token, base_url=self.BASE_URL, language=lang, request=req)
 
     @property
     def client(self):
@@ -361,12 +429,13 @@ class YandexMusic(MusicProvider):
         if not host.endswith(IMG_HOSTS):
             raise ProviderError("bad_url", host)
         px = 400 if size > 200 else 200
-        try:
-            with urlopen(Request(url.replace("%%", f"{px}x{px}"), headers={"User-Agent": "Slimhub"}), timeout=15) as r:
-                data, ctype = r.read(8 * 2 ** 20), (r.headers.get("Content-Type") or "").split(";")[0]
-        except OSError as e:
+        import requests
+        try:      # через общую сессию: обложки идут десятками, соединение с avatars.yandex.net переиспользуется
+            r = http().get(url.replace("%%", f"{px}x{px}"), headers={"User-Agent": "Slimhub"}, timeout=15)
+            data, ctype = r.content[:8 * 2 ** 20], (r.headers.get("Content-Type") or "").split(";")[0]
+        except requests.RequestException as e:
             raise ProviderError("network", str(e)) from e
-        return (data, ctype) if ctype.startswith("image/") else None
+        return (data, ctype) if r.ok and ctype.startswith("image/") else None
 
     # ---------- избранное ----------
     def like_key(self, track_id: str) -> str:
@@ -392,7 +461,7 @@ class YandexMusic(MusicProvider):
         if not infos:
             raise ProviderError("forbidden", "no download info")
         best = max(infos, key=lambda i: (not i.preview, i.bitrate_in_kbps or 0))
-        return Stream(self._do(best.get_direct_link), preview=bool(best.preview))
+        return Stream(final_url(self._do(best.get_direct_link)), preview=bool(best.preview))
 
     def radio(self, station: str, after: str | None = None) -> list[dict]:
         r = self._do(self.client.rotor_station_tracks, station, queue=after)

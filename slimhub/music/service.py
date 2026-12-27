@@ -55,10 +55,16 @@ def clean_track(t, profile: str) -> dict | None:
     return out
 
 
+CATALOG_KEEP = 300      # экранов каталога в кэше на диске (главная, избранное, плейлисты, альбомы, исполнители)
+SAFE_KEY = str.maketrans({c: "_" for c in "/\\:*?\"<>| "})
+
+
 class Music:
     def __init__(self, path: Path, state_path: Path, version: str = "0.1.0", lang: str = "ru",
-                 registry: Registry | None = None, player=None):
+                 registry: Registry | None = None, player=None, cache_dir: Path | None = None):
         self.path, self.state_path = Path(path), Path(state_path)
+        # Кэш экранов каталога: при открытии сразу показывается сохранённое, свежее приходит следом (app.js, load)
+        self.cache_dir = Path(cache_dir) if cache_dir else None
         self.version, self.lang = version, lang
         self.registry = registry or Registry()
         self.on_event = lambda kind, data: None
@@ -283,13 +289,57 @@ class Music:
                 log.warning("избранное: %s", e)
         return [dict(t, p=pid, liked=p.like_key(t["id"]) in liked) for t in tracks]
 
+    # ---------- кэш экранов каталога ----------
+    def _cache_file(self, what: str, kind: str = "", iid: str = "") -> Path | None:
+        if self.cache_dir is None or not self.data.get("active"):
+            return None
+        name = "-".join(x for x in (self.data["active"], self.lang, what, kind, iid) if x).translate(SAFE_KEY)[:180]
+        return self.cache_dir / (name + ".json")
+
+    def _remember(self, res: dict, what: str, kind: str = "", iid: str = "") -> dict:
+        f = self._cache_file(what, kind, iid)
+        if f is not None and res.get("ok"):
+            try:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                tmp = f.with_name(f.name + ".tmp")
+                tmp.write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(f)
+                files = sorted(self.cache_dir.glob("*.json"), key=lambda x: x.stat().st_mtime)
+                for old in files[:-CATALOG_KEEP]:
+                    old.unlink(missing_ok=True)
+            except OSError as e:
+                log.debug("кэш каталога: %s", e)
+        return res
+
+    def cmd_cached(self, a) -> dict:
+        """Сохранённый экран: {what: home | library | open, kind, id}. Только с диска, без запросов к сервису."""
+        what = a.get("what")
+        if what not in ("home", "library", "open"):
+            return {"ok": False, "code": "bad_args"}
+        f = self._cache_file(what, str(a.get("kind") or "") if what == "open" else "", str(a.get("id") or "") if what == "open" else "")
+        try:
+            res = json.loads(f.read_text(encoding="utf-8")) if f else None
+        except (OSError, ValueError):
+            res = None
+        return dict(res, cached=True) if isinstance(res, dict) and res.get("ok") else {"ok": False, "code": "no_cache"}
+
     def cmd_home(self, a) -> dict:
         p, pid = self._capable("home"), self.data["active"]
-        return {"ok": True, "sections": self._guard(pid, p.home)}
+        return self._remember({"ok": True, "sections": self._guard(pid, p.home)}, "home")
 
     def cmd_library(self, a) -> dict:
         p, pid = self._capable("library"), self.data["active"]
-        return {"ok": True, "sections": self._guard(pid, p.library)}
+        return self._remember({"ok": True, "sections": self._guard(pid, p.library)}, "library")
+
+    def warm(self):
+        """После старта, в фоне: избранное и соединение с сервисом готовы до первого нажатия."""
+        try:
+            pid = self.data.get("active")
+            p = self.providers.get(pid) if pid else None
+            if p is not None and p.logged_in() and p.caps().get("like"):
+                p.liked()
+        except Exception as e:  # noqa: BLE001 — не вышло заранее — сделается по запросу
+            log.debug("прогрев: %s", e)
 
     def cmd_search(self, a) -> dict:
         p, pid = self._capable("search"), self.data["active"]
@@ -309,8 +359,8 @@ class Music:
         out = {"ok": True, "kind": kind, "id": iid, "title": r.get("title") or "", "sub": r.get("sub") or "",
                "cover": r.get("cover") or ""}
         if "sections" in r:
-            return dict(out, sections=r["sections"])
-        return dict(out, tracks=self._mark(r.get("tracks") or [], p, pid))
+            return self._remember(dict(out, sections=r["sections"]), "open", kind, iid)
+        return self._remember(dict(out, tracks=self._mark(r.get("tracks") or [], p, pid)), "open", kind, iid)
 
     def cmd_like(self, a) -> dict:
         """{track, on}: отметка ставится в профиле, из которого трек, — им может быть не текущий."""

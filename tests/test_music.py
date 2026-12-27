@@ -168,6 +168,29 @@ class MusicCase(unittest.TestCase):
         return [d["code"] for k, d in self.events if k == "error"]
 
 
+class CatalogCacheTest(MusicCase):
+    def test_catalog_cache_shows_saved_first(self):
+        m = service.Music(self.dir / "music.json", self.dir / "queue.json", registry=registry(Demo), player=FakePlayer(),
+                          cache_dir=self.dir / "cat")
+        self.addCleanup(m.close)
+        (self.dir / "music.json").write_text(json.dumps({"active": "p1", "profiles": [
+            {"id": "p1", "type": "demo", "name": "Анна", "token": "x", "uid": 1}]}))
+        m.data = m._load()
+        m.providers = {p["id"]: m._make(p) for p in m.data["profiles"]}
+        self.assertEqual(m.cmd_cached({"what": "home"})["code"], "no_cache")         # ещё не открывали
+        fresh = m.cmd_home({})
+        saved = m.cmd_cached({"what": "home"})
+        self.assertTrue(saved["cached"])
+        self.assertEqual(saved["sections"], fresh["sections"])
+        self.assertEqual(m.cmd_cached({"what": "x"})["code"], "bad_args")
+        self.assertEqual(len(list((self.dir / "cat").glob("*.json"))), 1)
+        with mock.patch.object(service, "CATALOG_KEEP", 2):                          # старые экраны удаляются
+            for i in range(4):
+                m._remember({"ok": True, "sections": []}, "open", "album", f"a{i}")
+        self.assertEqual(len(list((self.dir / "cat").glob("*.json"))), 2)
+        self.assertFalse(list((self.dir / "cat").glob("*.tmp")))
+
+
 class RegistryTest(unittest.TestCase):
     def test_builtin_and_module_from_folder(self):
         with tempfile.TemporaryDirectory() as d:
@@ -852,6 +875,22 @@ class YandexTest(unittest.TestCase):
         self.y.like("9:1", True)
         self.assertIn("9", self.y.liked())
         self.assertEqual([p for m, p, *_ in FakeYandex.seen if m == "POST"], ["/users/5/likes/tracks/remove", "/users/5/likes/tracks/add-multiple"])
+
+    def test_requests_go_through_one_session(self):
+        """Запросы библиотеки — через общую requests.Session: соединение переиспользуется (DNS и TLS один раз)."""
+        req = self.y.client.request
+        self.assertEqual(type(req).__name__, "SessionRequest")
+        with mock.patch.object(yandex.http(), "request", wraps=yandex.http().request) as spy:
+            self.y.home()
+        self.assertTrue(spy.called)
+        self.assertEqual(self.code(self.y.open, "album", "999999"), "not_found")       # ошибки — как у библиотеки
+
+    def test_final_url_follows_api_redirect(self):
+        r = mock.MagicMock(is_redirect=True, headers={"Location": "https://strm-fra-05.strm.yandex.net/x"})
+        with mock.patch.object(yandex.http(), "head", return_value=r) as head:
+            self.assertEqual(yandex.final_url("https://api.music.yandex.net/get-mp3/a"), "https://strm-fra-05.strm.yandex.net/x")
+            self.assertEqual(yandex.final_url("https://cdn.example/a"), "https://cdn.example/a")          # чужой хост не трогаем
+        self.assertEqual(head.call_count, 1)
 
     def test_stream_prefers_full_track(self):
         s = self.y.stream("1:70")

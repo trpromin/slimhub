@@ -85,7 +85,7 @@ class MusicApp(Gtk.Application):
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="music-cmd")
         self.img_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="music-img")
         self.music = Music(config.config_dir() / "music.json", config.state_dir() / "music-queue.json", __version__,
-                           lang=i18n.get_language())
+                           lang=i18n.get_language(), cache_dir=config.cache_dir() / "music" / "data")
         self.music.on_event = self.on_music
         self.now_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="music-now")
         self.others = OtherAudio(lambda _name: self.music.yield_())
@@ -94,6 +94,7 @@ class MusicApp(Gtk.Application):
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
+        self.pool.submit(self.music.warm)       # избранное и соединение с сервисом — заранее
         for name in remote.ACTIONS:             # команды лаунчера и Фильмотеки (remote.py)
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", lambda a, _v: self.pool.submit(self.on_remote, a.get_name()))

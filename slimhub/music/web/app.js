@@ -168,13 +168,21 @@
     if (scr.type === 'search') return M.call('search', { query: scr.q });
     return M.call('open', { kind: scr.kind, id: scr.id });
   }
+  // Главная, избранное, плейлисты, альбомы, исполнители: сначала сохранённое (кэш на диске), свежее приходит следом
+  const cacheKey = scr => (scr.type === 'home' ? { what: 'home' } : scr.type === 'fav' ? { what: 'library' }
+    : scr.type === 'open' ? { what: 'open', kind: scr.kind, id: scr.id } : null);
   async function load(scr) {
     const tok = scr.tok = (scr.tok || 0) + 1;
     scr.err = ''; if (!scr.keep) scr.data = null;
     if (cur() === scr) render();
+    const ck = !scr.data && cacheKey(scr);
+    if (ck) {
+      const c = await M.call('cached', ck);
+      if (scr.tok === tok && c && c.ok && !scr.data) { scr.data = c; if (cur() === scr && S.phase === 'lib') render(); }
+    }
     const r = await fetchScr(scr);
     if (scr.tok !== tok) return;
-    if (r.ok) scr.data = r; else { scr.err = errText(r); scr.data = null; }
+    if (r.ok) scr.data = r; else if (scr.data && scr.data.cached) { /* сервис не ответил: остаётся сохранённое */ } else { scr.err = errText(r); scr.data = null; }
     if (cur() === scr && S.phase === 'lib') render();
     // «Включи …» голосом: найденное сразу играет с первой песни
     if (scr.type === 'search' && S.autoPlay && S.autoPlay === scr.q) {
