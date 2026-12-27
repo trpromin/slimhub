@@ -410,3 +410,56 @@ body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparen
 /* нижняя шторка: закрытие галочкой справа вверху, без фона и обводки, только для мыши */
 .shx{position:absolute;top:26px;right:40px;width:48px;height:48px;padding:0;display:flex;align-items:center;justify-content:center;border:0;background:none;color:#9FB0C2;cursor:pointer}
 .shx:focus{outline:none}
+/* затемнённый экран с музыкой: подсказки кнопок под строкой «что играет» */
+.dimkeys{display:flex;gap:22px;margin-top:6px;font-size:14px;color:#8B98A7}
+.dimkeys b{border:1px solid #2A3644;border-radius:6px;padding:2px 7px;color:#C9D4DF;font-weight:400;margin-right:8px}
+
+/* окно «Файлы»: места — вкладки как в «Фото» (выбрана — светлая заливка, без красного), кнопки действий внизу, «Закрыть» справа */
+#stage#stage .rwiz .rtop .pill{background:#181A20;border-color:transparent;color:#C9D4DF;height:46px;padding:0 20px;font-weight:500}
+#stage#stage .rwiz .rtop .pill.on{background:rgba(255,255,255,.14);color:#fff;border-color:transparent}
+#stage#stage .rwiz .rtop .pill:focus-visible{background:#000}
+.flnav{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 56px 14px}
+.flnav .btn{height:56px;padding:0 28px;font-size:18px;flex:none}
+/* блок «Требует внимания»: карточка проекта, жёлтая рамка; кнопка — обычная кнопка карточки; без замечаний — спокойный блок */
+#stage#stage .attn{border-radius:16px;border:2px solid #FFE600;background:#181A20!important;padding:16px 20px 6px;display:flex;flex-direction:column}
+#stage#stage#stage#stage#stage#stage#stage .attn .btn{background:#262932!important;border-color:transparent}
+#stage#stage#stage#stage#stage#stage#stage .attn .btn:focus-visible{background:#000!important;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+#stage#stage .attn.ok{border:0;padding:18px 22px;flex-direction:row;align-items:center;gap:18px}
+.attn.ok .okic{flex:none;width:40px;height:40px;background:none;color:#4ADE80;display:flex;align-items:center;justify-content:center}
+.attn.ok .okt{display:flex;flex-direction:column;gap:3px}
+.attn.ok .okt b{font:700 18px Manrope,sans-serif;color:#E6EDF3}
+.attn.ok .okt span{font-size:14px;color:#8B98A7}
+/* быстрое меню: блок «Требует внимания» — кнопка светлее фона карточки, в фокусе чёрная с рамкой; без замечаний — спокойная карточка */
+#stage#stage#stage#stage#stage#stage .sside .sattn .btn{background:rgba(255,255,255,.14)!important;border-color:transparent}
+#stage#stage#stage#stage#stage#stage .sside .sattn .btn:focus-visible{background:#000!important;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.sside .sok{flex-direction:row;align-items:center;gap:14px;padding:12px 16px}
+.sside .sok .okic{flex:none;width:32px;height:32px;background:none;color:#4ADE80;display:flex;align-items:center;justify-content:center}
+.sside .sok .stxt{display:flex;flex-direction:column;gap:2px}
+.sside .sok .stxt b{font-weight:700;font-size:16px}
+.sside .sok .stxt small{font-size:13px;color:#9FB0C2}
+
+/* ход выполнения: все кружки синие (ждёт — тонкое кольцо, идёт — кольцо, готово — заливка с галочкой), без многоточия */
+#stage#stage .rdot{border:2px solid rgba(56,189,248,.4);color:#38BDF8;background:transparent}
+#stage#stage .rdot.run{border-color:#38BDF8;color:#38BDF8}
+#stage#stage .rdot.ok{background:#38BDF8;border-color:#38BDF8;color:#06202E}
+
+/* строка поиска в окне выбора страны VPN: поле с лупой, как в «Фильмотеке» и «Музыке» */
+.vsearch{flex:none;height:52px;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 16px;border-radius:14px;border:1px solid transparent;background:#181A20;color:#8B98A7}
+.vsearch input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;color:#E6EDF3;font:400 17px Inter,sans-serif}
+.vsearch input::placeholder{color:#8B98A7}
+.vsearch:focus-within{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc);background:#000}
+/* кнопка в блоке «Требует внимания»: при фокусе и нажатии цвет не меняется, меняется только рамка (без чернения) */
+#stage#stage#stage#stage#stage#stage#stage#stage .attn .btn:is(:hover,:active,:focus,:focus-visible){background:#262932!important}
+#stage#stage#stage#stage#stage#stage#stage#stage .attn .btn:is(:active,:focus-visible){border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+#stage#stage#stage#stage#stage#stage#stage#stage .sside .sattn .btn:is(:hover,:active,:focus,:focus-visible){background:rgba(255,255,255,.14)!important}
+#stage#stage#stage#stage#stage#stage#stage#stage .sside .sattn .btn:is(:active,:focus-visible){border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+
+/* плашка громкости: окно проекта #262932 без рамки; шкала на тёмной дорожке, акцент темы — заливка */
+.osdbox{position:absolute;z-index:50;top:28px;left:50%;transform:translateX(-50%);box-sizing:border-box;min-width:300px;padding:14px 22px;border-radius:16px;background:#262932;box-shadow:0 12px 30px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;gap:16px}
+.osdic{flex:none;display:flex;color:#E6EDF3}
+.osdic svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.osdbar{flex:1;min-width:180px;height:10px;border-radius:5px;background:#181A20;overflow:hidden}
+.osdbar i{display:block;height:100%;border-radius:5px;background:var(--acc);transition:width .2s}
+.osdpct{flex:none;min-width:54px;text-align:right;font:600 17px Inter,sans-serif;color:#E6EDF3}
+/* кнопки «Настройки» и «Питание» вверху главного экрана: в фокусе темнеют и получают рамку, как выбранный ярлык */
+#stage#stage .tb:focus-visible{background:rgba(0,0,0,.72)!important;border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc)}

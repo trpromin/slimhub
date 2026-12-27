@@ -374,9 +374,7 @@
     return wrap(html`
       ${vc.mode === 'tube' ? tubeTop(app, vc, busy ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : '') : html`<div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span>
         <span class="vstat"><span role="status" class="vstat">${busy ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : ''}</span>
-          ${tube ? html`<button class="btn vq" data-vq data-vtop tabindex="-1" aria-label=${T('Качество YouTube по умолчанию: {q}', { q: quality(app) + 'p' })}
-            onClick=${() => nextQuality(app)}>${T('Качество')}<b>${quality(app) + 'p'}</b></button>
-            <button class="btn vgear" data-vg data-vtop tabindex="-1" aria-label=${T('Меню YouTube')} onClick=${() => openMenu(app)}>${ico(GEAR, 22)}</button>` : null}</span></div>`}
+          ${tube ? html`<button class="btn vgear" data-vg data-vtop tabindex="-1" aria-label=${T('Меню YouTube')} onClick=${() => openMenu(app)}>${ico(GEAR, 22)}</button>` : null}</span></div>`}
       ${!n && !busy && vc.mode === 'tube' && !(home && vc.recLoading) ? (home && vc.view !== 'recent' && vc.needLogin ? html`<div class="vempty-tube" data-vrecin>${loginHint(app)}</div>`
         : home && vc.view !== 'recent' ? html`<div class="vempty-tube" data-vrecin><span>${T('Рекомендации не загрузились')}</span>${btn(T('Повторить'), () => tube())}</div>`
         : html`<div class="vempty-tube"><span>${T('Здесь будут видео, которые вы открывали.')}</span>
@@ -393,9 +391,9 @@
     const quiet = vc.peak < -38;
     const photoWhat = [u.person && u.person.name, u.album && u.album.name, u.year].filter(Boolean).join(' · ');
     const does = u.kind === 'youtube' ? T('Искать на YouTube: {q}', { q: u.query }) : u.kind === 'cinema' ? T('Искать в Фильмотеке: {q}', { q: u.query })
-      : u.kind === 'vpn' ? ({ on: T('Включить VPN'), off: T('Выключить VPN'), next: T('Переключить VPN на другое место') }[u.action] || T('Переключить VPN: {x}', { x: u.place }))
       : u.kind === 'music' ? (u.query ? T(u.play ? 'Включить в «Музыке»: {q}' : 'Искать в «Музыке»: {q}', { q: u.query }) : T('Открыть «Музыку»'))
       : u.kind === 'photos' ? (photoWhat ? T('Показать фото: {x}', { x: photoWhat }) : T('Фото: не узнано, чьи или какие'))
+      : u.kind === 'vpn' ? ({ on: T('Включить VPN'), off: T('Выключить VPN'), next: T('Переключить VPN на другое место') }[u.action] || T('Переключить VPN: {x}', { x: u.place }))
       : u.kind === 'go' ? T('Открыть окно или ярлык') : T('Команда не распознана');
     const row = (a, b) => html`<div class="vrow"><span style=${'color: ' + GREY}>${a}</span>${b}</div>`;
     const sec = (vc.ms / 1000).toLocaleString({ ru: 'ru-RU', de: 'de-DE' }[window.SlimhubI18n.lang] || 'en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -451,9 +449,9 @@
     if (!vc) return null;
     app.vcUi = ui || app.vcUi;
     if (app.state.vcLogin) return html`<div data-modal="vcOpen">${renderLogin(app)}</div>`;
-    if (vc.step === 'vpn') return overlay(app, BLUE, !vc.vpn.on ? T('Выключаю VPN…') : vc.vpn.name ? T('Подключаю VPN: {x}…', { x: vc.vpn.name }) : T('Включаю VPN…'));
     if (vc.step === 'listen') return overlay(app, GREEN, T('Слушаю…'));
     if (vc.step === 'recog') return overlay(app, BLUE, vc.slow ? T('Распознаю… Модель загружается') : T('Распознаю…'));
+    if (vc.step === 'vpn') return overlay(app, BLUE, !vc.vpn.on ? T('Выключаю VPN…') : vc.vpn.name ? T('Подключаю VPN: {x}…', { x: vc.vpn.name }) : T('Включаю VPN…'));
     if (['search', 'results', 'opening'].includes(vc.step)) return renderResults(app, vc);
     if (vc.step === 'check') return renderCheck(app, vc);
     if (vc.step === 'setup') return renderSetup(app, vc);

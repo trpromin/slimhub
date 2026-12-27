@@ -66,12 +66,12 @@ class OsdWindow:
         self.th = t
         self.css.load_from_data(f"""
         window {{ background: transparent; }}
-        .card {{ background: rgba(0,0,0,.9); border: 1px solid rgba(255,255,255,.18); border-radius: {p(16)}px;
-                 padding: {p(10)}px {p(18)}px; }}
+        .card {{ background: #262932; border: none; border-radius: {p(16)}px; box-shadow: 0 12px 30px rgba(0,0,0,.45);
+                 padding: {p(14)}px {p(22)}px; }}
         label {{ color: #E6EDF3; font-family: Inter, sans-serif; font-weight: 600; font-size: {p(17)}px; }}
         .err {{ color: #FCA5A5; font-weight: 500; font-size: {p(15)}px; }}
-        progressbar trough {{ min-height: {p(8)}px; background: rgba(255,255,255,.18); border-radius: {p(4)}px; border: none; }}
-        progressbar progress {{ min-height: {p(8)}px; background: {t['acc']}; border-radius: {p(4)}px; border: none; }}
+        progressbar trough {{ min-height: {p(10)}px; background: #181A20; border-radius: {p(5)}px; border: none; }}
+        progressbar progress {{ min-height: {p(10)}px; background: {t['acc']}; border-radius: {p(5)}px; border: none; }}
         progressbar.muted progress {{ background: #8B98A7; }}
         """.encode())
 

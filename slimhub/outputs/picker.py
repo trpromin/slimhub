@@ -25,6 +25,7 @@ from slimhub import config, i18n, outputs  # noqa: E402
 log = logging.getLogger(__name__)
 
 TIMEOUT_S = 5
+SHOW_DONE_MS = 1500   # после выбора окно остаётся ещё на столько миллисекунд
 # Темы лаунчера (web/app.js → THEMES), как у экранной клавиатуры
 THEMES = {
     "red": {"acc": "#C91D28", "accText": "#FF6B73", "onBg": "#3A1D1D", "onBd": "#8A3333", "onInk": "#FFFFFF"},
@@ -102,15 +103,14 @@ class PickerWindow:
         t, p = self.th, self.px
         css = f"""
         window {{ background: transparent; }}
-        .card {{ background: rgba(52,56,68,.9); border: none; border-radius: {p(20)}px; padding: {p(22)}px; }}
+        .card {{ background: #262932; border: none; border-radius: {p(20)}px; padding: {p(22)}px; box-shadow: 0 18px 50px rgba(0,0,0,.5); }}
         label {{ color: #E6EDF3; font-family: Inter, sans-serif; }}
         .title {{ font-family: Manrope, sans-serif; font-weight: 700; font-size: {p(22)}px; }}
         .muted {{ color: #8B98A7; font-size: {p(13)}px; }}
-        .row {{ min-height: {p(56)}px; padding: 0 {p(16)}px; border-radius: {p(16)}px; border: 1px solid transparent; background: rgba(0,0,0,.34); }}
+        .row {{ min-height: {p(56)}px; padding: 0 {p(16)}px; border-radius: {p(16)}px; border: 1px solid transparent; background: #181A20; }}
         .row label.name {{ font-weight: 600; font-size: {p(16)}px; color: #C9D4DF; }}
-        .row.on {{ background: rgba(0,0,0,.55); }}
         .row.on label.name {{ color: #FFFFFF; }}
-        .row.focus {{ border-color: {t['acc']}; box-shadow: inset 0 0 0 2px {t['acc']}; }}
+        .row.focus {{ background: #2E313B; border-color: {t['acc']}; box-shadow: inset 0 0 0 2px {t['acc']}; }}
         .row.focus label.name {{ color: #FFFFFF; }}
         .mark {{ min-width: {p(20)}px; min-height: {p(20)}px; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); }}
         .row.on .mark {{ border-color: #4ADE80; }}
@@ -120,7 +120,7 @@ class PickerWindow:
         .cap {{ border: 1px solid rgba(255,255,255,.2); border-radius: 6px; padding: 2px 7px; color: #C9D4DF; font-size: {p(14)}px; }}
         .hint {{ color: #8B98A7; font-size: {p(13)}px; }}
         .err {{ color: #FCA5A5; font-size: {p(13)}px; }}
-        progressbar trough {{ min-height: {p(4)}px; background: rgba(255,255,255,.15); border-radius: 2px; border: none; }}
+        progressbar trough {{ min-height: {p(4)}px; background: #181A20; border-radius: 2px; border: none; }}
         progressbar progress {{ min-height: {p(4)}px; background: {t['acc']}; border-radius: 2px; border: none; }}
         """
         prov = Gtk.CssProvider()
@@ -163,6 +163,7 @@ class PickerWindow:
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(8))
         card.pack_start(self.list, False, False, 0)
         self.row_boxes = []
+        self.marks = []
         if not self.rows:
             empty = Gtk.Label(label=self.t("none"), xalign=0)
             empty.get_style_context().add_class("muted")
@@ -196,6 +197,7 @@ class PickerWindow:
             b.pack_end(mark, False, False, 0)
             self.list.pack_start(b, False, False, 0)
             self.row_boxes.append(b)
+            self.marks.append(mark)
 
         foot = Gtk.Box(spacing=self.px(18))
         for cap, text in (("↑ ↓", self.t("hint_pick")), ("OK", self.t("hint_ok"))):
@@ -266,9 +268,30 @@ class PickerWindow:
             GLib.idle_add(self._done, res)
         threading.Thread(target=run, daemon=True).start()
 
+    def _mark_on(self, i: int):
+        """Точка у выбранного выхода (и только у него): пользователь видит, что звук переключился."""
+        for j, (b, mark) in enumerate(zip(self.row_boxes, self.marks)):
+            ctx = b.get_style_context()
+            old = mark.get_center_widget()
+            if j == i:
+                ctx.add_class("on")
+                if old is None:
+                    dot = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+                    dot.get_style_context().add_class("dot")
+                    mark.set_center_widget(dot)
+                    dot.show()
+            else:
+                ctx.remove_class("on")
+                if old is not None:
+                    mark.remove(old)
+
     def _done(self, res: dict):
         if res.get("ok"):
-            self.win.destroy()
+            # Окно не закрывается сразу: 1,5 с видно, что выход переключён (точка переехала на выбранную строку)
+            self._mark_on(self.sel)
+            self.left_lbl.set_text(self.t("switched"))
+            self.bar.set_fraction(1.0)
+            GLib.timeout_add(SHOW_DONE_MS, lambda: (self.win.destroy(), False)[1])
             return False
         self.busy = False
         self.err.set_text(self.t("failed", reason=res.get("error", "?")))

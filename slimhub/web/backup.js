@@ -768,7 +768,7 @@
           ${steps.map(x => html`<div class="rrow" style="height: 34px; font-size: 16px"><span class="rdot ok" style="width: 24px; height: 24px; font-size: 12px">✓</span>${label(x, restore)}</div>`)}</div>
         ${hasBg ? html`<div style="flex: 1; min-width: 0">${bgBlock(bk.job, restore)}</div>` : null}</div>`;
       const netBtn = bgOn && hasNet(bk.job) ? btn(T('Скорость сети'), 'btn', openNet) : null;
-      const closeBtn = btn(bgOn ? (restore ? T('Закрыть, загрузка продолжится') : T('Закрыть, копирование продолжится')) : T('Готово'), 'btn', () => close(app), false, !vpnDown && !slim);
+      const closeBtn = btn(bgOn ? (restore ? T('Закрыть, загрузка продолжится') : T('Закрыть, копирование продолжится')) : T('Готово'), bgOn ? 'btn' : 'btn go', () => close(app), false, !vpnDown && !slim);
       return result(warn ? YELLOW : GREEN, warn ? '!' : '✓', restore ? (bgOn ? T('Программы запущены') : T('Восстановление закончено')) : (bgOn ? T('Базы скопированы') : T('Копия готова')),
         warn ? warn
           : slim ? T('Настройки Slimhub восстановлены. Перезапустите лаунчер, чтобы они применились.')
@@ -923,20 +923,38 @@
       // последние отправленные уведомления открываются отдельным окном
       const sent = info.notify_log || [];
       const logBtn = btn(T('Последние уведомления'), 'btn', () => go('notilog'));
+      const bell = html`<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#8B98A7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`;
+      const cap = t => html`<span style="font: 700 14px Manrope, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #8B98A7; flex: none; margin-top: 4px">${t}</span>`;
+      const closeLbl = bk.direct ? T('Закрыть') : T('Назад');
+      // 1. копирование не настроено
       if (!info.config) return wrap(html`
-        ${sub(T('Уведомления настраиваются вместе с резервным копированием. Сначала настройте копирование.'))}
-        ${nav(null, [prev])}`);
+        <div class="rpanel" style="min-height: 210px; box-sizing: border-box; justify-content: center; gap: 12px; flex: none; margin-top: 8px">
+          ${bell}<span style="font: 800 22px Manrope, sans-serif">${T('Уведомления пока недоступны')}</span>
+          <span style="font-size: 16px; line-height: 1.45">${T('Они настраиваются вместе с резервным копированием: сообщение приходит на телефон, когда копия не удалась или давно не делалась.')}</span></div>
+        ${nav(null, [btn(closeLbl, 'btn', () => back(app), false, true), bk.direct ? btn(T('Настроить копирование'), 'btn go', () => go('home')) : null])}`);
+      // 2. уведомления выключены: что даёт и кнопка «Включить»
       if (!n.url) return wrap(html`
-        ${sub(T('Сообщения на телефон через приложение ntfy. Они идут через сервер ntfy.sh: в них только название диска и что случилось.'))}
-        ${err}${nav(sent.length ? logBtn : null, [btn(T('Отключить'), 'btn', () => back(app)), btn(T('Включить'), 'btn', () => change({ enable: true }), bk.busy, true)])}`);
+        <div data-nav-row style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; flex: none; margin-top: 8px">
+          <button class="rcard" onClick=${() => change({ enable: true })} disabled=${!!bk.busy} style="min-height: 210px">
+            <span class="rbadge">${T('РЕКОМЕНДУЕМ')}</span>
+            <span style="font: 800 22px Manrope, sans-serif">${T('Включить уведомления')}</span>
+            <span style="font-size: 16px; line-height: 1.45">${T('Сообщения на телефон через приложение ntfy')}</span>
+            ${sub(T('Около минуты. Понадобится приложение ntfy на телефоне.'))}</button>
+          <div class="rpanel" style="gap: 12px">${cap(T('О чём сообщим'))}
+            ${EVENTS.slice(0, 5).map(e => html`<span style="display: flex; gap: 12px; font-size: 16px; line-height: 1.4"><span style="color: #4ADE80">✓</span>${e[1]}</span>`)}
+            ${sub(T('Сообщения идут через сервер ntfy.sh: в них только название диска и что случилось.'))}</div>
+        </div>
+        ${err}${nav(sent.length ? logBtn : null, btn(closeLbl, 'btn', () => back(app), false, true))}`);
+      // 3. включены: о чём сообщать и QR-код для подписки
       return wrap(html`
-        <div data-nav-row style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; flex: none">
-          ${EVENTS.map(e => html`<button class="btn" role="checkbox" aria-checked=${n.events[e[0]] ? 'true' : 'false'} onClick=${() => change({ events: { [e[0]]: !n.events[e[0]] } })}
-            style="display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 56px; padding: 0 18px; font-size: 16px">${e[1]}</button>`)}
+        ${cap(T('Когда присылать'))}
+        <div data-nav-row style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; flex: none">
+          ${EVENTS.map(e => html`<button class=${'rcard' + (n.events[e[0]] ? ' sel' : '')} role="checkbox" aria-checked=${n.events[e[0]] ? 'true' : 'false'} onClick=${() => change({ events: { [e[0]]: !n.events[e[0]] } })}
+            style="min-height: 68px; justify-content: center; padding: 12px 18px"><span class="rchk"></span><span style="font: 700 16px Manrope, sans-serif; padding-right: 36px">${e[1]}</span></button>`)}
         </div>
         ${ui.qr({ cap: T('Приложение ntfy'), title: T('Подключите телефон'), steps: [T('Установите приложение ntfy.'), T('Наведите камеру телефона на QR-код.'), T('Подпишитесь на тему.')],
           note: T('В сообщениях только название диска и что случилось. Они идут через сервер ntfy.sh.'), state: 'idle', url: n.url, address: n.url.replace('https://', ''), status: T('Тема для подписки') })}
-        ${err}${nav([btn(T('Выключить уведомления'), 'btn', () => change({ enable: false })), logBtn], btn(T('Готово'), 'btn', () => (bk.direct ? close(app) : go('home')), false, true))}`);
+        ${err}${nav([btn(T('Выключить уведомления'), 'btn', () => change({ enable: false })), logBtn], btn(T('Готово'), 'btn go', () => (bk.direct ? close(app) : go('home')), false, true))}`);
     }
     if (step === 'notilog') {
       const sent = (info.notify_log || []).slice(-10).reverse();

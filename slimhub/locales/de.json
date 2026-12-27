@@ -214,6 +214,7 @@
   "outputs.hint_pick": "auswählen",
   "outputs.hint_ok": "einschalten",
   "outputs.closes_in": "Schließt in {n} s",
+  "outputs.switched": "Ton umgeschaltet",
   "outputs.kind.optical": "Optisch",
   "outputs.kind.analog": "Analog",
   "outputs.kind.digital": "Digital · HDMI",

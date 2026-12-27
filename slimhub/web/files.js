@@ -425,8 +425,7 @@
       <div class="rtop" style="align-items: center; gap: 24px"><h2>${T('Файлы')}</h2>
         <div data-nav-row style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px">
           ${ds.map(d => ['USB · ' + d.name, d.id]).concat([[T('Загрузки'), 'downloads'], [T('Медиатека'), 'media']], extras(app).map(x => [T('Массив {x}', { x }), x])).map(p => html`<button class=${'pill' + (fl.place === p[1] ? ' on' : '')} aria-pressed=${String(fl.place === p[1])} onClick=${() => go(app, p[1], [])}>${p[0]}</button>`)}
-          ${usb && all.length ? html`<button class="pill" style="margin-left: 20px" onClick=${() => set(app, { ask: { type: 'copy' } }, null)}>${fl.path.length ? T('Скопировать папку на сервер') : T('Скопировать весь диск на сервер')}</button>` : null}
-          ${out ? html`<button class="pill" style=${usb && all.length ? '' : 'margin-left: 20px'} onClick=${() => eject(app, out)}>⏏ ${T('Извлечь')}</button>` : null}</div></div>
+</div></div>
       <div class="rbody" style="flex-direction: row; gap: 20px; overflow: hidden">
         <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px">
           <div style=${'flex: none; display: flex; justify-content: space-between; gap: 16px; font-size: 15px; color: ' + GREY}><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${where(app, fl.place, fl.path)}</span>
@@ -444,6 +443,11 @@
         </div>
         ${renderInfo(app, fl, cur)}
       </div>
+      <div data-nav-row class="flnav">
+        <div style="display: flex; gap: 12px">
+          ${usb && all.length ? html`<button class="btn" onClick=${() => set(app, { ask: { type: 'copy' } }, null)}>${fl.path.length ? T('Скопировать папку на сервер') : T('Скопировать весь диск на сервер')}</button>` : null}
+          ${out ? html`<button class="btn" onClick=${() => eject(app, out)}>${T('Извлечь диск')}</button>` : null}</div>
+        <button class="btn" onClick=${() => close(app)}>${T('Закрыть')}</button></div>
       ${foot([['OK', T('открыть')], [T('Удерж. OK'), T('выбрать')], ['Menu', T('действия')], ['Back', T('назад')]])}</div>`;
   }
 
@@ -455,5 +459,8 @@
       <span>${T('Файлы')}</span><span style=${'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ' + (ds.length ? GREEN : GREY)}>● ${ds.length ? 'USB: ' + ds.map(d => d.name).join(', ') : T('USB-диск не подключён')} ›</span></button>`;
   }
 
-  window.SlimhubFiles = { open, close, back, menu, stop, stats, played, refresh, where, render, renderAsk, renderUsb, settingsRow };
+  // Строка «Файлы» в быстром меню: имя USB-диска или «не подключён»
+  function quickState(app) { const ds = disks(app); return [ds.length ? 'USB: ' + ds.map(d => d.name).join(', ') : T('USB-диск не подключён'), ds.length ? GREEN : GREY]; }
+
+  window.SlimhubFiles = { quickState, open, close, back, menu, stop, stats, played, refresh, where, render, renderAsk, renderUsb, settingsRow };
 })();

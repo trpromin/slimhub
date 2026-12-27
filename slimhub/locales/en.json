@@ -214,6 +214,7 @@
   "outputs.hint_pick": "select",
   "outputs.hint_ok": "turn on",
   "outputs.closes_in": "Closes in {n} s",
+  "outputs.switched": "Sound switched",
   "outputs.kind.optical": "Optical",
   "outputs.kind.analog": "Analog",
   "outputs.kind.digital": "Digital · HDMI",

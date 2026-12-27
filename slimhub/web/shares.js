@@ -149,7 +149,7 @@
     const sh = app.state.sh || { step: 'home' }, info = sh.info, step = sh.step;
     const go = (s, extra) => set(app, Object.assign({ step: s, err: '' }, extra || {}));
     const sub = (t, c) => html`<span style=${'font-size: 14px; line-height: 1.45; color: ' + (c || GREY)}>${t}</span>`;
-    const btn = (label, fn, dis, af) => html`<button class="btn" disabled=${!!dis} data-autofocus=${af ? 'true' : null} onClick=${fn} style="flex: none; height: 56px; padding: 0 28px; font-size: 18px">${label}</button>`;
+    const btn = (label, fn, dis, af, cls) => html`<button class=${'btn' + (cls ? ' ' + cls : '')} disabled=${!!dis} data-autofocus=${af ? 'true' : null} onClick=${fn} style="flex: none; height: 56px; padding: 0 28px; font-size: 18px">${label}</button>`;
     const small = (label, fn, dis) => html`<button class="btn" disabled=${!!dis} onClick=${fn} style="flex: none">${label}</button>`;
     const pill = (label, on, fn, dis) => html`<button class=${'pill' + (on ? ' on' : '')} disabled=${!!dis} aria-pressed=${on ? 'true' : 'false'} onClick=${fn} style=${dis ? 'opacity: .4' : ''}>${label}</button>`;
     const nav = (left, right) => html`<div data-nav-row style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: auto 0 14px; flex: none">
@@ -199,7 +199,7 @@
         ${err}
         ${noRaid()}
         <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; flex: none; margin-top: 8px">
-          <button class="rcard" data-autofocus="true" disabled=${!info.installed} onClick=${() => go('folders', { flow: 'setup', sel: ['share', 'movies'], user: '', pass: '', showPass: false, fixUser: false, fromPhone: false })} style="min-height: 210px">
+          <button class="rcard" disabled=${!info.installed} onClick=${() => go('folders', { flow: 'setup', sel: ['share', 'movies'], user: '', pass: '', showPass: false, fixUser: false, fromPhone: false })} style="min-height: 210px">
             <span class="rbadge">${T('РЕКОМЕНДУЕМ')}</span>
             <span style="font: 800 22px Manrope, sans-serif">${T('Настроить сетевые папки')}</span>
             <span style="font-size: 16px; line-height: 1.45">${T('Выбрать папки и задать имя и пароль для входа')}</span>
@@ -209,7 +209,7 @@
             ${line(T('Фильмы и музыку можно копировать на сервер прямо с компьютера.'))}
             ${line(T('Вход только по имени и паролю и только из домашней сети.'))}</div>
         </div>
-        ${nav(null, btn(T('Закрыть'), () => close(app)))}`);
+        ${nav(null, btn(T('Закрыть'), () => close(app), false, true))}`);
     }
     if (step === 'home') {
       const cols = 'grid-template-columns: 210px minmax(0,1fr) minmax(0,1fr) 130px 130px; min-height: 54px';
@@ -309,15 +309,15 @@
         ${sub(setup ? T('С этим именем и паролем вы войдёте в папки с компьютера или телефона. Других людей можно добавить потом.')
           : sh.fixUser ? T('На устройствах, где пароль сохранён, его нужно будет ввести заново.') : T('Новый пользователь пока не видит ни одной папки. Доступ задаётся в настройках каждой папки.'))}
         <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; flex: none">
-          <label style=${lbl}>${T('Имя пользователя')}<input class="in" data-autofocus=${sh.fixUser || u ? null : 'true'} disabled=${!!sh.fixUser} autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="31" value=${u} style="height: 52px; font-size: 18px"
+          <label style=${lbl}>${T('Имя пользователя')}<input class="in" data-autofocus=${sh.fromPhone || sh.fixUser || u ? null : 'true'} disabled=${!!sh.fixUser} autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="31" value=${u} style="height: 52px; font-size: 18px"
             onInput=${e => set(app, { user: e.target.value.toLowerCase() })} onKeyDown=${enter}/>${sub(taken ? T('Такое имя уже есть.') : T('Латинские строчные буквы и цифры, первой стоит буква.'), uBad ? YELLOW : GREY)}</label>
-          <label style=${lbl}>${T('Пароль')}<input class="in" data-autofocus=${sh.fixUser || u ? 'true' : null} type=${sh.showPass ? 'text' : 'password'} autocomplete="new-password" spellcheck="false" value=${p} style="height: 52px; font-size: 18px"
+          <label style=${lbl}>${T('Пароль')}<input class="in" data-autofocus=${!sh.fromPhone && (sh.fixUser || u) ? 'true' : null} type=${sh.showPass ? 'text' : 'password'} autocomplete="new-password" spellcheck="false" value=${p} style="height: 52px; font-size: 18px"
             onInput=${e => set(app, { pass: e.target.value, fromPhone: false })} onKeyDown=${enter}/>${sub(sh.fromPhone && p ? T('Пароль получен с телефона.') : T('Не короче 8 знаков.'), pBad ? YELLOW : GREY)}</label>
         </div>
         <div data-nav-row style="display: flex; gap: 12px; flex: none">${small(T('Придумать пароль'), () => set(app, { pass: makePass(), showPass: true, fromPhone: false }))}
           ${small(sh.showPass ? T('Скрыть пароль') : T('Показать пароль'), () => set(app, { showPass: !sh.showPass }), !p)}${small(T('Ввести с телефона'), () => askPhone(app))}</div>
         ${sub(T('Это отдельный пароль для сетевых папок. Сервер хранит только его хеш, посмотреть пароль потом нельзя, можно задать новый.'))}
-        ${err}${nav(null, [cancel, prev, btn(setup ? T('Далее') : T('Сохранить'), next, !good || sh.busy)])}`);
+        ${err}${nav(null, [cancel, prev, btn(setup ? T('Далее') : T('Сохранить'), next, !good || sh.busy, !!sh.fromPhone)])}`);
     }
     if (step === 'phone') {
       const r = sh.phone || {};
@@ -340,7 +340,7 @@
       const NAMES = { samba: T('Проверка Samba'), folders: T('Создание папок'), config: T('Настройка доступа из домашней сети'), user: T('Учётная запись'), services: T('Запуск служб') };
       const failed = sh.job && sh.job.state === 'error';
       return wrap(html`<div style="display: flex; flex-direction: column; gap: 10px; padding-top: 16px; max-width: 700px; flex: none">${((sh.job && sh.job.steps) || []).map(x => html`<div class="rrow" key=${x.id}>
-        <span class=${'rdot' + (x.status === 'ok' ? ' ok' : x.status === 'run' && !failed ? ' run' : '')}>${x.status === 'ok' ? '✓' : x.status === 'run' && !failed ? '…' : ''}</span><span style=${x.status === 'wait' ? 'color: #8B98A7' : x.status === 'fail' ? 'color: ' + YELLOW : ''}>${NAMES[x.id] || x.id}</span></div>`)}</div>
+        <span class=${'rdot' + (x.status === 'ok' ? ' ok' : x.status === 'run' && !failed ? ' run' : '')}>${x.status === 'ok' ? '✓' : ''}</span><span style=${x.status === 'wait' ? 'color: #8B98A7' : x.status === 'fail' ? 'color: ' + YELLOW : ''}>${NAMES[x.id] || x.id}</span></div>`)}</div>
         ${failed ? html`<span role="alert" style=${'font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; color: ' + YELLOW}>${sh.job.message || T('Не получилось. Попробуйте ещё раз.')}</span>${nav(null, [btn(T('Закрыть'), () => close(app)), btn(T('Назад'), () => back(app), false, true)])}` : null}`);
     }
 
@@ -365,7 +365,7 @@
           <div class="rpanel">${kv(T('Адрес'), os === 'win' ? win : url)}${kv(T('По номеру'), os === 'win' ? '\\\\' + info.ip : info.ip)}${kv(T('Имя пользователя'), info.users.join(', '))}${first ? kv(T('Папки'), info.shares.map(s => s.name).join(', ')) : null}</div>
         </div>
         ${sub(T('Из интернета папки недоступны. Вне дома подключайтесь через VPN к домашней сети.'))}
-        ${nav(null, btn(T('Готово'), () => go('home', { flow: '' }), false, true))}`);
+        ${nav(null, btn(T('Готово'), () => go('home', { flow: '' }), false, true, 'go'))}`);
     }
 
     // ---------- пользователи ----------

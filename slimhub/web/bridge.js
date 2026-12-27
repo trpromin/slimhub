@@ -625,6 +625,7 @@
         else if (a.action === 'down') { st.vol = Math.max(0, st.vol - 5); st.muted = false; }
         return { ok: true, level: st.vol, muted: st.muted };
       },
+      musicKey: () => ({ ok: true }),
       closeApps: () => ({ ok: true, closed: 0, left: 0 }),
       stopBackground: () => ({ ok: true }),
       resumeBackground: () => ({ ok: true }),

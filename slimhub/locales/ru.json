@@ -214,6 +214,7 @@
   "outputs.hint_pick": "выбрать",
   "outputs.hint_ok": "включить",
   "outputs.closes_in": "Закроется через {n} с",
+  "outputs.switched": "Звук переключён",
   "outputs.kind.optical": "Оптический",
   "outputs.kind.analog": "Аналоговый",
   "outputs.kind.digital": "Цифровой · HDMI",

@@ -335,6 +335,9 @@
     const go = (s, extra) => set(app, Object.assign({ step: s, err: '' }, extra || {}));
     const sub = (t, c) => html`<span style=${'font-size: 14px; line-height: 1.4; color: ' + (c || GREY)}>${t}</span>`;
     const btn = (label, cls, fn, dis, af) => html`<button class=${cls || 'btn'} disabled=${!!dis} data-autofocus=${af ? 'true' : null} onClick=${fn} style="flex: none; height: 56px; padding: 0 28px; font-size: 18px">${label}</button>`;
+    const cap = t => html`<span style="font: 700 14px Manrope, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #8B98A7; flex: none; margin-top: 4px">${t}</span>`;
+    const opt = (title, subt, on, fn, af) => html`<button class=${'rcard' + (on ? ' sel' : '')} role="radio" aria-checked=${on ? 'true' : 'false'} data-autofocus=${af ? 'true' : null} onClick=${fn} style="min-height: 104px; justify-content: center">
+      <span class="rchk"></span><span style="font: 800 21px Manrope, sans-serif">${title}</span>${sub(subt)}</button>`;
     const radio = (label, on, fn, dis) => html`<button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} disabled=${!!dis} onClick=${fn} style="display: inline-flex; align-items: center; justify-content: space-between">${label}</button>`;
     const pill = (label, on, fn, af) => html`<button class=${'pill' + (on ? ' on' : '')} aria-pressed=${on ? 'true' : 'false'} data-autofocus=${af ? 'true' : null} onClick=${fn}>${label}</button>`;
     const nav = (left, right) => html`<div data-nav-row style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: auto 0 14px; flex: none">
@@ -412,7 +415,10 @@
       const stores = info.storages || [], libs = info.libs || [];
       const bad = libs.filter(l => ['offline', 'login', 'error'].includes(l.state));
       const cache = info.cache || {};
-      const head = !stores.length ? strip(GREY, T('Хранилищ пока нет. Подключите облако, сервер или диск — и добавьте папку с фильмами в Фильмотеку.'))
+      const head = !stores.length ? html`<div class="rpanel" style="min-height: 210px; box-sizing: border-box; justify-content: center; gap: 12px; flex: none; margin-top: 8px">
+          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#8B98A7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17 8.5a4.5 4.5 0 0 1 .5 9z"/></svg>
+          <span style="font: 800 22px Manrope, sans-serif">${T('Хранилищ пока нет')}</span>
+          <span style="font-size: 16px; line-height: 1.45">${T('Подключите облако, сервер или диск — и добавьте папку с фильмами в Фильмотеку.')}</span></div>`
         : bad.length ? strip(YELLOW, T('Недоступно медиатек: {n}. Фильмы из них не откроются, пока хранилище не вернётся.', { n: bad.length }))
         : strip(GREEN, T('Хранилищ: {a}. Медиатек в Фильмотеке: {b}.', { a: stores.length, b: libs.length }));
       const used = s => [s.backup ? T('Резервные копии') : null, s.libs.length ? T('Фильмотека: {n}', { n: s.libs.length }) : null].filter(Boolean).join(', ') || '—';
@@ -657,13 +663,13 @@
       const freeOf = id => (places.find(p => p.id === id) || {}).free;
       return wrap(html`
         ${sub(T('Облака подключаются через кэш на диске сервера: туда ложатся уже просмотренные части фильмов, и перемотка не качает их снова. Размер делится между медиатеками из облаков.'))}
-        <div data-nav-row style="display: flex; align-items: center; gap: 12px; flex: none">
-          <span style="font-size: 16px; min-width: 220px">${T('Где хранить')}</span>
-          ${places.map((p, i) => radio((p.id === 'media' ? T('Диск медиатеки') : T('Системный диск')) + ' · ' + T('свободно {x}', { x: size(p.free) }), st.cachePlace === p.id, () => set(app, { cachePlace: p.id })))}
+        ${cap(T('Где хранить'))}
+        <div data-nav-row style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; flex: none">
+          ${places.map((p, i) => opt(p.id === 'media' ? T('Диск медиатеки') : T('Системный диск'), T('свободно {x}', { x: size(p.free) }), st.cachePlace === p.id, () => set(app, { cachePlace: p.id }), i === 0))}
         </div>
-        <div data-nav-row style="display: flex; align-items: center; gap: 8px; flex: none">
-          <span style="font-size: 16px; min-width: 228px">${T('Размер')}</span>
-          ${[10, 15, 20].map((n, i) => pill(n + ' ' + T('ГБ'), st.cacheGb === n, () => set(app, { cacheGb: n }), i === 0))}
+        ${cap(T('Размер кэша'))}
+        <div data-nav-row style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; flex: none">
+          ${[10, 15, 20].map(n => opt(n + ' ' + T('ГБ'), n === 15 ? T('обычно хватает') : n === 10 ? T('меньше места') : T('больше места'), st.cacheGb === n, () => set(app, { cacheGb: n })))}
         </div>
         ${cache.used ? sub(T('Сейчас занято: {x}', { x: size(cache.used) })) : null}
         ${freeOf(st.cachePlace) != null && freeOf(st.cachePlace) < st.cacheGb * 1e9 ? strip(YELLOW, T('На этом диске меньше {x} свободно: кэш не поместится целиком.', { x: st.cacheGb + ' ' + T('ГБ') })) : null}

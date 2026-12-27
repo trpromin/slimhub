@@ -15,7 +15,7 @@ config.json → kiosk.zoom, kiosk.remote.
 предыдущая страница, а с первой — на главный экран; окно остаётся в фоне. Backspace и буквы «назад» здесь не
 работают, даже если назначены: они нужны для набора текста на страницах.
 
-Удержание OK на странице (kiosknav.js) или «Меню» (кнопки из Настройки → Пульт и ввод) — быстрое меню избранных мест VPN поверх окна (лаунчер открывает
+Удержание «Меню» (кнопки из Настройки → Пульт и ввод) — быстрое меню избранных мест VPN поверх окна (лаунчер открывает
 его по действию D-Bus vpnPicker, slimhub/vpnpick.py). Короткое нажатие странице не передаётся, как и раньше
 (у WebKit на ней только контекстное меню).
 
@@ -214,7 +214,7 @@ class WebApp(Gtk.Application):
         return GDK_TO_WEB.get(name) or (name if name[:1] == "F" and name[1:].isdigit() else "")
 
     def on_page_message(self, _ucm, value):
-        """Сообщение от kiosknav.js: только «vpnPicker» (удержание OK) — быстрое меню VPN."""
+        """Сообщение от kiosknav.js: только «vpnPicker» — быстрое меню VPN."""
         try:
             msg = value.to_string()
         except (AttributeError, TypeError):
