@@ -408,6 +408,26 @@ class TestMusicPhotosIntent(unittest.TestCase):
         r = self.p("фото кота")
         self.assertEqual((r["person"], r["album"], r["year"], r["query"]), (None, None, None, "кота"))
 
+    def test_numbers_said_as_words(self):
+        for text, want in (("агент ноль ноль семь", "агент 007"), ("фото две тысячи девятнадцатого года", "фото 2019 года"),
+                           ("тысяча девятьсот восемьдесят четыре", "1984"), ("nineteen eighty four", "1984"),
+                           ("two thousand nineteen", "2019"), ("один девять восемь четыре", "1984"),
+                           ("сто один далматинец", "101 далматинец"), ("двадцать один", "21"), ("без чисел", "без чисел")):
+            self.assertEqual(intent.numbers_to_digits(text), want, text)
+        lib = [{"id": "1", "name": "007: Координаты «Скайфолл»"}, {"id": "2", "name": "Двенадцать стульев"},
+               {"id": "3", "name": "Один дома"}, {"id": "4", "name": "1984"}]
+        self.assertEqual([x["id"] for x in intent.rank("ноль ноль семь", lib)], ["1"])
+        self.assertEqual([x["id"] for x in intent.rank("двенадцать стульев", lib)], ["2"])     # словами в названии — тоже
+        self.assertEqual([x["id"] for x in intent.rank("один дома", lib)], ["3"])
+        self.assertEqual(self.p("фото две тысячи двадцать шестого года")["year"], 2026)
+
+    def test_album_by_one_word(self):
+        albums = [{"id": "a1", "name": "Отпуск в Швейцарии"}, {"id": "a2", "name": "Мамина мама и бабушка"}]
+        for text, aid in (("фото швейцарии", "a1"), ("фотографии из швейцарии", "a1"), ("покажи фото отпуска", "a1"),
+                          ("альбом мамина мама", "a2")):
+            self.assertEqual(intent.parse(text, "ru", [], [], albums)["album"]["id"], aid, text)
+        self.assertIsNone(intent.parse("фото кота", "ru", [], [], albums)["album"])
+
     def test_context_where_mic_was_pressed(self):
         self.assertEqual(self.p("земфира", context="music")["kind"], "music")
         self.assertEqual(self.p("открой настройки звука", context="music"), {"kind": "go", "target": "settings:sound"})

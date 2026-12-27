@@ -72,6 +72,97 @@ def spoken_number(query: str) -> str:
     return f"{head} {NUMBERS[last.lower()]}" if head and last.lower() in NUMBERS else query
 
 
+# ---------- числа словами → цифрами ----------
+# Распознавание пишет числа словами: «ноль ноль семь», «две тысячи девятнадцатого», «nineteen eighty four».
+# В названиях — цифры («007: Координаты «Скайфолл»», «1984»), поэтому запрос сравнивается в обоих видах.
+def _words(table: str) -> dict:
+    out = {}
+    for part in table.split(";"):
+        v, ws = part.split(":")
+        for w in ws.split():
+            out[w] = int(v)
+    return out
+
+
+UNITS = _words("0:ноль нуль zero null;1:один одна одно one eins ein;2:два две two zwei;3:три three drei;"
+               "4:четыре four vier;5:пять five fünf funf;6:шесть six sechs;7:семь seven sieben;8:восемь eight acht;"
+               "9:девять nine neun")
+TEENS = _words("10:десять ten zehn;11:одиннадцать eleven elf;12:двенадцать twelve zwölf zwolf;13:тринадцать thirteen dreizehn;"
+               "14:четырнадцать fourteen vierzehn;15:пятнадцать fifteen fünfzehn;16:шестнадцать sixteen sechzehn;"
+               "17:семнадцать seventeen siebzehn;18:восемнадцать eighteen achtzehn;19:девятнадцать nineteen neunzehn")
+TENS = _words("20:двадцать twenty zwanzig;30:тридцать thirty dreißig dreissig;40:сорок forty vierzig;"
+              "50:пятьдесят fifty fünfzig;60:шестьдесят sixty sechzig;70:семьдесят seventy siebzig;"
+              "80:восемьдесят eighty achtzig;90:девяносто ninety neunzig")
+HUNDREDS = _words("100:сто;200:двести;300:триста;400:четыреста;500:пятьсот;600:шестьсот;700:семьсот;800:восемьсот;"
+                  "900:девятьсот")
+HUNDRED = {"hundred", "hundert"}
+THOUSAND = {"тысяча", "тысячи", "тысяч", "тысячу", "thousand", "tausend"}
+# Порядковые («девятнадцатого года», «двадцать первом»): основа → число; длинные основы проверяются первыми
+ORDINAL = sorted(_words(
+    "1:перв;2:втор;3:трет;4:четверт четвёрт;5:пят;6:шест;7:седьм;8:восьм;9:девят;10:десят;11:одиннадцат;12:двенадцат;"
+    "13:тринадцат;14:четырнадцат;15:пятнадцат;16:шестнадцат;17:семнадцат;18:восемнадцат;19:девятнадцат;20:двадцат;"
+    "30:тридцат;40:сороков;50:пятидесят;60:шестидесят;70:семидесят;80:восьмидесят;90:девяност;100:сот;2000:двухтысячн;"
+    "1000:тысячн").items(), key=lambda x: -len(x[0]))
+ORD_END = re.compile(r"(?:ого|ому|ым|ом|ый|ий|ой|ая|ое|ую|ые|ых|ыми|ей)$")
+
+
+def _num(word: str) -> tuple[str, int] | None:
+    """Слово-число: (вид, значение); вид — unit | teen | ten | hundred | xhundred | thousand | ord."""
+    for kind, table in (("unit", UNITS), ("teen", TEENS), ("ten", TENS), ("hundred", HUNDREDS)):
+        if word in table:
+            return kind, table[word]
+    if word in HUNDRED:
+        return "xhundred", 100
+    if word in THOUSAND:
+        return "thousand", 1000
+    if ORD_END.search(word):
+        for stem, v in ORDINAL:
+            if word.startswith(stem) and len(word) - len(stem) <= 4:
+                return "ord", v
+    return None
+
+
+def _value(run: list[tuple[str, int]]) -> str:
+    """Числа подряд → цифры. Только цифры («ноль ноль семь») — склеиваются по одной; иначе — сложение с тысячами
+    и сотнями, а «nineteen eighty four» (две пары) — как год."""
+    if len(run) > 1 and all(k == "unit" for k, _ in run):
+        return "".join(str(v) for _, v in run)
+    total, cur = 0, 0
+    for kind, v in run:
+        if kind == "thousand":
+            total += (cur or 1) * 1000
+            cur = 0
+        elif kind == "xhundred":
+            cur = (cur or 1) * 100
+        elif kind in ("teen", "ten", "ord") and 10 <= cur < 100 and (cur % 10 or kind == "teen" or cur >= 20 and v >= 10):
+            cur = cur * 100 + v          # «nineteen eighty»: пара к паре — год
+        else:
+            cur += v
+    return str(total + cur)
+
+
+def numbers_to_digits(text: str) -> str:
+    """«агент ноль ноль семь» → «агент 007», «две тысячи девятнадцатого года» → «2019 года»."""
+    out, run = [], []
+    for w in text.split():
+        n = _num(w.lower())
+        if n and n[0] == "ord":
+            run.append(n)
+            out.append(_value(run))
+            run = []
+            continue
+        if n:
+            run.append(n)
+            continue
+        if run:
+            out.append(_value(run))
+            run = []
+        out.append(w)
+    if run:
+        out.append(_value(run))
+    return " ".join(out)
+
+
 def score(query: str, title: str) -> float:
     """Насколько название подходит к запросу. Учитывает и строку целиком, и совпадение отдельных слов
     («любовь и колуби» → «Любовь и голуби», «джентльмены» → «Джентльмены удачи»)."""
@@ -100,7 +191,7 @@ NEAR_MAX = 3
 def rank(query: str, items: list[dict], limit: int = 60) -> list[dict]:
     """Подходящие элементы по убыванию похожести. Название — name (и originalName, если источник его отдаёт)."""
     out = []
-    asked = {query, spoken_number(query)}
+    asked = {query, spoken_number(query), numbers_to_digits(query)}
     for i, it in enumerate(items):
         s = max(score(q, it.get(k) or "") for q in asked for k in ("name", "originalName"))
         if s >= NEAR:
@@ -265,6 +356,10 @@ def best_name(text: str, items: list[dict], level: float) -> tuple[dict | None, 
                 s = max(s, 0.9)
             elif len(nw) > 1 and _stem_like(words[i], nw[0]):      # только имя, без фамилии: «где Анна»
                 s = max(s, 0.85)
+        # все значимые слова фразы есть в названии (со склонениями): «Швейцарии» — «Отпуск в Швейцарии»
+        sig = [w for w in words if len(w) >= 4]
+        if sig and len(sig) == len(words) and all(any(_stem_like(w, n) or similar(w, n) >= 0.85 for n in nw if len(n) >= 3) for w in sig):
+            s = max(s, 0.84)
         if s > bs:
             best, bs = it, s
     return (best, bs) if bs >= level else (None, bs)
@@ -272,9 +367,10 @@ def best_name(text: str, items: list[dict], level: float) -> tuple[dict | None, 
 
 def parse_photos(phrase: str, lang: str, people: list[dict] | None, albums: list[dict] | None,
                  album_hint: bool = False) -> dict:
-    m = YEAR_RE.search(phrase)
+    digits = numbers_to_digits(phrase)          # «две тысячи девятнадцатого» → 2019
+    m = YEAR_RE.search(digits)
     year = int(m.group(1)) if m else None
-    text = YEAR_RE.sub(" ", phrase)
+    text = YEAR_RE.sub(" ", digits if m else phrase)
     text = _cut(text, _has(text, PHOTOS, lang))
     album_words = _has(text, ALBUM, lang)
     album_hint = album_hint or bool(album_words)

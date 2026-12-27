@@ -385,7 +385,8 @@ class SlimhubApp(Gtk.Application):
                 if got is None:
                     raise FileNotFoundError(k)
                 req.finish(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(got[0])), len(got[0]), got[1])
-            elif u.netloc == "music":          # обложка из кэша «Музыки»
+                return
+            if u.netloc == "music":            # обложка из кэша «Музыки»
                 name = u.path.lstrip("/")
                 if not music_now.COVER_RE.match(name):
                     raise FileNotFoundError(name)
