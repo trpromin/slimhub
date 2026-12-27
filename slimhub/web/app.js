@@ -1520,9 +1520,14 @@
       if (s.dimmed && !s.preview && s.music && !s.confirm) {
         const da = K.actionOf(s.keys, e), dm = { volUp: 'up', up: 'up', volDown: 'down', down: 'down' };
         const dn = { left: 'prev', rewind: 'prev', right: 'next', forward: 'next', ok: 'toggle', play: 'toggle' };
-        if (dm[da] || dn[da]) {
+        // Мультимедийные кнопки пульта — всегда, даже если в «Пульт и ввод» им назначено другое: G20S шлёт на перемотках
+        // «следующий/предыдущий трек», на Play — «пуск» или «пауза»
+        const MEDIA = { MediaPlayPause: 'toggle', MediaPlay: 'toggle', MediaPause: 'toggle', MediaTrackNext: 'next', MediaFastForward: 'next',
+          MediaTrackPrevious: 'prev', MediaRewind: 'prev' };
+        const mk = MEDIA[e.key] || dn[da];
+        if (dm[da] || mk) {
           e.preventDefault(); this.idle = 0;
-          if (!e.repeat || dm[da]) { if (dm[da]) this.volume(dm[da]); else S.call('musicKey', { action: dn[da] }); }
+          if (!e.repeat || dm[da]) { if (dm[da]) this.volume(dm[da]); else S.call('musicKey', { action: mk }); }
           return;
         }
       }
@@ -2987,7 +2992,7 @@ ${s.ctOpen ? html`
     <span style="font-size: 24px; color: #8B98A7; text-transform: capitalize">${date} · ${temp}</span>` : null}
   ${s.music ? html`
     <span class="dimnow">${NOTE()}<span>${s.music.title}${s.music.artist ? html` <i>· ${s.music.artist}</i>` : null}${s.music.playing ? null : html` <i>· ${T('пауза')}</i>`}</span></span>
-    <span class="dimkeys"><span><b>↑ ↓</b>${T('громкость')}</span><span><b>← →</b>${T('трек')}</span><span><b>OK</b>${s.music.playing ? T('пауза') : T('пуск')}</span></span>` : null}
+    <span class="dimkeys"><span><b>Play</b>${s.music.playing ? T('пауза') : T('пуск')}</span><span><b>◄◄ ►►</b>${T('трек')}</span></span>` : null}
   <span style="position: absolute; bottom: 30px; font-size: 14px; color: #8B98A7">${s.preview ? T('Предпросмотр затемнения · {x} %', { x: s.dimLevel }) : T('Нажмите любую клавишу или пошевелите мышью')}</span>
 </div>
 
