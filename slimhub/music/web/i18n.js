@@ -11,6 +11,12 @@
 
   const D = {
     en: {
+      'Далее': 'Up next',
+      'Очередь пуста': 'The queue is empty',
+      'список': 'list',
+      'Моя волна': 'My wave',
+      'закрыть': 'close',
+      'Готово': 'Done',
       'Музыка': 'Music', 'Главная': 'Home', 'Избранное': 'Favourites', 'Песня, альбом, исполнитель': 'Song, album, artist', 'Голосовой поиск': 'Voice search', 'Песен по запросу «{q}» не нашлось': 'No songs found for “{q}”',
       'Очередь': 'Queue', 'Слушать': 'Play', 'Перемешать': 'Shuffle', 'Песни': 'Songs', 'Ещё песни': 'More songs',
       '{n} песня': '{n} song', '{n} песни': '{n} songs', '{n} песен': '{n} songs', '{h} ч {m} мин': '{h} h {m} min', '{m} мин': '{m} min', '{i} из {n}': '{i} of {n}',
@@ -36,6 +42,12 @@
       'Жду подтверждения на телефоне': 'Waiting for confirmation on the phone', 'Новый код': 'New code', 'Закрыть': 'Close', 'Код устарел. Нажмите «Новый код».': 'The code has expired. Press “New code”.'
     },
     de: {
+      'Далее': 'Als Nächstes',
+      'Очередь пуста': 'Die Warteschlange ist leer',
+      'список': 'Liste',
+      'Моя волна': 'Meine Welle',
+      'закрыть': 'schließen',
+      'Готово': 'Fertig',
       'Музыка': 'Musik', 'Главная': 'Start', 'Избранное': 'Favoriten', 'Песня, альбом, исполнитель': 'Titel, Album, Künstler', 'Голосовой поиск': 'Sprachsuche', 'Песен по запросу «{q}» не нашлось': 'Keine Titel für „{q}“ gefunden',
       'Очередь': 'Warteschlange', 'Слушать': 'Abspielen', 'Перемешать': 'Zufällig', 'Песни': 'Titel', 'Ещё песни': 'Weitere Titel',
       '{n} песня': '{n} Titel', '{n} песни': '{n} Titel', '{n} песен': '{n} Titel', '{h} ч {m} мин': '{h} Std. {m} Min.', '{m} мин': '{m} Min.', '{i} из {n}': '{i} von {n}',

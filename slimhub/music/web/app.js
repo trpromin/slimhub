@@ -264,12 +264,80 @@
     btn('#brep', I.rep, T('Повтор')); $('#brep').classList.toggle('on', s.repeat !== 'off'); $('#brep').classList.toggle('rep1', s.repeat === 'one');
     btn('#bqueue', I.list, T('Очередь'));
     renderPos();
+    if (S.np) renderNow();
   }
   function renderPos() {
     const s = S.st;
     $('#ppos').textContent = tm(s.pos); $('#pdur').textContent = tm(s.dur);
     $('#pfill').style.width = (s.dur ? Math.min(100, s.pos / s.dur * 100) : 0) + '%';
+    if (S.np) { $('#nppos').textContent = tm(s.pos); $('#npdur').textContent = tm(s.dur); $('#npfill').style.width = $('#pfill').style.width; }
   }
+
+  // ---------- развёрнутый плеер: удержание OK на любом месте экрана ----------
+  // Слева обложка и кнопки, справа список воспроизведения. ← → — между кнопками, ↓ — в список, ↑ ↓ — по списку, OK — нажать
+  // или перейти к песне, Back — закрыть. Музыка играет дальше; кнопки пульта (пуск, перемотка) работают как везде.
+  const NPC = () => [
+    ['prev', I.prev, T('Предыдущая песня'), () => media('rewind')],
+    ['play', S.st.playing ? I.pause : I.play, S.st.playing ? T('Пауза') : T('Играть'), () => media('play')],
+    ['next', I.next, T('Следующая песня'), () => media('forward')],
+    ['like', I.heart, S.st.track && S.st.track.liked ? T('Убрать из избранного') : T('Нравится'), () => S.st.track && like(S.st.track, !S.st.track.liked)],
+    ['rep', I.rep, T('Повтор'), repeat]];
+  function openNow() {
+    if (!S.st.track || S.np) return false;
+    S.np = true; S.npf = 1; S.npz = 'c'; S.npi = S.st.idx || 0; S.npQ = [];
+    $('#np').classList.add('on'); $('#np').dataset.t = ''; renderNow();
+    return true;
+  }
+  function closeNow() { S.np = false; $('#np').classList.remove('on'); }
+  function loadNowQueue() {
+    M.call('queue').then(r => { if (!S.np || !r || !r.ok) return; S.npQ = r.tracks || []; if (S.npz === 'q') S.npi = Math.min(S.npi, Math.max(0, S.npQ.length - 1)); renderQueue(true); });
+  }
+  function renderQueue(scroll) {
+    const box = $('#npql'), cur = S.st.idx;
+    $('#npqh').textContent = T('Далее') + (S.npQ.length ? ' · ' + S.npQ.length : '');
+    box.innerHTML = S.npQ.map((t, i) => `<button class="nprow${i === cur ? ' cur' : ''}${S.npz === 'q' && i === S.npi ? ' f' : ''}" data-i="${i}" tabindex="-1">`
+      + `<span class="n">${i === cur ? (S.st.playing ? I.play : I.pause) : i + 1}</span><span class="t">${esc(t.title)}</span><span class="a">${esc(t.artist || '')}</span></button>`).join('')
+      || `<div class="npempty">${esc(T('Очередь пуста'))}</div>`;
+    box.querySelectorAll('.nprow').forEach(b => { b.onclick = () => { M.call('jump', { index: +b.dataset.i }); }; });
+    if (scroll) { const el = box.querySelector(S.npz === 'q' ? '.nprow.f' : '.nprow.cur'); if (el) el.scrollIntoView({ block: 'center' }); }
+  }
+  function renderNow() {
+    const s = S.st, t = s.track;
+    if (!t) return closeNow();
+    const key = t.p + '|' + t.id, np = $('#np');
+    if (np.dataset.t !== key) {
+      np.dataset.t = key; $('#npcov').innerHTML = cov(t, 'track', 640);
+      const h = hue(t.title); $('#npbg').style.background = `radial-gradient(110% 90% at 15% 10%,hsl(${h} 30% 30%),#262932 65%)`;
+      loadNowQueue();
+    }
+    $('#npt').textContent = t.title;
+    $('#npa').textContent = [t.artist, t.album].filter(Boolean).join(' · ');
+    $('#npn').textContent = s.radio ? T('Моя волна') : T('{i} из {n}', { i: s.idx + 1, n: s.len });
+    $('#nppos').textContent = tm(s.pos); $('#npdur').textContent = tm(s.dur);
+    $('#npfill').style.width = (s.dur ? Math.min(100, s.pos / s.dur * 100) : 0) + '%';
+    const ctl = $('#npctl'), list = NPC();
+    ctl.innerHTML = list.map((c, i) => `<button class="npb${S.npz === 'c' && i === S.npf ? ' f' : ''}${c[0] === 'play' ? ' big' : ''}${c[0] === 'rep' && s.repeat !== 'off' ? ' on' : ''}${c[0] === 'like' && t.liked ? ' liked' : ''}" data-i="${i}" aria-label="${esc(c[2])}" tabindex="-1">${c[1]}</button>`).join('');
+    ctl.querySelectorAll('button').forEach(b => { b.onclick = () => { S.npz = 'c'; S.npf = +b.dataset.i; list[S.npf][3](); renderNow(); }; });
+    renderQueue(false);
+    $('#npfoot').innerHTML = `<span><b>← →</b>${esc(T('выбор'))}</span><span><b>↓</b>${esc(T('список'))}</span><span><b>OK</b>${esc(T('нажать'))}</span><span><b>Back</b>${esc(T('закрыть'))}</span>`;
+  }
+  function npKey(k, press, e) {
+    if (isBack(e)) return closeNow();
+    const n = NPC().length, q = S.npQ || [];
+    if (S.npz === 'c') {
+      if (k === 'ArrowLeft') S.npf = Math.max(0, S.npf - 1);
+      else if (k === 'ArrowRight') S.npf = Math.min(n - 1, S.npf + 1);
+      else if (k === 'ArrowDown' && q.length) { S.npz = 'q'; S.npi = Math.min(Math.max(0, S.st.idx || 0), q.length - 1); renderNow(); return renderQueue(true); }
+      else if (press) NPC()[S.npf][3]();
+    } else {
+      if (k === 'ArrowUp') { if (S.npi > 0) S.npi--; else S.npz = 'c'; }
+      else if (k === 'ArrowDown') S.npi = Math.min(q.length - 1, S.npi + 1);
+      else if (k === 'ArrowLeft') S.npz = 'c';
+      else if (press) M.call('jump', { index: S.npi });
+    }
+    renderNow(); renderQueue(true);
+  }
+
   M.on('state', d => {
     const old = S.st; S.st = d;
     if (S.phase !== 'lib') return;
@@ -344,7 +412,7 @@
   function topOff() { S.top = false; $('#q').blur(); markTop(); }
   function topAct(el) {
     if (el === $('#tabH')) { topOff(); tab('home'); } else if (el === $('#tabF')) { topOff(); tab('fav'); }
-    else if (el === $('#find')) $('#q').focus();
+    else if (el === $('#find')) { if (window.SlimInputGate) window.SlimInputGate.activate($('#q')); else $('#q').focus(); }
     else if (el === $('#mic')) M.call('voice');
     else if (el === $('#gear')) openProfiles();
   }
@@ -427,10 +495,10 @@
       status: wait ? T('Жду подтверждения на телефоне') : L.state === 'error' ? L.err : ''
     });
     $('#lfoot').innerHTML = `<span><kbd>← →</kbd>${esc(T('выбор'))}</span><span><kbd>OK</kbd>${esc(T('нажать'))}</span><span><kbd>Back</kbd>${esc(S.prof.profiles.length ? T('назад') : T('главная'))}</span>`;
-    $('#lbtn').textContent = T('Новый код'); $('#lclose').textContent = T('Закрыть');
-    $('#lbtn').hidden = busy || ok; $('#lclose').hidden = ok;
+    $('#lbtn').textContent = T('Новый код'); $('#lclose').textContent = ok ? T('Готово') : T('Закрыть'); $('#lclose').classList.toggle('go', ok);
+    $('#lbtn').hidden = busy || ok; $('#lclose').hidden = false;
     $('#lbtn').classList.toggle('go', !wait);
-    const f = busy ? 1 : S.lf;
+    const f = busy || ok ? 1 : S.lf;
     $('#lbtn').classList.toggle('f', f === 0); $('#lclose').classList.toggle('f', f === 1);
   }
   function closeLogin() {
@@ -460,6 +528,7 @@
   // ================= пульт и клавиатура =================
   const NAV = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' '];
   function back() {
+    if (S.np) return closeNow();
     if (S.sheet) return closeSheet();
     if (S.top) { topOff(); return; }
     const scr = cur();
@@ -485,11 +554,12 @@
     if (e.repeat && (press || act_ || isBack(e))) return;
     if (S.phase === 'login') {
       if (k === 'ArrowLeft' || k === 'ArrowRight') { S.lf = k === 'ArrowLeft' ? 0 : 1; renderLogin(); }
-      else if (press) { if (S.lf === 1 || $('#lbtn').hidden) closeLogin(); else startLogin(S.login.id); }
+      else if (press) { if (S.login.state === 'ok') afterLogin(); else if (S.lf === 1 || $('#lbtn').hidden) closeLogin(); else startLogin(S.login.id); }
       else if (isBack(e)) closeLogin();
       return;
     }
     if (act_) return media(act_);
+    if (S.np) return npKey(k, press, e);
     if (isBack(e)) return back();
     if (S.sheet) {
       const n = S.sheet.items.length, d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[k];
@@ -509,8 +579,9 @@
     const f = focused();
     if (press) {
       if (!f || ok) return;
-      if (!f.matches('.line')) return act(f);
-      const p = ok = { el: f, t: setTimeout(() => { p.el = null; songMenu(f); }, LONG_OK) };      // долгое OK — меню, короткое — по отпусканию
+      // долгое OK — всегда развёрнутый плеер (пока что-то играет), короткое — по отпусканию
+      if (!S.st.track) { if (!f.matches('.line')) return act(f); const q = ok = { el: f, t: setTimeout(() => { q.el = null; songMenu(f); }, LONG_OK) }; return; }
+      const p = ok = { el: f, t: setTimeout(() => { p.el = null; openNow(); }, LONG_OK) };
       return;
     }
     const to = f ? near(f, k) : items()[0];
@@ -522,7 +593,7 @@
     if (p.el && p.el.isConnected && !S.sheet && !S.top) act(p.el);
   }, true);
   // Menu пульта: верхняя панель и обратно
-  M.on('menu', () => { if (S.phase !== 'lib') return; if (S.sheet) closeSheet(); else if (S.top) topOff(); else topOn(); });
+  M.on('menu', () => { if (S.phase !== 'lib') return; if (S.np) closeNow(); else if (S.sheet) closeSheet(); else if (S.top) topOff(); else { const f = focused(); if (f && f.matches('.line')) songMenu(f); else topOn(); } });
 
   // ================= мышь =================
   $('#main').addEventListener('click', e => { const el = e.target.closest('[data-k]'); if (!el) return; topOff(); setFocus(el); act(el); });
@@ -531,7 +602,7 @@
   $('#q').addEventListener('input', onInput);
   $('#opts').addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b) optAct(+b.dataset.o); });
   $('#scrim').onclick = closeSheet; $('#shx').onclick = closeSheet; $('#shx').onmousedown = e => e.preventDefault(); $('#shx').setAttribute('aria-label', T('Закрыть'));
-  $('#lbtn').onclick = () => startLogin(S.login.id); $('#lclose').onclick = closeLogin;
+  $('#lbtn').onclick = () => startLogin(S.login.id); $('#lclose').onclick = () => (S.login && S.login.state === 'ok' ? afterLogin() : closeLogin());
   const bar = { '#bprev': () => media('rewind'), '#bplay': () => media('play'), '#bnext': () => media('forward'), '#blike': () => S.st.track && like(S.st.track, !S.st.track.liked), '#brep': repeat, '#bqueue': openQueue };
   Object.keys(bar).forEach(id => { $(id).onclick = () => { $(id).blur(); bar[id](); }; });
   $('#track').onclick = e => { const r = $('#track').getBoundingClientRect(); M.call('seek', { pos: (e.clientX - r.left) / r.width * S.st.dur }); };

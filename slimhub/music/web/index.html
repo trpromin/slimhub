@@ -50,6 +50,25 @@
     <div class="foot" id="foot"></div>
   </div>
 
+  <!-- развёрнутый плеер: удержание OK -->
+  <div class="screen" id="np">
+    <div class="npbg" id="npbg"></div>
+    <div class="npbody">
+      <div class="npleft">
+        <div class="npcov" id="npcov"></div>
+        <div class="npmain">
+          <div class="cap" id="npn"></div>
+          <h1 id="npt"></h1>
+          <div class="npa" id="npa"></div>
+          <div class="nptrack"><small id="nppos"></small><div class="track" id="nptrack"><span><i id="npfill"></i></span></div><small id="npdur"></small></div>
+          <div class="npctl" id="npctl"></div>
+        </div>
+      </div>
+      <div class="npq"><div class="cap" id="npqh"></div><div class="npql" id="npql"></div></div>
+    </div>
+    <div class="foot" id="npfoot"></div>
+  </div>
+
   <!-- шторка снизу: профили или меню песни -->
   <button class="scrim" id="scrim" tabindex="-1"></button>
   <div class="sheet" id="sheet" role="dialog">
@@ -81,6 +100,7 @@
 <script src="bridge.js"></script>
 <script src="theme.js"></script>
 <script src="app.js"></script>
+<script src="../../web/inputgate.js"></script>
 <script src="../../web/backarrow.js"></script>
 </body>
 </html>

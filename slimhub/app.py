@@ -598,6 +598,11 @@ class SlimhubApp(Gtk.Application):
             return {"ok": True}
         return actions.power(action, self.cfg["power"])
 
+    def cmd_musicKey(self, a):
+        """Управление фоновой музыкой на затемнённом экране: toggle | next | prev (D-Bus «Музыки», music/remote.py)."""
+        act = a.get("action")
+        return {"ok": act in ("toggle", "next", "prev") and music_remote.send(act)}
+
     def cmd_volume(self, a):
         """Кнопки громкости из настроек «Кнопки»: up | down | mute | get → уровень и «без звука».
         Изменение громкости показывает плашку сверху экрана (outputs/osd.py), как кнопки громкости в других программах."""
