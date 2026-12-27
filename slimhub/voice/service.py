@@ -409,6 +409,16 @@ class Voice:
             return self._photos(s, cmd)
         if cmd["kind"] == "vpn":
             return self._vpn(s, cmd)
+        if cmd["kind"] in ("weather", "output", "bt", "wifi"):
+            # Погода, выходы, Bluetooth и Wi-Fi выполняет экран (web/voice.js) командами лаунчера: им нужны окна
+            # и подтверждения интерфейса (пароль сети, код сопряжения, откат картинки)
+            log.info("устройства: %s", cmd["kind"])
+            self.show(s, "device", cmd=cmd)
+            with self.lock:
+                if self.session is s:
+                    self.session = None
+            self.prev_ws = None
+            return
         if cmd["kind"] == "cinema" and cmd.get("query"):
             return self._cinema(s, cmd)
         if not cmd.get("query"):

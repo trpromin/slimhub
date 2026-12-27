@@ -133,6 +133,40 @@ class TestIntent(unittest.TestCase):
         self.assertEqual(self.go("show me a movie about spies", "en")["query"], "spies")
         self.assertEqual(self.go("zeig mir einen Film über Agenten", "de")["query"], "agenten")
 
+    def test_weather(self):
+        """Погода по смыслу: «что там на улице», «нужен ли зонт», день и тема вопроса."""
+        for text, day, topic in (("что там на улице", "today", None), ("какая погода завтра", "tomorrow", None), ("нужен ли зонт", "today", "rain"),
+                                 ("будет ли дождь в субботу", "wd5", "rain"), ("холодно сегодня?", "today", "cold"), ("что будет на выходных", "weekend", None),
+                                 ("погода на неделю", "week", None), ("а что там завтра", "tomorrow", None), ("погода послезавтра", "after", None)):
+            self.assertEqual(self.go(text), {"kind": "weather", "day": day, "topic": topic}, text)
+        self.assertEqual(self.go("what is the weather tomorrow", "en")["day"], "tomorrow")
+        self.assertEqual(self.go("wie wird das Wetter morgen", "de")["day"], "tomorrow")
+        # с явным фильмом или песней — не погода
+        self.assertEqual(self.go("найди фильм погода на завтра")["kind"], "cinema")
+        self.assertEqual(self.go("найди фильм дождь")["kind"], "cinema")
+
+    def test_outputs(self):
+        for text, what, word in (("выведи звук на ресивер", "audio", "ресивер"), ("звук на колонку", "audio", "колонку"),
+                                 ("переключи звук на телевизор", "audio", "телевизор"), ("выведи изображение на проектор", "picture", "проектор"),
+                                 ("картинку на второй экран", "picture", "второй экран"), ("выведи на телевизор", "auto", "телевизор"),
+                                 ("включи звук через наушники", "audio", "наушники")):
+            self.assertEqual(self.go(text), {"kind": "output", "what": what, "word": word}, text)
+        for text, kind in (("включи музыку на ютюбе", "youtube"), ("открой настройки звука", "go"), ("звук", "go"), ("включи музыку", "music")):
+            self.assertEqual(self.go(text)["kind"], kind, text)
+
+    def test_bluetooth_and_wifi(self):
+        for text, action, typ in (("подключи колонку", "connect", "speaker"), ("подключи наушники", "connect", "headphones"),
+                                  ("подключи по блютуз", "connect", None), ("добавь устройство", "scan", None),
+                                  ("подключи новое устройство", "scan", None), ("найди новые наушники", "scan", "headphones"),
+                                  ("добавь блютуз колонку", "scan", "speaker")):
+            r = self.go(text)
+            self.assertEqual((r["kind"], r["action"], r["type"]), ("bt", action, typ), text)
+        self.assertEqual(self.go("подключи мои наушники sony")["word"], "наушники sony")
+        for text in ("добавь сеть", "подключись к вайфаю", "найди сети", "подключи вайфай"):
+            self.assertEqual(self.go(text), {"kind": "wifi", "action": "scan"}, text)
+        self.assertEqual(self.go("открой вайфай"), {"kind": "go", "target": "settings:wifi"})
+        self.assertEqual(self.go("включи блютус"), {"kind": "go", "target": "settings:bluetooth"})
+
     def test_empty(self):
         for text in ("", "...", "найди"):
             self.assertEqual(self.go(text), {"kind": "none"}, text)

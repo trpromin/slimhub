@@ -581,7 +581,59 @@
       for (let i = 0; i < 100 && (this.state.busy || !this.cur()) && this.state.phase === 'lib' && !this.state.loadErr; i++) await wait(150);
       if (this.openSeq !== n || this.state.phase !== 'lib') return;
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-      this.setQuery(d.q, { zone: 'list' }, () => { this.setScreen({ sel: 0 }); this.scheduleSearch(); });
+      this.searchAll(d.q);
+    }
+
+    // «Все медиатеки» (голосовой поиск): фильмы, сериалы и коллекции текущего источника одним списком (справа —
+    // откуда), затем найденное в других источниках (команда searchAll, cinema/sources.py). Выбор фильма из другого
+    // источника — подтверждение в окне источников. Поиск с клавиатуры по-прежнему ищет в открытой медиатеке.
+    async searchAll(q) {
+      const views = this.state.views || [], seq = this.allSeq = (this.allSeq || 0) + 1;
+      this.viewId = '*';
+      this.setStack([{ kind: 'view', view: { id: '*', name: T('Все медиатеки'), kind: 'all' }, items: [], sel: 0, loading: true }], { viewId: '*', query: q, zone: 'list' }, () => this.scheduleDetail());
+      const lists = await Promise.all(views.map(v => (this.cache[v.id] ? Promise.resolve({ ok: true, items: this.cache[v.id] })
+        : C.call('items', { kind: v.kind, parent: v.id }).then(r => { if (r.ok) this.cache[v.id] = r.items; return r; }))));
+      if (seq !== this.allSeq) return;
+      const seen = new Set(), items = [];
+      lists.forEach((r, i) => (r && r.ok ? r.items : []).forEach(it => { if (!seen.has(it.id)) { seen.add(it.id); items.push(Object.assign({}, it, { _where: views[i].name })); } }));
+      // источник ищет у себя (CAPS search): каталог в сети не загружен целиком — ответ добавляется к спискам
+      if (this.srcCaps().search) {
+        const r = await C.call('search', { query: q });
+        if (seq !== this.allSeq) return;
+        if (r && r.ok) (r.items || []).forEach(it => { if (!seen.has(it.id)) { seen.add(it.id); items.push(Object.assign({}, it, { _where: T('поиск в источнике') })); } });
+      }
+      this.setScreen({ items, loading: false, sel: 0 });
+      const other = await C.call('searchAll', { query: q, except: this.state.active });
+      if (seq !== this.allSeq || !other || !other.ok) return;
+      const more = [];
+      (other.groups || []).forEach(g => (g.items || []).forEach(it => more.push(Object.assign({}, it, { _where: g.name, _src: g.source }))));
+      if (more.length && this.cur()) this.setScreen({ items: this.cur().items.concat(more) });
+    }
+
+    // Найдено в другом источнике: «Открыть» переключает источник и открывает карточку, «Отмена» — назад к списку
+    srcAskAct(i) {
+      const it = this.state.srcAsk.it;
+      this.setState({ srcAsk: null, zone: 'list' });
+      if (i === 0) this.openItem({ source: it._src, id: it.id });
+    }
+    onSrcAskKey(e) {
+      const k = e.key, f = this.state.srcAsk.f;
+      if (!['ArrowUp', 'ArrowDown', 'Enter', ' ', 'ArrowLeft', 'ArrowRight'].includes(k) && !isBack(e)) return;
+      e.preventDefault();
+      if (k === 'ArrowLeft' || k === 'ArrowRight') this.setState({ srcAsk: Object.assign({}, this.state.srcAsk, { f: k === 'ArrowLeft' ? 1 : 0 }) });   // слева «Отмена», справа «Открыть»
+      else if (k === 'Enter' || k === ' ') this.srcAskAct(f);
+      else if (isBack(e)) this.setState({ srcAsk: null, zone: 'list' });
+    }
+    renderSrcAsk() {
+      const a = this.state.srcAsk, src = this.srcById(a.it._src) || { name: a.it._where, typeTitle: '' };
+      return html`<div class="picker" role="dialog" aria-label=${T('Другой источник')}>
+        <div class="cap" style="padding:4px 6px 8px">${T('Другой источник')}</div>
+        <div style="padding:0 6px 12px;font-size:15px;line-height:1.45;color:var(--soft)">${T('«{t}» — в источнике «{s}». Фильмотека переключится на него и откроет карточку.', { t: a.it.name, s: src.name })}</div>
+        <div class="srcask">
+          <button class=${'btn' + (a.f === 1 ? ' f' : '')} onClick=${() => this.srcAskAct(1)}>${I.x(20)}<span>${T('Отмена')}</span></button>
+          <button class=${'btn' + (a.f === 0 ? ' f' : '')} onClick=${() => this.srcAskAct(0)}>${srcIcon(src, 20)}<span>${T('Открыть')}</span></button>
+        </div>
+      </div>`;
     }
 
     // «Ничего не найдено» и пустые списки: значок по центру, заголовок, пояснение и кнопка — как в «Музыке»
@@ -605,6 +657,7 @@
     // ---------- открыть элемент (OK) ----------
     open(it) {
       if (!it) return;
+      if (it._src && it._src !== this.state.active) return this.setState({ srcAsk: { it, f: 0 }, zone: 'top' });
       if (it.type === 'BoxSet') return this.openCollection(it);
       this.storageItem(it);
       if (it.type === 'Series') {
@@ -1329,6 +1382,7 @@
                 <span class="pi">${it.id === 'storage' ? I.plus(20) : I.gear(20)}</span>
                 <span class="pt">${it.id === 'storage' ? T('Добавить хранилище') : T('Настройки источников')}</span></button>`)}
         </div>` : null}
+        ${s.srcAsk ? this.renderSrcAsk() : null}
       </span>`;
     }
 
@@ -1500,6 +1554,7 @@
       if (s.unavail) return this.onUnavailKey(e);
       if (s.next) return this.onNextKey(e);
       if (s.info) return this.onInfoKey(e);
+      if (s.srcAsk) return this.onSrcAskKey(e);
       if (s.picker) return this.onPickerKey(e);
       if (s.filt) return this.onFiltKey(e);
 
@@ -1668,7 +1723,7 @@
         <div class="shade"></div><div class="shade2"></div>
         ${s.picker ? html`<div class="pscrim" onClick=${() => this.setState({ picker: null })}></div>` : null}
         ${s.filt ? html`<div class="pscrim" onClick=${() => this.setState({ filt: null })}></div>` : null}
-        <div class=${'top' + (s.picker || s.filt ? ' up' : '')}>
+        <div class=${'top' + (s.picker || s.filt || s.srcAsk ? ' up' : '')}>
           ${top.some(t => t.id === 'source') ? this.renderChip(tf === 0) : null}
           ${top.map((t, i) => t.id === 'search' ? html`<label class=${'fld' + (tf === i ? ' f' : '')} onClick=${() => this.setState({ zone: 'top', topIdx: this.searchIdx() }, () => this.focusInput())}>
             ${I.search(22)}
@@ -1733,7 +1788,9 @@
     renderRow(v, on, i, dim, gone) {   // gone — строки выше двух над выбранной: скрыты сразу, чтобы при прокрутке не мелькал обрезанный край
       const it = v.it, q = (this.query || '').trim();
       let right;
-      if (v.why) right = html`<span class="why">${v.why}</span>`;
+      if (it._src) right = html`<span class="why other">${it._where}</span>`;        // другой источник — всегда видно, откуда
+      else if (v.why) right = html`<span class="why">${v.why}</span>`;
+      else if (it._where) right = html`<span class="why">${it._where}</span>`;
       else if (it.type === 'Episode') right = html`<span class="y">${dur(it.minutes)}</span>`;
       else if (it.type === 'BoxSet') right = it.children ? html`<span class="y">${it.children}</span>` : null;
       else if (this.prefsOf(this.cur()).by === 'rating') right = html`<span class="y">${it.rating ? '★ ' + String(it.rating).replace('.', T(',')) : ''}</span>`;
@@ -1880,7 +1937,7 @@
                 : html`<div style="color:var(--muted)">${T('Загрузка…')}</div>`}
             </div>
           </div>
-          <div class=${'opts' + (it ? ' film' : '') + (opts.length > 4 ? ' many' : '')}>
+          <div class=${'opts' + (it ? ' film' : '') + (opts.length > 4 ? ' many' : '')} style=${'grid-template-columns: repeat(' + (opts.length <= 3 ? 3 : 4) + ', minmax(0, 1fr))'}>
             ${opts.map((o, i) => html`<button class=${'opt' + (s.zone === 'sheet' && !(s.panel === 'streams' && st && st.f >= 0) && i === Math.min(s.opt, opts.length - 1) ? ' f' : '') + (o.toggle && s.panel === o.id ? ' act' : '')}
                 onClick=${() => { this.setState({ opt: i }); this.sheetAct(o.id); }}>
               <span class="ico">${o.icon(26)}</span>

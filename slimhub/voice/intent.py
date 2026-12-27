@@ -11,6 +11,12 @@ parse(text, lang, tiles, people=…, albums=…, context=…) возвращае
   {"kind": "vpn", "action": "on" | "off" | "next" | "country", "place": …}
                                              VPN: включить, выключить, следующее избранное место, страна/город (place —
                                              как сказали; место ищет voice/vpnvoice.py)
+  {"kind": "weather", "day": today|tomorrow|after|weekend|week|wd0…wd6, "topic": rain|snow|cold|warm|None}
+                                             погода: экран прогноза с ответом на вопрос
+  {"kind": "output", "what": audio|picture|auto, "word": …}   звук или изображение на выход («ресивер»)
+  {"kind": "bt", "action": connect|scan, "type": speaker|headphones|…|None, "word": …}
+                                             Bluetooth: известное устройство или поиск нового
+  {"kind": "wifi", "action": "scan"}         поиск сетей Wi-Fi и подключение
   {"kind": "go", "target": "settings:wifi"}  открыть окно настроек
   {"kind": "go", "target": "tile:<id>"}      открыть ярлык главного экрана
   {"kind": "none"}                           пустая фраза
@@ -522,6 +528,103 @@ def parse_vpn(phrase: str, lang: str) -> dict | None:
         return {"kind": "vpn", "action": "on", "place": ""}
     return {"kind": "go", "target": "settings:vpn"}       # «открой настройки VPN», просто «VPN»
 
+# ---------- устройства и погода ----------
+# Голосовой помощник понимает и общие фразы: «что там на улице», «добавь сеть», «подключи колонку», «звук на ресивер».
+# Исполняет команды экран (web/voice.js) командами лаунчера: выходы, Bluetooth, Wi-Fi, прогноз погоды.
+WEATHER_RE = re.compile(
+    r"погод\w*|на улиц\w*|за окном|зонт\w*|градус\w*|температур\w*|"
+    r"(?:будет|пойд[её]т|ид[её]т)\s+(?:ли\s+)?(?:дожд\w*|сне[гж]\w*)|"
+    r"(?:холодно|тепло|жарко|прохладно|морозно)\s+(?:ли\s+)?(?:сегодня|завтра|на улице|на выходных|вечером|утром)|"
+    r"(?:сегодня|завтра|на выходных)\s+(?:будет\s+)?(?:холодно|тепло|жарко|дожд\w*|сне[гж]\w*)|"
+    r"\bweather\b|\bforecast\b|\bumbrella\b|\bwill it (?:rain|snow)\b|\bhow (?:cold|warm|hot)\b|\btemperature\b|"
+    r"\bwetter\b|\bregenschirm\b|\btemperatur\b|\bregnet es\b|\bwird es (?:regnen|schneien)\b|\bwie kalt\b|\bwie warm\b")
+DAYS = {
+    "today": r"сегодня|сейчас|today|now|heute|jetzt",
+    "tomorrow": r"послезавтра|завтра|tomorrow|morgen",
+    "weekend": r"выходн\w*|субботу и воскресенье|weekend|wochenende",
+    "week": r"недел\w*|week|woche",
+}
+WEEKDAYS = [r"понедельник\w*|monday|montag", r"вторник\w*|tuesday|dienstag", r"сред[ауеы]|wednesday|mittwoch",
+            r"четверг\w*|thursday|donnerstag", r"пятниц\w*|friday|freitag", r"суббот\w*|saturday|samstag",
+            r"воскресень\w*|sunday|sonntag"]
+TOPICS = {"rain": r"дожд\w*|зонт\w*|осадк\w*|rain\w*|umbrella|regen\w*", "snow": r"сне[гж]\w*|snow\w*|schnee\w*|schnei\w*",
+          "cold": r"холод\w*|мороз\w*|прохлад\w*|одеться|cold|kalt", "warm": r"тепл\w*|жар\w*|warm|hot|heiß|heiss"}
+
+WIFI_RE = re.compile(r"(?<!\w)(?:вай ?фа\w*|wi ?fi|wifi|wlan|сеть|сети|сетью|интернет\w*|network)(?!\w)")
+BT_RE = re.compile(r"(?<!\w)(?:блют[уo][зс]\w*|bluetooth|по блют\w*)(?!\w)")
+# Устройства Bluetooth по смыслу: слово → тип из bluetooth.py (KIND_BY_ICON)
+BT_KINDS = {"speaker": r"колонк\w*|колонок|саундбар\w*|speaker\w*|lautsprecher|box", "headphones": r"наушник\w*|гарнитур\w*|уши|ушки|airpods|headphones?|earbuds|kopfhörer|headset",
+            "pad": r"геймпад\w*|джойстик\w*|контроллер\w*|gamepad|controller", "kbd": r"клавиатур\w*|keyboard|tastatur",
+            "mouse": r"мыш[ьк]\w*|mouse|maus", "phone": r"телефон\w*|смартфон\w*|phone|handy"}
+CONNECT = r"подключ\w*|соедин\w*|connect|verbind\w*"
+NEW = r"добав\w*|нов\w*|найди|найти|поищи|поиск|спарь|сопряж\w*|сопрячь|ещ[её] одн\w*|другую|другой|add|new|pair|find|search|hinzu\w*|neu\w*|such\w*|koppl\w*"
+OUT_AUDIO = r"звук\w*|аудио|sound|audio|ton"   # «включи музыку на …» — это «Музыка» или YouTube, не выход
+OUT_PICTURE = r"изображени\w*|картинк\w*|экран\w*|видео|picture|image|screen|bild"
+OUT_VERB = r"выведи|вывести|выводи|переключи|переключить|перекинь|переведи|пусти|отправь|включи|output|switch|send|play|leite|schalte|gib"
+OUT_PREP = r"на|через|в|to|on|through|via|auf|über|ueber"
+
+
+def _find(pattern: str, text: str) -> bool:
+    return bool(re.search(rf"(?<!\w)(?:{pattern})(?!\w)", text))
+
+
+MEDIA_WORDS = r"фильм\w*|кино|сериал\w*|мультфильм\w*|песн\w*|трек\w*|альбом\w*|youtube|ютуб\w*|movie|film|song|series|lied"
+# «что будет на выходных», «что там завтра»: короткий вопрос о дне — тоже погода
+WEATHER_SHORT = re.compile(r"^(?:а\s+)?что\s+(?:там\s+)?(?:будет\s+|с погодой\s+)?(?:на выходных|завтра|послезавтра|сегодня|вечером|утром)$")
+
+
+def parse_weather(phrase: str) -> dict | None:
+    if not (WEATHER_RE.search(phrase) or WEATHER_SHORT.match(phrase)) or _find(MEDIA_WORDS, phrase):
+        return None
+    day = next((k for k, p in DAYS.items() if _find(p, phrase)), None)
+    if day == "tomorrow" and _find(r"послезавтра", phrase):
+        day = "after"
+    if day is None:
+        wd = next((i for i, p in enumerate(WEEKDAYS) if _find(p, phrase)), None)
+        day = f"wd{wd}" if wd is not None else None
+    topic = next((k for k, p in TOPICS.items() if _find(p, phrase)), None)
+    return {"kind": "weather", "day": day or "today", "topic": topic}
+
+
+def _tail_word(phrase: str, after: str) -> str:
+    """Слово после предлога «на/через…» в конце фразы: «звук на ресивер» → «ресивер»."""
+    m = re.search(rf"(?<!\w)(?:{after})\s+(.+)$", phrase)
+    if not m:
+        return ""
+    rest = re.sub(rf"^(?:{OUT_PREP})\s+", "", m.group(1))
+    return " ".join(w for w in rest.split() if w not in ("мой", "мою", "моё", "мои", "моих", "наш", "нашу", "наши", "the", "my", "den", "die", "das", "meinen", "meine"))
+
+
+def parse_devices(phrase: str, lang: str) -> dict | None:
+    """Выходы звука и изображения, Bluetooth, Wi-Fi. None — фраза не про устройства."""
+    if YT_RE.search(phrase):
+        return None
+    # «выведи звук на ресивер», «звук на колонку», «картинку на проектор», «выведи на телевизор»
+    audio, picture = _find(OUT_AUDIO, phrase), _find(OUT_PICTURE, phrase)
+    verb = _find(OUT_VERB, phrase)
+    prep = re.search(rf"(?<!\w)(?:{OUT_PREP})\s+\S", phrase)
+    if (audio or picture) and prep and (verb or re.match(rf"^(?:{OUT_AUDIO}|{OUT_PICTURE})\s", phrase)):
+        if not _find(r"песн\w*|трек\w*|song|lied|альбом\w*|радио", phrase):       # «включи музыку на …» без песни — тоже звук
+            word = _tail_word(phrase, OUT_PREP)
+            if word and not re.fullmatch(rf"(?:{OUT_AUDIO}|{OUT_PICTURE})", word):
+                return {"kind": "output", "what": "picture" if picture and not audio else "audio", "word": word}
+    if verb and prep and re.match(rf"^(?:{OUT_VERB})\s+(?:{OUT_PREP})\s", phrase):    # «выведи на телевизор»: что — по выходу
+        return {"kind": "output", "what": "auto", "word": _tail_word(phrase, OUT_VERB)}
+    # Bluetooth: новое устройство — поиск; известное — подключение (с вопросом, если подходят несколько)
+    kinds = [k for k, p in BT_KINDS.items() if _find(p, phrase)]
+    bt = bool(BT_RE.search(phrase))
+    new = _find(NEW, phrase)
+    if (bt or kinds or _find(r"устройств\w*|device|gerät", phrase)) and (new or _find(CONNECT, phrase)):
+        if new and not (kinds and _find(CONNECT, phrase) and not _find(r"нов\w*|new|neu\w*|добав\w*|add|hinzu\w*", phrase)):
+            return {"kind": "bt", "action": "scan", "type": kinds[0] if kinds else None}
+        word = " ".join(w for w in re.sub(rf"(?<!\w)(?:{CONNECT}|по блют\w*|блют[уo][зс]\w*|bluetooth|к|ко|мне|мой|мою|мои|моих|наши|the|my|to|mit)(?!\w)", " ", phrase).split())
+        return {"kind": "bt", "action": "connect", "type": kinds[0] if kinds else None, "word": word}
+    # Wi-Fi: «добавь сеть», «подключись к вайфаю», «найди сети», «нет интернета, подключись»
+    if WIFI_RE.search(phrase) and (new or _find(CONNECT + r"|подключись|смени|выбери|join|wechsel\w*", phrase)) \
+            and not _find(r"открой|настройк\w*|open|settings|öffne|einstellung\w*", phrase):
+        return {"kind": "wifi", "action": "scan"}
+    return None
+
 
 def _drop_filler(text: str, lang: str) -> str:
     """«ну а покажи мне …» → «покажи мне …»: пустые слова в начале убираются, только если за ними идёт команда
@@ -657,6 +760,9 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
     vpn = parse_vpn(phrase, lang)
     if vpn:
         return vpn
+    dev = parse_weather(phrase) or parse_devices(phrase, lang)
+    if dev:
+        return dev
     bare_photos = None     # «покажи фото» без условий: если это не окно и не ярлык — просто открыть «Фотографии»
     if not YT_RE.search(phrase):
         # «Фотографии»: слово «фото» или «альбом» с названием альбома Immich; в самих «Фотографиях» — любая фраза

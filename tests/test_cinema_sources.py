@@ -338,6 +338,23 @@ class SearchStreamsTest(Tmp):
         self.assertEqual(self.p.conf["played"], {"id": "f2", "option": None})
         self.assertEqual(self.s.play(FakePlayer(), {"id": 5})["code"], "bad_args")
 
+    def test_search_all(self):
+        """Поиск во всех источниках, кроме текущего: с поиском — у источника, без — по списку (названия)."""
+        media = self.dir / "m2"
+        media.mkdir()
+        (media / "Маяк (2023).mkv").write_bytes(b"x")
+        (media / "Орбита (2025).mkv").write_bytes(b"x")
+        s = self.make(Registry(dirs=[self.mods, EXAMPLES]))
+        first = s.cmd_sourceAdd({"type": "streamy", "name": "S1", "activate": True})["source"]["id"]
+        s.cmd_sourceAdd({"type": "streamy", "name": "S2"})
+        s.cmd_sourceAdd({"type": "folder", "name": "Диск", "fields": {"path": str(media)}})
+        r = s.cmd_searchAll({"query": "маяк", "except": first})
+        names = {g["name"]: g for g in r["groups"]}
+        self.assertEqual(set(names), {"S", "S2", "Диск"})            # текущий S1 пропущен, Jellyfin без входа — тоже
+        self.assertEqual(len(names["S2"]["items"]), 200)
+        self.assertEqual([x["name"] for x in names["Диск"]["items"]][:1], ["Маяк"])
+        self.assertEqual(s.cmd_searchAll({"query": "  "})["groups"], [])
+
     def test_without_caps(self):
         """Источник без возможностей: поиск и варианты — not_supported, option в play не передаётся."""
         media = self.dir / "media"

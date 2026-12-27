@@ -745,6 +745,18 @@
       raidMedia: a => { raidRun('media', ['stop', 'link', 'docker'], () => { const x = raid.extras.find(e => e.name === a.name); x.link = x.linked = a.show; raid.jf = a.show ? { name: a.name, state: 'ok' } : null; return { name: a.name, linked: a.show }; }); return { ok: true }; },
       raidStart: () => { raidRun('start', ['assemble', 'stop', 'mount', 'docker'], () => { st.fault = 'raidnodisk'; return { arrays: ['md0'], mount: '/opt/runtipi/media' }; }); return { ok: true }; },
       raidJob: () => ({ ok: true, job: raid.job }),
+      // прогноз для экрана голосового помощника («какая погода завтра»): неделя от сегодняшнего дня
+      weatherForecast: a => new Promise(res => setTimeout(() => {
+        const f = a && a.units === 'F' ? t => Math.round(t * 9 / 5 + 32) : t => t, day = i => new Date(Date.now() + i * 864e5).toISOString().slice(0, 10);
+        const H = [[15, 'cloud', 5, 10], [16, 'cloud', 5, 20], [17, 'rain', 4, 60], [18, 'rain', 4, 70], [19, 'rain', 3, 50], [20, 'cloud', 3, 20],
+          [21, 'cloud', 2, 10], [22, 'partly', 2, 0], [23, 'partly', 1, 0], [0, 'clear', 1, 0], [1, 'clear', 0, 0], [2, 'clear', 0, 0]];
+        const D = [['cloud', T('облачно'), 1, 5, 40], ['rain', T('дождь'), 2, 6, 80], ['partly', T('переменная облачность'), 0, 4, 10], ['snow', T('снег'), -3, 1, 60],
+          ['clear', T('ясно'), -5, 0, 0], ['partly', T('переменная облачность'), -2, 3, 10], ['cloud', T('облачно'), 1, 6, 30]];
+        res({ ok: true, city: (a && a.city) || 'Берлин',
+          now: { t: f(4), feels: f(1), wind: 5, hum: 82, text: T('облачно'), icon: 'cloud', time: day(0) + 'T14:30' },
+          hours: H.map(h => ({ h: String(h[0]).padStart(2, '0'), icon: h[1], t: f(h[2]), p: h[3] })),
+          days: D.map((d, i) => ({ date: day(i), icon: d[0], text: d[1], lo: f(d[2]), hi: f(d[3]), p: d[4] })) });
+      }, 600)),
       weather: a => { setTimeout(() => { emit('weather', weather(a)); emit('music', demoMusic); }, 200); return { ok: true }; },
       // Дата и время (sysclock.py): пояс браузера, синхронизация включена; ручное время в демо не меняет часы
       clockState: () => Object.assign({ ok: true }, clock),

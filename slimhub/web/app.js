@@ -2062,6 +2062,22 @@
         }, 1000);
       }
     }
+    // Голосом «картинку на проектор»: картинка только на этом выходе. Прежний экран гаснет — подтверждение 12 с
+    // и откат, как в настройках.
+    async outPictureOnly(r, word) {
+      const res = await S.call('outputsPicture', { picture: [r.connector], confirm: true });
+      if (!res || !res.ok) { this.notify(T('Картинка не переключена: {x}', { x: (res && res.error) || '?' })); return; }
+      this.setState({ outData: res });
+      this.notify(T('Изображение: {x}', { x: r.label }) + (word ? ' · ' + T('запомнил «{w}»', { w: word }) : ''));
+      this.outConfirmStop();
+      this.setState({ outConfirm: { left: 12, name: r.label } });
+      this.outConfirmT = setInterval(() => {
+        const c = this.state.outConfirm;
+        if (!c) return this.outConfirmStop();
+        if (c.left <= 1) this.outConfirmAnswer(false);
+        else this.setState({ outConfirm: { ...c, left: c.left - 1 } });
+      }, 1000);
+    }
     outConfirmStop() {
       clearInterval(this.outConfirmT);
       this.outConfirmT = null;
@@ -2122,7 +2138,21 @@
           <button class="btn" data-nav aria-haspopup="dialog" disabled=${!sel.length} onClick=${() => this.setState({ cycleOpen: sel.filter(r => !Array.isArray(cyc) || !cyc.length || cyc.includes(r.id)).map(r => r.id) })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Выходы для переключения')}</span><span style="color: #8B98A7">${T('{n} из {m}', { n: inCycle, m: sel.length })} ›</span>
           </button>
-        </section>`;
+        </section>
+        ${(() => {
+          const on = s.outNames || {}, bn = s.btNames || {}, keys = Object.keys(on).concat(Object.keys(bn));
+          if (!keys.length) return null;
+          const forget = (what, k) => { const x = Object.assign({}, s[what]); delete x[k]; this.setState({ [what]: x }); this.notify(T('Название «{w}» забыто', { w: k })); };
+          return html`<section class="grp"><span class="gh">${T('Названия для голосового помощника')}</span>
+            <span style="font-size: 13px; color: #8B98A7; line-height: 1.45">${T('Как вы называли выходы и устройства: «звук на ресивер», «подключи колонку». Помощник запоминает название, когда вы выбираете из списка.')}</span>
+            ${Object.keys(on).map(k => html`<div data-nav-row style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+              <span style="min-width: 0"><b>«${k}»</b><span style="color: #8B98A7"> → ${on[k].label}</span></span>
+              <button class="btn" data-nav onClick=${() => forget('outNames', k)}>${T('Забыть')}</button></div>`)}
+            ${Object.keys(bn).map(k => html`<div data-nav-row style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+              <span style="min-width: 0"><b>«${k}»</b><span style="color: #8B98A7"> → ${bn[k].name} · Bluetooth</span></span>
+              <button class="btn" data-nav onClick=${() => forget('btNames', k)}>${T('Забыть')}</button></div>`)}
+          </section>`;
+        })()}`;
     }
 
     // Окно «Выходы для переключения»: какие выходы звука предлагает долгое «Меню». OK отмечает, «Подтвердить» сохраняет.

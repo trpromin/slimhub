@@ -18,7 +18,10 @@ from pathlib import Path
 
 from .providers import SEARCH_MAX, Context, Provider, ProviderError, Registry, clean_choice, text
 from .service import write_private
-from slimhub.voice.intent import numbers_to_digits
+from slimhub.voice.intent import numbers_to_digits, rank as intent_rank
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+
+SEARCH_ALL_S = 12.0       # с на источник при поиске во всех источниках
 
 log = logging.getLogger(__name__)
 
@@ -320,6 +323,48 @@ class Sources:
             have = {x["id"] for x in items}
             items += [x for x in (more.get("items") or []) if isinstance(x, dict) and isinstance(x.get("id"), str) and x["id"] not in have]
         return {"ok": True, "query": q, "items": items[:SEARCH_MAX]}
+
+    def cmd_searchAll(self, a) -> dict:
+        """{query, except} → {groups: [{source, name, items}]}: поиск во всех остальных источниках (голосовой поиск
+        Фильмотеки, «Все медиатеки»). Источник с поиском (CAPS search) ищет у себя, остальные — по своим спискам
+        (названия, как в голосовом поиске лаунчера). Недоступный или требующий входа источник пропускается."""
+        q = " ".join(str(a.get("query") or "").split())[:QUERY_MAX]
+        skip = a.get("except") if isinstance(a.get("except"), str) else self.active_id
+        if not q:
+            return {"ok": True, "groups": []}
+        todo = [(c, self.instances.get(c["id"])) for c in self.data["sources"] if c["id"] != skip]
+        todo = [(c, p) for c, p in todo if p is not None and c.get("type") != "youtube" and not p.needs_login()]
+
+        def one(conf, p):
+            try:
+                if p.caps().get("search"):
+                    items = self.cmd_search({"source": conf["id"], "query": q})["items"]
+                else:
+                    items = []
+                    for v in (p.cmd_views({}) or {}).get("views") or []:
+                        items += [x for x in (p.cmd_items({"kind": v["kind"], "parent": v["id"]}) or {}).get("items") or []
+                                  if isinstance(x, dict) and isinstance(x.get("id"), str)]
+                    items = intent_rank(q, items, limit=SEARCH_MAX)
+            except ProviderError as e:
+                log.info("поиск во всех источниках: %s — %s", conf.get("name"), e.code)
+                return None
+            except Exception:  # noqa: BLE001 — модуль источника упал: остальные источники важнее
+                log.exception("поиск во всех источниках: %s", conf.get("name"))
+                return None
+            return {"source": conf["id"], "name": conf.get("name") or "", "items": items[:SEARCH_MAX]} if items else None
+
+        groups = []
+        if todo:
+            with ThreadPoolExecutor(max_workers=min(4, len(todo))) as ex:
+                futs = [ex.submit(one, c, p) for c, p in todo]
+                for f in futs:
+                    try:
+                        g = f.result(timeout=SEARCH_ALL_S)
+                    except FuturesTimeout:
+                        g = None
+                    if g:
+                        groups.append(g)
+        return {"ok": True, "groups": groups}
 
     def cmd_streamOptions(self, a) -> dict:
         """{id, choice, source} → {id, groups, message}: группы с вариантами, у каждой выбранный value."""

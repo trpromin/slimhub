@@ -64,6 +64,8 @@
     app.wake();
     if (d.step === 'go') { shut(app); return go(app, d.target); }
     if (d.step === 'opened') return shut(app);
+    if (d.step === 'device') return device(app, d);      // погода, выходы, Bluetooth, Wi-Fi — дальше экран сам
+    app.vcDev = (app.vcDev || 0) + 1;                    // другой шаг голосового поиска: поиск устройств больше не нужен
     if (d.step === 'vpn' && d.vpn && !d.vpn.busy) {      // «переключи VPN»: готово — экран закрывается, итог в уведомлении
       shut(app);
       return app.notify(!d.vpn.on ? T('VPN выключен') : d.vpn.name ? T('VPN включён: {x}', { x: d.vpn.name }) : T('VPN включён'));
@@ -91,6 +93,7 @@
   function played(app, d) { if (d.failed) app.notify(T('Не удалось воспроизвести видео')); focusCard(app); }
   function shut(app) {
     clearTimeout(app.vcSlow); clearInterval(app.vcPoll);
+    app.vcDev = (app.vcDev || 0) + 1;      // поиск сетей и устройств останавливается
     if (app.state.vcLogin) stopLogin(app);
     if (app.state.vcOpen) app.setState({ vcOpen: false, vc: null, vcMenu: null, vcLogin: null });
   }
@@ -469,6 +472,288 @@
     ], hints(['OK', T('нажать')]));
   }
 
+  // =====================================================================================================
+  // Устройства и погода (voice/intent.py: weather, output, bt, wifi). Python только понимает фразу и присылает шаг
+  // device с командой; выполняет экран — командами лаунчера, теми же, что окна настроек. Выбор устройства
+  // заканчивается в обычном окне Bluetooth или Wi-Fi: там код сопряжения, пароль, ошибки и уведомление.
+  // =====================================================================================================
+  const low = x => String(x || '').toLowerCase().replace(/ё/g, 'е');
+  const stem = w => (w.length > 5 ? w.slice(0, -2) : w.length > 3 ? w.slice(0, -1) : w);
+  const words = x => low(x).split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 2);
+  // слово из фразы подходит к названию: каждое значимое слово запроса (без окончания) есть в названии
+  const fits = (word, name) => { const ws = words(word).filter(w => w.length >= 3).map(stem); const n = low(name); return ws.length > 0 && ws.every(w => n.includes(w)); };
+  const sameWord = (a, b) => { const x = words(a).map(stem).join(' '), y = words(b).map(stem).join(' '); return !!x && x === y; };
+  // типы выходов и устройств по смыслу слова — для выбора без вопроса, когда подходит ровно один
+  const OUT_HINT = [[/наушник|гарнитур|headphone|kopfh|bluetooth|блют/, r => r.kind === 'bt'], [/оптическ|spdif|optic|toslink/, r => r.kind === 'spdif'],
+    [/аналог|линейн|analog|line|джек|jack|колонк|speaker|lautspr/, r => r.kind === 'analog'], [/hdmi/, r => r.kind === 'hdmi']];
+  const devSeq = app => (app.vcDev = (app.vcDev || 0) + 1);
+  const devLive = (app, seq) => app.vcDev === seq;     // закрытие экрана и новый шаг голосового поиска меняют vcDev
+  // Состояние экрана — от предыдущего шага того же сеанса (setState с функцией: шаги идут подряд, без ожидания отрисовки)
+  function devShow(app, seq, patch) {
+    if (patch.phrase !== undefined) app.vcDevPhrase = patch.phrase;
+    app.setState(s => {
+      if (app.vcDev !== seq) return null;
+      const base = s.vc && s.vc.dev === seq ? s.vc : { phrase: app.vcDevPhrase || '' };
+      const scan = patch.scan && typeof patch.scan === 'function' ? patch.scan(base.scan || {}) : patch.scan;
+      return { vc: Object.assign({ mode: 'search', items: [], failed: [], query: '', kind: '', dev: seq }, base, patch, scan ? { scan } : {}), vcOpen: true };
+    });
+  }
+  function devDone(app, text) { shut(app); if (text) app.notify(text); }
+
+  function device(app, d) {
+    const cmd = d.cmd || {}, seq = devSeq(app), phrase = d.phrase || '';
+    devShow(app, seq, { step: 'doing', text: T('Минутку…'), phrase });
+    if (cmd.kind === 'weather') return weather(app, seq, cmd);
+    if (cmd.kind === 'output') return output(app, seq, cmd);
+    if (cmd.kind === 'bt') return cmd.action === 'scan' ? scanBt(app, seq, cmd) : connectBt(app, seq, cmd);
+    if (cmd.kind === 'wifi') return scanWifi(app, seq);
+    devDone(app);
+  }
+
+  // ---------- выходы звука и изображения ----------
+  async function output(app, seq, cmd) {
+    const r = await S.call('outputs', {});
+    if (!devLive(app, seq)) return;
+    if (!r || !r.ok) return devDone(app, T('Не удалось получить список выходов'));
+    const what = cmd.what, w = cmd.word || '';
+    const rows = (r.rows || []).filter(x => !x.absent && (what === 'picture' ? x.connector : what === 'audio' ? x.audioOk : (x.connector || x.audioOk)));
+    const names = app.state.outNames || {}, saved = Object.keys(names).find(k => sameWord(k, w));
+    let row = saved && rows.find(x => x.id === names[saved].id);
+    if (!row) {
+      const byName = rows.filter(x => fits(w, x.label));
+      const hint = OUT_HINT.find(h => h[0].test(low(w)));
+      const byKind = hint ? rows.filter(hint[1]) : [];
+      const one = byName.length === 1 ? byName : byKind.length === 1 ? byKind : [];
+      row = one[0];
+    }
+    if (row) return outApply(app, row, what, null);
+    devShow(app, seq, { step: 'ask', ask: { kind: what === 'picture' ? 'picture' : 'audio', what, word: w, rows,
+      items: rows.map(x => ({ id: x.id, icon: x.kind, label: x.label, sub: outSub(x), names: Object.keys(names).filter(k => names[k].id === x.id),
+        cur: what === 'picture' ? x.picture : x.audio })) } });
+  }
+  const outSub = x => [x.connector ? (x.w ? x.w + ' × ' + x.h + (x.hz ? ' · ' + Math.round(x.hz) + ' ' + T('Гц') : '') : '') : '',
+    T({ hdmi: 'Цифровой · HDMI', bt: 'Bluetooth', spdif: 'Оптический', analog: 'Аналоговый', dp: 'DisplayPort', usb: 'USB' }[x.kind] || '')].filter(Boolean).join(' · ');
+  function outApply(app, row, what, word) {
+    if (word) app.setState(s => ({ outNames: Object.assign({}, s.outNames, { [low(word)]: { id: row.id, label: row.label } }) }));   // запоминается сразу
+    const pic = what === 'picture' || (what === 'auto' && row.connector);
+    shut(app);
+    if (pic) return app.outPictureOnly(row, word);
+    if (row.audio) return app.notify(T('Звук уже идёт на {x}', { x: row.label }) + (word ? ' · ' + T('запомнил «{w}»', { w: word }) : ''));
+    S.call('outputsAudio', { id: row.id }).then(res => {
+      if (res && res.ok) app.notify(T('Звук: {x}', { x: row.label }) + (word ? ' · ' + T('запомнил «{w}»', { w: word }) : ''));
+      else app.notify(T('Звук не переключён: {x}', { x: (res && res.error) || '?' }));
+    });
+  }
+
+  // ---------- Bluetooth: известное устройство ----------
+  async function connectBt(app, seq, cmd) {
+    const r = await S.call('btList', {});
+    if (!devLive(app, seq)) return;
+    if (!r || !r.ok) return devDone(app, T('Bluetooth не отвечает: {x}', { x: (r && r.error) || '?' }));
+    if (r.powered === false) { devDone(app, T('Bluetooth выключен — включите его в окне Bluetooth')); return app.openBt(); }
+    const all = (r.devices || []).filter(x => x.paired), w = cmd.word || '';
+    const names = app.state.btNames || {}, saved = w && Object.keys(names).find(k => sameWord(k, w));
+    let list = saved ? all.filter(x => x.mac === names[saved].mac) : [];
+    if (!list.length) {
+      const typed = cmd.type ? all.filter(x => x.kind === cmd.type) : all;
+      const named = typed.filter(x => fits(w.replace(/колонк\S*|наушник\S*|гарнитур\S*|устройств\S*/g, ''), x.name));
+      list = named.length ? named : typed;
+    }
+    if (list.length === 1) return btGo(app, list[0], saved ? null : (cmd.type ? w : null));
+    if (!list.length) return scanBt(app, seq, Object.assign({}, cmd, { none: true }));     // такого ещё нет — ищем новое
+    devShow(app, seq, { step: 'ask', ask: { kind: 'bt', word: w, devs: list,
+      items: list.map(x => ({ id: x.mac, icon: BT_ICON[x.kind] || 'other', label: x.name, sub: btSub(x), names: Object.keys(names).filter(k => names[k].mac === x.mac), cur: x.connected })) } });
+  }
+  const BT_ICON = { headphones: 'head', speaker: 'speaker', pad: 'pad', phone: 'phone', kbd: 'kbd', mouse: 'mouse', tv: 'tv' };
+  const btSub = x => [T({ headphones: 'Наушники', speaker: 'Колонка', pad: 'Геймпад', phone: 'Телефон', kbd: 'Клавиатура', mouse: 'Мышь', computer: 'Компьютер', tv: 'Телевизор' }[x.kind] || 'Устройство'),
+    x.battery != null ? T('заряд {n} %', { n: x.battery }) : ''].filter(Boolean).join(' · ');
+  function btGo(app, dev, word) {
+    if (word) app.setState(s => ({ btNames: Object.assign({}, s.btNames, { [low(word)]: { mac: dev.mac, name: dev.name } }) }));
+    shut(app);
+    if (dev.connected) return app.notify(T('Уже подключено: {x}', { x: dev.name }));
+    app.openBt();
+    setTimeout(() => app.btConnect(dev), 50);     // окно Bluetooth ведёт подключение: код сопряжения, ошибки, уведомление
+  }
+
+  // ---------- поиск: новое устройство Bluetooth, сеть Wi-Fi ----------
+  async function scanBt(app, seq, cmd) {
+    devShow(app, seq, { step: 'scan', scan: { kind: 'bt', none: !!cmd.none, items: [] } });
+    S.call('btVisible', { on: true });
+    let first = true;
+    while (devLive(app, seq)) {
+      const r = await S.call('btList', { scan: !first });
+      first = false;
+      if (!devLive(app, seq)) break;
+      if (r && r.ok && r.powered === false) { devDone(app, T('Bluetooth выключен — включите его в окне Bluetooth')); app.openBt(); break; }
+      const near = (r && r.ok ? r.devices : []).filter(x => !x.paired);
+      devShow(app, seq, { scan: sc => { const old = sc.items || [], have = new Set(old.map(x => x.id));
+        return Object.assign({}, sc, { items: old.concat(near.filter(x => !have.has(x.mac)).map(x => ({ id: x.mac, icon: BT_ICON[x.kind] || 'other', label: x.name, sub: btSub(x), dev: x }))) }); } });
+    }
+    S.call('btVisible', { on: false });
+  }
+  async function scanWifi(app, seq) {
+    devShow(app, seq, { step: 'scan', scan: { kind: 'wifi', items: [] } });
+    let first = true;
+    while (devLive(app, seq)) {
+      const r = await S.call('wifiList', first ? {} : { rescan: true });
+      first = false;
+      if (!devLive(app, seq)) break;
+      if (r && r.ok && r.radio === false) { devDone(app, T('Wi-Fi выключен — включите его в окне Wi-Fi')); app.openWifi(); break; }
+      if (r && !r.ok) { devDone(app, T('Wi-Fi: {x}', { x: r.error || '?' })); break; }
+      const nets = (r.networks || []).filter(n => n.ssid);
+      devShow(app, seq, { scan: sc => { const old = sc.items || [], have = new Set(old.map(x => x.id));
+        return Object.assign({}, sc, { items: old.map(x => Object.assign({}, x, nets.find(n => n.ssid === x.id) ? { net: nets.find(n => n.ssid === x.id) } : {}))
+          .concat(nets.filter(n => !have.has(n.ssid)).map(n => ({ id: n.ssid, net: n }))) }); } });
+      await new Promise(res => setTimeout(res, 2500));
+    }
+  }
+  function scanPick(app, it) {
+    const sc = app.state.vc.scan;
+    shut(app);
+    if (sc.kind === 'wifi') {
+      const n = it.net;
+      if (n.in_use) return app.notify(T('Уже подключено к «{x}»', { x: n.ssid }));
+      app.openWifi();
+      return setTimeout(() => app.wifiPick(n), 50);       // открытая или сохранённая — сразу, иначе шаг пароля окна Wi-Fi
+    }
+    app.openBt();
+    setTimeout(() => app.btConnect(it.dev), 50);
+  }
+  function askPick(app, it) {
+    const a = app.state.vc.ask;
+    if (a.kind === 'bt') return btGo(app, a.devs.find(x => x.mac === it.id), a.word);
+    outApply(app, a.rows.find(x => x.id === it.id), a.what, a.word);
+  }
+
+  // ---------- экраны выбора и поиска ----------
+  const DEV_ICO = {
+    tv: 'M3 5h18v12H3zM8 21h8M12 17v4', hdmi: 'M3 5h18v12H3zM8 21h8M12 17v4', dp: 'M3 5h18v12H3zM8 21h8M12 17v4',
+    head: 'M4 15v-3a8 8 0 0 1 16 0v3M4 15a2 2 0 0 1 2-2h1v7H6a2 2 0 0 1-2-2zM20 15a2 2 0 0 0-2-2h-1v7h1a2 2 0 0 0 2-2z',
+    bt: 'M4 15v-3a8 8 0 0 1 16 0v3M4 15a2 2 0 0 1 2-2h1v7H6a2 2 0 0 1-2-2zM20 15a2 2 0 0 0-2-2h-1v7h1a2 2 0 0 0 2-2z',
+    speaker: 'M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM12 11a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 7h.01',
+    spdif: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', analog: 'M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5',
+    usb: 'M12 3v14M8 7l4-4 4 4M7 13h10M12 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
+    pad: 'M6 8h12a4 4 0 0 1 4 4v1a4 4 0 0 1-7 2.6L14 14h-4l-1 1.6A4 4 0 0 1 2 13v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M16 12h.01M18 13h.01',
+    kbd: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10', mouse: 'M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM12 4v5',
+    other: 'M7 7l10 10-5 4V3l5 4L7 17', lock: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z',
+    w1: 'M12 19.5h.01M9.2 16.6a4 4 0 0 1 5.6 0', w2: 'M12 19.5h.01M9.2 16.6a4 4 0 0 1 5.6 0M6.3 13.7a8 8 0 0 1 11.4 0',
+    w3: 'M12 19.5h.01M9.2 16.6a4 4 0 0 1 5.6 0M6.3 13.7a8 8 0 0 1 11.4 0M3.4 10.8a12 12 0 0 1 17.2 0'
+  };
+  const devRow = (it, i, onPick, right, radio) => html`<div key=${it.id} data-nav-row style="display: flex"><button class="wrow" role=${radio ? 'radio' : null} aria-checked=${radio ? (it.cur ? 'true' : 'false') : null}
+      data-autofocus=${i === 0 ? 'true' : null} onClick=${onPick} style="min-height: 72px; padding: 10px 18px">
+    <span style="display: flex; align-items: center; gap: 16px; min-width: 0">
+      <span style="display: flex; flex: none; color: #C9D4DF">${ico(DEV_ICO[it.icon] || DEV_ICO.other, 28)}</span>
+      <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left">
+        <b style="font: 700 18px Manrope, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">${it.label}</b>
+        ${it.sub ? html`<small style=${'font-size: 14px; color: ' + GREY}>${it.sub}</small>` : null}</span></span>
+    <span style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end">${right}
+      ${(it.names || []).map(n => html`<span class="vchip">«${n}»</span>`)}</span></button></div>`;
+  const devScreen = (vc, title, why, list, foot, hint) => wrap(html`
+      <div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span></div>
+      <div class="rbody" style="padding-top: 4px; gap: 12px; align-items: center; justify-content: center; padding-bottom: 40px">
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 6px; text-align: center; max-width: 900px">
+          <span role="status" style="font: 800 30px Manrope, sans-serif">${title}</span>
+          <span style="font-size: 17px; line-height: 1.45; color: #C9D4DF">${why}</span></div>
+        <div style="display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 940px">${list}</div>
+        ${foot ? html`<span style=${'font-size: 14px; text-align: center; color: ' + GREY + '; margin-top: 4px'}>${foot}</span>` : null}
+      </div>`, hints(['↑ ↓', T('выбор')], ['OK', hint]));
+
+  function renderAsk(app, vc) {
+    const a = vc.ask || { items: [] };
+    const title = { audio: T('Куда вывести звук?'), picture: T('Куда вывести изображение?'), bt: T('Что подключить по Bluetooth?') }[a.kind];
+    const why = a.kind === 'bt' ? (a.word ? T('Под «{w}» подходят несколько устройств. Выберите — в следующий раз подключу сразу.', { w: a.word }) : T('Выберите устройство.'))
+      : a.word ? T('Я ещё не знаю, что такое «{w}». Выберите — запомню это название.', { w: a.word }) : T('Выберите выход.');
+    const cur = it => (it.cur ? html`<span style=${'font-size: 14px; color: ' + GREEN}>${a.kind === 'bt' ? T('подключено') : T('сейчас здесь')}</span>` : null);
+    return devScreen(vc, title, why, a.items.map((it, i) => devRow(it, i, () => askPick(app, it), cur(it), true)),
+      a.kind === 'bt' ? T('Список — устройства, которые уже подключались: Настройки → Подключения → Bluetooth.') : T('Запомненные названия можно удалить: Настройки → Изображение и звук.'),
+      a.kind === 'bt' ? T('подключить') : T('вывести сюда'));
+  }
+  function renderScan(app, vc) {
+    const sc = vc.scan || { items: [] }, wifi = sc.kind === 'wifi';
+    const title = wifi ? T('Подключение к Wi-Fi') : T('Новое устройство Bluetooth');
+    const why = wifi ? T('Ищу сети рядом. Выберите свою — пароль спрошу на следующем шаге.')
+      : (sc.none ? T('Такого устройства ещё нет в списке. ') : '') + T('Ищу устройства. Включите на устройстве режим сопряжения — обычно это долгое нажатие кнопки питания или Bluetooth.');
+    const rows = sc.items.map((it, i) => {
+      if (!wifi) return devRow(it, i, () => scanPick(app, it), html``);
+      const n = it.net, bars = n.signal >= 67 ? 3 : n.signal >= 34 ? 2 : 1, lock = n.kind !== 'open' && !n.saved;
+      return devRow({ id: it.id, icon: 'w' + bars, label: n.ssid, sub: [n.in_use ? T('подключено') : n.saved ? T('сохранена') : n.kind === 'open' ? T('Открытая') : T('Защищённая'), n.band ? Number(n.band).toLocaleString(LOC()) + ' ' + T('ГГц') : ''].filter(Boolean).join(' · ') },
+        i, () => scanPick(app, it), lock ? html`<span style=${'display: flex; color: ' + GREY}>${ico(DEV_ICO.lock, 20)}</span>` : html``);
+    });
+    rows.push(html`<div key="spin" style=${'display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 52px; font-size: 16px; color: ' + GREY}>
+      ${spinner}${sc.items.length ? (wifi ? T('Ищу ещё сети…') : T('Ищу ещё устройства…')) : (wifi ? T('Ищу сети…') : T('Ищу устройства…'))}</div>`);
+    return devScreen(vc, title, why, rows, null, wifi ? T('подключиться') : T('подключить'));
+  }
+
+  // ---------- погода ----------
+  const LOC = () => ({ ru: 'ru-RU', de: 'de-DE' }[window.SlimhubI18n.lang] || 'en-US');
+  const cap1 = x => x.charAt(0).toUpperCase() + x.slice(1);
+  const wdName = (date, short) => cap1(new Date(date + 'T12:00:00').toLocaleDateString(LOC(), { weekday: short ? 'short' : 'long' }));
+  const dayLabel = (days, i) => (i === 0 ? T('Сегодня') : i === 1 ? T('Завтра') : wdName(days[i].date));
+  const deg = t => (t > 0 ? '+' : '') + t + '°';
+  async function weather(app, seq, cmd) {
+    const r = await S.call('weatherForecast', { city: (app.state.city || '').trim(), units: app.state.units });
+    if (!devLive(app, seq)) return;
+    if (!r || !r.ok) return devDone(app, T('Погода: {x}', { x: (r && r.error) || T('нет ответа') }));
+    devShow(app, seq, { step: 'weather', wx: Object.assign({}, r, wxAnswer(cmd, r)) });
+  }
+  // Какие дни спросили и ответ в две строки: суть, затем подробность или совет по теме вопроса
+  function wxAnswer(cmd, f) {
+    const days = f.days || [], n = f.now || {}, city = f.city;
+    let idx = cmd.day === 'tomorrow' ? [1] : cmd.day === 'after' ? [2] : cmd.day === 'weekend' ? days.map((d, i) => i).filter(i => [0, 6].includes(new Date(days[i].date + 'T12:00:00').getDay())).slice(0, 2)
+      : cmd.day === 'week' ? days.map((d, i) => i) : /^wd\d$/.test(cmd.day || '') ? days.map((d, i) => i).filter(i => (new Date(days[i].date + 'T12:00:00').getDay() + 6) % 7 === +cmd.day.slice(2)).slice(0, 1) : [0];
+    idx = idx.filter(i => days[i]);
+    if (!idx.length) idx = [0];
+    const pick = idx.map(i => days[i]), p = Math.max(...pick.map(d => d.p)), lo = Math.min(...pick.map(d => d.lo)), hi = Math.max(...pick.map(d => d.hi));
+    const snowy = pick.some(d => d.icon === 'snow');
+    const precip = () => (p >= 60 ? (snowy ? T('Снег почти наверняка ({p} %).', { p }) : T('Дождь почти наверняка ({p} %) — возьмите зонт.', { p }))
+      : p >= 30 ? (snowy ? T('Возможен снег ({p} %).', { p }) : T('Возможен дождь ({p} %) — зонт на всякий случай.', { p })) : T('Осадков не ожидается.'));
+    const tip = cmd.topic === 'rain' || cmd.topic === 'snow' || !cmd.topic ? precip()
+      : cmd.topic === 'cold' ? (hi <= 0 ? T('Морозно — одевайтесь теплее.') : hi <= 8 ? T('Прохладно — понадобится куртка.') : T('Не холодно.'))
+      : hi >= 25 ? T('Жарко.') : hi >= 15 ? T('Тепло.') : T('Прохладно.');
+    let first;
+    if (idx.length === 1 && idx[0] === 0 && cmd.day === 'today') first = T('Сейчас в городе {c} {t}, {x}. Днём до {hi}.', { c: city, t: deg(n.t), x: low(n.text), hi: deg(days[0] ? days[0].hi : n.t) });
+    else if (idx.length === 1) first = T('{d} в городе {c}: {x}, от {lo} до {hi}.', { d: dayLabel(days, idx[0]), c: city, x: low(pick[0].text), lo: deg(lo), hi: deg(hi) });
+    else if (cmd.day === 'week') first = T('На неделе в городе {c} от {lo} до {hi}.', { c: city, lo: deg(lo), hi: deg(hi) });
+    else first = T('На выходных в городе {c} от {lo} до {hi}.', { c: city, lo: deg(lo), hi: deg(hi) });
+    return { answer: [first, tip], focus: idx };
+  }
+  function renderWeather(app, vc) {
+    const w = vc.wx || {}, n = w.now || {}, days = w.days || [];
+    const lo = Math.min(...days.map(d => d.lo)), hi = Math.max(...days.map(d => d.hi)), span = Math.max(1, hi - lo);
+    const RAIN = '#7DB0FF', I2 = (window.SlimhubIcons && window.SlimhubIcons.weather) || {};
+    const wx = (name, px, color) => html`<svg width=${px} height=${px} viewBox="0 0 24 24" fill="none" stroke=${color || 'currentColor'} stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(I2[name] || I2.cloud || (() => null))()}</svg>`;
+    const upd = n.time ? T('обновлено в {x}', { x: n.time.slice(11, 16) }) : '';
+    return wrap(html`
+      <div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span><span style=${'font-size: 16px; color: ' + GREY}>${[w.city, upd].filter(Boolean).join(' · ')}</span></div>
+      <div class="rbody" style="padding-top: 2px; gap: 18px">
+        <span role="status" style="display: flex; flex-direction: column; gap: 4px">${(w.answer || []).map((l, i) => html`<span style=${i ? 'font: 600 21px/1.35 Manrope, sans-serif; color: #C9D4DF' : 'font: 700 28px/1.3 Manrope, sans-serif'}>${l}</span>`)}</span>
+        <div style="display: flex; gap: 18px; min-height: 0">
+          <div class="rpanel" style="flex: none; width: 340px; gap: 10px; justify-content: center">
+            <span style=${'font-size: 14px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; color: ' + GREY}>${T('Сейчас')}</span>
+            <div style="display: flex; align-items: center; gap: 16px">${wx(n.icon, 72, '#E6EDF3')}<span style="font: 800 72px/1 Manrope, sans-serif">${deg(n.t)}</span></div>
+            <span style="font-size: 18px">${n.text}</span>
+            <div style="display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 15px; margin-top: 4px">
+              <span style=${'color: ' + GREY}>${T('Ощущается')}</span><span>${deg(n.feels)}</span>
+              <span style=${'color: ' + GREY}>${T('Ветер')}</span><span>${T('{x} м/с', { x: n.wind })}</span>
+              <span style=${'color: ' + GREY}>${T('Влажность')}</span><span>${n.hum} %</span></div></div>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+            <div class="rpanel" style="flex-direction: row; gap: 0; padding: 14px 10px">
+              ${(w.hours || []).map(h => html`<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 15px">
+                <span style=${'color: ' + GREY}>${h.h}</span>${wx(h.icon, 26)}<b style="font: 700 17px Manrope, sans-serif">${deg(h.t)}</b>
+                <span style=${'font-size: 13px; color: ' + (h.p >= 30 ? RAIN : 'transparent')}>${h.p} %</span></div>`)}</div>
+            <div class="rpanel" style="gap: 2px; padding: 8px 18px">
+              ${days.map((d, i) => { const f = (w.focus || []).includes(i); return html`<div style=${'display: grid; grid-template-columns: 150px 36px 64px 54px minmax(0, 1fr) 54px; align-items: center; gap: 12px; height: 42px; padding: 0 10px; margin: 0 -10px; border-radius: 10px' + (f ? '; background: rgba(255,255,255,.08)' : '')}>
+                <span style=${'font-weight: ' + (f ? 700 : 500)}>${dayLabel(days, i)}</span>${wx(d.icon, 24)}
+                <span style=${'font-size: 14px; color: ' + (d.p >= 30 ? RAIN : GREY)}>${d.p >= 10 ? d.p + ' %' : ''}</span>
+                <span style=${'text-align: right; color: ' + GREY}>${deg(d.lo)}</span>
+                <span style="position: relative; height: 6px; border-radius: 3px; background: rgba(255,255,255,.1)"><i style=${'position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, #7DB0FF, #FFE600); left: ' + ((d.lo - lo) / span * 100) + '%; right: ' + ((hi - d.hi) / span * 100) + '%'}></i></span>
+                <span style="font-weight: 600">${deg(d.hi)}</span></div>`; })}</div>
+          </div>
+        </div>
+      </div>`, hints());
+  }
+
   function render(app, ui) {
     const vc = app.state.vc;
     if (!vc) return null;
@@ -478,6 +763,10 @@
     if (vc.step === 'recog') return overlay(app, BLUE, vc.slow ? T('Распознаю… Модель загружается') : T('Распознаю…'));
     if (vc.step === 'vpn') return overlay(app, BLUE, !vc.vpn.on ? T('Выключаю VPN…') : vc.vpn.name ? T('Подключаю VPN: {x}…', { x: vc.vpn.name }) : T('Включаю VPN…'));
     if (['search', 'results', 'opening'].includes(vc.step)) return renderResults(app, vc);
+    if (vc.step === 'ask') return renderAsk(app, vc);
+    if (vc.step === 'scan') return renderScan(app, vc);
+    if (vc.step === 'weather') return renderWeather(app, vc);
+    if (vc.step === 'doing') return overlay(app, BLUE, vc.text);
     if (vc.step === 'check') return renderCheck(app, vc);
     if (vc.step === 'setup') return renderSetup(app, vc);
     return renderError(app, vc);

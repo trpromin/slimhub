@@ -114,7 +114,8 @@ input{font:inherit}
 .kv span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kv .k{font:700 12px Manrope,sans-serif;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
 .kv .v{font-size:16px;font-weight:500}
-.opts{display:flex;gap:16px}
+/* плитки шторки — равной ширины: 3 колонки (до трёх плиток) или 4, лишние — на следующий ряд (столбцы — app.js) */
+.opts{display:grid;gap:16px}
 .opt{flex:1 1 0;min-width:0;height:116px;padding:0 22px;display:flex;align-items:center;gap:14px;border-radius:18px;border:1px solid rgba(255,255,255,.14);background:#000;color:var(--ink);transition:background .2s,border-color .2s,transform .2s}
 .opt.f{border-color:var(--acc);}
 .opt.act{border-color:var(--acc);background:var(--acc-soft)}
@@ -178,6 +179,11 @@ input{font:inherit}
 .radio.on{background:radial-gradient(circle,#4ADE80 0 6px,transparent 6.5px);border-color:#4ADE80}
 /* сортировка и фильтр: тот же список, что у источников, но под кнопкой справа */
 .picker.right{left:auto;right:0}
+/* «Все медиатеки»: найденное в другом источнике подписано цветом темы — откроется после подтверждения */
+.row .why.other{color:var(--acc2)}
+/* «Другой источник»: две одинаковые кнопки — «Отмена» слева, «Открыть» справа */
+.srcask{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:2px 2px 0}
+.srcask .btn{justify-content:center;width:100%;min-width:0}
 .prow2 .pv{flex:none;max-width:270px;display:flex;align-items:center;gap:8px;font-size:16px;font-weight:500;color:var(--soft)}
 .prow2 .pv span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prow2 .pv.on{color:#fff;font-weight:700}
@@ -259,7 +265,6 @@ input{font:inherit}
 /* закрытие шторки галочкой справа вверху: без фона и обводки, только для мыши */
 .shx{position:absolute;top:26px;right:40px;width:48px;height:48px;padding:0;display:flex;align-items:center;justify-content:center;border:0;background:none;color:#9FB0C2;cursor:pointer}
 .shx:focus{outline:none}
-.opts.film .opt:first-child{flex:0 0 auto}      /* «Отмена» в меню фильма — узкая: рядом до шести кнопок */
 .opts.many{gap:12px}
 .opts.many .opt{padding:0 16px;gap:12px}
 .opts.many .opt .l b{font-size:17px;line-height:1.25;white-space:normal}

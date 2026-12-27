@@ -902,6 +902,13 @@ class SlimhubApp(Gtk.Application):
         self.weather_feed.set_target(city, "F" if a.get("units") == "F" else "C")
         return {"ok": True}
 
+    def cmd_weatherForecast(self, a):
+        """Прогноз на неделю для экрана голосового помощника («какая погода завтра»): {city, units}."""
+        city = (a.get("city") or "").strip()
+        if not city:
+            return {"ok": False, "error": i18n.t("error.city_not_set")}
+        return weather.forecast(city, "F" if a.get("units") == "F" else "C")
+
     def cmd_setIdle(self, a):
         res = {}
         GLib.idle_add(lambda: (res.update(self.idle.set(int(a.get("screenOff") or 0))), False)[1])

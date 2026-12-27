@@ -169,6 +169,12 @@
       if (a.kind === 'collection') return { ok: true, items: [MOVIES[0], MOVIES[1], MOVIES[5]] };
       return { ok: true, items: a.kind === 'movies' ? MOVIES : a.kind === 'tvshows' ? SERIES : v ? BOXSETS : [] };
     },
+    // «Все медиатеки» голосом: найденное в других источниках (в демо — «Каталог в сети»)
+    searchAll(a) {
+      const q = (a.query || '').toLowerCase(), net = SRC.find(x => x.type === 'netdemo');
+      if (!net || a.except === net.id) return { ok: true, groups: [] };
+      return { ok: true, groups: [{ source: net.id, name: net.name, items: NET_EXTRA.filter(x => x.name.toLowerCase().includes(q)) }] };
+    },
     search(a) {
       const q = (a.query || '').toLowerCase();
       const pool = a.kind === 'tvshows' ? SERIES : MOVIES.concat(NET_EXTRA);

@@ -76,6 +76,53 @@ def current(city: str, units: str = "C") -> dict:
                 else i18n.t("weather.data_error")}
 
 
+def forecast(city: str, units: str = "C") -> dict:
+    """Прогноз для экрана голосового помощника: сейчас (ощущается, ветер, влажность), 12 часов и 7 дней.
+    Время — местное время города (timezone=auto): часы — «ЧЧ», дни — дата ISO, день недели считает интерфейс."""
+    try:
+        geo = geocode(city)
+        if not geo:
+            return {"ok": False, "error": i18n.t("weather.city_not_found", city=city)}
+        lat, lon, name = geo
+        q = {"latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 7, "wind_speed_unit": "ms",
+             "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m",
+             "hourly": "temperature_2m,weather_code,precipitation_probability",
+             "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"}
+        if units == "F":
+            q["temperature_unit"] = "fahrenheit"
+        data = _get("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(q))
+        return {"ok": True, "city": name, **parse_forecast(data)}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return {"ok": False, "error": i18n.t("weather.no_connection") if isinstance(e, OSError)
+                else i18n.t("weather.data_error")}
+
+
+def _wmo(code) -> tuple[str, str]:
+    key, icon = WMO.get(int(code if code is not None else 3), ("", "cloud"))
+    return (i18n.t(key) if key else ""), icon
+
+
+def parse_forecast(data: dict) -> dict:
+    cur = data["current"]
+    text, icon = _wmo(cur.get("weather_code"))
+    now = {"t": round(cur["temperature_2m"]), "feels": round(cur.get("apparent_temperature", cur["temperature_2m"])),
+           "wind": round(cur.get("wind_speed_10m") or 0), "hum": round(cur.get("relative_humidity_2m") or 0), "text": text,
+           "icon": icon, "time": cur.get("time") or ""}
+    h = data["hourly"]
+    start = next((i for i, t in enumerate(h["time"]) if t >= (now["time"] or "")[:13]), 0)
+    hours = []
+    for i in range(start, min(start + 12, len(h["time"]))):
+        hours.append({"h": h["time"][i][11:13], "t": round(h["temperature_2m"][i]), "icon": _wmo(h["weather_code"][i])[1],
+                      "p": int(h["precipitation_probability"][i] or 0)})
+    d = data["daily"]
+    days = []
+    for i, day in enumerate(d["time"]):
+        t, ic = _wmo(d["weather_code"][i])
+        days.append({"date": day, "text": t, "icon": ic, "lo": round(d["temperature_2m_min"][i]), "hi": round(d["temperature_2m_max"][i]),
+                     "p": int(d["precipitation_probability_max"][i] or 0)})
+    return {"now": now, "hours": hours, "days": days}
+
+
 class WeatherFeed(threading.Thread):
     """Фоновая загрузка погоды, которая не зависит от того, готов ли интерфейс.
 
