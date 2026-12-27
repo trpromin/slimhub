@@ -1562,6 +1562,7 @@
         if (t === 'vpnPick') { this.vpnMenuDown(); return; }   // удержание — в избранное / из избранного
         if (t === 'settings' || t === 'side') { this.closeSettings(); return; }
         if (t === 'flOpen' || t === 'flAsk') { window.SlimhubFiles.menu(this); return; }   // действия с файлом
+        if (t === 'vcOpen') { window.SlimhubVoice.menu(this); return; }                    // SlimTube: фокус на первую кнопку верхней панели
         if (!t || t === 'ctOpen') this.setState({ side: true, ctOpen: false, ctClosing: false });
         return;
       }

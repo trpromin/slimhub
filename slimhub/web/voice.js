@@ -233,6 +233,15 @@
   }
   const focusQuality = () => { const el = document.querySelector('[data-vtab][aria-selected="true"]') || document.querySelector('[data-vsearch]') || document.querySelector('[data-vtop]');   // первая кнопка шапки: поиск SlimTube или «Качество»
     if (el) { el.focus({ preventScroll: true }); return true; } return false; };
+  // Menu в SlimTube, как в «Музыке»: на верхнюю панель (вкладка, на которой сидим, а в поиске — поле поиска) и обратно к карточкам.
+  // Шторки и вход в Google не трогаем.
+  function menu(app) {
+    const vc = app.state.vc;
+    if (!vc || vc.mode !== 'tube' || app.state.vcMenu || app.state.vcLogin) return;
+    const ae = document.activeElement;
+    if (ae && ae.hasAttribute('data-vtop') && cardsUp(app)) return focusCard(app);
+    focusQuality();
+  }
   const focusSoon = sel => setTimeout(() => { const el = document.querySelector(sel); if (el) el.focus({ preventScroll: true }); }, 40);
 
   // ---------- меню шестерёнки (шторка снизу, как в «Фотографиях» и «Фильмотеке»): качество и аккаунт Google ----------
@@ -504,5 +513,5 @@
     return { title: T('Голосовой поиск не обновлён: {x}', { x: bad.map(n => T(PARTS[n] || n)).join(', ') }), sub: T(SETUP_ERR[e] || SETUP_ERR.install) + (h.ready ? ' ' + T('Работает прежняя версия.') : ''), btn: T('Открыть'), act: 'voice' };
   }
 
-  window.SlimhubVoice = { checkRow, event, level, images, played, back, close, press, sync, render, settings, load, attention, step, tube };
+  window.SlimhubVoice = { checkRow, event, level, images, played, back, close, press, menu, sync, render, settings, load, attention, step, tube };
 })();
