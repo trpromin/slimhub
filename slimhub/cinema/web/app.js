@@ -439,12 +439,17 @@
       if (rem && rem.items) return rem.items.map(it => ({ it }));   // ответ источника: его порядок — по соответствию
       const items = this.arranged(scr);
       if (!q) return items.map(it => ({ it }));
+      // Темы и имена в падеже («агентов», «Тома Хэнкса»): слова запроса без окончания, все должны встретиться в тексте
+      const stem = w => (w.length > 5 ? w.slice(0, -2) : w.length > 3 ? w.slice(0, -1) : w);
+      const words = q.split(/\s+/).filter(w => w.length >= 3).map(stem);
+      const has = text => words.length > 0 && words.every(w => text.includes(w));
       const out = [];
       for (const it of items) {
         if ((it.name || '').toLowerCase().includes(q)) { out.push({ it, rank: 0 }); continue; }
-        const p = (it.people || []).find(x => (x.name || '').toLowerCase().includes(q));
+        const p = (it.people || []).find(x => (x.name || '').toLowerCase().includes(q) || has((x.name || '').toLowerCase()));
         if (p) { out.push({ it, rank: 1, why: T('актёр') + ': ' + p.name }); continue; }
-        if ((it.overview || '').toLowerCase().includes(q) || (it.genres || []).some(g => g.toLowerCase().includes(q))) out.push({ it, rank: 2, why: T('в описании') });
+        const ov = (it.overview || '').toLowerCase();
+        if (ov.includes(q) || (it.genres || []).some(g => g.toLowerCase().includes(q)) || has(ov + ' ' + (it.genres || []).join(' ').toLowerCase())) out.push({ it, rank: 2, why: T('в описании') });
       }
       return out.sort((a, b) => a.rank - b.rank);
     }

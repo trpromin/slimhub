@@ -124,6 +124,15 @@ class TestIntent(unittest.TestCase):
         self.assertEqual(intent.numbers_to_digits("00 7"), "007")
         self.assertEqual(intent.numbers_to_digits("часть 3 из 5"), "часть 3 из 5")
 
+    def test_topic_is_not_title(self):
+        """«Покажи фильм про агентов»: «про» — не часть запроса; «о» отбрасывается только после слова «фильм»."""
+        for text, q in (("Покажи фильм про агентов", "агентов"), ("покажи про агентов", "агентов"), ("хочу посмотреть фильм о любви", "любви"),
+                        ("найди о счастливчик", "о счастливчик"), ("найди фильм про остров сокровищ", "остров сокровищ"),
+                        ("найди фильмы с участием Тома Хэнкса", "тома хэнкса"), ("найди фильм Маяк", "маяк")):
+            self.assertEqual(self.go(text), {"kind": "cinema", "query": q}, text)
+        self.assertEqual(self.go("show me a movie about spies", "en")["query"], "spies")
+        self.assertEqual(self.go("zeig mir einen Film über Agenten", "de")["query"], "agenten")
+
     def test_empty(self):
         for text in ("", "...", "найди"):
             self.assertEqual(self.go(text), {"kind": "none"}, text)

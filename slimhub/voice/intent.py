@@ -329,9 +329,15 @@ MISHEARD = re.compile(r"\bвсем? ?м?[ао]т[еэ]к\w*")     # так мо�
 PREP = ("в", "во", "на", "in", "der", "the")
 KIND = {
     "ru": ["фильм", "фильмы", "кино", "сериал", "сериалы", "мультфильм", "мультик", "мне", "пожалуйста"],
-    "en": ["the movie", "movie", "film", "the series", "series", "tv show", "please"],
-    "de": ["den film", "der film", "film", "die serie", "serie", "bitte", "mir"],
+    "en": ["a movie", "a film", "the movie", "the film", "movie", "film", "a series", "the series", "series", "tv show", "please"],
+    "de": ["einen film", "ein film", "den film", "der film", "film", "eine serie", "die serie", "serie", "bitte", "mir"],
 }
+# «фильм про агентов», «a movie about spies», «Film über Agenten»: слово «про» — не часть названия, а тема. «о» и «об» считаются
+# предлогом только после слова «фильм/кино/сериал»: иначе это может быть начало названия («О, счастливчик!»)
+TOPIC_RE = re.compile(r"^(про|о|об|обо|на тему|about|über|ueber|zum thema)\s+(\S.*)$")
+TOPIC_SURE = {"про", "на тему", "about", "über", "ueber", "zum thema"}
+# «фильмы с участием Тома Хэнкса», «где играет Том Хэнкс»: служебные слова перед именем актёра
+CAST_LEAD = re.compile(r"^(?:(?:с участием|где играет|где играл|где играла|в главной роли|with|starring|mit)|(?:с|со|актера|актёра|актёром|актриса))\s+(\S.*)$")
 YOUTUBE = r"(?:you\s?tube|ю\s?т[уьюа]+б\w*|ю\s?туб\w*|ют[юь]?б\w*|ютьюб\w*|jutub\w*|jutjub\w*|utube)"
 YT_RE = re.compile(r"\b(?:(?:на|в|с|из|on|in|from|auf|bei|von|aus)\s+)?" + YOUTUBE + r"\b")
 
@@ -695,7 +701,14 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
     q, found = _strip_lead(phrase, FIND, lang)
     if not found:
         q, _ = _strip_lead(phrase, OPEN, lang)
+    q0 = q
     q = _strip_kind(q, lang)
+    had_kind = q != q0
+    m = TOPIC_RE.match(q)
+    if m and (had_kind or m.group(1) in TOPIC_SURE):
+        q = m.group(2)
+    elif had_kind and (m := CAST_LEAD.match(q)):
+        q = m.group(1)
     if re.search(r"(?<!\w)0\d+(?!\w)", numbers_to_digits(q)):     # «ноль ноль семь» → «007»: так называется фильм и так его ищет источник
         q = numbers_to_digits(q)
     if q in ("мне", "нам", "пожалуйста", "me", "please", "mir", "bitte"):        # «покажи мне кинотеку»: от запроса остались одни слова-связки
