@@ -948,9 +948,9 @@
       // 3. включены: о чём сообщать и QR-код для подписки
       return wrap(html`
         ${cap(T('Когда присылать'))}
-        <div data-nav-row style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; flex: none">
+        <div data-nav-row style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; flex: none">
           ${EVENTS.map(e => html`<button class=${'rcard' + (n.events[e[0]] ? ' sel' : '')} role="checkbox" aria-checked=${n.events[e[0]] ? 'true' : 'false'} onClick=${() => change({ events: { [e[0]]: !n.events[e[0]] } })}
-            style="min-height: 68px; justify-content: center; padding: 12px 18px"><span class="rchk"></span><span style="font: 700 16px Manrope, sans-serif; padding-right: 36px">${e[1]}</span></button>`)}
+            style="min-width: 0; min-height: 60px; justify-content: center; padding: 10px 12px; border-radius: 14px"><span class="rchk" style="top: 50%; margin-top: -12px; right: 10px"></span><span style="font: 700 14px Manrope, sans-serif; line-height: 1.25; padding-right: 30px; overflow-wrap: anywhere">${e[1]}</span></button>`)}
         </div>
         ${ui.qr({ cap: T('Приложение ntfy'), title: T('Подключите телефон'), steps: [T('Установите приложение ntfy.'), T('Наведите камеру телефона на QR-код.'), T('Подпишитесь на тему.')],
           note: T('В сообщениях только название диска и что случилось. Они идут через сервер ntfy.sh.'), state: 'idle', url: n.url, address: n.url.replace('https://', ''), status: T('Тема для подписки') })}

@@ -238,7 +238,7 @@
 
   // Окна сверху вниз: порядок закрытия по «Назад» и выбор окна, которое получает клавиши.
   // Совпадает с порядком наложения в разметке (последнее в DOM — сверху).
-  const MODALS = ['keyTest', 'btReq', 'vcOpen', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'vexOpen', 'enOpen', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'stAsk', 'stOpen', 'bkAsk', 'bkOpen', 'cfOpen', 'usbAsk', 'flAsk', 'flOpen', 'shOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'side', 'settings'];
+  const MODALS = ['keyTest', 'btReq', 'vcOpen', 'learn', 'outConfirm', 'confirm', 'cycleOpen', 'tileEdit', 'addOpen', 'vpnHelp', 'vpnPick', 'vexOpen', 'enOpen', 'enInfo', 'cityOpen', 'tzOpen', 'timeOpen', 'hwOpen', 'chOpen', 'kbOpen', 'btOpen', 'wifiOpen', 'stAsk', 'stOpen', 'bkAsk', 'bkOpen', 'cfOpen', 'usbAsk', 'flAsk', 'flOpen', 'shOpen', 'smartOpen', 'raidOpen', 'langOpen', 'powerOpen', 'ctOpen', 'side', 'settings'];
 
   // Ярлык приложения Runtipi, пока его не правили в окне «Ярлык», строится из приложения:
   //   значок — в стиле лаунчера (по id, иначе по категории магазина);
@@ -355,7 +355,7 @@
         stageW: STAGE.w, stageH: STAGE.h, barTight: false,
         // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
         addOpen: false, aKind: 'app', aSel: null, aName: '', aSub: '', aIcon: 'apps', aUrl: '', aMode: 'app', aErr: '', aDrop: false,
-        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, vexOpen: false, vex: null, enOpen: false, smartOpen: false, keyTest: null, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, vpnQ: '', ctOpen: false, setClosing: false, ctClosing: false,
+        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, vexOpen: false, vex: null, enOpen: false, enInfo: false, smartOpen: false, keyTest: null, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, vpnQ: '', ctOpen: false, setClosing: false, ctClosing: false,
         // окно «Сети Wi-Fi»: шаг list | pass | connecting | err, список сетей (null — ещё не получен), выбранная сеть и пароль
         wifiOpen: false, wifiStep: 'list', wifiNets: null, wifiScan: false, wifiRadio: true, wifiCur: null, wifiListErr: '', wifiSel: null, wifiPass: '', wifiErr: '', wifiCode: '',
         // окно «Bluetooth»: шаг list | code | connecting | err, устройства (null — ещё не получены), выбранное, код сопряжения
@@ -466,7 +466,7 @@
         openId: null,   // демо: заглушка приложения
         learn: null, powerRemote: false,
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
-        vcOpen: false, vc: null, vpnHelp: false, vpnLogin: null, vpnPick: false, vexOpen: false, vex: null, enOpen: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, stOpen: false, stAsk: false, shOpen: false, usbAsk: null, flAsk: false, flOpen: false, fl: null, cfOpen: false, cf: null, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
+        vcOpen: false, vc: null, vpnHelp: false, vpnLogin: null, vpnPick: false, vexOpen: false, vex: null, enOpen: false, enInfo: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, stOpen: false, stAsk: false, shOpen: false, usbAsk: null, flAsk: false, flOpen: false, fl: null, cfOpen: false, cf: null, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
         tzOpen: false, timeOpen: false, hwOpen: false,
         ctOpen: false, ctClosing: false, settings: false, side: false, setClosing: false
       }, () => this.focusTiles());
@@ -496,6 +496,7 @@
       if (s.vpnHelp) { this.closeVpnHelp(); return true; }
       if (s.vpnPick) { this.setState({ vpnPick: false }); return true; }
       if (s.enOpen) { this.cancelEnPrice(); return true; }
+      if (s.enInfo) { this.setState({ enInfo: false }); return true; }
       if (s.cityOpen) { this.cancelCity(); return true; }
       if (s.tzOpen) { this.setState({ tzOpen: false }); return true; }
       if (s.timeOpen) { this.setState({ timeOpen: false }); return true; }
@@ -2597,6 +2598,53 @@
   </div>`;
     }
 
+    energyBlock(en) {
+      return html`
+        <section class="grp"><span class="gh">${T('Энергопотребление')}</span>
+          <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px">
+            <div style="display: flex; flex-direction: column; gap: 4px">
+              <div style="display: flex; align-items: baseline; gap: 6px; font-family: Manrope, sans-serif; font-weight: 700"><span style="font-size: 40px; line-height: 1">${en.wText}</span><span style="font-size: 18px; color: #B4C0CC">${T('Вт')}</span></div>
+              <span style="font-size: 13px; color: #8B98A7">${T('Текущее потребление')}</span>
+            </div>
+            ${en.ok ? html`<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
+              <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 28px; line-height: 1; color: var(--acc-text)">${en.dayCost}</span>
+              <span style="font-size: 13px; color: #8B98A7">${T('за сутки · {x} кВт·ч', { x: en.dayKwh })}</span>
+            </div>` : null}
+          </div>
+          ${en.ok ? html`
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <div role="img" aria-label=${T('Потребление по часам за сутки') + (en.range ? ', ' + en.range : '')} style="height: 64px; display: flex; align-items: flex-end; gap: 3px; padding-bottom: 1px; border-bottom: 1px solid rgba(255,255,255,.12)">
+              ${en.bars.map(b => html`<span style=${'flex: 1 1 0; min-width: 0; height: ' + b.h + '; border-radius: 3px 3px 0 0; background: ' + b.bg + '; transition: height .6s'}></span>`)}
+            </div>
+            <div style="display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: #8B98A7"><span>${T('24 ч назад')}</span><span>${en.range}</span><span>${T('сейчас')}</span></div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <div style="height: 10px; border-radius: 5px; overflow: hidden; display: flex; gap: 2px; background: rgba(255,255,255,.06)">
+              ${en.parts.map(p => html`<span style=${'width: ' + p.w + '; background: ' + p.col + '; transition: width .6s'}></span>`)}
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; font-size: 13px">
+              ${en.parts.map(p => html`<span style="display: flex; justify-content: space-between; gap: 10px"><span style="color: #B4C0CC"><span class="rled" style=${'background: ' + p.col + '; margin-right: 8px'}></span>${p.label}</span><span>${p.val}</span></span>`)}
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px 18px; font-size: 14px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
+            ${en.rows.map(r => html`<span style="color: #8B98A7">${r.label}</span><span style="text-align: right">${r.kwh}</span><span style="text-align: right; font-weight: 600; min-width: 72px">${r.cost}</span>`)}
+          </div>` : null}
+          ${en.ok ? html`<span style="font-size: 12px; color: #8B98A7; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">${en.basis}</span>` : null}
+        </section>`;
+    }
+
+    // Окно «Энергопотребление» (Настройки → Система → Сервер): мощность, график за сутки, доли узлов и прогноз
+    renderEnInfo() {
+      const close = () => this.setState({ enInfo: false }), en = this.energyVals();
+      return html`
+  <div data-modal="enInfo" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+    <div role="dialog" aria-label=${T('Энергопотребление')} onClick=${e => e.stopPropagation()} style="width: 560px; max-height: 680px; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 26px 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+      ${this.energyBlock(en)}
+      <div data-nav-row style="display: flex; justify-content: flex-end"><button class="btn" data-autofocus onClick=${close}>${T('Закрыть')}</button></div>
+    </div>
+  </div>`;
+    }
+
     renderEnPrice() {
       const s = this.state, en = this.energyVals();
       const enter = e => { if (e.key === 'Enter') { e.preventDefault(); this.closeEnPrice(); } };
@@ -2932,7 +2980,7 @@ ${s.ctOpen ? html`
     <span style="font-size: 12px; color: #9FB0C2; margin-top: 8px">${T('Из сокета Docker, обновление каждые 5 с.')}${S.native ? '' : T(' В демо-режиме список и статусы — пример.')}</span>
   </div>` : null}
 
-<div onClick=${() => this.wake()} style=${`position: absolute; inset: 0; background: rgba(3,5,8,${(s.dimLevel / 100).toFixed(2)}); opacity: ${s.dimmed ? 1 : 0}; pointer-events: ${s.dimmed ? 'auto' : 'none'}; transition: opacity 1.2s ease; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px`}>
+<div onClick=${() => this.wake()} style=${`position: absolute; inset: 0; z-index: 40; background: rgba(3,5,8,${(s.dimLevel / 100).toFixed(2)}); opacity: ${s.dimmed ? 1 : 0}; pointer-events: ${s.dimmed ? 'auto' : 'none'}; transition: opacity 1.2s ease; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px`}>
   ${s.clockOnDim ? html`
     <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 140px; line-height: 1; color: #C9D4DF"><span>${hh}</span><span class=${s.blink ? 'colon' : ''}>:</span><span>${mm}</span></span>
     <span style="font-size: 24px; color: #8B98A7; text-transform: capitalize">${date} · ${temp}</span>` : null}
@@ -2974,6 +3022,7 @@ ${s.vpnHelp ? this.renderVpnHelp() : null}
 
 ${s.vpnPick ? this.renderVpnPick() : null}
 ${s.enOpen ? this.renderEnPrice() : null}
+${s.enInfo ? this.renderEnInfo() : null}
 ${s.cityOpen ? this.renderCity() : null}
 ${s.kbOpen ? this.renderKb() : null}
 ${s.hwOpen ? this.renderHw() : null}
@@ -3238,7 +3287,7 @@ ${s.toasts.length > 0 ? html`
       const ph = mark ? T('Сейчас: {x}', { x: vpnName(mark) }) : T('Поиск: страна или город');
       return html`
   <div data-modal="vpnPick" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
-    <div role="dialog" aria-label=${T('Страна VPN')} onClick=${e => e.stopPropagation()} style="width: 480px; max-height: 680px; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+    <div role="dialog" aria-label=${T('Страна VPN')} onClick=${e => e.stopPropagation()} style="width: 400px; max-height: 680px; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; min-width: 0">
         <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">VPN</span>
         <span style="display: flex; align-items: center; gap: 14px; min-width: 0">
@@ -3847,38 +3896,6 @@ ${s.toasts.length > 0 ? html`
           <span>${title}</span><span style="color: #8B98A7">${opt.val != null ? opt.val : (cur ? cur.label : '')} ›</span>
         </button>`;
       };
-      const energySection = () => html`
-        <section class="grp"><span class="gh">${T('Энергопотребление')}</span>
-          <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px">
-            <div style="display: flex; flex-direction: column; gap: 4px">
-              <div style="display: flex; align-items: baseline; gap: 6px; font-family: Manrope, sans-serif; font-weight: 700"><span style="font-size: 40px; line-height: 1">${en.wText}</span><span style="font-size: 18px; color: #B4C0CC">${T('Вт')}</span></div>
-              <span style="font-size: 13px; color: #8B98A7">${T('Текущее потребление')}</span>
-            </div>
-            ${en.ok ? html`<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
-              <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 28px; line-height: 1; color: var(--acc-text)">${en.dayCost}</span>
-              <span style="font-size: 13px; color: #8B98A7">${T('за сутки · {x} кВт·ч', { x: en.dayKwh })}</span>
-            </div>` : null}
-          </div>
-          ${en.ok ? html`
-          <div style="display: flex; flex-direction: column; gap: 6px">
-            <div role="img" aria-label=${T('Потребление по часам за сутки') + (en.range ? ', ' + en.range : '')} style="height: 64px; display: flex; align-items: flex-end; gap: 3px; padding-bottom: 1px; border-bottom: 1px solid rgba(255,255,255,.12)">
-              ${en.bars.map(b => html`<span style=${'flex: 1 1 0; min-width: 0; height: ' + b.h + '; border-radius: 3px 3px 0 0; background: ' + b.bg + '; transition: height .6s'}></span>`)}
-            </div>
-            <div style="display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: #8B98A7"><span>${T('24 ч назад')}</span><span>${en.range}</span><span>${T('сейчас')}</span></div>
-          </div>
-          <div style="display: flex; flex-direction: column; gap: 10px">
-            <div style="height: 10px; border-radius: 5px; overflow: hidden; display: flex; gap: 2px; background: rgba(255,255,255,.06)">
-              ${en.parts.map(p => html`<span style=${'width: ' + p.w + '; background: ' + p.col + '; transition: width .6s'}></span>`)}
-            </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; font-size: 13px">
-              ${en.parts.map(p => html`<span style="display: flex; justify-content: space-between; gap: 10px"><span style="color: #B4C0CC"><span class="rled" style=${'background: ' + p.col + '; margin-right: 8px'}></span>${p.label}</span><span>${p.val}</span></span>`)}
-            </div>
-          </div>
-          <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px 18px; font-size: 14px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
-            ${en.rows.map(r => html`<span style="color: #8B98A7">${r.label}</span><span style="text-align: right">${r.kwh}</span><span style="text-align: right; font-weight: 600; min-width: 72px">${r.cost}</span>`)}
-          </div>` : null}
-          ${en.ok ? html`<span style="font-size: 12px; color: #8B98A7; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">${en.basis}</span>` : null}
-        </section>`;
       // Стоимость электроэнергии (валюта и цена за кВт·ч) — во вкладке «Система»; расчёт показан в «Состоянии»
       const energyCostSection = () => html`
         <section class="grp"><span class="gh">${T('Стоимость электроэнергии')}</span>
@@ -3944,7 +3961,10 @@ ${s.toasts.length > 0 ? html`
           ${sys.meters.slice(0, 3).map(mrow)}
         </section>
 `, html`
-${energySection()}
+${en.ok ? html`<section class="grp"><span class="gh">${T('Питание')}</span>
+          <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px">
+            <div style="display: flex; align-items: baseline; gap: 6px; font-family: Manrope, sans-serif; font-weight: 700"><span style="font-size: 40px; line-height: 1">${en.wText}</span><span style="font-size: 18px; color: #B4C0CC">${T('Вт')}</span></div>
+            <span style="font-size: 13px; color: #8B98A7">${T('Текущее потребление')}</span></div></section>` : null}
         ${!S.native ? html`
         <section class="grp"><span class="gh">${T('Проверить оповещения (только в демо-режиме)')}</span>
           <div data-nav-row style="display: flex; gap: 8px; flex-wrap: wrap">${pills([['none', T('Всё в порядке')], ['raid', T('RAID деградирован')], ['raidnodisk', T('RAID: нет нового диска')], ['raidstop', T('RAID не запущен')], ['raidlost', T('RAID: оба диска новые')], ['raidpick', T('RAID: выбор диска')], ['raidtwo', T('RAID: второй массив')], ['jfwait', T('Медиатека ждёт Jellyfin')], ['usb', T('USB-диск вставлен')], ['voicefail', T('Голосовой поиск не обновлён')], ['inet', T('Нет интернета')], ['lan', T('Нет сети')], ['wifi', T('Через Wi-Fi')], ['vpnlogin', T('VPN: нет входа')], ['ctstop', T('Контейнер остановлен')], ['rtdown', T('Runtipi не работает')], ['tipiip', T('Runtipi: старый адрес')], ['ram', T('Мало памяти')], ['hot', T('Жарко')], ['crit', T('Перегрев')], ['full', T('Диск заполнен')], ['raidfull', T('RAID заполнен')], ['smart', T('Сбой диска')], ['missed', T('Копия не сделана')], ['clash', T('Совпадающие файлы')]].map(x => ({ label: x[1], cls: s.fault === x[0] ? 'pill on' : 'pill', pick: () => { this.setState({ fault: x[0] }); S.demo.setFault(x[0]); } })))}</div>
@@ -4122,6 +4142,9 @@ ${this.renderOutputsTab({ sw, toggleRow, choice, mk })}`, html`
             <span style="color: #8B98A7">Slimhub</span><span>${S.boot.version || '—'}</span>
             <span style="color: #8B98A7">Cockpit</span><span>${'https://' + ((s.stats ? s.stats.lan && s.stats.lan.ip : info.ip) || 'localhost') + ':9090'}</span>
           </div>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ enInfo: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Энергопотребление')}</span><span style="color: #8B98A7">${en.ok ? en.short : '…'} ›</span>
+          </button>
         </section>
         <section class="grp"><span class="gh">${T('Язык и регион')}</span>
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ langOpen: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">

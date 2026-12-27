@@ -18,6 +18,8 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 gi.require_version("GdkPixbuf", "2.0")
+gi.require_foreign("cairo")      # пакет python3-gi-cairo: сигнал draw отдаёт cairo.Context
+import cairo  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, GtkLayerShell  # noqa: E402
 
 from slimhub import config, i18n, outputs  # noqa: E402
@@ -69,6 +71,23 @@ def _add_app_fonts() -> None:
         pass
 
 
+# Окна поверх экрана темнее окон лаунчера (#262932): иначе на тёмном фоне они сливаются с ним
+CARD_BG, ROW_BG, ROW_FOCUS_BG = "#0F1115", "#1B1E25", "#272B35"
+
+
+def make_transparent(w) -> None:
+    """Окно layer-shell целиком прозрачное под карточкой: углы со скруглением не должны быть закрашены.
+    Фон окна GTK иначе рисует тему, а тень за краем окна обрезается и даёт тёмные уголки."""
+    def clear(_w, cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0, 0, 0, 0)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        return False
+    w.set_app_paintable(True)
+    w.connect("draw", clear)
+
+
 class PickerWindow:
     def __init__(self):
         st = config.load_settings() or {}
@@ -102,15 +121,15 @@ class PickerWindow:
     def _css(self):
         t, p = self.th, self.px
         css = f"""
-        window {{ background: transparent; }}
-        .card {{ background: #262932; border: none; border-radius: {p(20)}px; padding: {p(22)}px; box-shadow: 0 18px 50px rgba(0,0,0,.5); }}
+        window, window.background, decoration {{ background: transparent; box-shadow: none; border: none; }}
+        .card {{ background: {CARD_BG}; border: none; border-radius: {p(20)}px; padding: {p(22)}px; }}
         label {{ color: #E6EDF3; font-family: Inter, sans-serif; }}
         .title {{ font-family: Manrope, sans-serif; font-weight: 700; font-size: {p(22)}px; }}
         .muted {{ color: #8B98A7; font-size: {p(13)}px; }}
-        .row {{ min-height: {p(56)}px; padding: 0 {p(16)}px; border-radius: {p(16)}px; border: 1px solid transparent; background: #181A20; }}
+        .row {{ min-height: {p(56)}px; padding: 0 {p(16)}px; border-radius: {p(16)}px; border: 1px solid transparent; background: {ROW_BG}; }}
         .row label.name {{ font-weight: 600; font-size: {p(16)}px; color: #C9D4DF; }}
         .row.on label.name {{ color: #FFFFFF; }}
-        .row.focus {{ background: #2E313B; border-color: {t['acc']}; box-shadow: inset 0 0 0 2px {t['acc']}; }}
+        .row.focus {{ background: {ROW_FOCUS_BG}; border-color: {t['acc']}; box-shadow: inset 0 0 0 2px {t['acc']}; }}
         .row.focus label.name {{ color: #FFFFFF; }}
         .mark {{ min-width: {p(20)}px; min-height: {p(20)}px; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); }}
         .row.on .mark {{ border-color: #4ADE80; }}
@@ -120,7 +139,7 @@ class PickerWindow:
         .cap {{ border: 1px solid rgba(255,255,255,.2); border-radius: 6px; padding: 2px 7px; color: #C9D4DF; font-size: {p(14)}px; }}
         .hint {{ color: #8B98A7; font-size: {p(13)}px; }}
         .err {{ color: #FCA5A5; font-size: {p(13)}px; }}
-        progressbar trough {{ min-height: {p(4)}px; background: #181A20; border-radius: 2px; border: none; }}
+        progressbar trough {{ min-height: {p(4)}px; background: {ROW_BG}; border-radius: 2px; border: none; }}
         progressbar progress {{ min-height: {p(4)}px; background: {t['acc']}; border-radius: 2px; border: none; }}
         """
         prov = Gtk.CssProvider()
@@ -138,7 +157,7 @@ class PickerWindow:
             GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.EXCLUSIVE)
         else:
             GtkLayerShell.set_keyboard_interactivity(w, True)
-        w.set_app_paintable(True)
+        make_transparent(w)
         vis = w.get_screen().get_rgba_visual()
         if vis is not None:
             w.set_visual(vis)

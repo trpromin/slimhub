@@ -30,6 +30,19 @@
     if (el.isConnected && gateable(el) && document.activeElement === el) lock(el);
   }
 
+  // Все поля запираются сразу, как появились в странице, и снова — когда фокус ушёл: поле, которое получает фокус
+  // уже редактируемым, успевает показать экранную клавиатуру до того, как focusin его запрёт
+  const lockAll = root => {
+    if (!root || root.nodeType !== 1) return;
+    if (gateable(root) && root !== armed) lock(root);
+    root.querySelectorAll && root.querySelectorAll('input,textarea').forEach(el => { if (gateable(el) && el !== armed) lock(el); });
+  };
+  const watch = () => {
+    lockAll(document.body);
+    new MutationObserver(list => list.forEach(m => m.addedNodes.forEach(lockAll))).observe(document.body, { childList: true, subtree: true });
+  };
+  if (document.body) watch(); else document.addEventListener('DOMContentLoaded', watch);
+
   document.addEventListener('focusin', e => {
     const el = e.target;
     if (!gateable(el) || el === armed || el.readOnly) return;
@@ -39,6 +52,7 @@
     const el = e.target;
     if (refocus || !gateable(el)) return;
     if (armed === el) armed = null;
+    if (el.isConnected) lock(el);
   }, true);
   // Мышь и палец: поле включается сразу, до того как оно получит фокус
   const touch = e => { const el = e.target; if (gateable(el)) { armed = el; unlock(el); } };

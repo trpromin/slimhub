@@ -420,7 +420,7 @@
     const tile = i => html`<button class="rcard" ...${props(i)} style="padding: 8px; gap: 6px; border-radius: 14px">
       <span style="position: relative; height: 104px; border-radius: 8px; overflow: hidden; background: #000; display: flex; align-items: center; justify-content: center">${icon(i.kind, 38)}${i.kind === 'photo' ? pic(photo(fl, i.name), 'cover') : null}</span>
       <span style="display: flex; align-items: center; gap: 8px; min-width: 0">${mark(i.name)}<span style="min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${i.name}</span></span></button>`;
-    const j = fl.job;
+    const j = fl.job, empty = !!fl.items && !items.length;      // пусто или ошибка: фокус на «Закрыть» (в подпапке — на «Назад»)
     return html`<div class="rwiz" data-modal="flOpen" role="dialog" aria-label=${T('Файлы')}>
       <div class="rtop" style="align-items: center; gap: 24px"><h2>${T('Файлы')}</h2>
         <div data-nav-row style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px">
@@ -434,10 +434,11 @@
           ${sel ? html`<div data-nav-row style="flex: none; display: flex; gap: 10px">
             ${btn(T('Действия'), () => set(app, { menu: { names: sel, at: sel[0] } }, null), { dis: !sel.length })}${btn(T('Снять выбор'), () => set(app, { sel: null }, fl.cur))}</div>` : null}
           <div style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px">
-            ${fl.path.length ? html`<button class="wrow" onClick=${() => up(app)} style="flex: none; min-height: 48px; justify-content: flex-start; gap: 14px"><span style="width: 24px; text-align: center; font-size: 20px">←</span><span style="font-size: 17px">${T('Назад')}</span></button>` : null}
+            ${fl.path.length ? html`<button class="wrow" data-autofocus=${empty && fl.path.length ? '' : null} onClick=${() => up(app)} style="flex: none; min-height: 48px; justify-content: flex-start; gap: 14px"><span style="width: 24px; text-align: center; font-size: 20px">←</span><span style="font-size: 17px">${T('Назад')}</span></button>` : null}
             ${fl.items === null ? grey(usb && !fl.path.length ? T('Открываю диск…') : T('Загрузка…'))
               : fl.error ? html`<span style=${'font-size: 16px; line-height: 1.5; color: ' + YELLOW}>${fl.error}</span>`
-              : !items.length ? grey(T('Папка пуста.'))
+              : !items.length ? html`<div style=${'flex: 1; min-height: 240px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: ' + GREY}>
+                  <span style="display: flex; opacity: .55">${icon('dir', 88)}</span><span style="font: 600 20px Manrope, sans-serif">${T('Папка пуста.')}</span></div>`
               : grid ? html`<div style="display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; padding-bottom: 12px">${items.map(tile)}</div>` : items.map(row)}
           </div>
         </div>
@@ -447,7 +448,7 @@
         <div style="display: flex; gap: 12px">
           ${usb && all.length ? html`<button class="btn" onClick=${() => set(app, { ask: { type: 'copy' } }, null)}>${fl.path.length ? T('Скопировать папку на сервер') : T('Скопировать весь диск на сервер')}</button>` : null}
           ${out ? html`<button class="btn" onClick=${() => eject(app, out)}>${T('Извлечь диск')}</button>` : null}</div>
-        <button class="btn" onClick=${() => close(app)}>${T('Закрыть')}</button></div>
+        <button class="btn" data-autofocus=${empty && !fl.path.length ? '' : null} onClick=${() => close(app)}>${T('Закрыть')}</button></div>
       ${foot([['OK', T('открыть')], [T('Удерж. OK'), T('выбрать')], ['Menu', T('действия')], ['Back', T('назад')]])}</div>`;
   }
 

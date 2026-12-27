@@ -65,12 +65,12 @@ class OsdWindow:
         t, p = picker.THEMES[theme], self.px
         self.th = t
         self.css.load_from_data(f"""
-        window {{ background: transparent; }}
-        .card {{ background: #262932; border: none; border-radius: {p(16)}px; box-shadow: 0 12px 30px rgba(0,0,0,.45);
+        window, window.background, decoration {{ background: transparent; box-shadow: none; border: none; }}
+        .card {{ background: {picker.CARD_BG}; border: none; border-radius: {p(16)}px;
                  padding: {p(14)}px {p(22)}px; }}
         label {{ color: #E6EDF3; font-family: Inter, sans-serif; font-weight: 600; font-size: {p(17)}px; }}
         .err {{ color: #FCA5A5; font-weight: 500; font-size: {p(15)}px; }}
-        progressbar trough {{ min-height: {p(10)}px; background: #181A20; border-radius: {p(5)}px; border: none; }}
+        progressbar trough {{ min-height: {p(10)}px; background: {picker.ROW_BG}; border-radius: {p(5)}px; border: none; }}
         progressbar progress {{ min-height: {p(10)}px; background: {t['acc']}; border-radius: {p(5)}px; border: none; }}
         progressbar.muted progress {{ background: #8B98A7; }}
         """.encode())
@@ -87,7 +87,7 @@ class OsdWindow:
             GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.NONE)
         else:
             GtkLayerShell.set_keyboard_interactivity(w, False)
-        w.set_app_paintable(True)
+        picker.make_transparent(w)
         vis = w.get_screen().get_rgba_visual()
         if vis is not None:
             w.set_visual(vis)

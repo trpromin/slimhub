@@ -118,7 +118,7 @@ class VpnPickerWindow:
             GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.EXCLUSIVE)
         else:
             GtkLayerShell.set_keyboard_interactivity(w, True)
-        w.set_app_paintable(True)
+        picker.make_transparent(w)
         vis = w.get_screen().get_rgba_visual()
         if vis is not None:
             w.set_visual(vis)
