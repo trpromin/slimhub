@@ -244,6 +244,14 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 @keyframes vpulse{50%{opacity:.5}}
 .vpic{flex:none;display:block;height:194px;background:#181A20;overflow:hidden}
 .vpic img{display:block;width:100%;height:100%;object-fit:cover}
+.vpic{position:relative}
+.vseen .vpic img{opacity:.4;filter:saturate(.5)}   /* просмотрено: обложка приглушена */
+.vseen .vname{color:#8B98A7}
+.vprog{position:absolute;left:0;right:0;bottom:0;height:6px;background:rgba(255,255,255,.28)}
+.vprog i{display:block;height:100%;background:var(--acc)}   /* начато: доля просмотренного */
+.vck{position:absolute;left:10px;top:10px;display:flex;align-items:center;gap:7px;padding:3px 12px 3px 5px;border-radius:999px;background:rgba(24,26,32,.88);font:600 14px/20px Inter,sans-serif;color:#C9D4DF}
+.vck i{width:20px;height:20px;border-radius:50%;background:var(--acc-soft);color:var(--acc2);display:flex;align-items:center;justify-content:center}
+.vpc{font-weight:600;color:var(--acc2)}
 .vname,.vsub{padding:0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vname{margin-top:10px;font:600 17px/22px Inter,sans-serif}
 .vsub{font-size:14px;line-height:19px;color:#8B98A7}

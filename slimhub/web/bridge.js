@@ -475,7 +475,7 @@
     const vc = { n: 0, seq: 0, last: null, busy: null };
     const vcWall = i => 'wallpapers/' + ['cinema', 'wave', 'hex'][i % 3] + '.jpg';
     const vcSay = [['покажи на YouTube смешные коты', 'youtube', 'смешные коты'], ['найди маяк', 'cinema', 'маяк'], ['открой настройки звука', 'go', 'settings:sound']];
-    const vcTube = () => Array.from({ length: 27 }, (_, i) => ({ id: 'demo' + i, type: 'Movie', name: T('Пример видео {n}', { n: i + 1 }), tagline: T('Канал'), seconds: 95 + i * 47, source: 'youtube', sourceName: 'YouTube', demo: vcWall(i) }));
+    const vcTube = () => Array.from({ length: 27 }, (_, i) => ({ id: 'demo' + i, type: 'Movie', name: T('Пример видео {n}', { n: i + 1 }), tagline: T('Канал'), seconds: 95 + i * 47, played: i % 4 === 2, progress: i % 4 !== 2 && i % 3 === 0 ? 12 + (i * 13) % 76 : 0, source: 'youtube', sourceName: 'YouTube', demo: vcWall(i) }));
     const vcFilms = () => [['Маяк', 2023], ['Маяк на краю света', 2019]].map((x, i) => ({ id: 'm' + i, type: 'Movie', name: T(x[0]), year: x[1], source: 'jf', sourceName: 'Jellyfin' }));
     const vcShow = (step, d) => emit('voice', Object.assign({ step, items: [], failed: [], phrase: '', query: '', kind: '', mode: 'search' }, vc.last, d));
     const vcLater = (ms, fn) => { const s = vc.seq; setTimeout(() => { if (s === vc.seq) fn(); }, ms); };
@@ -777,6 +777,22 @@
     const demoMusic = { title: 'Северный ветер', artist: 'Полустанок', playing: true, cover: '', pos: 60, dur: 222, at: Date.now() / 1000 };
     return {
       saved, handlers, weather,
+      // Хуки прототипа (proto/glue.js): вход в VPN и готовые экраны голосового поиска и SlimTube
+      logIn() { st.logged = true; emit('stats', stats()); },
+      voiceShow(kind) {
+        vc.seq++;
+        const base = { mode: 'tube', kind: 'youtube', phrase: '', query: '', items: [] };
+        const rec = () => vcTube().slice(4).map(x => Object.assign({}, x, { id: 'r' + x.id, name: T('Рекомендация {n}', { n: x.id.slice(4) }) }));
+        if (kind === 'recs') { vc.yt = vc.yt || T('Домашний'); vc.last = Object.assign(base, { home: true, view: 'recs', items: rec() }); vcShow('results'); }
+        else if (kind === 'recent') { vc.tubeSeen = true; vc.last = Object.assign(base, { home: true, view: 'recent', items: vcTube().slice(0, 7) }); vcShow('results'); }
+        else if (kind === 'tube') { vc.last = Object.assign(base, { phrase: T('смешные коты'), query: T('смешные коты'), items: vcTube() }); vcShow('results'); }
+        else if (kind === 'none-tube') { vc.last = Object.assign(base, { phrase: T('подводный цирк'), query: T('подводный цирк') }); vcShow('error', { code: 'nothing' }); }
+        else if (kind === 'none-yt') { vc.last = { mode: 'search', kind: 'youtube', phrase: T('подводный цирк'), query: T('подводный цирк'), items: [] }; vcShow('error', { code: 'nothing' }); }
+        else if (kind === 'none-film') { vc.last = { mode: 'search', kind: 'cinema', phrase: T('подводный цирк'), query: T('подводный цирк'), items: [] }; vcShow('error', { code: 'nothing' }); }
+        else if (kind === 'vpn') { vc.last = { mode: 'search' }; vcShow('vpn', { vpn: { on: true, name: T('Германия'), busy: true } }); }
+        else if (kind === 'youtube') { vc.last = { mode: 'search', kind: 'youtube', phrase: T('покажи на YouTube смешные коты'), query: T('смешные коты'), items: vcTube() }; vcShow('results'); }
+        else if (kind === 'films') { vc.last = { mode: 'search', kind: 'cinema', phrase: T('найди маяк'), query: T('маяк'), items: vcFilms() }; vcShow('results'); emit('voiceImg', { 'jf|m0': vcWall(0), 'jf|m1': vcWall(1) }); }
+      },
       setFault(f) {
         if (f === 'raidtwo' && !raid.arrays.length) raid.arrays = [{ name: 'md0', level: 'raid1', size: 1000 * GB9, raid_disks: 2, active: 2, degraded: false, recovering: false, progress: null, eta: null, mount: '/opt/runtipi/media', members: [mem('sda'), mem('sdx')] }];
         if (st.fault === 'jfwait') stor.libs.forEach(l => { if ((stor.add[l.id] || {}).phase === 'error') { l.jf = 'demo'; stor.add[l.id] = { phase: 'done', ts: Date.now() / 1000 }; stor.added = { id: l.id, name: l.name }; } });

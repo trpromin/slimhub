@@ -336,6 +336,8 @@
     const why = it.why ? (it.why.actor ? T('В ролях: {x}', { x: it.why.actor }) : it.why.plot ? T('по описанию') : '') : '';
     return [T(VTYPES[it.type] || 'Видео'), it.year, why || it.sourceName].filter(Boolean).join(' · ');
   }
+  // Отметки просмотра у видео YouTube: played — досмотрено, progress — процент начатого (1–99); у эфиров их нет
+  const vmark = it => (it.source !== 'youtube' || it.live ? '' : it.played ? 'seen' : it.progress > 0 ? 'part' : '');
   const picture = (vc, it) => (it.source === 'youtube' ? (S.native ? 'https://i.ytimg.com/vi/' + it.id + '/mqdefault.jpg' : it.demo || '')
     : vc.img[it.source + '|' + it.id] ? (S.native ? 'slimhub://voice/' + vc.img[it.source + '|' + it.id] : vc.img[it.source + '|' + it.id]) : '');
 
@@ -371,10 +373,14 @@
       const waitRec = home && vc.recLoading && !n;
       if (!it) { if (busy || waitRec) cells.push(html`<div key=${'s' + i} class="vcard vempty"></div>`); continue; }
       const src = picture(vc, it);
-      cells.push(html`<button key=${it.source + it.id} class="rcard vcard" data-vi=${at} data-autofocus=${at === vc.sel ? 'true' : null} tabindex=${at === vc.sel ? 0 : -1} aria-label=${it.name}
+      const mk = vmark(it);
+      cells.push(html`<button key=${it.source + it.id} class=${'rcard vcard' + (mk ? ' v' + mk : '')} data-vi=${at} data-autofocus=${at === vc.sel ? 'true' : null} tabindex=${at === vc.sel ? 0 : -1}
+        aria-label=${it.name + (mk === 'seen' ? ', ' + T('просмотрено') : mk === 'part' ? ', ' + T('просмотрено {p}%', { p: it.progress }) : '')}
         onFocus=${() => { if (app.state.vc && app.vcGo == null && app.state.vc.sel !== at) set(app, { sel: at }); }} onClick=${() => { if (!opening) call('open', { i: at }); }}>
-        <span class="vpic">${src ? html`<img src=${src} alt="" onError=${e => { e.target.style.visibility = 'hidden'; }}/>` : null}</span>
-        <span class="vname">${it.name}</span><span class="vsub">${sub(it)}</span>
+        <span class="vpic">${src ? html`<img src=${src} alt="" onError=${e => { e.target.style.visibility = 'hidden'; }}/>` : null}
+          ${mk === 'seen' ? html`<span class="vck"><i aria-hidden="true">${ico('M5 12.500l4.500 4.500L19 7.500', 14)}</i>${T('Просмотрено')}</span>` : null}
+          ${mk === 'part' ? html`<span class="vprog" aria-hidden="true"><i style=${'width: ' + Math.min(99, it.progress) + '%'}></i></span>` : null}</span>
+        <span class="vname">${it.name}</span><span class="vsub">${sub(it)}${mk === 'part' ? html` · <b class="vpc">${it.progress}%</b>` : ''}</span>
         ${opening && at === vc.at ? html`<span class="vopen">${spinner}</span>` : null}</button>`);
     }
     const side = d => (page + d < 0 || page + d >= pages || busy || opening ? null : html`<button key=${'pg' + d} class=${'vpg ' + (d < 0 ? 'l' : 'r')} data-nonav tabindex="-1" aria-label=${d < 0 ? T('Предыдущая страница') : T('Следующая страница')}

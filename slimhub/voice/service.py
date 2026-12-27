@@ -110,7 +110,7 @@ def rec_refresh(stop=None) -> list[dict] | None:
 
 def tube_items(videos: list[dict]) -> list[dict]:
     """Видео из кэша или списка недавних в виде результатов поиска."""
-    return [dict(x, source="youtube", sourceName="YouTube") for x in videos]
+    return [dict(x, source="youtube", sourceName="YouTube") for x in youtube.watch_mark(videos)]
 
 
 class Session:
@@ -525,7 +525,8 @@ class Voice:
                 elif d.get("error"):
                     s.failed.append({"name": d.get("name") or "", "code": d["error"]})
                 elif d.get("items"):
-                    s.items = s.items + [dict(x, source=d["source"], sourceName=d.get("name") or "") for x in d["items"]]
+                    got = youtube.watch_mark(d["items"]) if d["source"] == "youtube" else d["items"]
+                    s.items = s.items + [dict(x, source=d["source"], sourceName=d.get("name") or "") for x in got]
                     self.show(s, "search")
             if s.items:
                 self.show(s, "results")
@@ -588,6 +589,13 @@ class Voice:
 
     def _played(self, _kind: str, data: dict):
         self.push("voicePlayed", {"failed": bool(data.get("failed"))})
+        # видео закрыли: отметки в открытом списке обновляются, выбор остаётся на нём
+        s = self.session
+        if s and s.step == "results" and s.items:
+            with self.lock:
+                s.items = [m if x.get("source") == "youtube" else x for x, m in zip(s.items, youtube.watch_mark(s.items))]
+            at = next((i for i, x in enumerate(s.items) if x.get("id") == data.get("id")), None)
+            self.show(s, "results", **({"at": at} if at is not None else {}))
 
     def stop_player(self):
         if self.player and self.player.busy():

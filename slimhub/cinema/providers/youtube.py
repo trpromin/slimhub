@@ -104,6 +104,72 @@ def run(args: list[str], timeout: float, exe: str | None = None, stop: threading
     return data
 
 
+# ---------- что уже смотрели: позиция по id видео, только у нас (историю youtube.com не читаем) ----------
+WATCH_DONE = 0.9                # досмотрено: с этой доли длительности видео считается просмотренным
+WATCH_MIN = 10                  # короче этого (секунды от начала) позицию не запоминаем
+WATCH_BACK = 3                  # продолжаем чуть раньше места остановки
+WATCH_KEEP = 500
+TICKS = 10_000_000
+_watch_lock = threading.Lock()
+
+
+def _watch_file() -> Path:
+    from slimhub import config
+    return config.state_dir() / "youtube-watch.json"
+
+
+def watch_load() -> dict[str, dict]:
+    """{id: {pos, dur, ts}} — секунды и время последнего просмотра."""
+    try:
+        d = json.loads(_watch_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in d.items() if isinstance(v, dict) and ID_RE.match(k)} if isinstance(d, dict) else {}
+
+
+def watch_save(vid: str, pos: float, dur: float) -> None:
+    """Запомнить, где остановились. Позиция в первых секундах ничего не меняет; с WATCH_DONE видео считается просмотренным."""
+    if not ID_RE.match(str(vid)) or not dur or dur <= 0 or pos < WATCH_MIN:
+        return
+    pos = dur if pos >= dur * WATCH_DONE else min(pos, dur)
+    with _watch_lock:
+        d = watch_load()
+        d[vid] = {"pos": int(pos), "dur": int(dur), "ts": int(time.time())}
+        if len(d) > WATCH_KEEP:
+            d = dict(sorted(d.items(), key=lambda kv: kv[1].get("ts", 0), reverse=True)[:WATCH_KEEP])
+        try:
+            _watch_file().parent.mkdir(parents=True, exist_ok=True)
+            tmp = _watch_file().with_suffix(".tmp")
+            tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, _watch_file())
+        except OSError as e:
+            log.info("позиции просмотра не записаны: %s", e)
+
+
+def watch_start(vid: str) -> float:
+    """С какой секунды продолжить: 0 — новое или уже просмотренное видео."""
+    w = watch_load().get(vid)
+    if not w or w.get("pos", 0) < WATCH_MIN or w["pos"] >= (w.get("dur") or 0) * WATCH_DONE:
+        return 0.0
+    return float(max(0, w["pos"] - WATCH_BACK))
+
+
+def watch_mark(items: list[dict]) -> list[dict]:
+    """Отметки просмотра в карточках: played — досмотрено, progress (1–99) и positionTicks — начато. У эфиров отметок нет."""
+    w = watch_load()
+    out = []
+    for it in items:
+        x = w.get(it.get("id"))
+        dur = (x or {}).get("dur") or it.get("seconds") or 0
+        if not x or it.get("live") or dur <= 0:
+            out.append(it)
+        elif x["pos"] >= dur * WATCH_DONE:
+            out.append(dict(it, played=True, progress=0, positionTicks=0))
+        else:
+            out.append(dict(it, played=False, progress=min(99, max(1, round(x["pos"] / dur * 100))), positionTicks=int(x["pos"] * TICKS)))
+    return out
+
+
 def entry(e: dict) -> dict | None:
     """Видео из ответа поиска → элемент списка Фильмотеки."""
     vid = e.get("id")
@@ -289,7 +355,7 @@ class YouTubeSource(Provider):
                 "en": "Requires: internet. Access is unofficial: changes on YouTube's side may cause outages until the next update.",
                 "de": "Erforderlich: Internet. Der Zugriff ist inoffiziell: Änderungen bei YouTube können bis zum nächsten Update Ausfälle verursachen."}
     ICON = "globe"
-    CAPS = {"search": True}
+    CAPS = {"search": True, "progress": True}
     VIEW = {"ru": "Недавно открытые", "en": "Recently opened", "de": "Zuletzt geöffnet"}
 
     def __init__(self, conf: dict, ctx: Context | None = None):
@@ -303,16 +369,19 @@ class YouTubeSource(Provider):
         from slimhub import config
         return config.state_dir() / "youtube-recent.json"
 
-    def recent(self) -> list[dict]:
+    def _recent(self) -> list[dict]:
         try:
             d = json.loads(self._file().read_text(encoding="utf-8"))
             return [x for x in d if isinstance(x, dict) and ID_RE.match(str(x.get("id")))]
         except (OSError, ValueError, TypeError):
             return []
 
+    def recent(self) -> list[dict]:
+        return watch_mark(self._recent())
+
     def remember(self, item: dict) -> None:
         with self.lock:
-            items = [item] + [x for x in self.recent() if x.get("id") != item.get("id")]
+            items = [item] + [x for x in self._recent() if x.get("id") != item.get("id")]
             try:
                 self._file().parent.mkdir(parents=True, exist_ok=True)
                 tmp = self._file().with_suffix(".tmp")
@@ -339,7 +408,7 @@ class YouTubeSource(Provider):
         return {"ok": True, "items": self.recent()}
 
     def cmd_search(self, a) -> dict:
-        items = search(a.get("query") or "", lang=self.ctx.lang)
+        items = watch_mark(search(a.get("query") or "", lang=self.ctx.lang))
         self.known.update({x["id"]: x for x in items})
         return {"ok": True, "items": items}
 
@@ -348,13 +417,21 @@ class YouTubeSource(Provider):
         item = self.known.get(vid) or next((x for x in self.recent() if x["id"] == vid), None)
         if item is None:
             raise ProviderError("not_found")
-        return {"ok": True, "item": item}
+        return {"ok": True, "item": watch_mark([item])[0]}
 
     def play(self, player, item_id: str, from_start: bool, option: dict | None = None, stop=None) -> dict:
         r = resolve(item_id, stop=stop)
         item = r["item"]
+
+        def report(what: str, seconds: float, paused: bool, extra: dict) -> None:
+            # раз в 10 с и при остановке; у прямых эфиров длительности нет — ничего не пишем
+            if what == "stopped" or (what == "progress" and extra.get("EventName") == "TimeUpdate"):
+                if not item.get("live"):
+                    watch_save(item_id, seconds, extra.get("duration") or r["duration"] or 0)
+
         res = player.play_url({"id": item_id, "name": item["name"], "meta": item.get("tagline") or "", "badge": r["badge"]},
-                              r["url"], headers=r["headers"], duration=r["duration"], audio=r["audio"])
+                              r["url"], start_sec=0 if from_start else watch_start(item_id), headers=r["headers"], report=report,
+                              duration=r["duration"], audio=r["audio"])
         if res.get("ok"):
             self.remember({k: v for k, v in item.items() if k != "overview"})
         return res

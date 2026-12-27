@@ -3076,6 +3076,7 @@ Object.assign(window.SlimhubI18n.dict.en || {}, {
   'Маяк': 'The Lighthouse',
   'Маяк на краю света': 'The Lighthouse at the End of the World',
   'Пример видео {n}': 'Sample video {n}',
+  'Просмотрено': 'Watched', 'просмотрено': 'watched', 'просмотрено {p}%': 'watched {p}%',
   'Канал': 'Channel',
   'В демо-режиме воспроизведение недоступно': 'Playback is not available in demo mode'
 });
@@ -3092,8 +3093,8 @@ Object.assign(window.SlimhubI18n.dict.de || {}, {
   'Ищу в Фильмотеке…': 'Suche in der Filmothek…',
   'Не ответили: {x}': 'Keine Antwort: {x}',
   'Открываю видео…': 'Video wird geöffnet…',
-  'VPN выключен': 'VPN ist aus', 'VPN включён: {x}': 'VPN ist an: {x}', 'VPN включён': 'VPN ist an',
   'Рекомендации появятся после входа': 'Empfehlungen erscheinen nach der Anmeldung', 'Проверьте интернет и VPN или повторите.': 'Prüfen Sie Internet und VPN oder versuchen Sie es erneut.', 'Недавних видео нет': 'Keine zuletzt angesehenen Videos',
+  'VPN выключен': 'VPN ist aus', 'VPN включён: {x}': 'VPN ist an: {x}', 'VPN включён': 'VPN ist an',
   'Выключаю VPN…': 'VPN wird ausgeschaltet…', 'Подключаю VPN: {x}…': 'VPN wird verbunden: {x}…', 'Включаю VPN…': 'VPN wird eingeschaltet…',
   'Включить VPN': 'VPN einschalten', 'Выключить VPN': 'VPN ausschalten', 'Переключить VPN на другое место': 'VPN auf einen anderen Standort umschalten',
   'Переключить VPN: {x}': 'VPN umschalten auf: {x}',
@@ -3238,6 +3239,7 @@ Object.assign(window.SlimhubI18n.dict.de || {}, {
   'Маяк': 'Der Leuchtturm',
   'Маяк на краю света': 'Der Leuchtturm am Ende der Welt',
   'Пример видео {n}': 'Beispielvideo {n}',
+  'Просмотрено': 'Gesehen', 'просмотрено': 'gesehen', 'просмотрено {p}%': '{p}% gesehen',
   'Канал': 'Kanal',
   'В демо-режиме воспроизведение недоступно': 'Wiedergabe ist im Demomodus nicht verfügbar'
 });
