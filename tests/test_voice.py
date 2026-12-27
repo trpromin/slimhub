@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -587,36 +588,107 @@ class TestYouTube(Env):
         d = {"id": "abcdefghijk", "title": "Видео", "duration": 60, "requested_formats": [
             {"url": "https://v/1", "vcodec": "avc1", "acodec": "none", "height": 1080, "http_headers": {"User-Agent": "UA", "Cookie": "x"}},
             {"url": "https://a/1", "vcodec": "none", "acodec": "opus"}]}
-        r = youtube.resolve("abcdefghijk", exe=self.tool(json.dumps(d)))
-        self.assertEqual((r["url"], r["audio"], r["headers"], r["badge"]), ("https://v/1", "https://a/1", {"User-Agent": "UA"}, "1080p"))
-        d["requested_formats"][0]["url"] = "file:///etc/passwd"
-        with self.assertRaises(ProviderError):
-            youtube.resolve("abcdefghijk", exe=self.tool(json.dumps(d)))
-        with self.assertRaises(ProviderError):
-            youtube.resolve("--help", exe="/bin/false")
+        with mock.patch.object(youtube, "probe", return_value=0) as pr:
+            r = youtube.resolve("abcdefghijk", exe=self.tool(json.dumps(d)))
+            self.assertEqual((r["url"], r["audio"], r["headers"], r["badge"]), ("https://v/1", "https://a/1", {"User-Agent": "UA"}, "1080p"))
+            self.assertEqual(sorted(c.args for c in pr.call_args_list),        # проверены оба потока, без cookies
+                             [("https://a/1", {"User-Agent": "UA"}), ("https://v/1", {"User-Agent": "UA"})])
+            d["requested_formats"][0]["url"] = "file:///etc/passwd"
+            with self.assertRaises(ProviderError):
+                youtube.resolve("abcdefghijk", exe=self.tool(json.dumps(d)))
+            with self.assertRaises(ProviderError):
+                youtube.resolve("--help", exe="/bin/false")
 
-    def test_resolve_fast_path_with_account_and_fallback(self):
+    def ways(self, *, errors=(), denied=(), cookies=True):
+        """Какие пути пробует resolve: errors — yt-dlp отвечает ошибкой, denied — адрес есть, но поток не отдаётся."""
         calls = []
 
-        def fake_run(args, timeout, exe=None, stop=None):
-            calls.append(args[:2] == youtube.FAST_ARGS)
-            if args[:2] == youtube.FAST_ARGS and fail:
-                raise ProviderError("youtube", "x")
-            return {"requested_formats": [{"url": "https://v", "vcodec": "vp9", "height": 720}, {"url": "https://a", "acodec": "opus", "vcodec": "none"}],
+        def fake_run(args, timeout, exe=None, stop=None, account=True):
+            way = "fast" if args[:2] == youtube.FAST_ARGS else "plain" if account and youtube.cookies_path().is_file() else "anon"
+            calls.append(way)
+            if way in errors:
+                raise ProviderError("age", way)
+            return {"requested_formats": [{"url": f"https://v/{way}", "vcodec": "vp9", "height": 720},
+                                          {"url": f"https://a/{way}", "acodec": "opus", "vcodec": "none"}],
                     "id": "abcdefghijk", "title": "T", "duration": 10}
-        with tempfile.TemporaryDirectory() as d, mock.patch("slimhub.config.config_dir", return_value=Path(d)), \
-                mock.patch.object(youtube, "run", fake_run):
-            fail = False
-            self.assertEqual(youtube.resolve("abcdefghijk")["badge"], "720p")
-            self.assertEqual(calls, [False])                                   # без входа — обычный путь
+        youtube.cookies_path().parent.mkdir(parents=True, exist_ok=True)
+        youtube.cookies_path().unlink(missing_ok=True)
+        if cookies:
             youtube.cookies_path().write_text("# cookies", encoding="utf-8")
-            calls.clear()
-            youtube.resolve("abcdefghijk")
-            self.assertEqual(calls, [True])                                    # со входом — быстрый
-            calls.clear()
-            fail = True
-            self.assertEqual(youtube.resolve("abcdefghijk")["audio"], "https://a")
-            self.assertEqual(calls, [True, False])                             # не вышло — повтор обычным
+        with mock.patch.object(youtube, "run", fake_run), \
+                mock.patch.object(youtube, "probe", lambda url, h: 403 if url.rsplit("/", 1)[1] in denied else 0):
+            try:
+                return calls, youtube.resolve("abcdefghijk")["url"].rsplit("/", 1)[1]
+            except ProviderError as e:
+                return calls, e.code
+
+    def test_resolve_ways(self):
+        with mock.patch.object(youtube, "_anon_until", 0.0):
+            self.assertEqual(self.ways(cookies=False), (["anon"], "anon"))
+            self.assertEqual(self.ways(), (["fast"], "fast"))
+            self.assertEqual(self.ways(errors=["fast"]), (["fast", "plain"], "plain"))
+            self.assertEqual(self.ways(errors=["fast", "plain"]), (["fast", "plain"], "age"))   # без входа не поможет
+            self.assertEqual(self.ways(denied=["fast", "anon"]), (["fast", "anon"], "refused"))
+            self.assertEqual(self.ways(denied=["anon"], cookies=False), (["anon"], "refused"))
+            # Адрес есть, а поток не отдаётся: раньше видео просто не открывалось. Теперь — без входа, и это запоминается
+            self.assertEqual(self.ways(denied=["fast"]), (["fast", "anon"], "anon"))
+            self.assertEqual(self.ways(denied=["fast"]), (["anon"], "anon"))
+            self.assertEqual(self.ways(errors=["anon"]), (["anon", "fast"], "fast"))            # закрытое видео — со входом
+
+    def test_fast_path_keeps_video_page(self):
+        self.assertNotIn("player_skip", " ".join(youtube.FAST_ARGS))        # без страницы нет visitor ID и номера аккаунта
+
+    def test_run_without_account(self):
+        youtube.cookies_path().parent.mkdir(parents=True, exist_ok=True)
+        youtube.cookies_path().write_text("# cookies", encoding="utf-8")
+        for account in (True, False):
+            youtube.run(["x"], 5, exe=self.tool("{}"), account=account)
+            self.assertEqual("--cookies" in Path(self.tmp.name, "args").read_text().splitlines(), account)
+
+    def server(self, status):
+        """Сервер потоков: status(путь) → код ответа. Возвращает адрес и список запросов."""
+        seen = []
+
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Range"), self.headers.get("User-Agent")))
+                self.send_response(status(self.path))
+                self.send_header("Content-Length", "4")
+                self.end_headers()
+                self.wfile.write(b"data")
+
+            def log_message(self, *a):
+                pass
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_port}", seen
+
+    def test_playable(self):
+        base, seen = self.server(lambda p: 403 if p == "/bad" else 206)
+        v, bad = {"url": base + "/v", "http_headers": {"User-Agent": "UA"}}, {"url": base + "/bad"}
+        self.assertTrue(youtube.playable(v, {"url": base + "/a"}))
+        self.assertEqual(sorted(seen), [("/a", "bytes=0-", "UA"), ("/v", "bytes=0-", "UA")])     # как запрашивает mpv
+        self.assertFalse(youtube.playable(v, bad))                          # звук не отдаётся — тоже отказ
+        self.assertFalse(youtube.playable(bad, None))
+        self.assertTrue(youtube.playable({"url": "http://127.0.0.1:1/v"}, None))      # нет связи — решает плеер
+
+    def test_playable_waits_for_preroll(self):
+        ready = time.time() + 1
+        base, seen = self.server(lambda p: 206 if time.time() >= ready else 403)
+        self.assertTrue(youtube.playable({"url": base + "/v", "available_at": ready}, None))
+        self.assertEqual(len(seen), 2)
+        ev = threading.Event()
+        threading.Timer(0.3, ev.set).start()
+        ready, t0 = time.time() + 20, time.monotonic()
+        with self.assertRaises(ProviderError) as e:                         # «Назад» во время ожидания
+            youtube.playable({"url": base + "/v", "available_at": ready}, None, ev)
+        self.assertEqual(e.exception.code, "stopped")
+        self.assertLess(time.monotonic() - t0, 3)
+        t0 = time.monotonic()
+        self.assertFalse(youtube.playable({"url": base + "/v", "available_at": ready + 600}, None))     # слишком долго
+        self.assertLess(time.monotonic() - t0, 3)
 
     def test_player_audio(self):
         self.assertIn("--audio-files-append=https://a,b/1", build_argv("mpv", "https://v", "/s", 0, "", "", "", "ru", audio="https://a,b/1"))

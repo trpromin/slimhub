@@ -6,6 +6,7 @@ YouTube время от времени меняется, и до обновле�
 """
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
@@ -13,6 +14,7 @@ import re
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -64,13 +66,14 @@ def cookies_path() -> Path:
     return config.config_dir() / "youtube-cookies.txt"
 
 
-def run(args: list[str], timeout: float, exe: str | None = None, stop: threading.Event | None = None) -> dict:
+def run(args: list[str], timeout: float, exe: str | None = None, stop: threading.Event | None = None,
+        account: bool = True) -> dict:
     """yt-dlp с ответом JSON. Настройки пользователя yt-dlp не читаются; Deno лежит рядом с программой.
-    Есть вход в аккаунт — cookies передаются yt-dlp (он же их и обновляет)."""
+    Есть вход в аккаунт — cookies передаются yt-dlp (он же их и обновляет); account=False — запрос без входа."""
     exe = exe or tool()
     env = dict(os.environ, PATH=os.path.dirname(exe) + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"))
     cookies = cookies_path()
-    auth = ["--cookies", str(cookies)] if cookies.is_file() else []
+    auth = ["--cookies", str(cookies)] if account and cookies.is_file() else []
     argv = [exe, "--ignore-config", "--no-warnings", "--no-cache-dir", "--socket-timeout", "10", "--retries", "1",
             "--extractor-retries", "1", *auth, "-J", *args]
     try:
@@ -139,40 +142,130 @@ def recommended(limit: int = 30, exe: str | None = None, stop=None) -> list[dict
     return [x for x in (entry(e) for e in d.get("entries") or [] if isinstance(e, dict)) if x]
 
 
-# Быстрый путь получения адреса (только со входом в аккаунт): один клиент YouTube и без загрузки страницы видео.
-# Замер на сервере: 6,7 с против 9,1 с — yt-dlp по умолчанию решает JS-задачи YouTube в Deno дважды (плееры web и tv),
-# а страница видео — лишний запрос. Высоты те же (до 1080p). Не вышло — повтор обычным способом.
-FAST_ARGS = ["--extractor-args", "youtube:player_client=tv_downgraded;player_skip=webpage"]
+# Быстрый путь (только со входом в аккаунт): один клиент вместо двух, иначе yt-dlp решает JS-задачи YouTube в Deno дважды.
+# Страницу видео НЕ пропускать (player_skip=webpage): из неё yt-dlp берёт visitor ID и номер аккаунта. Без них YouTube
+# отвечает на запрос как обычно, но сами потоки может не отдать (403), и выигрыша почти нет: вместо страницы yt-dlp
+# делает другой запрос (next).
+FAST_ARGS = ["--extractor-args", "youtube:player_client=tv_downgraded"]
+PROBE_S = 6                     # проверка адреса потока
+WAIT_MAX_S = 30                 # дольше YouTube начала видео не ждём
+ANON_S = 3600                   # потоки аккаунта не отдаются — столько начинаем с запроса без входа
+_anon_until = 0.0
 
 
-def resolve(vid: str, exe: str | None = None, stop=None, height: int | None = None) -> dict:
-    """Адреса потоков видео: {url, audio, headers, item, duration}. Адреса действуют несколько часов.
-    height — предел качества; по умолчанию из настроек (quality())."""
-    if not ID_RE.match(vid or ""):
-        raise ProviderError("bad_args")
-    fmt = video_format(height or quality())
-    args = ["--no-playlist", "-f", fmt, "--", "https://www.youtube.com/watch?v=" + vid]
-    d = None
-    if cookies_path().is_file():
-        try:
-            d = run(FAST_ARGS + args, RESOLVE_S, exe, stop)
-        except ProviderError as e:
-            if e.code in ("stopped", "not_installed"):
-                raise
-            log.info("YouTube: быстрый путь не сработал (%s), обычный", e.code)
-    if d is None:
-        d = run(args, RESOLVE_S, exe, stop)
+def _streams(d: dict) -> tuple[dict, dict | None]:
+    """Ответ yt-dlp → формат видео и отдельный формат звука (или None)."""
     parts = d.get("requested_formats") or [d]
     video = next((f for f in parts if f.get("vcodec") not in (None, "none")), parts[0])
     audio = next((f for f in parts if f is not video and f.get("acodec") not in (None, "none")), None)
-    url = video.get("url") or ""
-    if not url.startswith("https://") or (audio and not str(audio.get("url")).startswith("https://")):
+    if not str(video.get("url") or "").startswith("https://") or (audio and not str(audio.get("url")).startswith("https://")):
         raise ProviderError("youtube", "no url")
+    return video, audio
+
+
+def _headers(video: dict) -> dict:
     # Файлы cookies и прочее сюда не попадают: только безобидные заголовки, без которых сервер отвечает отказом
-    headers = {k: v for k, v in (video.get("http_headers") or {}).items() if k in ("User-Agent", "Accept-Language", "Referer")}
+    return {k: v for k, v in (video.get("http_headers") or {}).items() if k in ("User-Agent", "Accept-Language", "Referer")}
+
+
+def probe(url: str, headers: dict) -> int:
+    """Код отказа сервера на такой же запрос, какой сделает mpv (Range: bytes=0-). 0 — поток отдаётся или связи нет:
+    во втором случае решает плеер."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={**headers, "Range": "bytes=0-"}), timeout=PROBE_S) as r:
+            r.read(1)
+    except urllib.error.HTTPError as e:
+        e.close()
+        return e.code
+    except (OSError, ValueError, http.client.HTTPException):
+        pass
+    return 0
+
+
+def refused(urls: list[str], headers: dict, stop: threading.Event | None = None) -> int:
+    """Код отказа, если хоть один поток не отдаётся; 0 — всё в порядке. Видео и звук проверяются одновременно."""
+    codes = [0] * len(urls)
+
+    def check(i: int) -> None:
+        codes[i] = probe(urls[i], headers)
+    threads = [threading.Thread(target=check, args=(i,), daemon=True, name="youtube-probe") for i in range(len(urls))]
+    for t in threads:
+        t.start()
+    end = time.monotonic() + PROBE_S * 2
+    while any(t.is_alive() for t in threads) and not any(codes) and time.monotonic() < end:
+        if stop is not None and stop.is_set():
+            raise ProviderError("stopped")
+        threads[0].join(0.05)
+        time.sleep(0.01)
+    return next((c for c in codes if c), 0)
+
+
+def playable(video: dict, audio: dict | None, stop: threading.Event | None = None) -> bool:
+    """Отдаёт ли YouTube потоки. Перед видео с рекламой он не отдаёт их, пока реклама не кончилась бы
+    (yt-dlp сообщает это время в available_at): тогда ждём его и проверяем ещё раз."""
+    urls, headers = [f["url"] for f in (video, audio) if f], _headers(video)
+    code = refused(urls, headers, stop)
+    if not code:
+        return True
+    wait = max(f.get("available_at") or 0 for f in (video, audio) if f) - time.time()
+    if 0 < wait <= WAIT_MAX_S:
+        log.info("YouTube: поток будет доступен через %.0f с, ждём", wait)
+        if (stop or threading.Event()).wait(wait + 0.5):
+            raise ProviderError("stopped")
+        code = refused(urls, headers, stop)
+    if code:
+        log.warning("YouTube: поток не отдаётся (HTTP %s)", code)
+    return not code
+
+
+def resolve(vid: str, exe: str | None = None, stop=None, height: int | None = None) -> dict:
+    """Адреса потоков видео: {url, audio, headers, item, duration}. Адреса действуют несколько часов и проверены:
+    yt-dlp может ответить без ошибки адресом, который YouTube потом не отдаёт.
+    height — предел качества; по умолчанию из настроек (quality()).
+
+    Со входом в аккаунт: быстрый путь; ошибка — обычный; потоки не отдаются — без входа (обычный путь дал бы потоки
+    того же клиента)."""
+    global _anon_until
+    if not ID_RE.match(vid or ""):
+        raise ProviderError("bad_args")
+    args = ["--no-playlist", "-f", video_format(height or quality()), "--", "https://www.youtube.com/watch?v=" + vid]
+    fast, plain, anon = ("быстрый", FAST_ARGS, True), ("обычный", [], True), ("без входа", [], False)
+    if not cookies_path().is_file():
+        ways = [anon]
+    elif time.monotonic() < _anon_until:
+        ways = [anon, fast, plain]
+    else:
+        ways = [fast, plain, anon]
+    error, denied = None, set()                 # denied: не отдались потоки аккаунта (True), без входа (False)
+    for way in ways:
+        name, extra, account = way
+        if way is plain and True in denied:
+            continue
+        if way is anon and way is not ways[0] and True not in denied:
+            continue
+        t0 = time.monotonic()
+        try:
+            d = run(extra + args, RESOLVE_S, exe, stop, account=account)
+            video, audio = _streams(d)
+        except ProviderError as e:
+            if e.code in ("stopped", "not_installed"):
+                raise
+            log.info("YouTube: путь «%s» не сработал (%s)", name, e.code)
+            error = e
+            continue
+        t1 = time.monotonic()
+        if not playable(video, audio, stop):
+            denied.add(account)
+            continue
+        log.info("YouTube: адрес получен, путь «%s», %.1f с, проверка %.1f с", name, t1 - t0, time.monotonic() - t1)
+        if way is anon and True in denied:
+            _anon_until = time.monotonic() + ANON_S
+        break
+    else:
+        raise ProviderError("refused") if denied or error is None else error
     item = entry(d) or {"id": vid, "name": vid}
     height = video.get("height")
-    return {"url": url, "audio": audio.get("url") if audio else None, "headers": headers, "item": item,
+    return {"url": video["url"], "audio": audio["url"] if audio else None, "headers": _headers(video), "item": item,
             "duration": float(d["duration"]) if d.get("duration") else None, "badge": f"{height}p" if height else ""}
 
 
