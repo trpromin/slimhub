@@ -212,7 +212,17 @@
 
   // ---------- вид ----------
   const foot = (hints, right) => html`<div class="rfoot">${hints.map(h => html`<span><kbd>${h[0]}</kbd>${h[1]}</span>`)}${right ? html`<span class="vpage">${right}</span>` : null}</div>`;
-  const btn = (text, fn, af) => html`<button class="btn" data-autofocus=${af ? 'true' : null} onClick=${fn} style="height: 52px; padding: 0 24px; font-size: 17px">${text}</button>`;
+  // Значки кнопок «ничего не найдено» и пустых экранов — как в «Музыке»
+  const BI = {
+    search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4', mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
+    retry: 'M20 12a8 8 0 1 1-2.500-5.800M20 3v5h-5', youtube: 'M3 8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM10 9l5 3-5 3z',
+    login: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3', clock: 'M12 7v5l3.500 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
+    spark: 'M12 3l2.300 5.700L20 11l-5.700 2.300L12 19l-2.300-5.700L4 11l5.700-2.300zM19 17v4M17 19h4'
+  };
+  const btn = (text, fn, af, icon) => html`<button class="btn" data-autofocus=${af ? 'true' : null} onClick=${fn} style=${'height: 52px; padding: 0 24px; font-size: 17px' + (icon ? '; display: inline-flex; align-items: center; gap: 10px' : '')}>${icon ? html`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${BI[icon]}/></svg>` : null}${text}</button>`;
+  // Пустой экран: значок по центру, заголовок, пояснение и кнопки (один вид с «Ничего не найдено»)
+  const emptyBox = (icon, title, text, buttons, attr) => html`<div class="vnone" data-vrecin=${attr ? '' : null}><svg viewBox="0 0 24 24" aria-hidden="true"><path d=${BI[icon]}/></svg>
+    <b role="status">${title}</b>${text ? html`<span>${text}</span>` : null}${buttons ? html`<div data-nav-row>${buttons}</div>` : null}</div>`;
   const MIC = [() => T('Микрофон'), () => T('сказать заново')];
   const hints = (...h) => foot(h.concat([['Back', T('назад')], [MIC[0](), MIC[1]()]]));
   const quality = app => (QUALITIES.includes(app.state.ytQuality) ? app.state.ytQuality : QUALITIES[0]);
@@ -375,10 +385,10 @@
       ${vc.mode === 'tube' ? tubeTop(app, vc, busy ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : '') : html`<div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span>
         <span class="vstat"><span role="status" class="vstat">${busy ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : ''}</span>
           ${tube ? html`<button class="btn vgear" data-vg data-vtop tabindex="-1" aria-label=${T('Меню YouTube')} onClick=${() => openMenu(app)}>${ico(GEAR, 22)}</button>` : null}</span></div>`}
-      ${!n && !busy && vc.mode === 'tube' && !(home && vc.recLoading) ? (home && vc.view !== 'recent' && vc.needLogin ? html`<div class="vempty-tube" data-vrecin>${loginHint(app)}</div>`
-        : home && vc.view !== 'recent' ? html`<div class="vempty-tube" data-vrecin><span>${T('Рекомендации не загрузились')}</span>${btn(T('Повторить'), () => tube())}</div>`
-        : html`<div class="vempty-tube"><span>${T('Здесь будут видео, которые вы открывали.')}</span>
-          <span>${T('Найдите видео: поле поиска вверху или кнопка микрофона на пульте.')}</span></div>`)
+      ${!n && !busy && vc.mode === 'tube' && !(home && vc.recLoading) ? (home && vc.view !== 'recent' && vc.needLogin
+        ? emptyBox('spark', T('Рекомендации появятся после входа'), T('Войдите в Google, чтобы здесь были ваши рекомендации YouTube.'), btn(T('Войти в Google'), () => startLogin(app), true, 'login'), true)
+        : home && vc.view !== 'recent' ? emptyBox('retry', T('Рекомендации не загрузились'), T('Проверьте интернет и VPN или повторите.'), btn(T('Повторить'), () => tube(), true, 'retry'), true)
+        : emptyBox('clock', T('Недавних видео нет'), html`${T('Здесь будут видео, которые вы открывали.')}<br/>${T('Найдите видео: поле поиска вверху или кнопка микрофона на пульте.')}`, null, false))
         : html`<div class="vgrid">${cells}${side(-1)}${side(1)}</div>`}
       ${app.state.vcMenu ? renderMenu(app) : null}
       <div class="vnote">${(busy || opening) && vc.slow ? (vc.kind === 'youtube' ? T('Ещё работаю… YouTube отвечает дольше обычного') : T('Ещё работаю… Источники отвечают дольше обычного')) : down ? html`<span style=${'color: ' + YELLOW}>${down}</span>` : ''}</div>`,
@@ -420,7 +430,7 @@
   }
 
   // «Ничего не найдено» — не ошибка: спокойный вид, без жёлтого. SlimTube остаётся со своей верхней панелью, голос — с фразой
-  const editQuery = () => { const el = document.querySelector('[data-vsearch]'); if (el) { el.focus({ preventScroll: true }); el.select(); } };
+  const editQuery = () => { const el = document.querySelector('[data-vsearch]'); if (el) { if (window.SlimInputGate) window.SlimInputGate.activate(el); else el.focus({ preventScroll: true }); el.select(); } };
   function renderNone(app, vc) {
     const own = vc.mode === 'tube', yt = vc.kind === 'youtube', q = vc.query || vc.phrase;
     return wrap(html`
@@ -428,7 +438,7 @@
       <div class="vnone"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.500" cy="10.500" r="7"/><path d="M15.700 15.700L21 21M8 8l5 5M13 8l-5 5"/></svg>
         <b role="status">${T('Ничего не найдено')}</b>
         <span>${yt ? T('По запросу «{q}» на YouTube ничего нет.', { q }) : T('В Фильмотеке нет ничего похожего на «{q}».', { q })}<br/>${yt ? (own ? T('Проверьте запрос или попробуйте короче.') : T('Попробуйте сказать иначе или короче.')) : T('Можно поискать на YouTube или сказать иначе.')}</span>
-        <div data-nav-row data-vnone>${own ? btn(T('Изменить запрос'), editQuery, true) : yt ? null : btn(T('Искать на YouTube'), () => call('youtube'), true)}${btn(T('Сказать заново'), () => call('start', { mode: vc.mode }), !own && yt)}</div></div>`,
+        <div data-nav-row data-vnone>${own ? btn(T('Изменить запрос'), editQuery, true, 'search') : yt ? null : btn(T('Искать на YouTube'), () => call('youtube'), true, 'youtube')}${btn(T('Сказать заново'), () => call('start', { mode: vc.mode }), !own && yt, 'mic')}</div></div>`,
     hints(['← → ↑ ↓', T('выбор')], ['OK', T('нажать')]));
   }
 

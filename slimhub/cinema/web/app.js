@@ -584,6 +584,22 @@
       this.setQuery(d.q, { zone: 'list' }, () => { this.setScreen({ sel: 0 }); this.scheduleSearch(); });
     }
 
+    // «Ничего не найдено» и пустые списки: значок по центру, заголовок, пояснение и кнопка — как в «Музыке»
+    renderNone(scr) {
+      const s = this.state, q = normQ(s.query);
+      const remoteErr = s.query && scr.remote && scr.remote.error && scr.remote.q === q ? scr.remote.error : '';
+      if (this.searching(scr)) return html`<div class="empty">${T('Ищем «{q}»…', { q })}</div>`;
+      const filtered = this.filtered(scr) && scr.items.length;
+      const note = filtered ? T('Включён фильтр: сбросить его можно кнопкой «Сортировка и фильтр» вверху.') : '';
+      const block = (d, title, lines, again) => html`<div class="none">${svg(d, 72)}<b role="status">${title}</b>
+        <span>${lines.filter(Boolean).map((l, i) => html`${i ? html`<br/>` : null}${l}`)}</span>
+        ${again ? html`<div class="nbtns"><button class=${'btn' + (this.state.zone === 'list' ? ' f' : '')} onClick=${() => this.editQuery()}>${I.search(20)}${T('Изменить запрос')}</button></div>` : null}</div>`;
+      if (remoteErr) return block('M12 8v5M12 16.500v.01M10.300 3.900L2.400 18a2 2 0 0 0 1.700 3h15.800a2 2 0 0 0 1.700-3L13.700 3.900a2 2 0 0 0-3.400 0z', T('Поиск в источнике не удался'), [remoteErr], true);
+      if (s.query) return block('M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4M8.500 8.500l5 5M13.500 8.500l-5 5', T('Ничего не найдено'), [T('По запросу «{q}» ничего нет.', { q: s.query }), T('Проверьте запрос или попробуйте короче.'), note], true);
+      return block('M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', scr.items.length ? T('Нет подходящих элементов') : T('Здесь пока пусто'), [note], false);
+    }
+    editQuery() { this.setState({ zone: 'top', topIdx: this.searchIdx() }, () => this.focusInput()); }
+
     full(it) { return it ? Object.assign({}, it, this.state.details[it.id] || {}) : null; }
 
     // ---------- открыть элемент (OK) ----------
@@ -1525,7 +1541,7 @@
       else if (k === 'ArrowUp') { if (!scr || scr.sel === 0 || !this.visible().length) this.setState({ zone: 'top', topIdx: this.searchIdx() }); else this.move(-1); }
       else if (k === 'PageDown') this.move(10);
       else if (k === 'PageUp') this.move(-10);
-      else if (k === 'Enter' || k === ' ') { if (scr && scr.error) { scr.kind === 'view' ? this.openView(scr.view.id) : this.goBack(); } else this.open(this.selected()); }
+      else if (k === 'Enter' || k === ' ') { if (scr && scr.error) { scr.kind === 'view' ? this.openView(scr.view.id) : this.goBack(); } else if (s.query && scr && !this.visible().length && !this.searching(scr)) this.editQuery(); else this.open(this.selected()); }
       else if (k === 'ArrowLeft') this.setState({ zone: 'top', topIdx: this.searchIdx() });
       else if (k === 'ArrowRight') { const it = this.selected(); if (it) this.setState({ info: it }); }   // → : полное описание, OK — меню
       else if (isBack(e)) this.goBack();
@@ -1676,7 +1692,7 @@
         ${!scr && s.loadErr ? html`<div class="empty">${s.loadErr}</div>`
           : !scr || scr.loading || s.busy ? html`<div class="busy"><span class="spin"></span></div>`
           : scr.error || s.loadErr ? html`<div class="empty">${scr.error || s.loadErr}<br/><span style="color:var(--soft)">${T('OK — повторить')}</span></div>`
-          : !n ? html`<div class="empty">${this.searching(scr) ? T('Ищем «{q}»…', { q: normQ(s.query) }) : s.query && scr.remote && scr.remote.error && scr.remote.q === normQ(s.query) ? scr.remote.error : s.query ? T('Ничего не найдено по запросу «{q}».', { q: s.query }) : scr.items.length ? T('Нет подходящих элементов.') : T('Здесь пока пусто.')}${this.filtered(scr) && scr.items.length ? html`<br/><span style="color:var(--soft)">${T('Включён фильтр: сбросить его можно кнопкой «Сортировка и фильтр» вверху.')}</span>` : null}</div>` : null}
+          : !n ? this.renderNone(scr) : null}
         ${!s.views.length && !s.busy && !s.loadErr ? html`<div class="empty">${T('В источнике нет медиатек с фильмами, сериалами или коллекциями.')}</div>` : null}
 
         ${it ? this.renderDetail(it) : null}

@@ -419,6 +419,7 @@ body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparen
 .dimkeys b{border:1px solid #2A3644;border-radius:6px;padding:2px 7px;color:#C9D4DF;font-weight:400;margin-right:8px}
 
 /* окно «Файлы»: места — вкладки как в «Фото» (выбрана — светлая заливка, без красного), кнопки действий внизу, «Закрыть» справа */
+.vnone~.vnote{flex:none;min-height:24px}   /* пустой экран занимает всё свободное место: значок посередине, как в «Музыке» */
 #stage#stage .rwiz .rtop .pill{background:#181A20;border-color:transparent;color:#C9D4DF;height:46px;padding:0 20px;font-weight:500}
 #stage#stage .rwiz .rtop .pill.on{background:rgba(255,255,255,.14);color:#fff;border-color:transparent}
 .flnav{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 56px 14px}
