@@ -26,11 +26,14 @@ SLIMHUB_WATCHDOG_STALL=<секунды> — порог зависания гла
 from __future__ import annotations
 
 import atexit
+import ctypes
 import faulthandler
 import logging
 import os
+import shutil
 import signal
 import socket
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -279,6 +282,9 @@ class Guard:
             f.flush()
             faulthandler.dump_traceback(file=f, all_threads=True)
             f.write("--- /proc/loadavg: " + _read(self.proc / "loadavg").strip() + "\n")
+            f.flush()
+            if self.exit_fn is os._exit:        # в тестах gdb не запускаем
+                native_stacks(self.pid, f)
 
     def reap_children(self) -> None:
         """Дочерние процессы (mpv Фильмотеки) не должны остаться без хозяина."""
@@ -295,6 +301,37 @@ class Guard:
                     os.kill(int(n), KILL)
                 except OSError:
                     pass
+
+
+NATIVE_S = 40.0       # с на нативные стеки: дольше пульс молчит слишком долго, и лаунчер убьёт процесс снаружи
+DEBUGINFOD = "https://debuginfod.ubuntu.com"
+
+
+def native_stacks(pid: int, f) -> None:
+    """Стеки C-кода всех потоков (gdb): зависания WebKit/GTK стоят в нативном коде, стек Python их не показывает.
+    Символы — из debuginfod Ubuntu (кэш ~/.cache/debuginfod_client). Процесс разрешает gdb подключиться к себе
+    (prctl PR_SET_PTRACER: при kernel.yama.ptrace_scope=1 иначе нельзя). Нет gdb — пропуск."""
+    gdb = shutil.which("gdb")
+    if not gdb:
+        return
+    try:
+        ctypes.CDLL(None, use_errno=True).prctl(0x59616D61, ctypes.c_ulong(0xFFFFFFFFFFFFFFFF), 0, 0, 0)   # PR_SET_PTRACER_ANY
+    except (OSError, AttributeError):
+        pass
+    f.write("--- нативные стеки (gdb)\n")
+    f.flush()
+    env = dict(os.environ, DEBUGINFOD_URLS=os.environ.get("DEBUGINFOD_URLS") or DEBUGINFOD)
+    skip = ("[New LWP", "[Thread debugging", "Using host libthread")
+    try:
+        r = subprocess.run([gdb, "-batch", "-nx", "-p", str(pid), "-ex", "set debuginfod enabled on", "-ex", "set pagination off",
+                            "-ex", "thread apply all bt 30"], capture_output=True, text=True, timeout=NATIVE_S, env=env,
+                           stdin=subprocess.DEVNULL)
+        out = r.stdout
+    except subprocess.TimeoutExpired as e:
+        out = (e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else e.stdout or "") + f"\n(gdb не успел за {NATIVE_S:.0f} с)"
+    except OSError as e:
+        out = f"(gdb: {e})"
+    f.write("\n".join(x for x in out.splitlines() if not x.startswith(skip))[-400_000:] + "\n")
 
 
 def _state_dir() -> Path:
