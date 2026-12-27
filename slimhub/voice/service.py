@@ -409,13 +409,13 @@ class Voice:
             return self._photos(s, cmd)
         if cmd["kind"] == "vpn":
             return self._vpn(s, cmd)
+        if cmd["kind"] == "cinema" and cmd.get("query"):
+            return self._cinema(s, cmd)
         if not cmd.get("query"):
             return self.error(s, "yt_empty" if cmd["kind"] == "youtube" else "empty")
         s.kind, s.query = cmd["kind"], cmd["query"]
         self._search(s)
 
-    # ---------- «Музыка» и «Фотографии» ----------
-    def _tile_ws(self, target: str, default: int) -> int:
     # ---------- VPN ----------
     def _vpn(self, s: Session, cmd: dict):
         """«Переключи VPN», «смени страну на Германию», «включи/выключи VPN»: службу slimhub-vpn просит сам лаунчер.
@@ -455,6 +455,8 @@ class Voice:
                     self.session = None
             self.prev_ws = None
 
+    # ---------- «Музыка» и «Фотографии» ----------
+    def _tile_ws(self, target: str, default: int) -> int:
         tiles = (config.load_settings() or {}).get("tiles") or []
         ws = next((t.get("ws") for t in tiles if isinstance(t, dict) and t.get("target") == target and t.get("ws")), default)
         return int(ws) if isinstance(ws, int) or str(ws).isdigit() else default
@@ -475,6 +477,15 @@ class Voice:
         log.info("музыка: %s", "включить" if cmd["play"] else "найти")
         self._launch(s, "slimhub-music", self._tile_ws("slimhub-music", MUSIC_WS),
                      ["--voice", json.dumps({"q": cmd["query"], "play": bool(cmd["play"])}, ensure_ascii=False)])
+
+    def _cinema(self, s: Session, cmd: dict):
+        """«Найди фильм …»: Фильмотека открывается сразу, запрос стоит в её строке поиска (как в «Музыке»)."""
+        if not shutil.which("slimhub-cinema"):
+            return self.error(s, "internal")
+        s.kind, s.query = "cinema", cmd["query"]
+        log.info("фильмотека: найти")
+        self._launch(s, "slimhub-cinema", self._tile_ws("slimhub-cinema", CINEMA_WS),
+                     ["--voice", json.dumps({"q": cmd["query"]}, ensure_ascii=False)])
 
     def _photos(self, s: Session, cmd: dict):
         """«Фото с Машей 2019 года», «альбом Отпуск»: «Фотографии» открываются с отобранными снимками."""

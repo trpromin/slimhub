@@ -36,6 +36,7 @@
     film: s => svg('M3 5h18v14H3zM7 5v14M17 5v14M3 9.5h4M3 14.5h4M17 9.5h4M17 14.5h4', s),
     gear: s => svg('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z', s),
     search: s => svg('M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4', s),
+    mic: s => svg('M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3', s),
     play: s => svg('M7 4.5v15l13-7.5z', s, true),
     next: s => svg('M5 5l10 7-10 7zM19 5v14', s),
     restart: s => svg('M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5', s),
@@ -166,6 +167,7 @@
       C.on('auth', d => { if (mine(d) && this.state.phase !== 'settings') this.toLogin(T(ERR.auth), d && d.account); });
       C.on('playback', d => this.onPlayback(d));
       C.on('openItem', d => this.openItem(d));   // голосовой поиск лаунчера
+      C.on('voiceText', d => this.voiceSearch(d));   // голосовой поиск лаунчера: запрос в строке поиска
       // состояние хранилищ и идущее копирование — при каждом возврате в Фильмотеку
       C.on('activated', () => { this.winActive = true; this.pulse('activated'); if (C.boot.storage) this.watchCopy(); });
       if (C.boot.storage) this.watchCopy();
@@ -214,7 +216,8 @@
           this.loadViews();
         };
         if (this.state.phase !== 'login') return enter();
-        this.setState({ qc: { state: 'ok' } });                 // экран успеха на две секунды
+        this.qcEnter = enter;
+        this.setState({ qc: { state: 'ok' }, lf: 0 });                 // экран успеха на две секунды
         setTimeout(() => { if (this.state.phase === 'login' && this.state.qc.state === 'ok') enter(); }, 2000);
       } else if (d.state === 'expired') this.setState({ qc: { state: 'expired' }, lf: 0 });
       else this.setState({ qc: { state: 'error', err: errText(d) } });
@@ -233,6 +236,7 @@
     loginButtons() {
       const s = this.state;
       if (s.editServer) return ['input', 'cancel', 'connect'];
+      if (s.qc.state === 'ok') return ['done'];
       const b = this.linkLogin() ? ['code'] : ['code', 'server'];
       if (s.sources.length > 1) b.push('sources');
       b.push('close');
@@ -240,7 +244,7 @@
     }
 
     loginAct(id) {
-      if (this.state.qc.state === 'ok') return;
+      if (this.state.qc.state === 'ok') { if (id === 'done' && this.qcEnter) this.qcEnter(); return; }
       const s = this.state;
       if (id === 'input') return this.focusInput();
       if (id === 'close') { C.call('qcCancel'); return C.call('home'); }
@@ -251,7 +255,7 @@
       if (id === 'sources') return this.openSettings();
     }
 
-    focusInput() { setTimeout(() => this.inputRef && this.inputRef.focus(), 30); }
+    focusInput() { setTimeout(() => { const i = this.inputRef; if (i) { if (window.SlimInputGate) window.SlimInputGate.activate(i); else i.focus(); } }, 30); }
 
     // ================= медиатека =================
     async loadViews() {
@@ -562,6 +566,19 @@
       this.open(it);
     }
 
+    // Голосовой поиск: Фильмотека открывается с запросом в строке поиска (как «Музыка»)
+    async voiceSearch(d) {
+      if (!d || !d.q) return;
+      const n = this.openSeq = (this.openSeq || 0) + 1, wait = ms => new Promise(r => setTimeout(r, ms));
+      this.closeNext();
+      if (this.state.phase === 'settings') this.closeSettings();
+      if (this.state.picker || this.state.unavail || this.state.filt || this.state.sheet || this.state.info) this.setState({ picker: null, unavail: null, filt: null, sheet: null, panel: null, info: null });
+      for (let i = 0; i < 100 && (this.state.busy || !this.cur()) && this.state.phase === 'lib' && !this.state.loadErr; i++) await wait(150);
+      if (this.openSeq !== n || this.state.phase !== 'lib') return;
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      this.setQuery(d.q, { zone: 'list' }, () => { this.setScreen({ sel: 0 }); this.scheduleSearch(); });
+    }
+
     full(it) { return it ? Object.assign({}, it, this.state.details[it.id] || {}) : null; }
 
     // ---------- открыть элемент (OK) ----------
@@ -570,14 +587,14 @@
       if (it.type === 'BoxSet') return this.openCollection(it);
       this.storageItem(it);
       if (it.type === 'Series') {
-        this.setState({ sheet: { kind: 'item', it }, panel: null, opt: 1, zone: 'sheet' });
+        this.setState({ sheet: { kind: 'item', it }, panel: null, opt: 0, zone: 'sheet' });
         C.call('seasons', { seriesId: it.id }).then(r => {
           if (r.ok && this.state.sheet && this.state.sheet.it === it) this.setState({ sheet: { kind: 'item', it, nextUp: r.nextUp || null, nuLoaded: true } });
         });
         return;
       }
       this.fetchDetail(it.id);
-      this.setStreams(null, { sheet: { kind: 'item', it }, panel: null, opt: 1, zone: 'sheet' });
+      this.setStreams(null, { sheet: { kind: 'item', it }, panel: null, opt: 0, zone: 'sheet' });
       if (this.srcCaps().streamOptions) this.loadStreams(it.id, {});
     }
 
@@ -701,7 +718,7 @@
         return o;
       }
       const it = this.full(sh.it);
-      const o = [{ id: 'close', icon: I.x, label: T('Отмена'), sub: '' }];
+      const o = [];
       if (it.type === 'Series') {
         const nu = sh.nextUp;
         o.push({ id: 'playNext', icon: I.play, label: nu ? T('Смотреть') : T('Сезоны и серии'), sub: nu ? T('S{s} E{e} · {n}', { s: nu.season, e: nu.episode, n: nu.name }) : (sh.nuLoaded ? T('всё просмотрено') : '…') });
@@ -942,9 +959,10 @@
       const scr = this.cur();
       const items = [];
       if (this.state.sources.length > 0) items.push({ id: 'source' });
-      items.push({ id: 'search' });
       if (scr && scr.kind === 'view' && this.state.views.length > 1) this.state.views.forEach(v => items.push({ id: 'view', v }));
       if (scr && scr.kind === 'series') (scr.seasons || []).forEach(se => items.push({ id: 'season', se }));
+      items.push({ id: 'search' });
+      if (C.boot.voice) items.push({ id: 'mic' });
       if (scr && scr.kind === 'view') items.push({ id: 'sort' });
       items.push({ id: 'user' });
       return items;
@@ -955,6 +973,7 @@
     topAct(item) {
       if (item.id === 'source') return this.openPicker();
       if (item.id === 'search') return this.focusInput();
+      if (item.id === 'mic') return C.call('voice');
       if (item.id === 'sort') return this.setState({ filt: { f: 0 } });
       if (item.id === 'view') { this.setState({ zone: 'list' }); return this.openView(item.v.id); }
       if (item.id === 'season') { this.setState({ zone: 'list' }); return this.loadSeason(item.se.id); }
@@ -1459,6 +1478,7 @@
       if (s.phase !== 'lib') return;
       if (s.unavail) return this.onUnavailKey(e);
       if (s.next) return this.onNextKey(e);
+      if (s.info) return this.onInfoKey(e);
       if (s.picker) return this.onPickerKey(e);
       if (s.filt) return this.onFiltKey(e);
 
@@ -1501,8 +1521,21 @@
       else if (k === 'PageDown') this.move(10);
       else if (k === 'PageUp') this.move(-10);
       else if (k === 'Enter' || k === ' ') { if (scr && scr.error) { scr.kind === 'view' ? this.openView(scr.view.id) : this.goBack(); } else this.open(this.selected()); }
-      else if (k === 'ArrowLeft') this.setState({ zone: 'top', topIdx: this.searchIdx() });   // «вправо» ничего не открывает: меню фильма — только Enter
+      else if (k === 'ArrowLeft') this.setState({ zone: 'top', topIdx: this.searchIdx() });
+      else if (k === 'ArrowRight') { const it = this.selected(); if (it) this.setState({ info: it }); }   // → : полное описание, OK — меню
       else if (isBack(e)) this.goBack();
+    }
+
+    // Экран «О фильме»: ↑ ↓ листают, OK — меню (смотреть), ← и Back — назад к списку
+    onInfoKey(e) {
+      const k = e.key;
+      if (!(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'Enter', ' ', 'PageUp', 'PageDown'].includes(k) || isBack(e))) return;
+      e.preventDefault();
+      const box = document.querySelector('.inf-r');
+      if (k === 'ArrowDown' || k === 'PageDown') { if (box) box.scrollBy({ top: k === 'PageDown' ? 360 : 140, behavior: 'smooth' }); }
+      else if (k === 'ArrowUp' || k === 'PageUp') { if (box) box.scrollBy({ top: k === 'PageUp' ? -360 : -140, behavior: 'smooth' }); }
+      else if (k === 'Enter' || k === ' ') { const it = this.state.info; this.setState({ info: null }, () => this.open(it)); }
+      else this.setState({ info: null });
     }
 
     // Menu на пульте — как «влево» в списке: на панель поиска и медиатек
@@ -1589,7 +1622,7 @@
               </label></div></div>`
             : html`<div dangerouslySetInnerHTML=${{ __html: block }}></div>`}
         </div>
-        <div class="qrw-nav" style=${q.state === 'ok' ? 'visibility: hidden' : ''}>${s.editServer
+        <div class="qrw-nav">${q.state === 'ok' ? html`<div></div><div>${btn('done', T('Готово'), ' go')}</div>` : s.editServer
           ? html`<div></div><div>${btn('cancel', T('Отмена'))}${btn('connect', T('Подключиться'))}</div>`
           : html`<div>${btn('code', T('Новый код'), ['expired', 'error'].includes(q.state) ? ' go' : '')}${link ? null : btn('server', T('Другой сервер'))}${btns.includes('sources') ? btn('sources', T('Другой источник')) : null}</div><div>${btn('close', T('Закрыть'))}</div>`}</div>
         <div class="qrw-foot"><span><kbd>← →</kbd>${T('выбор')}</span><span><kbd>OK</kbd>${T('нажать')}</span><span><kbd>Back</kbd>${s.editServer ? T('назад') : many ? T('источники') : T('в лаунчер')}</span></div>
@@ -1616,13 +1649,14 @@
         ${s.filt ? html`<div class="pscrim" onClick=${() => this.setState({ filt: null })}></div>` : null}
         <div class=${'top' + (s.picker || s.filt ? ' up' : '')}>
           ${top.some(t => t.id === 'source') ? this.renderChip(tf === 0) : null}
-          <label class=${'fld' + (top[tf] && top[tf].id === 'search' ? ' f' : '')} onClick=${() => this.setState({ zone: 'top', topIdx: this.searchIdx() }, () => this.focusInput())}>
+          ${top.map((t, i) => t.id === 'search' ? html`<label class=${'fld' + (tf === i ? ' f' : '')} onClick=${() => this.setState({ zone: 'top', topIdx: this.searchIdx() }, () => this.focusInput())}>
             ${I.search(22)}
             <input ref=${el => { this.inputRef = el; }} value=${s.query} placeholder=${this.remoteSearch(scr) ? T('Название фильма или сериала') : T('Название, описание или актёр')}
               onInput=${e => this.setQuery(e.target.value, null, () => { this.setScreen({ sel: 0 }); this.scheduleSearch(); })}
               onFocus=${() => this.setState({ zone: 'top', topIdx: this.searchIdx() })}/>
-          </label>
-          ${top.map((t, i) => t.id === 'view' ? html`<button class=${'pill' + (t.v.id === s.viewId ? ' on' : '') + (tf === i ? ' f' : '')} onClick=${() => this.topAct(t)}>${t.v.name}${t.v.storage && t.v.storage.state !== 'ok' ? html` <span style="color:#FFE600" aria-label=${T('хранилище недоступно')}>●</span>` : null}</button>`
+          </label>`
+            : t.id === 'mic' ? html`<button class=${'tb' + (tf === i ? ' f' : '')} title=${T('Голосовой поиск')} aria-label=${T('Голосовой поиск')} onClick=${() => this.topAct(t)}>${I.mic(24)}</button>`
+            : t.id === 'view' ? html`<button class=${'pill' + (t.v.id === s.viewId ? ' on' : '') + (tf === i ? ' f' : '')} onClick=${() => this.topAct(t)}>${t.v.name}${t.v.storage && t.v.storage.state !== 'ok' ? html` <span style="color:#FFE600" aria-label=${T('хранилище недоступно')}>●</span>` : null}</button>`
             : t.id === 'season' ? html`<button class=${'pill' + (t.se.id === scr.season ? ' on' : '') + (tf === i ? ' f' : '')} onClick=${() => this.topAct(t)}>${t.se.season != null ? T('Сезон {n}', { n: t.se.season }) : t.se.name}</button>`
             : t.id === 'sort' ? this.renderFilt(tf === i)
             : t.id === 'user' ? html`<button class=${'tb' + (tf === i ? ' f' : '')} title=${T('Настройки') + (account.userName ? ' · ' + account.userName : '')} aria-label=${T('Настройки')} onClick=${() => this.topAct(t)}>${I.gear(24)}</button>` : null)}
@@ -1641,6 +1675,7 @@
         ${!s.views.length && !s.busy && !s.loadErr ? html`<div class="empty">${T('В источнике нет медиатек с фильмами, сериалами или коллекциями.')}</div>` : null}
 
         ${it ? this.renderDetail(it) : null}
+        ${s.info ? this.renderInfo(this.full(s.info)) : null}
 
         <div class="foot">
           ${s.picker
@@ -1649,7 +1684,7 @@
             ? html`<span><b>↑ ↓</b> ${T('выбор')}</span><span><b>← →</b> ${T('изменить')}</span><span><b>Back</b> ${T('закрыть')}</span>`
             : s.zone === 'top'
             ? html`<span><b>← →</b> ${T('выбрать')}</span><span><b>OK</b> ${T('открыть')}</span><span><b>↓</b> ${T('к списку')}</span><span><b>Home</b> ${T('главная')}</span>`
-            : html`<span><b>↑ ↓</b> ${T('выбрать')}</span><span><b>OK</b> ${scr && scr.kind === 'series' ? T('меню серии') : T('меню')}</span><span><b>←</b> ${T('поиск и медиатеки')}</span><span><b>Back</b> ${s.query ? T('сбросить поиск') : s.stack.length > 1 ? T('назад') : T('в лаунчер')}</span><span><b>Home</b> ${T('главная')}</span>`}
+            : html`<span><b>↑ ↓</b> ${T('выбрать')}</span><span><b>OK</b> ${scr && scr.kind === 'series' ? T('меню серии') : T('меню')}</span><span><b>←</b> ${T('поиск и медиатеки')}</span><span><b>→</b> ${T('описание')}</span><span><b>Back</b> ${s.query ? T('сбросить поиск') : s.stack.length > 1 ? T('назад') : T('в лаунчер')}</span><span><b>Home</b> ${T('главная')}</span>`}
           ${n ? html`<span class="cnt" style="margin-left:auto"><b>${sel + 1}</b> ${T('из')} ${n}</span>` : null}
         </div>
         ${this.renderSheet()}
@@ -1691,6 +1726,36 @@
         ${it.played ? html`<span class="ck">${I.check(11)}</span>` : null}
         ${right}
       </button>`;
+    }
+
+    // Экран «О фильме»: постер, полное описание, в ролях, съёмочная группа и данные файла
+    renderInfo(it) {
+      const people = it.people || [], isEp = it.type === 'Episode';
+      const actors = people.filter(p => p.type === 'Actor');
+      const CREW = [['Director', 'Режиссёр'], ['Writer', 'Сценарий'], ['Composer', 'Музыка'], ['Producer', 'Продюсер']];
+      const crew = CREW.map(([t, label]) => ({ label: T(label), names: people.filter(p => p.type === t).map(p => p.name).join(', ') })).filter(x => x.names);
+      const m = it.media;
+      const kv = m ? [['Видео', m.video], ['Аудио', m.audio], ['Субтитры', m.subs || T('нет')], ['Контейнер', m.container], ['Каналы', m.channels || '—'], ['Битрейт', mbit(m.bitrate)]] : [];
+      const pu = this.posterUrl(it), bd = img(it.backdrop, 'maxWidth=1920&quality=80');
+      const genre = isEp ? T('Сезон {s} · Серия {e}', { s: it.season, e: it.episode }) : it.type === 'BoxSet' ? T('Коллекция') : (it.genres || []).join(', ');
+      const meta = [it.year, it.type === 'Series' ? (it.children ? plural(it.children, 'сезон') : '') : dur(it.minutes), it.age, it.badge, it.rating ? '★ ' + String(it.rating).replace('.', T(',')) : ''].filter(Boolean);
+      return html`<section class="info" role="dialog" aria-label=${T('О фильме')}>
+        <div class="inf-bd" style=${bd ? `background-image:url("${bd}")` : `background:${fallbackBg(it)}`}></div><div class="inf-sh"></div>
+        <div class="inf-l"><div class=${'poster' + (isEp ? ' wide' : '')} style=${pu ? `background-image:url("${pu}"), ${fallbackBg(it)}` : `background:${fallbackBg(it)}`}>${pu ? '' : it.name}</div></div>
+        <div class="inf-r">
+          ${genre ? html`<div class="genre">${genre}</div>` : null}
+          <h2 class="title">${it.name}</h2>
+          <div class="inf-meta">${meta.map((x, i) => html`<span>${i ? html`<i class="dot">•</i>` : null}${x}</span>`)}</div>
+          ${it.tagline ? html`<p class="inf-tag">${it.tagline}</p>` : null}
+          <p class="inf-ov">${it.overview || T('Описания нет.')}</p>
+          ${actors.length ? html`<div class="cap">${T('В ролях')}</div>
+            <div class="inf-cast">${actors.map((p, k) => html`<div class="prow">${this.face(p, k)}<span class="pt"><span class="n">${p.name}</span><span class="r">${p.role}</span></span></div>`)}</div>` : null}
+          ${crew.length ? html`<div class="cap">${T('Съёмочная группа')}</div>
+            <div class="inf-crew">${crew.map(c => html`<div><span>${c.label}</span><b>${c.names}</b></div>`)}</div>` : null}
+          ${m ? html`<div class="cap">${T('О файле')}</div><div class="kvs">${kv.map(x => html`<div class="kv"><span class="k">${T(x[0])}</span><span class="v">${x[1] || '—'}</span></div>`)}</div>` : null}
+        </div>
+        <div class="foot"><span><b>↑ ↓</b> ${T('листать')}</span><span><b>OK</b> ${T('меню')}</span><span><b>←</b> ${T('назад')}</span><span><b>Back</b> ${T('назад')}</span></div>
+      </section>`;
     }
 
     renderDetail(it) {

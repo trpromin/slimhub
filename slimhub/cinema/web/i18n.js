@@ -10,6 +10,12 @@
 
   const D = {
     en: {
+      'Готово': 'Done',
+      'Голосовой поиск': 'Voice search',
+      'описание': 'details',
+      'О фильме': 'About the film',
+      'Описания нет.': 'No description.',
+      'листать': 'scroll',
       'Вход не выполнен': 'Sign-in failed',
       'Вход выполнен': 'Signed in',
       'Сортировка и фильтр': 'Sort and filter',
@@ -167,6 +173,12 @@
       'Копирование «{x}» на сервер: {y}': 'Copying “{x}” to the server: {y}'
     },
     de: {
+      'Готово': 'Fertig',
+      'Голосовой поиск': 'Sprachsuche',
+      'описание': 'Beschreibung',
+      'О фильме': 'Über den Film',
+      'Описания нет.': 'Keine Beschreibung.',
+      'листать': 'blättern',
       'Вход не выполнен': 'Anmeldung fehlgeschlagen',
       'Вход выполнен': 'Angemeldet',
       'Сортировка и фильтр': 'Sortieren und filtern',

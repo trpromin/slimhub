@@ -14,8 +14,8 @@ input{font:inherit}
 /* фон: картинка выбранного элемента и затемнение слева */
 .back{position:absolute;inset:0;background-size:cover;background-position:70% 30%;opacity:0;transition:opacity .8s}
 .back.on{opacity:1}
-.shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(38,41,50,.98) 0,rgba(38,41,50,.96) 330px,rgba(38,41,50,.8) 520px,rgba(38,41,50,.6) 760px,rgba(38,41,50,.38) 100%)}
-.shade2{position:absolute;left:0;right:0;bottom:0;height:180px;background:linear-gradient(transparent,rgba(38,41,50,.9))}
+.shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,1) 0,rgba(0,0,0,.97) 330px,rgba(0,0,0,.82) 520px,rgba(0,0,0,.6) 760px,rgba(0,0,0,.36) 100%)}
+.shade2{position:absolute;left:0;right:0;bottom:0;height:180px;background:linear-gradient(transparent,rgba(0,0,0,.92))}
 
 /* шапка */
 .top{position:absolute;top:28px;left:48px;right:48px;display:flex;align-items:center;gap:12px}
@@ -264,3 +264,29 @@ input{font:inherit}
 .sethead .xb:not(.f){background:none}
 .set .fld{background:#181A20}
 .srow2 .btn,.fside .btn{background:#262932}
+.inf-r>*{flex:none}
+/* экран «О фильме» (→ в списке): постер слева, описание справа; фон — чёрный, как затемнение списка */
+.info{position:absolute;inset:0;z-index:4;background:#000;animation:det .35s cubic-bezier(.2,.8,.2,1)}
+.inf-bd{position:absolute;inset:0;background-size:cover;background-position:center;opacity:.55}
+.inf-sh{position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,1) 0,rgba(0,0,0,.97) 38%,rgba(0,0,0,.86) 100%)}
+.inf-l{position:absolute;left:64px;top:96px}
+.inf-l .poster{width:300px;height:450px}
+.inf-l .poster.wide{width:420px;height:236px}
+.inf-r{position:absolute;left:424px;right:64px;top:84px;bottom:76px;overflow:hidden;display:flex;flex-direction:column;gap:16px;padding:12px 8px 40px 0;-webkit-mask-image:linear-gradient(transparent 0,#000 24px,#000 calc(100% - 40px),transparent 100%);mask-image:linear-gradient(transparent 0,#000 24px,#000 calc(100% - 40px),transparent 100%);overflow-y:auto;scrollbar-width:none}
+.inf-r::-webkit-scrollbar{display:none}
+.inf-r .title{font-size:46px;-webkit-line-clamp:3}
+.inf-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:17px;color:#DCE4EC}
+.inf-meta .dot{font-style:normal;color:#6B7785;margin-right:10px}
+.inf-tag{margin:0;font:italic 500 19px/1.4 Inter,sans-serif;color:var(--acc2)}
+.inf-ov{margin:0;font-size:19px;line-height:1.65;color:var(--ink);max-width:980px}
+.inf-r .cap{margin-top:14px;font:600 14px Inter,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.inf-cast{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 24px}
+.inf-cast .prow{display:flex;align-items:center;gap:14px;min-width:0}
+.inf-cast .pt{display:flex;flex-direction:column;min-width:0}
+.inf-cast .n{font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inf-cast .r{font-size:14px;color:#9FB0C2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inf-crew{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px}
+.inf-crew span{display:block;font-size:13px;color:var(--muted)}
+.inf-crew b{font-weight:500;font-size:17px}
+.info .foot{z-index:2}
+.inf-r>*{flex:none}

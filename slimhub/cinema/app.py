@@ -21,6 +21,7 @@ import shutil
 import signal
 import subprocess
 import sys
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import unquote, urlparse
 
@@ -43,6 +44,7 @@ from .sources import Sources  # noqa: E402
 log = logging.getLogger("slimhub.cinema")
 
 CINEMA_ID = APP_ID + ".cinema"
+VOICE_UNIT = Path("/etc/systemd/user/slimhub-voice-update.timer")   # голосовой поиск лаунчера поставлен: кнопка микрофона
 SCHEME = "slimhub-cinema"
 WEB_DIR = config.PKG_DIR / "cinema" / "web"
 MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".woff2": "font/woff2",
@@ -77,6 +79,7 @@ class CinemaApp(Gtk.Application):
         self.watch = None       # проверка отрисовки после показа окна (webshow.ShowWatch)
         self.ready = False
         self.open_item = None   # что открыть, когда страница загрузится (--open, голосовой поиск)
+        self.voice_pending = None   # запрос голосового поиска: Фильмотека открывается с ним в строке поиска (--voice)
         self.pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="cinema-cmd")
         self.img_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="cinema-img")
         self.sources = Sources(config.config_dir() / "cinema.json", __version__, lang=i18n.get_language(),
@@ -223,7 +226,7 @@ class CinemaApp(Gtk.Application):
                 "scaleMode": self.settings.get("scaleMode") or "adaptive",
                 "theme": self.theme, "themeVars": themes.css_vars(self.theme), "tileBorder": self.tile_border,
                 "account": active.account_public() if active else {"loggedIn": False},
-                "sources": self.sources.summary(), "mpv": bool(shutil.which("mpv")), "storage": storages.installed()}
+                "sources": self.sources.summary(), "mpv": bool(shutil.which("mpv")), "storage": storages.installed(), "voice": VOICE_UNIT.exists()}
 
     # ---------- схема ----------
     def on_scheme(self, req):
@@ -298,6 +301,9 @@ class CinemaApp(Gtk.Application):
             if self.open_item:
                 self.push("openItem", self.open_item)
                 self.open_item = None
+            if self.voice_pending:
+                self.push("voiceText", self.voice_pending)
+                self.voice_pending = None
 
     def on_crash(self, view, reason):
         log.error("Процесс WebKit завершился (%s), перезагружаю страницу", reason)
@@ -380,6 +386,27 @@ class CinemaApp(Gtk.Application):
         else:
             self.open_item = item
 
+    def cmd_voice(self, a):
+        """Кнопка микрофона: слушает лаунчер (как кнопка микрофона на пульте); фраза вернётся поиском в этой программе."""
+        if not shutil.which("gdbus"):
+            return {"ok": False, "code": "internal"}
+        subprocess.Popen(["gdbus", "call", "--session", "--dest", APP_ID, "--object-path", "/" + APP_ID.replace(".", "/"),
+                          "--method", "org.freedesktop.Application.ActivateAction", "voice", "[]", "{}"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return {"ok": True}
+
+    def show_voice(self, text: str):
+        """Голосовой поиск лаунчера: открыть Фильмотеку со строкой поиска, в которой уже стоит запрос ({"q": …})."""
+        d = parse_voice(text)
+        if d is None:
+            return
+        if self.player.busy():
+            self.player.stop()
+        if self.ready:
+            self.push("voiceText", d)
+        else:
+            self.voice_pending = d
+
     def cmd_openStorages(self, a):
         """«Добавить хранилище»: мастер «Медиатека из хранилища» в лаунчере (вход в облако там же, по QR-коду).
         Фильмотека остаётся в фоне; в конце мастера кнопка «Открыть Фильмотеку» возвращает сюда."""
@@ -412,6 +439,16 @@ def parse_open(text) -> dict | None:
     return {"source": d["source"], "id": d["id"]}
 
 
+def parse_voice(text) -> dict | None:
+    """--voice / действие voiceText: {"q": "запрос"} → {q}; пустое и испорченное — None."""
+    try:
+        d = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    q = d.get("q") if isinstance(d, dict) else None
+    return {"q": q.strip()[:200]} if isinstance(q, str) and q.strip() else None
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="slimhub-cinema", description="Фильмотека Slimhub — ТВ-оболочка для Jellyfin и других источников")
     p.add_argument("--windowed", action="store_true", help="обычное окно вместо полноэкранного")
@@ -420,6 +457,7 @@ def main(argv=None) -> int:
     p.add_argument("--version", action="version", version="slimhub-cinema " + __version__)
     p.add_argument("--preload", metavar="KEY", help="скрытый старт для быстрого открытия (лаунчер, slimhub/preload.py)")
     p.add_argument("--open", metavar="JSON", help="открыть карточку: {\"source\": …, \"id\": …} (голосовой поиск)")
+    p.add_argument("--voice", metavar="JSON", help="голосовой поиск лаунчера: {\"q\": запрос} — открыть с запросом в строке поиска")
     args = p.parse_args(argv)
     fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO, format=fmt)
@@ -443,6 +481,17 @@ def main(argv=None) -> int:
     open_act = Gio.SimpleAction.new("openItem", GLib.VariantType.new("s"))
     open_act.connect("activate", lambda _a, v: app.show_item(v.get_string()))
     app.add_action(open_act)
+    voice_act = Gio.SimpleAction.new("voiceText", GLib.VariantType.new("s"))
+    voice_act.connect("activate", lambda _a, v: app.show_voice(v.get_string()))
+    app.add_action(voice_act)
+    if args.voice:
+        app.register(None)
+        if app.get_is_remote():
+            app.activate_action("voiceText", GLib.Variant("s", args.voice))
+            app.activate()
+            app.get_dbus_connection().flush_sync(None)
+            return 0
+        app.voice_pending = parse_voice(args.voice)
     if args.open:
         app.register(None)
         if app.get_is_remote():     # уже запущена: передать ей и показать окно

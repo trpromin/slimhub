@@ -68,6 +68,8 @@ local C = {
     accent = ass(o.accent), accentLight = ass(o.accent_light), dark = ass(o.ink),
     text = '&HF3EDE6&', muted = '&HCCC0B4&', dim = '&HA7988B&', soft = '&HDFD4C9&',
     panel = '&H221A14&', black = '&H0A0604&', white = '&HFFFFFF&',
+    -- боковое меню звука и субтитров: цвета окон проекта (#262932 окно, #181A20 карточка, #2E313B карточка в фокусе, #4ADE80 выбор)
+    win = '&H322926&', card = '&H201A18&', cardFocus = '&H3B312E&', green = '&H80DE4A&',
 }
 
 local state = {
@@ -314,15 +316,14 @@ local function draw_panel()
     -- затемнение и панель справа
     rect(0, 0, W, H, C.black, 0.5)
     local px, pw = W - 440, 440
-    rect(px, 0, pw, H, C.panel, 0.98)
-    rect(px, 0, 1, H, C.white, 0.12)
+    rect(px, 0, pw, H, C.win, 1)
     -- вкладки
     local tabs = { { 'audio', L.sound }, { 'sub', L.subs } }
     local tx = px + 32
     for _, tab in ipairs(tabs) do
         local on = state.panel == tab[1]
         local w = math.floor(tw(tab[2], 22) + 28)
-        if on then box(tx, 28, w, 44, 12, C.accent, 0.2, C.accent, 0.8, 1) end
+        if on then box(tx, 28, w, 44, 12, C.white, 0.12) end
         text(tx + 14, 50, esc(tab[2]), 22, on and C.white or C.dim, true, 4)
         tx = tx + w + 10
     end
@@ -335,16 +336,14 @@ local function draw_panel()
         if y > H - 90 then break end
         local foc = i == state.pidx
         if foc then
-            box(px + 32, y, pw - 64, 56, 14, C.accent, 0.16, C.accent, 1, 2)
-        elseif r.on then
-            box(px + 32, y, pw - 64, 56, 14, C.accent, 0.12)
+            box(px + 32, y, pw - 64, 56, 14, C.cardFocus, 1, C.accent, 1, 2)
         else
-            box(px + 32, y, pw - 64, 56, 14, C.white, 0.05)
+            box(px + 32, y, pw - 64, 56, 14, C.card, 1)
         end
-        -- радиокнопка
-        circle(px + 62, y + 28, 12, r.on and C.accent or C.white, r.on and 1 or 0.35)
-        circle(px + 62, y + 28, 10, C.panel, 1)
-        if r.on then circle(px + 62, y + 28, 5, C.accent, 1) end
+        -- радиокнопка: выбранный пункт — зелёная точка
+        circle(px + 62, y + 28, 12, r.on and C.green or C.white, r.on and 1 or 0.35)
+        circle(px + 62, y + 28, 10, foc and C.cardFocus or C.card, 1)
+        if r.on then circle(px + 62, y + 28, 5, C.green, 1) end
         if r.sub ~= '' then
             text(px + 88, y + 19, esc(cut(r.t, 28)), 17, r.on and C.white or C.soft, foc, 4)
             text(px + 88, y + 39, esc(cut(r.sub, 36)), 13, C.dim, false, 4)
@@ -353,7 +352,8 @@ local function draw_panel()
         end
         y = y + 64
     end
-    text(px + 32, H - 30, esc(L.panel_hint), 13, C.dim, false, 4)
+    rect(px, H - 52, pw, 1, C.white, 0.08)
+    text(px + 32, H - 26, esc(L.panel_hint), 13, C.dim, false, 4)
 end
 
 local function render()
@@ -532,31 +532,17 @@ local function bind(name, fn)
     end, { repeatable = (name == 'LEFT' or name == 'RIGHT' or name == 'UP' or name == 'DOWN') })
 end
 
--- Удержание OK (или «Меню») — быстрое меню избранных мест VPN поверх плеера: лаунчер открывает его по действию D-Bus
--- vpnPicker (slimhub/vpnpick.py). Поэтому OK срабатывает при отпускании, а не при нажатии.
-local VPN_HOLD_S = 0.65     -- как удержание OK в лаунчере и киоске (kiosknav.js) и долгое «Выкл. звук» (outputs.HOLD_MS)
+-- Удержание «Меню» — быстрое меню избранных мест VPN поверх плеера: лаунчер открывает его по действию D-Bus
+-- vpnPicker (slimhub/vpnpick.py). Удержание OK ничего не открывает: OK срабатывает сразу.
+local VPN_HOLD_S = 0.65     -- как удержание «Меню» в киоске и долгое «Выкл. звук» (outputs.HOLD_MS)
 local function vpn_picker()
     mp.command_native_async({ name = 'subprocess', playback_only = false, capture_stdout = true, capture_stderr = true,
         args = { 'gdbus', 'call', '--session', '--dest', 'io.github.trpromin.slimhub',
                  '--object-path', '/io/github/trpromin/slimhub',
                  '--method', 'org.freedesktop.Application.ActivateAction', 'vpnPicker', '[]', '{}' } }, function() end)
 end
-local function bind_ok(name)
-    local timer
-    mp.add_forced_key_binding(name, 'slimhub-' .. name, function(t)
-        if t.event == 'down' then
-            if timer then timer:kill() end
-            timer = mp.add_timeout(VPN_HOLD_S, function() timer = nil; vpn_picker() end)
-        elseif t.event == 'up' then
-            if timer then timer:kill(); timer = nil; keys.ENTER(); show() end   -- короткое OK
-        elseif t.event == 'press' then          -- клавиша без отдельного отпускания
-            keys.ENTER(); show()
-        end
-    end, { complex = true })
-end
-
 for _, k in ipairs({ 'LEFT', 'RIGHT', 'UP', 'DOWN' }) do bind(k, keys[k]) end
-bind_ok('ENTER'); bind_ok('KP_ENTER')
+bind('ENTER', keys.ENTER); bind('KP_ENTER', keys.ENTER)
 bind('MBTN_BACK', keys.BACK)   -- кнопка «назад» мыши; клавиатура и пульт — ниже, по настройкам лаунчера
 bind('SPACE', keys.SPACE); bind('PLAYPAUSE', keys.SPACE); bind('PLAY', keys.SPACE); bind('PAUSE', keys.SPACE)
 bind('MBTN_LEFT', keys.SPACE)
@@ -584,7 +570,7 @@ else
     bind('ESC', keys.BACK); bind('BS', keys.BACK)
 end
 -- «Меню»: у mpv на ней (и на правой кнопке мыши) своё контекстное меню — его в плеере нет.
--- Удержание «Меню» — быстрое меню VPN (как удержание OK, см. bind_ok); короткое нажатие ничего не делает.
+-- Удержание «Меню» — быстрое меню VPN ; короткое нажатие ничего не делает.
 do
     local used = {}
     for _, list in ipairs({ o.key_back, o.key_play, o.key_rewind, o.key_forward }) do
