@@ -35,6 +35,11 @@
     yt_network: ['Нет связи с YouTube', 'Проверьте интернет и VPN.'],
     yt_bot: ['YouTube ограничил запросы', 'Так бывает при включённом VPN. Выберите другое место или попробуйте позже.'],
     yt_youtube: ['YouTube не ответил на запрос', 'Возможно, на стороне YouTube что-то изменилось. Обновление ставится каждую ночь.'],
+    vpn_not_installed: ['AdGuard VPN не установлен', 'Установите его: Настройки → Подключения → AdGuard VPN.'],
+    vpn_not_logged_in: ['Нет входа в AdGuard VPN', 'Войдите: Настройки → Подключения → AdGuard VPN.'],
+    vpn_place: ['Не нашёл такой страны VPN', 'Скажите страну или город: «переключи страну на Германию».'],
+    vpn_nofav: ['Нет другого места для переключения', 'Добавьте места в избранное в окне «Страна VPN» или назовите страну: «переключи страну на Германию».'],
+    vpn_fail: ['VPN не переключился', 'Служба VPN не ответила или отказала. Попробуйте ещё раз или откройте «Настройки → Подключения → AdGuard VPN».'],
     internal: ['Что-то пошло не так', 'Попробуйте ещё раз.']
   };
   const OPEN_ERR = {
@@ -59,6 +64,10 @@
     app.wake();
     if (d.step === 'go') { shut(app); return go(app, d.target); }
     if (d.step === 'opened') return shut(app);
+    if (d.step === 'vpn' && d.vpn && !d.vpn.busy) {      // «переключи VPN»: готово — экран закрывается, итог в уведомлении
+      shut(app);
+      return app.notify(!d.vpn.on ? T('VPN выключен') : d.vpn.name ? T('VPN включён: {x}', { x: d.vpn.name }) : T('VPN включён'));
+    }
     const was = app.state.vc, keep = was && was.query === d.query && was.kind === d.kind && was.view === d.view && was.items && was.items.length;
     // Место фокуса прошлого шага (кнопка «Повторить») забываем: иначе фокус встал бы на ближайшую к ней карточку
     if (!was || was.step !== d.step) delete app.focusMem.vcOpen;
@@ -384,6 +393,7 @@
     const quiet = vc.peak < -38;
     const photoWhat = [u.person && u.person.name, u.album && u.album.name, u.year].filter(Boolean).join(' · ');
     const does = u.kind === 'youtube' ? T('Искать на YouTube: {q}', { q: u.query }) : u.kind === 'cinema' ? T('Искать в Фильмотеке: {q}', { q: u.query })
+      : u.kind === 'vpn' ? ({ on: T('Включить VPN'), off: T('Выключить VPN'), next: T('Переключить VPN на другое место') }[u.action] || T('Переключить VPN: {x}', { x: u.place }))
       : u.kind === 'music' ? (u.query ? T(u.play ? 'Включить в «Музыке»: {q}' : 'Искать в «Музыке»: {q}', { q: u.query }) : T('Открыть «Музыку»'))
       : u.kind === 'photos' ? (photoWhat ? T('Показать фото: {x}', { x: photoWhat }) : T('Фото: не узнано, чьи или какие'))
       : u.kind === 'go' ? T('Открыть окно или ярлык') : T('Команда не распознана');
@@ -441,6 +451,7 @@
     if (!vc) return null;
     app.vcUi = ui || app.vcUi;
     if (app.state.vcLogin) return html`<div data-modal="vcOpen">${renderLogin(app)}</div>`;
+    if (vc.step === 'vpn') return overlay(app, BLUE, !vc.vpn.on ? T('Выключаю VPN…') : vc.vpn.name ? T('Подключаю VPN: {x}…', { x: vc.vpn.name }) : T('Включаю VPN…'));
     if (vc.step === 'listen') return overlay(app, GREEN, T('Слушаю…'));
     if (vc.step === 'recog') return overlay(app, BLUE, vc.slow ? T('Распознаю… Модель загружается') : T('Распознаю…'));
     if (['search', 'results', 'opening'].includes(vc.step)) return renderResults(app, vc);

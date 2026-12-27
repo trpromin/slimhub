@@ -18,11 +18,11 @@ import threading
 import time
 from pathlib import Path
 
-from slimhub import actions, config, files, i18n, keymap
+from slimhub import actions, config, files, i18n, keymap, vpn
 from slimhub.cinema.player import Player
 from slimhub.cinema.providers import ProviderError, youtube
 
-from . import capture, engine, intent, photosindex, search, update, ytlogin
+from . import capture, engine, intent, photosindex, search, update, vpnvoice, ytlogin
 from .remote import Remote
 
 log = logging.getLogger(__name__)
@@ -407,6 +407,8 @@ class Voice:
             return self._music(s, cmd)
         if cmd["kind"] == "photos":
             return self._photos(s, cmd)
+        if cmd["kind"] == "vpn":
+            return self._vpn(s, cmd)
         if not cmd.get("query"):
             return self.error(s, "yt_empty" if cmd["kind"] == "youtube" else "empty")
         s.kind, s.query = cmd["kind"], cmd["query"]
@@ -414,6 +416,45 @@ class Voice:
 
     # ---------- «Музыка» и «Фотографии» ----------
     def _tile_ws(self, target: str, default: int) -> int:
+    # ---------- VPN ----------
+    def _vpn(self, s: Session, cmd: dict):
+        """«Переключи VPN», «смени страну на Германию», «включи/выключи VPN»: службу slimhub-vpn просит сам лаунчер.
+        Пока идёт подключение — экран «Переключаю VPN…»; готово — экран закрывается, лаунчер показывает уведомление."""
+        cfg = config.load_config().get("vpn") or {}
+        st = vpn.status(cfg)
+        if st["state"] in ("not_installed", "not_logged_in"):
+            return self.error(s, "vpn_" + st["state"])
+        if st["state"] == "error":
+            log.info("VPN: %s", st.get("error"))
+            return self.error(s, "vpn_fail")
+        lang = i18n.get_language()
+        favs = vpnvoice.favorites(config.load_settings() or {})
+        act, on, place = cmd["action"], cmd["action"] != "off", None
+        if act == "next" and st["connected"]:
+            nxt = vpnvoice.next_place(favs, st.get("location"))
+            if not nxt:
+                return self.error(s, "vpn_nofav")
+            place = {"connect": nxt["connect"], "name": vpnvoice.country_name(nxt["iso"], lang, nxt["country"]) + (", " + nxt["city"] if nxt["city"] else "")}
+        elif act == "country":
+            place = vpnvoice.find_place(cmd["place"], lang, favs)
+            if not place:
+                locs = vpn.locations(cfg)        # редкая страна или город вне избранного: список службы (до 20 с)
+                place = vpnvoice.find_place(cmd["place"], lang, favs, locs["locations"]) if locs["ok"] else None
+            if not place:
+                return self.error(s, "vpn_place")
+        name = (place or {}).get("name") or ""
+        log.info("VPN: %s%s", act, ", место найдено" if place else "")
+        self.show(s, "vpn", vpn={"busy": True, "on": on, "name": name})
+        res = vpn.switch(cfg, on, place["connect"] if place else None)
+        if not res["ok"]:
+            log.info("VPN: не переключился: %s", res.get("error"))
+            return self.error(s, "vpn_fail")
+        if self.show(s, "vpn", vpn={"busy": False, "on": on, "name": name}):
+            with self.lock:
+                if self.session is s:
+                    self.session = None
+            self.prev_ws = None
+
         tiles = (config.load_settings() or {}).get("tiles") or []
         ws = next((t.get("ws") for t in tiles if isinstance(t, dict) and t.get("target") == target and t.get("ws")), default)
         return int(ws) if isinstance(ws, int) or str(ws).isdigit() else default

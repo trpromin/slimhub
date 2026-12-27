@@ -75,6 +75,45 @@ class TestIntent(unittest.TestCase):
         for text in ("выключи сервер", "перезагрузи сервер"):
             self.assertEqual(self.go(text), {"kind": "go", "target": "settings:power"})
 
+    def test_vpn(self):
+        for text, action, place in (("переключи VPN", "next", ""), ("Переключи ВПН.", "next", ""), ("смени страну", "next", ""),
+                                    ("включи впн", "on", ""), ("выключи VPN", "off", ""), ("отключи ви пи эн", "off", ""),
+                                    ("переключи страну на Германию", "country", "германию"), ("смени страну VPN на Нидерланды", "country", "нидерланды"),
+                                    ("VPN Франкфурт", "country", "франкфурт"), ("впн на Голландию", "country", "голландию")):
+            self.assertEqual(self.go(text), {"kind": "vpn", "action": action, "place": place}, text)
+        self.assertEqual(self.go("switch VPN to France", "en"), {"kind": "vpn", "action": "country", "place": "france"})
+        self.assertEqual(self.go("Schalte VPN aus", "de")["action"], "off")
+        self.assertEqual(self.go("Land wechseln auf Polen", "de"), {"kind": "vpn", "action": "country", "place": "polen"})
+        # окно настроек — не команда
+        for text in ("открой впн", "открой настройки VPN"):
+            self.assertEqual(self.go(text), {"kind": "go", "target": "settings:vpn"}, text)
+
+    def test_vpn_place(self):
+        from slimhub.voice import vpnvoice
+        favs = [{"iso": "DE", "city": "Frankfurt", "country": "Germany", "connect": "FRANKFURT"},
+                {"iso": "NL", "city": "Amsterdam", "country": "Netherlands", "connect": "AMSTERDAM"}]
+        for text, connect in (("Германию", "FRANKFURT"), ("германии", "FRANKFURT"), ("Голландию", "AMSTERDAM"), ("франкфурт", "FRANKFURT"),
+                              ("франции", "FR"), ("южную корею", "KR"), ("Америку", "US"), ("Germany", "FRANKFURT")):
+            self.assertEqual(vpnvoice.find_place(text, "ru", favs)["connect"], connect, text)
+        self.assertIsNone(vpnvoice.find_place("бутерброд", "ru", favs))
+        self.assertIsNone(vpnvoice.find_place("франции", "ru", favs, [{"iso": "DE", "country": "Germany", "city": ""}]))     # нет у службы
+        self.assertEqual(vpnvoice.find_place("Польшу", "de", favs)["name"], "Polen")
+        self.assertEqual(vpnvoice.next_place(favs, "Frankfurt")["iso"], "NL")
+        self.assertEqual(vpnvoice.next_place(favs, "AMSTERDAM")["iso"], "DE")
+        self.assertEqual(vpnvoice.next_place(favs, "Paris")["iso"], "DE")
+        self.assertIsNone(vpnvoice.next_place(favs[:1], "Frankfurt"))
+        self.assertIsNone(vpnvoice.next_place([], None))
+
+    def test_loose_command_words(self):
+        for text, q in (("ну а покажи мне фильм Маяк пожалуйста", "маяк"), ("хочу глянуть Маяк", "маяк"), ("давай посмотрим Интерстеллар", "интерстеллар"),
+                        ("открой мне Интерстеллар", "интерстеллар"), ("покажи в кинотеке Интерстеллар", "интерстеллар"),
+                        ("найди в моей кинотеке Любовь и голуби", "любовь и голуби"), ("а зори здесь тихие", "а зори здесь тихие"),
+                        ("найди Давай поженимся", "давай поженимся")):
+            self.assertEqual(self.go(text), {"kind": "cinema", "query": q}, text)
+        for text in ("открой кинотеку", "покажи мне кинотеку", "открой медиатеку"):
+            self.assertEqual(self.go(text), {"kind": "go", "target": "tile:jf"}, text)
+        self.assertEqual(self.go("can you show me Interstellar please", "en")["query"], "interstellar")
+
     def test_empty(self):
         for text in ("", "...", "найди"):
             self.assertEqual(self.go(text), {"kind": "none"}, text)

@@ -8,6 +8,9 @@ parse(text, lang, tiles, people=…, albums=…, context=…) возвращае
   {"kind": "photos", "person": {id, name} | None, "album": {id, name} | None, "year": 2019 | None, "query": …}
                                              «Фотографии»: снимки человека, альбом, год (можно вместе); query — что
                                              не узнано среди людей и альбомов Immich
+  {"kind": "vpn", "action": "on" | "off" | "next" | "country", "place": …}
+                                             VPN: включить, выключить, следующее избранное место, страна/город (place —
+                                             как сказали; место ищет voice/vpnvoice.py)
   {"kind": "go", "target": "settings:wifi"}  открыть окно настроек
   {"kind": "go", "target": "tile:<id>"}      открыть ярлык главного экрана
   {"kind": "none"}                           пустая фраза
@@ -252,24 +255,49 @@ def rank_plot(query: str, items: list[dict], limit: int = 60) -> list[dict]:
 
 # ---------- слова команд ----------
 FIND = {
-    "ru": ["найди", "найти", "покажи", "показать", "включи", "включить", "поищи", "ищи", "искать", "запусти", "поставь",
-           "хочу посмотреть", "хочу", "посмотреть", "давай посмотрим", "давай", "поиск"],
-    "en": ["find", "search for", "search", "look for", "show me", "show", "play", "watch", "i want to watch", "put on"],
+    "ru": ["найди", "найти", "найдём", "найдем", "отыщи", "покажи", "показать", "включи", "включить", "поищи", "ищи", "искать",
+           "запусти", "поставь", "хочу посмотреть", "хочу глянуть", "хотим посмотреть", "хотел бы посмотреть", "хочу", "хотим",
+           "посмотреть", "посмотрим", "глянем", "глянуть", "давай посмотрим", "давай глянем", "давай найдем", "давай", "поиск",
+           "загрузи", "вызови", "выведи", "дай", "дайте", "можно", "а можно", "поищем", "что там с", "что за"],
+    "en": ["find", "search for", "search", "look for", "show me", "show", "play", "watch", "i want to watch", "i want to see",
+           "i would like to watch", "let's watch", "lets watch", "let's see", "put on", "pull up", "bring up", "give me", "can you find",
+           "can you show me", "can i watch", "i want"],
     "de": ["suche nach", "suche", "such", "finde", "find", "zeige mir", "zeig mir", "zeige", "zeig", "spiele", "spiel",
-           "ich möchte sehen", "ich will sehen", "starte"],
+           "ich möchte sehen", "ich will sehen", "ich möchte", "ich will", "lass uns schauen", "lass uns sehen", "starte",
+           "mach an", "gib mir", "kannst du zeigen"],
 }
 OPEN = {
-    "ru": ["открой", "открыть", "зайди в", "перейди в", "перейди к", "покажи", "включи", "запусти"],
-    "en": ["open", "go to", "launch", "start", "show me", "show"],
-    "de": ["öffne", "öffnen", "gehe zu", "geh zu", "starte", "zeige", "zeig"],
+    "ru": ["открой", "открыть", "открой мне", "зайди в", "зайди на", "зайди к", "зайти в", "перейди в", "перейди на", "перейди к",
+           "переключись на", "переходи в", "иди в", "покажи", "включи", "запусти", "запустить", "загрузи", "вызови", "выведи",
+           "давай откроем", "хочу открыть", "хочу зайти в", "хочу в"],
+    "en": ["open", "go to", "launch", "start", "show me", "show", "switch to", "take me to", "bring up", "pull up", "let's open",
+           "i want to open", "i want to go to"],
+    "de": ["öffne", "öffnen", "gehe zu", "geh zu", "gehe in", "geh in", "starte", "zeige", "zeig", "wechsle zu", "bring mich zu",
+           "ich möchte öffnen", "mach auf"],
 }
+# Слова-связки в начале фразы, которые ничего не значат: «ну а покажи-ка мне…», «please could you open…»
+FILLER = {
+    "ru": ["ну", "а", "и", "так", "слушай", "слушайте", "эй", "алло", "вот", "тогда", "теперь", "давай уже", "пожалуйста", "будь добр",
+           "будьте добры", "можешь", "можете", "ты можешь", "вы можете", "а ну", "ка", "мне", "нам", "нам бы", "мне бы", "бы", "сейчас",
+           "срочно", "быстро", "кстати", "хочется", "нужно", "надо", "нужен", "нужна"],
+    "en": ["ok", "okay", "hey", "so", "well", "now", "then", "and", "please", "could you", "can you", "would you", "will you", "just", "me",
+           "us", "for me", "quickly"],
+    "de": ["also", "ok", "okay", "hey", "bitte", "kannst du", "könntest du", "könnten sie", "kannst", "mal", "doch", "jetzt", "dann",
+           "und", "mir", "uns", "schnell", "mal eben"],
+}
+TAIL_FILL = re.compile(r"\s+(?:пожалуйста|плиз|пжлст|please|bitte|для меня|для нас|for me|für mich)$")
 CINEMA = {
-    "ru": ["в фильмотеке", "в кинотеатре", "в кинотеке", "в медиатеке", "на сервере", "фильмотека"],
-    "en": ["in the library", "in my library", "in the cinema", "in cinema", "on the server"],
-    "de": ["in der filmothek", "in der mediathek", "in der filmsammlung", "im kino", "auf dem server"],
+    "ru": ["в фильмотеке", "в кинотеатре", "в кинотеке", "в медиатеке", "в кино теке", "в фильмо теке", "на сервере", "фильмотека",
+           "фильмотеку", "кинотека", "кинотеку", "медиатека", "медиатеку", "из фильмотеки", "из кинотеки", "из медиатеки",
+           "в нашей фильмотеке", "в нашей кинотеке", "в моей фильмотеке", "в моей кинотеке", "в моём кинотеатре",
+           "в моем кинотеатре", "в своей кинотеке", "в своей фильмотеке", "с сервера"],
+    "en": ["in the library", "in my library", "in the cinema", "in cinema", "on the server", "in the movie library",
+           "in my movie library", "from the library", "from my library", "movie library", "media library", "film library"],
+    "de": ["in der filmothek", "in der mediathek", "in der filmsammlung", "im kino", "auf dem server", "in meiner filmothek",
+           "in meiner mediathek", "aus der filmothek", "aus der mediathek", "filmothek", "mediathek"],
 }
-PLACE = ("фильмотеке", "в фильмотеке", "кинотеатре", "медиатеке", "filmothek", "mediathek")
-PLACE_RE = re.compile(r"^фильм[оа]т\w{2,}$")        # «фильмотека», «фильматики»
+PLACE = ("фильмотеке", "в фильмотеке", "кинотеатре", "кинотеке", "медиатеке", "filmothek", "mediathek")
+PLACE_RE = re.compile(r"^(?:фильм[оа]|кино|медиа)т\w{2,}$")        # «фильмотека», «фильматики», «кинотеку», «медиатеку»
 MISHEARD = re.compile(r"\bвсем? ?м?[ао]т[еэ]к\w*")     # так модель слышит «в фильмотеке»
 PREP = ("в", "во", "на", "in", "der", "the")
 KIND = {
@@ -405,6 +433,77 @@ def parse_music(phrase: str, lang: str) -> dict:
     return {"kind": "music", "query": q, "play": play}
 
 
+# ---------- VPN ----------
+# «переключи VPN», «смени страну на Германию», «включи впн», «отключи VPN», «VPN Франкфурт», «switch VPN to Germany»
+VPN_RE = re.compile(r"(?<!\w)(?:vpn\w*|впн\w*|ви ?пи ?эн\w*|ви ?пи ?ен|вы ?пи ?эн|вэ ?пэ ?эн|вэпээн|веп ?эн|фпн|вп ?эн|v ?p ?n)(?!\w)")
+VPN_ON = {
+    "ru": ["включи", "включить", "включай", "подключи", "подключить", "подключайся", "запусти", "запустить", "соедини", "активируй"],
+    "en": ["turn on", "switch on", "enable", "connect", "start", "activate"],
+    "de": ["einschalten", "schalte ein", "schalt ein", "anschalten", "schalte an", "verbinde", "verbinden", "aktiviere", "starte"],
+}
+VPN_OFF = {
+    "ru": ["выключи", "выключить", "отключи", "отключить", "отключай", "останови", "остановить", "деактивируй", "вырубай"],
+    "en": ["turn off", "switch off", "disable", "disconnect", "stop", "deactivate"],
+    "de": ["ausschalten", "schalte aus", "schalt aus", "abschalten", "schalte ab", "trenne", "trennen", "deaktiviere", "stoppe"],
+}
+VPN_SWITCH = {
+    "ru": ["переключи", "переключить", "переключай", "смени", "сменить", "поменяй", "поменять", "измени", "изменить", "перекинь",
+           "следующий", "следующая", "следующую", "следующее", "другой", "другая", "другую", "другое"],
+    "en": ["switch", "change", "toggle", "swap", "next", "another"],
+    "de": ["wechsle", "wechseln", "ändere", "ändern", "umschalten", "schalte um", "tausche", "nächste", "nächstes", "nächsten",
+           "andere", "anderes", "anderen"],
+}
+VPN_WINDOW = {
+    "ru": ["открой", "открыть", "покажи", "показать", "настройки", "настройка", "меню", "окно", "перейди", "зайди"],
+    "en": ["open", "show", "settings", "menu", "window", "go"],
+    "de": ["öffne", "öffnen", "zeige", "zeig", "einstellungen", "menü", "fenster"],
+}
+VPN_COUNTRY = {"страну", "страна", "страны", "стране", "страной", "country", "land", "location", "standort", "локацию", "локация"}
+VPN_FILL = VPN_COUNTRY | {
+    "место", "места", "местоположение", "сервер", "сервера", "на", "в", "во", "к", "по", "для", "мне", "нам", "пожалуйста", "новую",
+    "новый", "снова", "еще", "опять", "обратно", "соединение", "подключение", "place", "server", "to", "in", "the", "my", "please",
+    "a", "an", "new", "again", "back", "connection", "for", "nach", "auf", "zu", "ins", "den", "das", "die", "der", "dem", "bitte", "mir",
+    "uns", "ein", "neues", "neue", "wieder", "zurück", "verbindung", "ort", "für", "и", "и", "ка"}
+
+
+def parse_vpn(phrase: str, lang: str) -> dict | None:
+    """Команда VPN: {"kind": "vpn", "action": on | off | next | country, "place": …}; «открой VPN» — окно настроек (go);
+    None — фраза не про VPN."""
+    switch = _has(phrase, VPN_SWITCH, lang)
+    if not VPN_RE.search(phrase) and not (switch and set(phrase.split()) & VPN_COUNTRY):
+        return None
+    text = VPN_RE.sub(" ", phrase)
+    words = {}
+    for name, table in (("on", VPN_ON), ("off", VPN_OFF), ("switch", VPN_SWITCH), ("window", VPN_WINDOW)):
+        found = _has(text, table, lang)
+        words[name] = bool(found)
+        text = _cut(text, found)
+    place = " ".join(w for w in text.split() if w not in VPN_FILL)
+    if words["off"] and not place:
+        return {"kind": "vpn", "action": "off", "place": ""}
+    if place:
+        return {"kind": "vpn", "action": "country", "place": place}
+    if words["switch"]:
+        return {"kind": "vpn", "action": "next", "place": ""}
+    if words["on"]:
+        return {"kind": "vpn", "action": "on", "place": ""}
+    return {"kind": "go", "target": "settings:vpn"}       # «открой настройки VPN», просто «VPN»
+
+
+def _drop_filler(text: str, lang: str) -> str:
+    """«ну а покажи мне …» → «покажи мне …»: пустые слова в начале убираются, только если за ними идёт команда
+    (иначе «а зори здесь тихие» потеряло бы начало названия)."""
+    rest = text
+    for _ in range(3):
+        nxt, hit = _strip_lead(rest, FILLER, lang, fuzzy=False)
+        if not hit or not nxt:
+            break
+        rest = nxt
+    if rest != text and any(_strip_lead(rest, t, lang, fuzzy=False)[1] for t in (FIND, OPEN, PLAY)):
+        return rest
+    return text
+
+
 # Окна лаунчера: что открыть (web/voice.js, go) и как это называют. Порядок не важен: выбирается самое похожее.
 SETTINGS = {
     "sound": {"ru": ["настройки звука", "звук", "выходы", "настройки выходов", "выход звука"],
@@ -519,7 +618,13 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
     phrase = clean(text, lang)
     if not phrase:
         return {"kind": "none"}
-    bare_photos = None      # «покажи фото» без условий: если это не окно и не ярлык — просто открыть «Фотографии»
+    while TAIL_FILL.search(phrase):         # «найди маяк пожалуйста»
+        phrase = TAIL_FILL.sub("", phrase)
+    phrase = _drop_filler(phrase, lang)
+    vpn = parse_vpn(phrase, lang)
+    if vpn:
+        return vpn
+    bare_photos = None     # «покажи фото» без условий: если это не окно и не ярлык — просто открыть «Фотографии»
     if not YT_RE.search(phrase):
         # «Фотографии»: слово «фото» или «альбом» с названием альбома Immich; в самих «Фотографиях» — любая фраза
         photo_words = _has(phrase, PHOTOS, lang)
@@ -564,6 +669,8 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
     if not found:
         q, _ = _strip_lead(phrase, OPEN, lang)
     q = _strip_kind(q, lang)
+    if q in ("мне", "нам", "пожалуйста", "me", "please", "mir", "bitte"):        # «покажи мне кинотеку»: от запроса остались одни слова-связки
+        q = ""
     return {"kind": "cinema", "query": q} if q else {"kind": "go", "target": "tile:jf"} if in_cinema else {"kind": "none"}
 
 
@@ -574,8 +681,10 @@ def hotwords(lang: str, titles: list[str] | None = None, limit: int = 300) -> li
     code = lang if lang in LANGS else "en"
     tube = {"ru": ["на ютубе", "Ютуб"], "en": ["on YouTube"], "de": ["auf YouTube"]}[code]
     cmds = FIND[code] + OPEN[code] + CINEMA[code] + tube + MUSIC[code] + PHOTOS[code] + ALBUM[code]
+    cmds += VPN_ON[code] + VPN_OFF[code] + VPN_SWITCH[code] + ["VPN", "ВПН"] + [
+        {"ru": "страну", "en": "country", "de": "Land"}[code], {"ru": "кинотека", "en": "movie library", "de": "Filmothek"}[code]]
     cmds += [p for t in SETTINGS.values() for p in t[code] if len(p) > 4]
-    out = [w + " :3.0" for w in dict.fromkeys(cmds) if len(w) > 3]
+    out = [w + " :3.0" for w in dict.fromkeys(cmds) if len(w) > 3 or w in ("VPN", "ВПН")]
     for t in (titles or [])[:limit]:
         t = " ".join(re.sub(r"[^\w\s'-]", " ", str(t)).split())
         if 4 <= len(t) <= 60:
