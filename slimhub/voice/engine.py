@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
 import queue
 import subprocess
 import threading
@@ -22,6 +23,7 @@ WORKER = Path(__file__).resolve().parent / "worker.py"
 IDLE_S = 600
 LOAD_S = 60         # первая загрузка с медленного диска
 RUN_S = 15
+NICE = 10            # приоритет процесса распознавания: ниже окон лаунчера и «Музыки»
 
 
 class EngineError(Exception):
@@ -36,8 +38,9 @@ class Worker:
     def __init__(self, python: str, model: str, threads: int | None = None):
         argv = [python, "-I", str(WORKER), model] + ([str(threads)] if threads else [])
         self.python, self.model = python, model
+        # Пониженный приоритет: распознавание уступает процессор интерфейсу (иначе окна WebKit подвисают на время фразы)
         self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                     text=True, encoding="utf-8")
+                                     text=True, encoding="utf-8", preexec_fn=lambda: os.nice(NICE))
         self.q: queue.Queue = queue.Queue()
         self.n = 0
         self.ready: dict | None = None

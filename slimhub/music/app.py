@@ -27,7 +27,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-import gi
+# Отрисовка WebKit без DMA-BUF и GTK через OpenGL, а не Vulkan: на встроенной графике Intel под Wayland окно «Музыки»
+# время от времени замерзало. Задаётся до загрузки GTK; процессы WebKit наследуют окружение. Своё значение в окружении
+# (для проверки) имеет приоритет.
+os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+os.environ.setdefault("GSK_RENDERER", "ngl")
+
+import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")

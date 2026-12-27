@@ -25,6 +25,12 @@ def pick(folder, name):
     return next((f for f in files if "int8" in f), files[0])
 
 
+def threads_default() -> int:
+    """Одно ядро всегда остаётся интерфейсу: на 4 ядрах (i3-9100) распознавание в 4 потока на секунды забирало весь
+    процессор, и окна WebKit «замерзали»."""
+    return max(1, min(4, (os.cpu_count() or 2) - 1))
+
+
 class Recognizer:
     def __init__(self, folder, threads):
         import sherpa_onnx
@@ -68,7 +74,7 @@ def main():
     t0 = time.monotonic()
     try:
         import numpy as np
-        rec = Recognizer(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else min(4, os.cpu_count() or 2))
+        rec = Recognizer(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else threads_default())
     except Exception as e:  # noqa: BLE001
         send({"error": f"{type(e).__name__}: {e}"[:300]})
         return 1
