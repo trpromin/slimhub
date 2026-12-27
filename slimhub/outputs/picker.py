@@ -102,13 +102,13 @@ class PickerWindow:
         t, p = self.th, self.px
         css = f"""
         window {{ background: transparent; }}
-        .card {{ background: rgba(0,0,0,.9); border: 1px solid rgba(255,255,255,.18); border-radius: {p(20)}px; padding: {p(22)}px; }}
+        .card {{ background: rgba(52,56,68,.9); border: none; border-radius: {p(20)}px; padding: {p(22)}px; }}
         label {{ color: #E6EDF3; font-family: Inter, sans-serif; }}
         .title {{ font-family: Manrope, sans-serif; font-weight: 700; font-size: {p(22)}px; }}
         .muted {{ color: #8B98A7; font-size: {p(13)}px; }}
-        .row {{ min-height: {p(56)}px; padding: 0 {p(16)}px; border-radius: {p(12)}px; border: 1px solid rgba(255,255,255,.12); background: #000; }}
+        .row {{ min-height: {p(56)}px; padding: 0 {p(16)}px; border-radius: {p(16)}px; border: 1px solid transparent; background: rgba(0,0,0,.34); }}
         .row label.name {{ font-weight: 600; font-size: {p(16)}px; color: #C9D4DF; }}
-        .row.on {{ background: #16181D; }}
+        .row.on {{ background: rgba(0,0,0,.55); }}
         .row.on label.name {{ color: #FFFFFF; }}
         .row.focus {{ border-color: {t['acc']}; box-shadow: inset 0 0 0 2px {t['acc']}; }}
         .row.focus label.name {{ color: #FFFFFF; }}
@@ -117,7 +117,7 @@ class PickerWindow:
         .dot {{ min-width: {p(12)}px; min-height: {p(12)}px; border-radius: 50%; background: #4ADE80; }}
         .kind {{ color: #8B98A7; font-size: {p(14)}px; }}
         .row.on .kind {{ color: #C9D4DF; }}
-        .cap {{ border: 1px solid #2A3644; border-radius: 6px; padding: 2px 7px; color: #C9D4DF; font-size: {p(14)}px; }}
+        .cap {{ border: 1px solid rgba(255,255,255,.2); border-radius: 6px; padding: 2px 7px; color: #C9D4DF; font-size: {p(14)}px; }}
         .hint {{ color: #8B98A7; font-size: {p(13)}px; }}
         .err {{ color: #FCA5A5; font-size: {p(13)}px; }}
         progressbar trough {{ min-height: {p(4)}px; background: rgba(255,255,255,.15); border-radius: 2px; border: none; }}

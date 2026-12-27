@@ -29,7 +29,6 @@ log = logging.getLogger(__name__)
 
 SEARCH_S = 20
 IMAGES_S = 25
-TUBE_RECENT = 3                 # SlimTube: верхний ряд — столько недавних, дальше рекомендации
 REC_FRESH_S = 30 * 60           # рекомендации свежее этого показываются без обновления
 REC_EVERY_S = 30 * 60           # заранее (предзагрузка включена) — не чаще; YouTube не любит частые запросы аккаунта
 REC_FIRST_S = 90                # первая загрузка после старта лаунчера
@@ -109,20 +108,15 @@ def rec_refresh(stop=None) -> list[dict] | None:
     return items
 
 
-def tube_items(recent: list[dict], recs: list[dict]) -> list[dict]:
-    """Верхний ряд — недавние (неполный добивается пустыми местами filler), дальше рекомендации без повторов."""
-    seen = {x["id"] for x in recent}
-    out = [dict(x, source="youtube", sourceName="YouTube") for x in recent]
-    rest = [dict(x, source="youtube", sourceName="YouTube") for x in recs if x.get("id") not in seen]
-    if out and rest:
-        out += [{"id": f"filler{i}", "filler": True, "name": ""} for i in range(TUBE_RECENT - len(out))]
-    return out + rest
+def tube_items(videos: list[dict]) -> list[dict]:
+    """Видео из кэша или списка недавних в виде результатов поиска."""
+    return [dict(x, source="youtube", sourceName="YouTube") for x in videos]
 
 
 class Session:
     def __init__(self, mode: str, src: str):
         self.mode, self.src = mode, src
-        self.extra: dict = {}           # постоянные поля событий сеанса (SlimTube: home, recent, recLoading, needLogin)
+        self.extra: dict = {}           # постоянные поля событий сеанса (SlimTube: home, view, recLoading, needLogin)
         self.stop, self.finish = threading.Event(), threading.Event()
         self.step = ""
         self.phrase = self.query = self.kind = ""
@@ -236,31 +230,34 @@ class Voice:
         log.info("сеанс начат: режим %s, источник %s", mode, src)
         threading.Thread(target=self._guard, args=(s, self._listen), daemon=True, name="voice").start()
 
-    def tube(self, query: str = ""):
-        """Экран SlimTube (ярлык на главном экране): без запроса — недавно открытые видео, с запросом — поиск на YouTube."""
+    def tube(self, query: str = "", view: str = "recs"):
+        """Экран SlimTube: страница «Рекомендации» (view="recs") или «Недавние» ("recent"), с запросом — поиск на YouTube."""
         with self.lock:
             self.cancel()
             s = self.session = Session("tube", "ui")
             s.kind = "youtube"
-        if not query:
+        if not query and view == "recent":
             try:
-                recent = youtube.YouTubeSource({"id": "youtube"}).recent()[:TUBE_RECENT]
+                s.items = tube_items(youtube.YouTubeSource({"id": "youtube"}).recent())
             except Exception:  # noqa: BLE001 — список недавних не должен мешать открыть экран
                 log.exception("недавние видео YouTube")
-                recent = []
+            s.extra = {"home": True, "view": "recent"}
+            self.show(s, "results")
+            return
+        if not query:
             signed = ytlogin.status()["signedIn"]
             cache = rec_cache() if signed else {"ts": 0, "items": []}
             fresh = time.time() - cache.get("ts", 0) < REC_FRESH_S
-            s.items = tube_items(recent, cache["items"])
-            s.extra = {"home": True, "recent": len(recent), "needLogin": not signed, "recLoading": signed and not fresh}
+            s.items = tube_items(cache["items"])
+            s.extra = {"home": True, "view": "recs", "needLogin": not signed, "recLoading": signed and not fresh}
             self.show(s, "results")
             if signed and not fresh:
-                threading.Thread(target=self._tube_recs, args=(s, recent), daemon=True, name="voice-rec").start()
+                threading.Thread(target=self._tube_recs, args=(s,), daemon=True, name="voice-rec").start()
             return
         s.query = s.phrase = query
         threading.Thread(target=self._guard, args=(s, self._search), daemon=True, name="voice").start()
 
-    def _tube_recs(self, s: Session, recent: list[dict]):
+    def _tube_recs(self, s: Session):
         """Свежие рекомендации для открытого экрана SlimTube: пришли — список обновляется, если человек ещё на нём."""
         items = rec_refresh(s.stop)
         with self.lock:
@@ -268,7 +265,7 @@ class Voice:
                 return
             s.extra = dict(s.extra, recLoading=False)
             if items is not None:
-                s.items = tube_items(recent, items)
+                s.items = tube_items(items)
         self.show(s, "results")
 
     def cancel(self):
@@ -508,8 +505,6 @@ class Voice:
     # ---------- открыть найденное ----------
     def _open(self, s: Session, i: int):
         it = s.items[i]
-        if it.get("filler"):
-            return
         if it["source"] == "youtube":
             self.show(s, "opening", at=i)
             try:
@@ -589,7 +584,7 @@ class Voice:
             return dict(update.summary(), ok=True, installed=installed(), device=r["name"] if r else None)
         elif action == "tube":
             q = d.get("q")
-            self.tube(" ".join(q.split())[:200] if isinstance(q, str) else "")
+            self.tube(" ".join(q.split())[:200] if isinstance(q, str) else "", "recent" if d.get("view") == "recent" else "recs")
         elif action in ("account", "loginStart", "loginPoll", "loginStop", "logout"):
             return ytlogin.call(action)         # аккаунт Google для YouTube (меню шестерёнки на экране результатов)
         elif action == "update":

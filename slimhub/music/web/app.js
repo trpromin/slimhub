@@ -101,6 +101,8 @@
     return sec ? n + ' · ' + (h ? T('{h} ч {m} мин', { h, m }) : T('{m} мин', { m })) : n;
   }
 
+  const NONE = { none: '<circle cx="10.500" cy="10.500" r="7"/><path d="M15.700 15.700L21 21M8 8l5 5M13 8l-5 5"/>', heart: '<path d="M12 20s-8-5-8-11a4.300 4.300 0 0 1 8-2.200A4.300 4.300 0 0 1 20 9c0 6-8 11-8 11z"/>' };
+  const noneHtml = (ico, title, text, btns) => `<div class="none"><svg viewBox="0 0 24 24" aria-hidden="true">${NONE[ico]}</svg><b role="status">${esc(title)}</b><span>${text.map(esc).join('<br>')}</span><div class="nbtns">${btns.map(b => `<button class="btn" data-k="${b[0]}">${b[1]}${esc(b[2])}</button>`).join('')}</div></div>`;
   function bodyHtml(scr) {
     if (scr.err) return `<div class="msg"><b>${esc(T('Не удалось загрузить'))}</b><span>${esc(scr.err)}</span><button class="btn" data-k="retry">${I.re}${esc(T('Повторить'))}</button></div>`;
     if (!scr.data) return '<div class="spin" role="status"></div>';
@@ -113,10 +115,11 @@
     }
     const secs = (d.sections || []).map(secHtml).join('');
     if (scr.type === 'search') {
-      if (!secs && !d.tracks.length) return `<div class="msg"><b>${esc(T('Ничего не найдено'))}</b><span>${esc(T('Проверьте запрос или попробуйте короче.'))}</span></div>`;
+      if (!secs && !d.tracks.length) return noneHtml('none', T('Ничего не найдено'), [T('По запросу «{q}» ничего нет.', { q: scr.q }), T('Проверьте запрос или попробуйте короче.')], [['efind', I.search, T('Изменить запрос')], ['ehome', I.home, T('Главная')]]);
       return (d.tracks.length ? `<div class="sec"><div class="cap">${esc(T('Песни'))}</div>${listHtml(d.tracks.slice(0, 5))}</div>` : '') + secs +
         (d.tracks.length > 5 ? `<div class="sec"><div class="cap">${esc(T('Ещё песни'))}</div><div class="list">${d.tracks.slice(5).map((t, i) => lineHtml(t, i + 5)).join('')}</div></div>` : '');
     }
+    if (!secs && scr.type === 'fav') return noneHtml('heart', T('В избранном пока пусто'), [T('Отмечайте песни сердечком — они появятся здесь.')], [['ehome', I.home, T('Главная')]]);
     return secs || `<div class="msg"><b>${esc(T('Здесь пока пусто.'))}</b></div>`;
   }
 
@@ -140,7 +143,7 @@
     markTop();
   }
   function renderFoot() {
-    const scr = cur(), line = isList(scr) || scr.type === 'search', h = (k, t) => `<span><b>${k}</b>${esc(t)}</span>`;
+    const scr = cur(), line = isList(scr) || scr.type === 'search' && !(scr.data && !songs(scr).length), h = (k, t) => `<span><b>${k}</b>${esc(t)}</span>`;
     $('#foot').innerHTML = h('← → ↑ ↓', T('выбор')) + h('OK', line ? T('играть') : T('открыть')) + (line ? h(esc(T('OK·удерж.')), T('меню песни')) : '') +
       h('Play/Pause', T('пауза')) + h('« »', T('песня назад и вперёд')) + h('Back', S.stack.length > 1 || S.stack[0].type !== 'home' ? T('назад') : T('главная')) + h('Home', T('главная'));
   }
@@ -351,6 +354,8 @@
   function act(el) {
     const k = el.dataset.k, scr = cur();
     if (k === 'retry') return load(scr);
+    if (k === 'ehome') return tab('home');
+    if (k === 'efind') { topOn(topEls().indexOf($('#find'))); $('#q').focus(); return $('#q').select(); }
     if (k === 'bplay') return playFrom(scr, 0);
     if (k === 'bshuf') return playFrom(scr, 0, true);
     if (k[0] === 'c') return openCard(cardOf(k));
@@ -369,18 +374,20 @@
     $('#shname').textContent = sh.title; $('#shsub').textContent = sh.sub || '';
     $('#opts').innerHTML = sh.items.map((m, i) => `<button class="opt${i === S.opt ? ' f' : ''}" data-o="${i}"${m.radio != null ? ` role="radio" aria-checked="${!!m.radio}"` : ''}><span class="ico">${m.ico}</span><span class="l"><b>${esc(m.l)}</b>${m.sub ? `<small>${esc(m.sub)}</small>` : ''}</span>${m.radio != null ? `<span class="radio${m.radio ? ' on' : ''}"></span>` : ''}</button>`).join('');
   }
+  const CANCEL = () => ({ ico: I.x, l: T('Отмена'), go: () => {} });
   function songMenu(el) {
     const i = +el.dataset.k.slice(1), t = songs(cur())[i]; if (!t) return;
-    const list = [];
+    const list = [CANCEL()];
     if (caps().like) list.push({ ico: I.heart, l: t.liked ? T('Убрать') : T('Нравится'), sub: t.liked ? T('из избранного') : T('добавить в избранное'), go: () => like(t, !t.liked) });
     if (t.albumId && t.p === S.prof.active && !(cur().kind === 'album' && cur().id === t.albumId)) list.push({ ico: I.album, l: T('К альбому'), sub: t.album, go: () => push({ type: 'open', kind: 'album', id: t.albumId }) });
     list.push({ ico: I.rep, l: T('Повтор'), sub: T(REP[S.st.repeat] || REP.off), go: repeat });
     if (S.st.len && cur().type !== 'queue') list.push({ ico: I.list, l: T('Очередь'), sub: plural(S.st.len, '{n} песня', '{n} песни', '{n} песен'), go: openQueue });
-    openSheet({ title: t.title, sub: [t.artist, t.album].filter(Boolean).join(' · '), items: list });
+    openSheet({ title: t.title, sub: [t.artist, t.album].filter(Boolean).join(' · '), opt: 1, items: list });
   }
   function openProfiles() {
     const ps = S.prof.profiles, act = ps.find(p => p.active);
-    openSheet({ title: T('Профили'), sub: T('Чьё избранное и подборки показывать'), opt: Math.max(0, ps.indexOf(act)), items: [
+    openSheet({ title: T('Профили'), sub: T('Чьё избранное и подборки показывать'), opt: 1 + Math.max(0, ps.indexOf(act)), items: [
+      CANCEL(),
       ...ps.map(p => ({ ico: I.user, l: p.name, sub: p.loggedIn ? '' : T('нужен вход'), radio: p.active, go: () => (p.loggedIn ? switchTo(p.id) : startLogin(p.id)) })),
       { ico: I.plus, l: T('Добавить'), sub: T('профиль по QR-коду'), go: () => startLogin() },
       { ico: I.re, l: T('Обновить'), sub: T('загрузить списки заново'), go: refresh },
@@ -523,7 +530,7 @@
   topEls().concat($('#mic')).forEach(el => { el.onclick = () => { S.top = true; S.topIdx = Math.max(0, topEls().indexOf(el)); markTop(); topAct(el); if (el.blur && el !== $('#find')) el.blur(); }; });
   $('#q').addEventListener('input', onInput);
   $('#opts').addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b) optAct(+b.dataset.o); });
-  $('#scrim').onclick = closeSheet;
+  $('#scrim').onclick = closeSheet; $('#shx').onclick = closeSheet; $('#shx').onmousedown = e => e.preventDefault(); $('#shx').setAttribute('aria-label', T('Закрыть'));
   $('#lbtn').onclick = () => startLogin(S.login.id); $('#lclose').onclick = closeLogin;
   const bar = { '#bprev': () => media('rewind'), '#bplay': () => media('play'), '#bnext': () => media('forward'), '#blike': () => S.st.track && like(S.st.track, !S.st.track.liked), '#brep': repeat, '#bqueue': openQueue };
   Object.keys(bar).forEach(id => { $(id).onclick = () => { $(id).blur(); bar[id](); }; });

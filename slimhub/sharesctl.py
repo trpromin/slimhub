@@ -50,7 +50,7 @@ AVAHI_FILE = _env("AVAHI", "/etc/avahi/services/slimhub-smb.service")
 SYSTEMD = _env("SYSTEMD", "/run/systemd/system")
 
 SERVER_NAME = "SLIMHUB"
-MARK = "# slimhub-shares: файл создаётся Slimhub (Настройки → Система → Сетевые папки), правки будут перезаписаны"
+MARK = "# slimhub-shares: файл создаётся Slimhub (Настройки → Диски и копии → Сетевые папки), правки будут перезаписаны"
 BACKUP_NAME = "slimhub-backup"           # папка копий на RAID и USB: по сети не открывается
 TRASH_DIR = ".recycle"
 TRASH_DAYS = 30

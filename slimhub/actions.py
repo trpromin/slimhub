@@ -242,7 +242,7 @@ def parse_volume(text: str) -> dict | None:
 
 
 def volume(action: str) -> dict:
-    """Кнопки громкости лаунчера (Настройки → Кнопки): up | down | mute | get. Через PipeWire (wpctl), как в sway.conf.
+    """Кнопки громкости лаунчера (Настройки → Пульт и ввод): up | down | mute | get. Через PipeWire (wpctl), как в sway.conf.
     Громкость всегда кратна 5 % (sinkvol.snap): со 47 % «+» даёт 50, «−» даёт 45."""
     if action not in ("up", "down", "mute", "get"):
         return {"ok": False, "error": i18n.t("actions.unknown_action")}

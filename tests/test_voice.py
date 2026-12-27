@@ -322,9 +322,9 @@ class TestYouTubeLogin(unittest.TestCase):
         recent = [{"id": "abcdefghijk", "name": "Видео", "seconds": 60}]
         with mock.patch.object(youtube.YouTubeSource, "recent", return_value=recent), \
                 mock.patch.object(service.ytlogin, "status", return_value={"signedIn": False, "name": ""}):
-            v.tube()
+            self.assertEqual(v.call("tube", {"view": "recent"}), {"ok": True})
         d = events[-1][1]
-        self.assertEqual((d["step"], d["mode"], d["kind"]), ("results", "tube", "youtube"))
+        self.assertEqual((d["step"], d["mode"], d["kind"], d["home"], d["view"]), ("results", "tube", "youtube", True, "recent"))
         self.assertEqual(d["items"][0]["source"], "youtube")
         started = []
         with mock.patch.object(v, "_search", lambda s: started.append((s.mode, s.kind, s.query))):
@@ -332,14 +332,16 @@ class TestYouTubeLogin(unittest.TestCase):
             time.sleep(0.2)
         self.assertEqual(started, [("tube", "youtube", "котики смешные")])
 
-    def test_tube_items_layout(self):
-        rec = [{"id": "r%010d" % i, "name": "R"} for i in range(4)]
-        two = [{"id": "aaaaaaaaaaa", "name": "A"}, {"id": "bbbbbbbbbbb", "name": "B"}]
-        items = service.tube_items(two, rec + [{"id": "aaaaaaaaaaa", "name": "A"}])
-        self.assertEqual([x.get("filler", False) for x in items[:3]], [False, False, True])      # ряд недавних добит
-        self.assertEqual([x["id"] for x in items[3:]], [r["id"] for r in rec])                  # без повтора недавнего
-        self.assertEqual(len(service.tube_items([], rec)), 4)                                    # нет недавних — сразу рекомендации
-        self.assertEqual(len(service.tube_items(two, [])), 2)                                    # нет рекомендаций — без пустых мест
+    def test_slimtube_pages_are_separate(self):
+        """«Рекомендации» и «Недавние» — разные страницы: видео одной на другую не попадают."""
+        events = []
+        v = service.Voice(lambda kind, d: events.append(d))
+        with mock.patch.object(youtube.YouTubeSource, "recent", return_value=[{"id": "abcdefghijk", "name": "A"}]), \
+                mock.patch.object(service, "rec_cache", return_value={"ts": time.time(), "items": [{"id": "zzzzzzzzzzz", "name": "Z"}]}), \
+                mock.patch.object(service.ytlogin, "status", return_value={"signedIn": True, "name": "N"}):
+            for args, view, vid in (({}, "recs", "zzzzzzzzzzz"), ({"view": "recent"}, "recent", "abcdefghijk"), ({"view": "?"}, "recs", "zzzzzzzzzzz")):
+                v.call("tube", args)
+                self.assertEqual((events[-1]["view"], [x["id"] for x in events[-1]["items"]]), (view, [vid]))
 
     def test_slimtube_recommendations(self):
         events = []
@@ -358,8 +360,8 @@ class TestYouTubeLogin(unittest.TestCase):
                     break
                 time.sleep(0.05)
             d1 = events[-1][1]
-            self.assertEqual(([x["id"] for x in d1["items"] if not x.get("filler")], d1["recLoading"], d1["home"]),
-                             (["abcdefghijk", "zzzzzzzzzzz"], False, True))
+            self.assertEqual(([x["id"] for x in d1["items"]], d1["recLoading"], d1["home"], d1["view"]),
+                             (["zzzzzzzzzzz"], False, True, "recs"))
             rec.reset_mock()
             events.clear()
             v.tube()                                    # кэш свежий: без нового запроса к YouTube

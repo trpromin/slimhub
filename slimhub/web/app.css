@@ -23,7 +23,7 @@ a{color:var(--acc-text)}
 .glass{background:rgba(0,0,0,.32)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .tile{animation:up .6s cubic-bezier(.2,.8,.2,1) backwards;transition:transform .25s,background .25s,border-color .25s;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 /* выбранный ярлык во всех формах меню (сетка, карусель, список): непрозрачный фон, рамка 3px (1 + 2 внутри) */
-.tile:focus-visible,.tile.sel{transform:translateY(-6px) scale(1.04);background:#000!important;border-style:solid!important;border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc);outline:none}
+.tile:focus-visible,.tile.sel{background:#000!important;border-style:solid!important;border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc);outline:none}
 /* фокус на кнопках вверху/внизу: выделенный ярлык без рамки и подсветки (только пока фокус действительно там) */
 body:has([data-zone]:focus) .tile.sel:not(:focus-visible){transform:none;border-color:transparent!important;background:rgba(0,0,0,.32)!important;box-shadow:none}
 body:has([data-zone]:focus) .ctile:not(:focus-visible){border-color:transparent!important;background:rgba(0,0,0,.32)!important;box-shadow:none;translate:none}
@@ -37,17 +37,17 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .gh{font:700 14px Manrope,sans-serif;letter-spacing:.04em;color:var(--acc-text);padding-bottom:12px;margin-bottom:-4px;border-bottom:1px solid rgba(255,255,255,.07)}
 .tab{position:relative;min-height:50px;padding:0 14px;border:none;background:transparent;border-radius:10px 10px 0 0;color:#8B98A7;font:500 16px Inter,sans-serif;cursor:pointer;transition:color .2s,background .2s}
 .tab::after{content:"";position:absolute;left:14px;right:14px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:var(--acc);transform:scaleX(0);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
-.tab:focus-visible{color:#E6EDF3;background:rgba(255,255,255,.08);outline:none}.tab.on{color:#E6EDF3}.tab.on::after{transform:scaleX(1)}
+.tab:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--acc)}.tab.on{color:#E6EDF3}.tab.on::after{transform:scaleX(1)}
 .tb{width:56px;height:56px;border-radius:16px;border:1px solid transparent;background:rgba(0,0,0,.32);color:#E6EDF3;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:background .25s,border-color .25s,transform .25s}
 .tb{position:relative}
 /* Число предупреждений («Требует внимания») на шестерёнке */
 .tbn{position:absolute;top:-7px;right:-7px;min-width:24px;height:24px;box-sizing:border-box;padding:0 6px;border-radius:12px;background:#FFE600;color:#0A0B0F;font:800 14px/24px Manrope,sans-serif;text-align:center}
-.tb:focus-visible{background:rgba(0,0,0,.9);border-color:var(--acc);outline:none}
+.tb:focus-visible{border-color:var(--acc);outline:none}
 /* Кнопка контейнеров: форма клавиши подсказок, поведение кнопки меню (.tb) */
 .ctb{height:23px;display:flex;align-items:center;gap:6px;padding:0 7px;border-radius:6px;border:1px solid transparent;background:rgba(0,0,0,.32);color:#C9D4DF;font:500 14px Inter,sans-serif;cursor:pointer;transition:background .25s,border-color .25s}
-.ctb:focus-visible{color:#E6EDF3;background:rgba(0,0,0,.9);border-color:var(--acc);outline:none}
+.ctb:focus-visible{color:#E6EDF3;border-color:var(--acc);outline:none}
 .ctile{transition:transform .45s cubic-bezier(.2,.8,.2,1),translate .25s,opacity .45s,background .25s,border-color .25s;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-.ctile:focus-visible,.ctile.sel{background:#000!important;border-style:solid!important;border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc);translate:0 -6px;outline:none}
+.ctile:focus-visible,.ctile.sel{background:#000!important;border-style:solid!important;border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc);outline:none}
 /* Погода и виджет «Музыки»: колонки одной ширины, ширину задаёт погода (виджет свою не навязывает — contain) */
 .wxrow{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:14px}
 .nowbox{contain:inline-size;position:relative;height:56px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 10px 0 8px;border:1px solid transparent;border-radius:16px;overflow:hidden}
@@ -91,7 +91,7 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .btn:is([role=checkbox],[role=radio])::after,.wrow[role=radio]::after{content:"";flex:none;align-self:center;width:24px;height:24px;box-sizing:border-box;border:2px solid rgba(255,255,255,.4);border-radius:50%;transition:background .2s,border-color .2s}
 .btn:is([role=checkbox],[role=radio])[aria-checked=true],.wrow[role=radio][aria-checked=true]{background:#16181D;border-color:rgba(255,255,255,.14);color:#E6EDF3}
 .btn:is([role=checkbox],[role=radio])[aria-checked=true]::after,.wrow[role=radio][aria-checked=true]::after{background:radial-gradient(circle,#4ADE80 0 6px,transparent 6.5px);border-color:#4ADE80}
-.btn:is([role=checkbox],[role=radio]):focus-visible,.wrow[role=radio]:focus-visible{color:#fff}
+
 /* Окно «Сети Wi-Fi»: строка сети (имя, защита, сигнал) */
 .wrow{flex:1;min-width:0;min-height:56px;padding:6px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:#000;color:#E6EDF3;font:500 15px Inter,sans-serif;cursor:pointer;transition:background .2s,border-color .2s}
 .in{height:44px;box-sizing:border-box;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.35);color:#E6EDF3;font:400 15px Inter,sans-serif;width:100%}
@@ -192,7 +192,7 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
    кнопки-варианта под рамкой остаётся её приглушённый цвет. !important: у части кнопок свои цвета в style=. */
 :is(.btn,.ib,.rowbtn,.ddi,.wrow,.pill,.rcard):focus-visible{border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc)!important;outline:none}
 /* Выбранный пункт (aria-checked=true, как в окне быстрого выбора звука) под фокусом остаётся с тем же фоном: меняется только рамка */
-:is(.btn,.ib,.rowbtn,.ddi,.wrow,.pill):not(.on):not([aria-checked=true]):focus-visible{background:#000!important}
+
 /* Выключение сервера: тёмная кнопка, надпись ярко-красная во всех темах */
 .btn.pwr{color:#F00;font-weight:700}
 @keyframes ktleft{from{width:100%}to{width:0}}
@@ -211,39 +211,36 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .vq{flex:none;height:40px;padding:0 16px;display:flex;align-items:center;gap:8px;font-size:15px;color:#C9D4DF}
 .vq b{font-weight:700;color:#E6EDF3}
 .vpage{margin-left:auto;color:#C9D4DF}
-.vsearch{flex:1;min-width:0;max-width:760px;height:48px;font-size:18px}
 .vempty-tube{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 80px;text-align:center;font-size:18px;color:#C9D4DF}
 .vempty-tube span:first-child{font:700 26px Manrope,sans-serif;color:#E6EDF3}
-.vgrid.tube0{height:auto;grid-template-rows:20px 166px 20px 166px 166px;row-gap:6px}
-.vgrid.tube0.norecent{grid-template-rows:20px 166px 166px 166px}
-.vsec{grid-column:1/-1;align-self:end;font:700 14px Manrope,sans-serif;letter-spacing:.04em;color:var(--acc-text)}
 .vrecin{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-size:17px;color:#C9D4DF;text-align:center}
-.vrecrow{grid-column:1/-1;grid-row:span 2;border:1px dashed rgba(255,255,255,.14);border-radius:16px}
 .vgear{flex:none;width:40px;height:40px;min-height:40px;padding:0;display:flex;align-items:center;justify-content:center}
 /* меню шестерёнки YouTube: шторка снизу, как в «Фотографиях» и «Фильмотеке» */
 .vscrim{position:absolute;inset:0;z-index:30;background:rgba(4,6,10,.62);animation:fade .3s both}
-.vsheet{position:absolute;left:0;right:0;bottom:0;z-index:31;padding:12px 48px 30px;border-radius:28px 28px 0 0;border-top:1px solid rgba(255,255,255,.12);background:linear-gradient(#2B3440,#222A34);box-shadow:0 -24px 60px rgba(0,0,0,.55);display:flex;flex-direction:column;animation:vsheet .45s cubic-bezier(.2,.8,.2,1) both}
+.vsheet{position:absolute;left:0;right:0;bottom:0;z-index:31;padding:12px 48px 30px;border-radius:28px 28px 0 0;background:#262932;box-shadow:0 -24px 60px rgba(0,0,0,.55);display:flex;flex-direction:column;animation:vsheet .45s cubic-bezier(.2,.8,.2,1) both}
 @keyframes vsheet{from{transform:translateY(105%)}to{transform:none}}
 .vgrab{align-self:center;width:44px;height:4px;margin-bottom:14px;border-radius:2px;background:rgba(255,255,255,.25)}
 .vshead{display:flex;flex-direction:column;gap:4px;margin-bottom:18px}
 .vshead b{font:700 24px Manrope,sans-serif;color:#E6EDF3}
 .vshead span{font-size:14px;color:#9FB0C2}
 .vopts{display:flex;gap:16px}
-.vopt{flex:1 1 0;min-width:0;height:116px;padding:0 22px;display:flex;align-items:center;gap:14px;border-radius:18px;border:1px solid transparent;background:#343E4B;color:#E6EDF3;font:inherit;text-align:left;cursor:pointer;transition:background .2s,border-color .2s,transform .2s}
-.vopt:focus-visible,.vopt:focus{outline:none;background:#000;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc);transform:translateY(-3px)}
-.vico{flex:none;width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,.09);display:flex;align-items:center;justify-content:center}
+.vopt{flex:1 1 0;min-width:0;height:116px;padding:0 22px;display:flex;align-items:center;gap:14px;border-radius:18px;border:1px solid transparent;background:#181A20;color:#E6EDF3;font:inherit;text-align:left;cursor:pointer;transition:border-color .2s}
+.vopt:focus-visible,.vopt:focus{outline:none;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.vico{flex:none;display:flex;align-items:center;justify-content:center}
 .vl{display:flex;flex-direction:column;gap:4px;min-width:0}
 .vl b{font-size:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vl small{font-size:14px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vgrid{flex:none;height:534px;padding:8px 48px 0;box-sizing:border-box;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,166px);gap:14px 18px}
-.vcard{padding:0;gap:0;border-radius:16px;overflow:hidden;height:166px;background:#111318}
+/* видео и найденное: два ряда по три высоких карточки; в фокусе карточка чуть больше */
+.vgrid{position:relative;flex:none;height:548px;padding:10px 48px 0;box-sizing:border-box;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,258px);gap:18px}
+.rcard.vcard{padding:0;gap:0;border-radius:16px;overflow:hidden;height:258px;transition:transform .18s,border-color .18s}
+.vcard:focus-visible{transform:scale(1.04);z-index:3}
 .vempty{border:1px solid rgba(255,255,255,.07);animation:vpulse 1.6s ease-in-out infinite}
 @keyframes vpulse{50%{opacity:.5}}
-.vpic{flex:none;display:block;height:106px;background:#1B202A;overflow:hidden}
+.vpic{flex:none;display:block;height:194px;background:#181A20;overflow:hidden}
 .vpic img{display:block;width:100%;height:100%;object-fit:cover}
 .vname,.vsub{padding:0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vname{margin-top:8px;font:600 16px/22px Inter,sans-serif}
-.vsub{font-size:13px;line-height:18px;color:#8B98A7}
+.vname{margin-top:10px;font:600 17px/22px Inter,sans-serif}
+.vsub{font-size:14px;line-height:19px;color:#8B98A7}
 .vcard::after{content:"";position:absolute;inset:0;border-radius:15px;pointer-events:none}
 .vcard:focus-visible::after{box-shadow:inset 0 0 0 2px var(--acc)}   /* рамка фокуса поверх картинки */
 .vopen{position:absolute;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
@@ -251,3 +248,165 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .vnote{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;font-size:16px;color:#C9D4DF}
 .vrow{flex:none;min-height:60px;box-sizing:border-box;padding:14px 22px;border:1px solid rgba(255,255,255,.1);border-radius:16px;background:#111318;display:flex;align-items:center;justify-content:space-between;gap:20px;font-size:17px}
 .vlevel{display:flex;gap:5px}.vlevel i{width:14px;height:24px;border-radius:3px;background:rgba(255,255,255,.14)}.vlevel i.on{background:#4ADE80}
+
+/* ---------- Полноэкранные настройки (renderSettings): сплошная полоса разделов слева, карточки справа ----------
+   Цвета окон и экранов во всём проекте: фон #262932, карточки, поля и кнопки #181A20, кнопка внутри карточки #262932,
+   выбранный раздел #272A33. Серых обводок нет, рамка — только фокус. */
+.sfull{position:absolute;inset:0;display:flex;background:#262932;text-shadow:none;animation:fade .25s both}
+.snav{flex:none;width:360px;box-sizing:border-box;display:flex;flex-direction:column;padding:18px 16px 10px;background:#181A20}
+.snav>*{zoom:1.25}
+.snav>div:first-child{padding-bottom:8px!important}
+.snav [role="tablist"]{gap:3px!important}
+.snav .ib{width:30px;background:transparent;border-color:transparent;color:#9FB0C2}
+.sitem{flex:none;display:flex;align-items:center;gap:14px;min-height:56px;padding:4px 14px;border:2px solid transparent;border-radius:12px;background:transparent;color:#C9D4DF;text-align:left;font:500 15px Inter,sans-serif;cursor:pointer}
+.sitem svg{flex:none}
+.sitem b{font:700 16px Manrope,sans-serif;color:#E6EDF3}
+.sitem small{font-size:12.5px;color:#8B98A7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sitem.on{background:#272A33}
+.sitem:focus-visible{border-color:var(--acc);outline:none}
+.spane{flex:1;min-width:0;display:flex;flex-direction:column;padding:24px 0 0}
+.spane h2{margin:0 32px 16px;font:800 30px/44px Manrope,sans-serif}
+.sbody{flex:1;min-height:0;overflow-y:auto;display:flex;align-items:flex-start;justify-content:center;gap:18px;padding:3px 32px 28px}
+.scol{min-width:0;display:flex;flex-direction:column;gap:18px;zoom:1.25}
+#stage .sfull :is(.grp,section[role="region"]){background:#181A20!important}
+#stage .sfull .grp{border-color:transparent}
+/* строки и кнопки внутри карточек — без подложки; у строк со своей рамкой в style= она тоже убрана */
+#stage .sfull :is(.grp,section[role="region"]) button:not(.sw,.on,[role="switch"],[aria-checked="true"]){background:transparent!important;border-color:transparent}
+#stage .sfull .grp :is([data-nav-row][style*="border"],div[style*="opacity: 0.45"],div[style*="dashed"]){background:transparent!important;border-color:transparent!important}
+#stage .sfull :is(.grp,section[role="region"]) button:not(.sw):focus-visible{border-color:var(--acc)!important}
+#stage#stage .sfull section[role="region"] .btn{background:#07080A!important}
+/* текст строк стоит вровень с заголовком карточки */
+#stage .sfull .grp>:is(button:not(.sw),[data-nav-row]:has(>button:only-child)),
+#stage .sfull .grp :is([data-nav-row][style*="border"],div[style*="opacity: 0.45"],div[style*="dashed"]){margin-left:-14px;margin-right:-14px}
+/* переключатель выделяется всей строкой вместе с описанием, в «Найденных выходах» (.outs) — только кружок */
+#stage .sfull .grp:not(:has(.outs)) div:has(>button.sw){border-radius:12px}
+#stage .sfull .grp:not(:has(.outs)) div:has(>button.sw):not([style*="border"]){margin-left:-14px;margin-right:-14px;padding:8px 14px!important}
+#stage .sfull .grp:not(:has(.outs)) div:has(>button.sw:focus-visible){outline:2px solid var(--acc);outline-offset:-2px}
+/* «Статус сети» */
+.netrow{display:flex;align-items:center;gap:14px}
+.netrow svg{flex:none}
+.netrow b{font:600 15px Inter,sans-serif;color:#E6EDF3}
+.netmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.netmain span,.netip small{font-size:13px}
+.netip{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.netip small{color:#8B98A7}
+
+/* ---------- Переключатель — кружок, как в окне «Звук»: включён — зелёная точка ---------- */
+#stage [data-modal] button.sw{width:26px;height:26px;padding:0;box-sizing:border-box;border:2px solid rgba(255,255,255,.4);border-radius:50%;background:transparent;box-shadow:none}
+#stage [data-modal] button.sw::after{content:none}
+#stage [data-modal] button.sw.on{border-color:#4ADE80;background:radial-gradient(circle,#4ADE80 0 6px,transparent 6.5px)}
+#stage [data-modal] button.sw:focus-visible{box-shadow:0 0 0 2px #262932,0 0 0 4px var(--acc)}
+#stage .sfull button.sw:focus-visible{box-shadow:0 0 0 2px #181A20,0 0 0 4px var(--acc)}
+#stage .sfull .grp:not(:has(.outs)) button.sw:focus-visible{box-shadow:none}
+
+/* ---------- Быстрое меню (renderSide) и «Контейнеры»: размытое стекло, тёмные карточки без обводок ---------- */
+.sside{position:absolute;top:0;right:0;bottom:0;width:420px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:20px 22px;animation:slide .35s cubic-bezier(.2,.8,.2,1) both}
+.sside.out{animation:slideOut .3s cubic-bezier(.8,0,.8,.2) both;pointer-events:none}
+.sside,#stage .ctbox{background:rgba(52,56,68,.38)!important;-webkit-backdrop-filter:blur(34px) saturate(1.2)!important;backdrop-filter:blur(34px) saturate(1.2)!important;border:0!important;box-shadow:none!important}
+.shd{display:flex;justify-content:space-between;align-items:center;font:700 26px Manrope,sans-serif}
+.schev{width:44px;height:44px;margin-right:-10px;padding:0;display:flex;align-items:center;justify-content:center;border:0;background:none;color:#9FB0C2;cursor:pointer}
+.sscroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px;scrollbar-width:none}
+.sscroll>*{flex:none}
+.scard{border-radius:16px;border:1px solid transparent;background:rgba(0,0,0,.34);padding:12px 16px;display:flex;flex-direction:column;gap:8px}
+.sattn{border:2px solid #FFE600}
+.scap{display:flex;justify-content:space-between;font:700 13px Manrope,sans-serif;letter-spacing:.04em;color:var(--acc-text)}
+.sline{display:flex;align-items:center;gap:12px}
+.sline .stxt{flex:1}
+.sline .btn{flex:none;min-height:40px;padding:0 14px;background:rgba(0,0,0,.7)}
+.stxt{min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left}
+.stxt b{font:600 14px Inter,sans-serif}
+.stxt small{font-size:12px;color:#8B98A7}
+.sico{flex:none;width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.07);color:#C9D4DF}
+.sfoot{flex:none;display:flex;gap:10px}
+.sfoot .btn{flex:none;width:52px;min-height:52px;padding:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.34)}
+.sfoot .btn.sall{flex:1;width:auto;font-size:16px;font-weight:600}
+.sside .btn:not(:focus){border-color:transparent}
+.bround{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
+.brb{min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px;border:2px solid transparent;border-radius:16px;background:none;color:#E6EDF3;font:inherit;cursor:pointer}
+.brb i{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.34);border:1px solid transparent}
+.brb.on i{background:#4ADE80;color:#06140B}
+.brb b{font:600 13px Inter,sans-serif}
+.brb small{font-size:11px;color:#8B98A7;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bnow{flex-direction:row;align-items:center;gap:12px;padding:10px 14px;color:#E6EDF3;font:inherit;cursor:pointer}
+.bbar{display:flex;flex-direction:column;gap:5px}
+.bbar>span{display:flex;justify-content:space-between;font-size:13px}
+.bbar small{color:#8B98A7}
+.bbar>u{display:block;height:6px;border-radius:3px;background:rgba(255,255,255,.1);text-decoration:none;overflow:hidden}
+.bbar>u>u{display:block;height:100%}
+.blist{padding:4px;gap:0}
+.blist button{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:42px;padding:0 12px;border:2px solid transparent;border-radius:12px;background:none;color:#E6EDF3;font:600 14px Inter,sans-serif;cursor:pointer}
+.blist small{font-weight:400;font-size:13px}
+:is(.brb,.bnow,.blist button):focus-visible{border-color:var(--acc);outline:none}
+.ctcard{flex:none;display:flex;flex-direction:column}
+.ctcard>:first-child{border-top:0!important}
+
+/* ---------- Главный экран: карточки того же стекла; выбранный ярлык чёрный с небольшой прозрачностью ---------- */
+#stage :is(.tile,.ctile,.tb,.wxbox){border-radius:16px!important;-webkit-backdrop-filter:blur(34px) saturate(1.2)!important;backdrop-filter:blur(34px) saturate(1.2)!important}
+#stage :is(.wxbox,.tb),#stage :is(.tile,.ctile):not(.sel,:focus-visible){background:rgba(0,0,0,.34)!important}
+#stage .wxbox,#stage .tb:not(:focus-visible),#stage :is(.tile,.ctile):not(.sel,:focus-visible){border-color:transparent!important}
+:is(.tile,.litem,.ctile):is(:focus-visible,.sel){background:rgba(0,0,0,.72)!important}
+body:has([data-zone]:focus) #stage :is(.tile.sel,.ctile):not(:focus-visible){background:rgba(0,0,0,.34)!important;border-color:transparent!important}
+body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparent!important}
+/* значки ярлыков — светлые, без кружка и цвета темы */
+#stage .tile>svg{color:#fff!important}
+#stage :is(.tile,.ctile,.litem) span[style*="acc-soft"]{background:none!important;color:#E6EDF3!important}
+#stage .tile span[style*="acc-soft"]{justify-content:flex-start!important}
+#stage .tile span[style*="acc-soft"]>:is(svg,img){flex:none;width:36px;height:36px}
+#stage .ctile span[style*="acc-soft"]>svg{width:44px;height:44px}
+.wxrow{display:flex;align-items:center}
+.wxrow .nowbox{flex:none;width:248px;contain:none}
+/* «Контейнеры» в нижней строке: значок и «7 из 8» */
+#stage .ctb{height:27px;gap:6px;padding:0 6px;border-radius:8px;background:none;color:inherit;font:inherit}
+.ctkey{display:flex;align-items:center;height:21px;color:#C9D4DF}
+.ctkey svg{width:18px;height:18px}
+
+/* ---------- Окна поверх экрана: крупнее (zoom 1,2), строки списков без подложки ---------- */
+#stage#stage [role$="dialog"]:not(.sfull,.sside,.rwiz,.vdim,.qrw,.ctbox,.vsheet){background:#262932!important;border:0!important;zoom:1.2;max-height:565px!important;overflow-y:auto;scrollbar-width:none;text-shadow:none;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+#stage#stage [role$="dialog"]:not(.sfull,.sside,.rwiz,.vdim,.qrw,.ctbox,.vsheet) :is(.btn,.ib,.pill,.in,.dd,.ddlist):not(.on,.go){background-color:#181A20;border-color:transparent}
+#stage#stage [role$="dialog"]:not(.sfull,.sside,.rwiz,.vdim,.qrw,.ctbox,.vsheet) :is(.btn:is([role=radio],[role=checkbox]),.wrow){background:transparent!important;border-color:transparent}
+#stage#stage [role$="dialog"]:not(.sfull,.sside,.rwiz,.vdim,.qrw,.ctbox,.vsheet) :is(button,div,input):is([style*="background: rgb(0, 0, 0)"],[style*="background: #000"],[style*="background: #111318"]){background:#181A20!important}
+#stage#stage [role$="dialog"]:not(.sfull,.sside,.rwiz,.vdim,.qrw,.ctbox,.vsheet) div[style*="border: 1px solid"]{background:#181A20!important;border-color:transparent!important}
+#stage#stage [role$="dialog"]:not(.sfull,.sside,.rwiz,.vdim,.qrw,.ctbox,.vsheet) [role=radiogroup]{scrollbar-width:none;padding-bottom:12px!important;-webkit-mask-image:linear-gradient(#000 calc(100% - 14px),transparent);mask-image:linear-gradient(#000 calc(100% - 14px),transparent)}
+.wrow[role=radio]>span:nth-child(2){margin-left:auto}
+
+/* ---------- Полноэкранные окна: мастера, файлы, SlimTube, вход по QR-коду ---------- */
+#stage .rwiz{background:#262932;text-shadow:none}
+#stage .rwiz[style*="background: #000"],#stage .rwiz[style*="background: rgb(0, 0, 0)"]{background:#000!important}   /* просмотр снимка */
+#stage .rwiz :is(.rcard,.rpanel,.vrow,.rtbl,.rst b,.vpic){background:#181A20;border-color:transparent}
+#stage .rwiz .rst b{border-color:rgba(255,255,255,.25)}
+#stage .rwiz .rst.cur b{background:#38BDF8;border-color:#38BDF8}
+#stage .rwiz .rst.dn b{background:#4ADE80;border-color:#4ADE80}
+#stage .rwiz :is(.btn,.ib,.pill,.wrow,.in):not(.on,.go){background-color:#181A20;border-color:transparent}
+#stage .rwiz :is(.rpanel,.rcard,.vrow) :is(.btn,.ib,.pill,.wrow,.in):not(.on,.go){background-color:#262932}
+#stage .rwiz div:is([style*="background: rgb(0, 0, 0)"],[style*="background: #000"],[style*="background: #111318"]),
+#stage .rwiz .rbody div[style*="border: 1px solid"][style*="border-radius: 14px"]{background:#181A20!important}
+#stage .rwiz div:is([style*="solid rgba(139, 152, 167"],[style*="solid rgba(255, 255, 255"]){background:#181A20;border-color:transparent!important}
+.rfoot kbd{border-color:rgba(255,255,255,.2)}
+#stage .vdim{background:#262932}
+
+/* ---------- SlimTube: верхняя панель — размеры и вид «Музыки» ---------- */
+.vbar{flex:none;height:92px;box-sizing:border-box;padding:28px 48px 0;display:flex;align-items:center;gap:14px}
+.vbar>*{margin-bottom:12px}
+.vtab{flex:none;height:46px;padding:0 20px;border-radius:12px;border:1px solid transparent;background:transparent;color:#C9D4DF;font:500 16px Inter,sans-serif;display:flex;align-items:center;gap:10px;white-space:nowrap;cursor:pointer}
+.vtab.on{background:rgba(255,255,255,.12);color:#fff}
+.vfind{flex:none;width:min(420px,34%);height:46px;box-sizing:border-box;margin-left:10px;padding:0 6px 0 16px;border-radius:12px;border:1px solid transparent;background:#181A20;color:#C9D4DF;display:flex;align-items:center;gap:12px}
+:is(.vfind,.vtab,.vset) svg{flex:none}
+.vfind input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;color:#E6EDF3;font:400 16px Inter,sans-serif;-webkit-appearance:none;appearance:none}
+.vfind input::-webkit-search-cancel-button{display:none}
+.vfind input::placeholder{color:#8B98A7}
+.vset{flex:none;width:52px;height:52px;border-radius:14px;border:1px solid transparent;background:transparent;color:#C9D4DF;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.vbar .vstat{flex:1;min-width:0;justify-content:flex-end;font-size:15px}
+.vwho{flex:none;font-size:15px;color:#8B98A7}
+:is(.vtab,.vset):focus-visible,.vfind:focus-within{outline:none;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+/* соседняя страница: тонкие галочки в боковых полях, только для мыши */
+.vpg{position:absolute;top:50%;width:40px;height:120px;margin-top:-55px;padding:0;display:flex;align-items:center;justify-content:center;border:0;background:none;color:#9FB0C2;cursor:pointer;animation:fade .3s both}
+.vpg:focus{outline:none}
+.vpg.l{left:0}.vpg.r{right:0}
+/* ничего не найдено */
+.vnone{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:0 80px 40px;text-align:center;font-size:18px;line-height:1.5;color:#C9D4DF}
+.vnone>svg{width:72px;height:72px;fill:none;stroke:#8B98A7;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.vnone b{font:700 28px Manrope,sans-serif;color:#E6EDF3}
+.vnone>div{display:flex;gap:12px;margin-top:8px}
+/* нижняя шторка: закрытие галочкой справа вверху, без фона и обводки, только для мыши */
+.shx{position:absolute;top:26px;right:40px;width:48px;height:48px;padding:0;display:flex;align-items:center;justify-content:center;border:0;background:none;color:#9FB0C2;cursor:pointer}
+.shx:focus{outline:none}

@@ -16,7 +16,7 @@
   const BACK_KEYS = ['Escape', 'BrowserBack', 'GoBack', 'Back', 'Exit'];
   const BACK_CODES = [166, 461, 10009];
   const isBack = e => BACK_KEYS.includes(e.key) || BACK_CODES.includes(e.keyCode);
-  // Пуск/пауза и перемотка: кнопки из «Настройки → Кнопки» лаунчера (play, rewind, forward) плюс коды пультов webOS и Tizen.
+  // Пуск/пауза и перемотка: кнопки из «Настройки → Пульт и ввод» лаунчера (play, rewind, forward) плюс коды пультов webOS и Tizen.
   let KEYS = P.boot.keys || { play: ['MediaPlayPause', 'p'], rewind: ['MediaRewind', 'j'], forward: ['MediaFastForward', 'l'] };
   P.on('keys', d => { KEYS = d; });
   const MEDIA_CODES = { play: [179, 415, 19], rewind: [412, 177], forward: [417, 176] };
@@ -438,7 +438,7 @@
       S.account = r && r.account; startLogin();
     }
   }
-  $('#scrim').onclick = closeMenu;
+  $('#scrim').onclick = closeMenu; $('#shx').onclick = closeMenu; $('#shx').onmousedown = e => e.preventDefault(); $('#shx').setAttribute('aria-label', T('Закрыть меню'));
   $('#tabP').onclick = () => show('photos'); $('#tabA').onclick = () => show('albums');
   $('#scrim').setAttribute('aria-label', T('Закрыть меню')); $('#sheet').setAttribute('aria-label', T('Меню'));
   $$('[data-gear]').forEach(b => { b.onclick = openMenu; });

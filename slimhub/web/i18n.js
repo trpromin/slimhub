@@ -540,7 +540,7 @@
 
   // Мастер RAID: создание массива и замена диска (окно «Диски и RAID»)
   Object.assign(D.en, {
-    "Найден новый диск: его можно добавить в RAID (Настройки → Система → Диски и RAID)": "A new drive was found: it can be added to the RAID (Settings → System → Disks & RAID)",
+    "Найден новый диск: его можно добавить в RAID (Настройки → Диски и копии → Диски и RAID)": "A new drive was found: it can be added to the RAID (Settings → Disks and backups → Disks & RAID)",
     "Дождитесь окончания операции": "Wait for the operation to finish",
     "RAID 1 · зеркало": "RAID 1 · mirror",
     "Диск": "Drive",
@@ -609,7 +609,7 @@
     "Настроить": "Set up",
   });
   Object.assign(D.de, {
-    "Найден новый диск: его можно добавить в RAID (Настройки → Система → Диски и RAID)": "Neues Laufwerk gefunden: Es kann dem RAID hinzugefügt werden (Einstellungen → System → Laufwerke & RAID)",
+    "Найден новый диск: его можно добавить в RAID (Настройки → Диски и копии → Диски и RAID)": "Neues Laufwerk gefunden: Es kann dem RAID hinzugefügt werden (Einstellungen → Datenträger und Sicherungen → Laufwerke & RAID)",
     "Дождитесь окончания операции": "Warten Sie, bis der Vorgang beendet ist",
     "RAID 1 · зеркало": "RAID 1 · Spiegel",
     "Диск": "Laufwerk",
@@ -2209,7 +2209,7 @@
   Object.assign(D.en, {
     "Здоровье": "Health",
     "Проверено дисков: {n}": "Disks checked: {n}",
-    "Проблема с диском: подробности в Настройки → Система → Диски и RAID": "Disk problem: see Settings → System → Disks & RAID",
+    "Проблема с диском: подробности в Настройки → Диски и копии → Диски и RAID": "Disk problem: see Settings → Disks and backups → Disks & RAID",
     "Массива RAID пока нет, заменять нечего.": "There is no RAID array yet, nothing to replace.",
     "есть свободные": "free disks available",
     "Диски: {x}": "Disks: {x}",
@@ -2241,7 +2241,7 @@
   Object.assign(D.de, {
     "Здоровье": "Zustand",
     "Проверено дисков: {n}": "Geprüfte Laufwerke: {n}",
-    "Проблема с диском: подробности в Настройки → Система → Диски и RAID": "Laufwerksproblem: siehe Einstellungen → System → Laufwerke & RAID",
+    "Проблема с диском: подробности в Настройки → Диски и копии → Диски и RAID": "Laufwerksproblem: siehe Einstellungen → Datenträger und Sicherungen → Laufwerke & RAID",
     "Массива RAID пока нет, заменять нечего.": "Noch kein RAID-Array vorhanden, nichts zu ersetzen.",
     "есть свободные": "freie vorhanden",
     "Диски: {x}": "Laufwerke: {x}",
@@ -2271,6 +2271,13 @@
     "Линейный выход": "Line-Ausgang"
   });
 
+  // Полноэкранные настройки и боковая панель
+  Object.assign(D.en, {"Диски и копии": "Disks and backups", "Изображение и звук": "Picture and sound", "Пульт и ввод": "Remote and input", "Подключения": "Connections", "Масштаб": "Scaling", "Меню и кнопки": "Menu and buttons", "Ярлыки на главном экране": "Home screen shortcuts", "Язык и регион": "Language and region", "Клавиатуры": "Keyboards", "Быстродействие": "Performance", "Ускорение запуска": "Faster start", "Вид главного меню": "Home menu style", "Значок выключения": "Power icon", "Мигающее двоеточие": "Blinking colon", "Быстрое меню": "Quick menu", "Все настройки": "All settings", "Уведомлений нет": "No notifications", "Есть проблема с копией или хранилищем": "Backup or storage problem", "Выходы, масштаб, затемнение": "Outputs, scaling, dimming", "Тема, фон, меню, часы": "Theme, background, menu, clock", "На главном экране: {n}": "On the home screen: {n}", "Кнопки, голос, Bluetooth": "Buttons, voice, Bluetooth"});
+  Object.assign(D.de, {"Диски и копии": "Datenträger und Sicherungen", "Изображение и звук": "Bild und Ton", "Пульт и ввод": "Fernbedienung und Eingabe", "Подключения": "Verbindungen", "Масштаб": "Skalierung", "Меню и кнопки": "Menü und Tasten", "Ярлыки на главном экране": "Verknüpfungen auf dem Startbildschirm", "Язык и регион": "Sprache und Region", "Клавиатуры": "Tastaturen", "Быстродействие": "Leistung", "Ускорение запуска": "Schnellstart", "Вид главного меню": "Art des Hauptmenüs", "Значок выключения": "Ausschaltsymbol", "Мигающее двоеточие": "Blinkender Doppelpunkt", "Быстрое меню": "Schnellmenü", "Все настройки": "Alle Einstellungen", "Уведомлений нет": "Keine Meldungen", "Есть проблема с копией или хранилищем": "Problem mit Sicherung oder Speicher", "Выходы, масштаб, затемнение": "Ausgänge, Skalierung, Abdunkeln", "Тема, фон, меню, часы": "Design, Hintergrund, Menü, Uhr", "На главном экране: {n}": "Auf dem Startbildschirm: {n}", "Кнопки, голос, Bluetooth": "Tasten, Sprache, Bluetooth"});
+  for (const [k, v] of Object.entries({"Статус": "Status", "IP-адрес": "IP address", "Кнопки, голос, клавиатуры": "Buttons, voice, keyboards", "Подключения": "Connections"})) if (!D.en[k]) D.en[k] = v;
+  for (const [k, v] of Object.entries({"Статус": "Status", "IP-адрес": "IP-Adresse", "Кнопки, голос, клавиатуры": "Tasten, Sprache, Tastaturen", "Подключения": "Verbindungen"})) if (!D.de[k]) D.de[k] = v;
+  for (const [k, v] of Object.entries({"{n} устр.": "{n} devices", "Диск": "Disk", "Выходы": "Outputs", "нет адаптера": "no adapter", "{a} из {b} работают": "{a} of {b} running", "Затемнить экран": "Dim screen", "Звук": "Sound"})) if (!D.en[k]) D.en[k] = v;
+  for (const [k, v] of Object.entries({"{n} устр.": "{n} Geräte", "Диск": "Datenträger", "Выходы": "Ausgänge", "нет адаптера": "kein Adapter", "{a} из {b} работают": "{a} von {b} laufen", "Затемнить экран": "Bildschirm abdunkeln", "Звук": "Ton"})) if (!D.de[k]) D.de[k] = v;
   const boot = window.SLIMHUB_BOOT || {};
   let current = (boot.settings && boot.settings.language) || boot.language || 'en';   // по умолчанию английский
   if (!D[current] && current !== 'ru') current = 'en';
@@ -2298,8 +2305,8 @@
 
 Object.assign(window.SlimhubI18n.dict.en || {}, { 'RAID не настроен': 'RAID is not set up', 'Есть свободные диски: {n}': 'Free drives: {n}', 'Здоровье дисков: в норме': 'Drive health: OK', 'Нет свежих данных о дисках': 'No recent drive data', 'Проверено дисков: {n}': 'Drives checked: {n}', 'Здоровье': 'Health' });
 Object.assign(window.SlimhubI18n.dict.de || {}, { 'RAID не настроен': 'RAID nicht eingerichtet', 'Есть свободные диски: {n}': 'Freie Laufwerke: {n}', 'Здоровье дисков: в норме': 'Laufwerkszustand: in Ordnung', 'Нет свежих данных о дисках': 'Keine aktuellen Laufwerksdaten', 'Проверено дисков: {n}': 'Geprüfte Laufwerke: {n}', 'Здоровье': 'Zustand' });
-Object.assign(window.SlimhubI18n.dict.en || {}, { 'Проблема с диском: подробности в Настройки → Система → Диски и RAID': 'Drive problem: see Settings → System → Disks & RAID', 'Массива RAID пока нет, заменять нечего.': 'There is no RAID array yet, nothing to replace.' });
-Object.assign(window.SlimhubI18n.dict.de || {}, { 'Проблема с диском: подробности в Настройки → Система → Диски и RAID': 'Laufwerksproblem: Details unter Einstellungen → System → Laufwerke & RAID', 'Массива RAID пока нет, заменять нечего.': 'Noch kein RAID-Verbund, nichts zu ersetzen.' });
+Object.assign(window.SlimhubI18n.dict.en || {}, { 'Проблема с диском: подробности в Настройки → Диски и копии → Диски и RAID': 'Drive problem: see Settings → Disks and backups → Disks & RAID', 'Массива RAID пока нет, заменять нечего.': 'There is no RAID array yet, nothing to replace.' });
+Object.assign(window.SlimhubI18n.dict.de || {}, { 'Проблема с диском: подробности в Настройки → Диски и копии → Диски и RAID': 'Laufwerksproblem: Details unter Einstellungen → Datenträger und Sicherungen → Laufwerke & RAID', 'Массива RAID пока нет, заменять нечего.': 'Noch kein RAID-Verbund, nichts zu ersetzen.' });
 Object.assign(window.SlimhubI18n.dict.en || {}, { 'есть свободные': 'free drives available', 'Диски: {x}': 'Drives: {x}', 'RAID: перестройка {p} %': 'RAID: rebuilding {p} %', 'RAID: есть диск для замены': 'RAID: replacement drive found', 'RAID деградирован': 'RAID degraded' });
 Object.assign(window.SlimhubI18n.dict.de || {}, { 'есть свободные': 'freie vorhanden', 'Диски: {x}': 'Laufwerke: {x}', 'RAID: перестройка {p} %': 'RAID: Neuaufbau {p} %', 'RAID: есть диск для замены': 'RAID: Ersatzlaufwerk gefunden', 'RAID деградирован': 'RAID degradiert' });
 Object.assign(window.SlimhubI18n.dict.en || {}, { 'RAID заполнен': 'RAID full' });
@@ -2972,10 +2979,25 @@ Object.assign(window.SlimhubI18n.dict.en || {}, {
   'Автообновление голосового поиска выключено': 'Automatic voice search updates are off',
   'Автообновление голосового поиска включено': 'Automatic voice search updates are on',
   'Проверить обновления': 'Check for updates',
+  'Проверки': 'Checks',
+  'Предыдущая страница': 'Previous page', 'Следующая страница': 'Next page',
+  'YouTube без входа': 'YouTube signed out',
+  'для новых видео': 'for new videos',
+  'ввод с телефона': 'type on phone',
+  'из аккаунта': 'of the account',
+  'По запросу «{q}» на YouTube ничего нет.': 'There is nothing on YouTube for “{q}”.',
+  'В Фильмотеке нет ничего похожего на «{q}».': 'Cinema has nothing like “{q}”.',
+  'Проверьте запрос или попробуйте короче.': 'Check the spelling or try a shorter query.',
+  'Попробуйте сказать иначе или короче.': 'Try saying it differently or shorter.',
+  'Можно поискать на YouTube или сказать иначе.': 'You can search YouTube or say it differently.',
+  'Изменить запрос': 'Edit query',
+  'Рекомендации не загрузились': 'Recommendations could not be loaded',
+  'Новые версии ставятся ночью и проверяются.': 'New versions are installed and tested at night.',
+  'Статус сети': 'Network status',
   'Голосовой поиск не обновлён: {x}': 'Voice search was not updated: {x}',
   'Работает прежняя версия.': 'The previous version is in use.',
   'Микрофон не найден': 'Microphone not found',
-  'Разбудите пульт любой кнопкой и попробуйте снова. Пульт подключается в «Настройки → Система → Bluetooth».': 'Wake the remote with any button and try again. Pair the remote under “Settings → System → Bluetooth”.',
+  'Разбудите пульт любой кнопкой и попробуйте снова. Пульт подключается в «Настройки → Подключения → Bluetooth».': 'Wake the remote with any button and try again. Pair the remote under “Settings → Connections → Bluetooth”.',
   'Запись звука не работает': 'Audio recording does not work',
   'Не установлен пакет pulseaudio-utils. Запустите установку Slimhub ещё раз.': 'The pulseaudio-utils package is missing. Run the Slimhub installer again.',
   'Ничего не слышно': 'Nothing was heard',
@@ -2985,7 +3007,7 @@ Object.assign(window.SlimhubI18n.dict.en || {}, {
   'Распознавание не установлено': 'Speech recognition is not installed',
   'Компоненты голосового поиска ещё загружаются.': 'Voice search components are still downloading.',
   'Распознавание не запустилось': 'Speech recognition did not start',
-  'Попробуйте ещё раз. Если не поможет — обновите компоненты: «Настройки → Кнопки → Голосовой поиск».': 'Try again. If that does not help, update the components: “Settings → Buttons → Voice search”.',
+  'Попробуйте ещё раз. Если не поможет — обновите компоненты: «Настройки → Пульт и ввод → Голосовой поиск».': 'Try again. If that does not help, update the components: “Settings → Remote and input → Voice search”.',
   'Распознавание не ответило вовремя': 'Speech recognition did not respond in time',
   'Сервер занят. Попробуйте ещё раз.': 'The server is busy. Try again.',
   'Ничего не найдено': 'Nothing found',
@@ -3107,10 +3129,25 @@ Object.assign(window.SlimhubI18n.dict.de || {}, {
   'Автообновление голосового поиска выключено': 'Automatische Updates der Sprachsuche sind aus',
   'Автообновление голосового поиска включено': 'Automatische Updates der Sprachsuche sind an',
   'Проверить обновления': 'Nach Updates suchen',
+  'Проверки': 'Tests',
+  'Предыдущая страница': 'Vorherige Seite', 'Следующая страница': 'Nächste Seite',
+  'YouTube без входа': 'YouTube ohne Anmeldung',
+  'для новых видео': 'für neue Videos',
+  'ввод с телефона': 'Eingabe per Handy',
+  'из аккаунта': 'vom Konto',
+  'По запросу «{q}» на YouTube ничего нет.': 'Auf YouTube gibt es nichts zu „{q}“.',
+  'В Фильмотеке нет ничего похожего на «{q}».': 'In der Filmothek gibt es nichts wie „{q}“.',
+  'Проверьте запрос или попробуйте короче.': 'Prüfen Sie die Suche oder versuchen Sie es kürzer.',
+  'Попробуйте сказать иначе или короче.': 'Sagen Sie es anders oder kürzer.',
+  'Можно поискать на YouTube или сказать иначе.': 'Sie können auf YouTube suchen oder es anders sagen.',
+  'Изменить запрос': 'Suche ändern',
+  'Рекомендации не загрузились': 'Empfehlungen konnten nicht geladen werden',
+  'Новые версии ставятся ночью и проверяются.': 'Neue Versionen werden nachts installiert und geprüft.',
+  'Статус сети': 'Netzwerkstatus',
   'Голосовой поиск не обновлён: {x}': 'Sprachsuche nicht aktualisiert: {x}',
   'Работает прежняя версия.': 'Die bisherige Version wird verwendet.',
   'Микрофон не найден': 'Mikrofon nicht gefunden',
-  'Разбудите пульт любой кнопкой и попробуйте снова. Пульт подключается в «Настройки → Система → Bluetooth».': 'Wecken Sie die Fernbedienung mit einer beliebigen Taste und versuchen Sie es erneut. Koppeln unter „Einstellungen → System → Bluetooth“.',
+  'Разбудите пульт любой кнопкой и попробуйте снова. Пульт подключается в «Настройки → Подключения → Bluetooth».': 'Wecken Sie die Fernbedienung mit einer beliebigen Taste und versuchen Sie es erneut. Koppeln unter „Einstellungen → Verbindungen → Bluetooth“.',
   'Запись звука не работает': 'Tonaufnahme funktioniert nicht',
   'Не установлен пакет pulseaudio-utils. Запустите установку Slimhub ещё раз.': 'Das Paket pulseaudio-utils fehlt. Führen Sie die Slimhub-Installation erneut aus.',
   'Ничего не слышно': 'Nichts zu hören',
@@ -3120,7 +3157,7 @@ Object.assign(window.SlimhubI18n.dict.de || {}, {
   'Распознавание не установлено': 'Spracherkennung ist nicht installiert',
   'Компоненты голосового поиска ещё загружаются.': 'Die Komponenten der Sprachsuche werden noch geladen.',
   'Распознавание не запустилось': 'Spracherkennung wurde nicht gestartet',
-  'Попробуйте ещё раз. Если не поможет — обновите компоненты: «Настройки → Кнопки → Голосовой поиск».': 'Versuchen Sie es erneut. Falls das nicht hilft, aktualisieren Sie die Komponenten: „Einstellungen → Tasten → Sprachsuche“.',
+  'Попробуйте ещё раз. Если не поможет — обновите компоненты: «Настройки → Пульт и ввод → Голосовой поиск».': 'Versuchen Sie es erneut. Falls das nicht hilft, aktualisieren Sie die Komponenten: „Einstellungen → Fernbedienung und Eingabe → Sprachsuche“.',
   'Распознавание не ответило вовремя': 'Spracherkennung hat nicht rechtzeitig geantwortet',
   'Сервер занят. Попробуйте ещё раз.': 'Der Server ist ausgelastet. Versuchen Sie es erneut.',
   'Ничего не найдено': 'Nichts gefunden',

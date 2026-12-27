@@ -172,7 +172,7 @@ Python выполняет команду в пуле потоков и отве�
 | `vpnLocations` | — | Доступные места AdGuard VPN с пингом: `{ok, locations:[{iso,country,city,ping,connect}], premium_hidden}` |
 | `weather` | `{city, units}` | Задать город и единицы для `WeatherFeed`; результат придёт событием `weather`. Тот же город повторно не запрашивается |
 | `setIdle` | `{screenOff: секунды}` | Перезапустить swayidle с новым таймаутом (0 — выключить) |
-| `outputs` | — | Настройки → Выходы: `{ok, sway, rows:[{id, kind, label, connector?, w, h, hz, picture: bool\|null, audio, audioOk, absent?}], picture, main, pending}` |
+| `outputs` | — | Настройки → Изображение и звук: `{ok, sway, rows:[{id, kind, label, connector?, w, h, hz, picture: bool\|null, audio, audioOk, absent?}], picture, main, pending}` |
 | `outputsAudio` | `{id}` | Звук по умолчанию на выход (`wpctl set-default`; у выхода без узла сначала профиль карты) |
 | `outputsPicture` | `{picture: [разъём], confirm}` | Выходы с картинкой; пустой список — отказ `last_picture`. `confirm` — без `outputsConfirm` через 15 с откат |
 | `outputsConfirm` | `{keep}` | Ответ на «Применить настройки?»: оставить или откатить сразу |
@@ -218,7 +218,7 @@ Python выполняет команду в пуле потоков и отве�
 
 ## Выходы и долгое «Меню»
 
-`slimhub/outputs/` (Настройки → Выходы, команда `slimhub-outputs`):
+`slimhub/outputs/` (Настройки → Изображение и звук, команда `slimhub-outputs`):
 
 - **Картинка.** Выходы изображения — sway (`get_outputs`). Выход без картинки остаётся включённым (звук HDMI идёт
   в видеосигнале) и показывает пустой стол `slimhub-blank-<разъём>`; рабочие столы лаунчера и программ — на первом
@@ -311,7 +311,7 @@ name, role, type, img}], played, progress, positionTicks, unplayed, children, po
 `en`) или `SLIMHUB_LANG`, значение `auto` — из `LANG` / `LC_ALL`.
 
 Интерфейс переводится отдельно, в `slimhub/web/i18n.js` (ключ — русский текст из `T('…')`, словари `en` и `de`).
-Переключатель — Настройки → Язык и регион → «Язык интерфейса»: выбор сохраняется в `settings.json` (ключ `language`) и
+Переключатель — Настройки → Система → «Язык интерфейса»: выбор сохраняется в `settings.json` (ключ `language`) и
 сообщает ядру команду `setLanguage`. Начальный язык: переменная `SLIMHUB_LANG`, затем `language` из `settings.json`,
 затем `config.json`. В `window.SLIMHUB_BOOT` ядро передаёт текущий `language` и список `languages`.
 
@@ -404,6 +404,7 @@ slimhub/
 │       ├── shares.js             окно «Сетевые папки»
 │       ├── files.js              «Обнаружен USB-диск» и окно «Файлы»
 │       ├── conflicts.js          окно «Совпадающие файлы»
+│       ├── backarrow.js              галочка «назад» для мыши в полноэкранных окнах, общая для всех приложений
 │       ├── qrlogin.js, qrlogin.css   единый экран «QR-код и телефон» для лаунчера, Фотографий и Фильмотеки
 │       ├── defaults.js           заводские настройки и ярлыки
 │       ├── icons.js              SVG-иконки

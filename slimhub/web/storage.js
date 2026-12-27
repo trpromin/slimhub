@@ -684,7 +684,7 @@
     set(app, { step: 'home', flow: '' });
   }
 
-  // Строка в «Настройки → Система → Хранилище»
+  // Строка в «Настройки → Диски и копии → Хранилище»
   function settingsRow(app, colors) {
     const h = (app.state.stats && app.state.stats.stores) || null;
     if (!h) return null;

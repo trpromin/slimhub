@@ -1,6 +1,6 @@
 /* «Музыка» Slimhub. Верхняя панель, шторка, вход, загрузка и подсказки — те же правила, что у «Фотографий» (photos/web/app.css);
    музыкальные экраны — ниже, после «музыка». Макет — «Slimhub: Музыка». */
-:root{--acc:#C91D28;--acc2:#FF6B73;--acc-ink:#FFFFFF;--acc-on:#3A1D1D;--acc-on-bd:#8A3333;--acc-on-ink:#FFFFFF;--acc-soft:rgba(201,29,40,.28);--acc-rgb:201,29,40;--ink:#E6EDF3;--soft:#C9D4DF;--muted:#8B98A7;--bg:#0B0F14;--head:Manrope,system-ui,sans-serif;--body:Inter,system-ui,sans-serif}
+:root{--acc:#C91D28;--acc2:#FF6B73;--acc-ink:#FFFFFF;--acc-on:#3A1D1D;--acc-on-bd:#8A3333;--acc-on-ink:#FFFFFF;--acc-soft:rgba(201,29,40,.28);--acc-rgb:201,29,40;--ink:#E6EDF3;--soft:#C9D4DF;--muted:#8B98A7;--bg:#262932;--head:Manrope,system-ui,sans-serif;--body:Inter,system-ui,sans-serif}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:var(--ink);font-family:Inter,sans-serif;-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;border:none;background:none;padding:0;margin:0;cursor:pointer;text-align:left}
@@ -33,8 +33,7 @@ input{font:inherit}
 .opts{display:flex;gap:16px}
 .opt{flex:1 1 0;min-width:0;height:116px;padding:0 22px;display:flex;align-items:center;gap:14px;border-radius:18px;border:1px solid transparent;background:#000;color:var(--ink);transition:background .2s,border-color .2s,transform .2s}
 .opt.f{border-color:var(--acc);}
-.opt.f{transform:translateY(-3px)}
-.opt .ico{flex:none;width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,.09);display:flex;align-items:center;justify-content:center}
+.opt .ico{flex:none;display:flex;align-items:center;justify-content:center}
 .opt .l{display:flex;flex-direction:column;gap:4px;min-width:0}
 .opt .l b{font-size:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .opt .l small{font-size:14px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -71,33 +70,41 @@ input{font:inherit}
 .toast.err{border-color:#8A3333;color:#FCA5A5}
 /* Фокус — одинаковый везде: рамка цвета темы 3px (1 + 2 внутри), без заливки; как :focus-visible в лаунчере */
 .btn.f,.opt.f,.cb.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
-/* верхняя панель как в Фильмотеке: полупрозрачные мутные кнопки, активная просто чёрная */
-.top>.pill,.top>.tb{background:rgba(255,255,255,.1);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-.top>.pill.on{background:#000}
-.top>.pill.f,.top>.tb.f{background:#000;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.top>:is(.pill,.tb).f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
 
-/* меню снизу: вместо чёрной заливки — серая */
-.sheet .opt,.sheet .btn,.sheet .xb,.sheet .cb{background:#343E4B}
+/* ---------- Вид — как у главных настроек лаунчера (web/app.css): фон #262932, карточки и кнопки #181A20 ---------- */
+.sheet,.picker,.dlg{background:#262932;border-color:transparent}
+.sheet :is(.opt,.btn,.xb,.cb),.btn{background:#181A20}
+.sheet .shead{padding-right:64px}
+.foot b,.hints b{border-color:rgba(255,255,255,.2)}
+.toast{background:#3A3F4B}
+.toast:not(.err){border-color:transparent}
+/* верхняя панель: кнопки без подложки, открытый раздел чуть светлее, в фокусе только рамка */
+.top :is(.pill,.tb),.top .tb.act,.top .tb[aria-expanded="true"]{background:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.top .pill.on{background:rgba(255,255,255,.12)}
+/* закрытие шторки галочкой справа вверху: без фона и обводки, только для мыши */
+.shx{position:absolute;top:26px;right:40px;width:48px;height:48px;padding:0;display:flex;align-items:center;justify-content:center;border:0;background:none;color:#9FB0C2;cursor:pointer}
+.shx:focus{outline:none}
 
 /* ---------- музыка ---------- */
 [hidden]{display:none!important}
 .toast{bottom:156px}
 .nobar .toast{bottom:76px}
 /* поиск в верхней панели: поле ведёт себя как кнопка — в фокусе рамка, OK начинает набор */
-.find{height:46px;width:min(420px,34%);margin-left:10px;padding:0 6px 0 16px;border-radius:12px;border:1px solid transparent;background:rgba(255,255,255,.1);color:var(--soft);display:flex;align-items:center;gap:12px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:background .2s,border-color .2s}
+.find{height:46px;width:min(420px,34%);margin-left:10px;padding:0 6px 0 16px;border-radius:12px;border:1px solid transparent;background:#181A20;color:var(--soft);display:flex;align-items:center;gap:12px;transition:border-color .2s}
 .find input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;color:var(--ink);font:400 16px var(--body);user-select:text;-webkit-user-select:text}
 .find input::placeholder{color:var(--muted)}
-.find.f{background:#000;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.find.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
 .top .who{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-#main{position:absolute;left:0;right:0;top:92px;bottom:140px;overflow-y:auto;scrollbar-width:none;padding:6px 48px 24px;display:flex;flex-direction:column;gap:22px;
+#main{position:absolute;left:0;right:0;top:92px;bottom:140px;overflow-y:auto;scrollbar-width:none;padding:14px 48px 24px;scroll-padding:14px 0 28px;display:flex;flex-direction:column;gap:22px;
   -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 8px,#000 calc(100% - 16px),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 8px,#000 calc(100% - 16px),transparent 100%)}
 .nobar #main{bottom:52px}
 .sec{flex:none;display:flex;flex-direction:column;gap:12px}
 /* ряд карточек прокручивается вбок и выходит за поля экрана */
-.row{display:flex;gap:16px;overflow-x:auto;scrollbar-width:none;margin:0 -48px;padding:0 48px;scroll-padding:0 48px}
+.row{display:flex;gap:16px;overflow-x:auto;scrollbar-width:none;margin:-10px -48px;padding:10px 48px;scroll-padding:0 48px}      /* 10px — запас для увеличенной карточки */
 #main::-webkit-scrollbar,.row::-webkit-scrollbar,.songs::-webkit-scrollbar{display:none}
-.card{flex:none;width:162px;padding:10px;border-radius:14px;border:1px solid transparent;background:rgba(255,255,255,.06)}
+.card{flex:none;width:162px;padding:10px;border-radius:14px;border:1px solid transparent;background:#181A20;transition:transform .18s,border-color .18s}
 .card .cov{height:140px;margin-bottom:10px}
 .card b,.card small,.line span,.meta b,.meta small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card b{font-weight:600;font-size:16px}
@@ -108,8 +115,8 @@ input{font:inherit}
 .cov .svg-ico{width:36%;height:36%;stroke-width:1.5}
 
 /* песни */
-.line{flex:none;width:100%;height:48px;padding:0 14px;border-radius:12px;border:1px solid transparent;background:rgba(255,255,255,.06);display:grid;grid-template-columns:34px 1.2fr 1fr 24px 52px;align-items:center;gap:14px;content-visibility:auto;contain-intrinsic-size:auto 48px}
-.list{display:flex;flex-direction:column;gap:4px}
+.line{flex:none;width:100%;height:48px;padding:0 14px;border-radius:12px;border:1px solid transparent;display:grid;grid-template-columns:34px 1.2fr 1fr 24px 52px;align-items:center;gap:14px;content-visibility:auto;contain-intrinsic-size:auto 48px}
+.list{display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:16px;background:#181A20}
 .line .n,.line .a,.line .d{font-size:14px;color:var(--muted)}
 .line .t{font-size:16px;font-weight:600}
 .line .d{text-align:right;font-variant-numeric:tabular-nums}
@@ -117,30 +124,32 @@ input{font:inherit}
 .line .h .svg-ico{width:18px;height:18px;fill:currentColor}
 .line .n .svg-ico{width:16px;height:16px;display:block;fill:currentColor}
 .line.cur .t,.line.cur .n{color:var(--acc2)}
-.card.f,.line.f{background:#000;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.card.f,.line.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.card.f{position:relative;z-index:3;transform:scale(1.04)}      /* карточка в фокусе чуть больше, как снимок в «Фотографиях» */
 .off .f:not(.pill):not(.tb):not(.find):not(.opt){border-color:#6B7785;box-shadow:none}
+.off .card.f{transform:none}
 
 /* плейлист и альбом: слева обложка и кнопки, справа песни */
-#main.split{overflow:hidden;flex-direction:row;gap:28px;padding-bottom:0}
+#main.split{overflow:hidden;flex-direction:row;gap:28px;padding-top:6px;padding-bottom:0}
 .side{flex:none;width:250px;display:flex;flex-direction:column;gap:10px}
 .side .cov{width:220px;height:220px}
 .side h2{margin:4px 0 0;font:700 24px/1.2 var(--head);letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .side p{margin:0 0 4px;font-size:14px;line-height:1.4;color:var(--muted)}
-.side .pill{width:220px;justify-content:center}
-.side .pill.f{background:#000;box-shadow:inset 0 0 0 2px var(--acc)}
+.side .pill{width:220px;justify-content:center;background:#181A20}
+.side .pill.f{box-shadow:inset 0 0 0 2px var(--acc)}
 .songs{flex:1;min-width:0;overflow-y:auto;scrollbar-width:none;padding-bottom:24px}
 .spin{width:44px;height:44px;margin:90px auto 0;box-sizing:border-box;border-radius:50%;border:4px solid rgba(255,255,255,.2);border-top-color:var(--acc);animation:clSpin .8s linear infinite}
 .msg{padding:48px 0;display:flex;flex-direction:column;align-items:flex-start;gap:14px;font-size:18px;color:var(--soft)}
 .msg b{font:700 28px var(--head);color:var(--ink)}
 
 /* строка плеера: кнопки — для мыши, с пульта играют кнопки «Пуск/пауза» и перемотки, поэтому фокуса у неё нет */
-.pbar{position:absolute;left:0;right:0;bottom:52px;height:84px;padding:0 48px;border-top:1px solid rgba(255,255,255,.08);background:#141A22;display:flex;align-items:center;gap:14px}
+.pbar{position:absolute;left:0;right:0;bottom:52px;height:84px;padding:0 48px;background:#181A20;display:flex;align-items:center;gap:14px}
 .pbar .cov{width:60px;height:60px}
 .nobar .pbar{display:none}
 .meta{width:min(300px,24%);min-width:0}
 .meta b{font-size:16px;font-weight:600}
 .meta small{margin-top:4px;font-size:14px;color:var(--muted)}
-.pbar .tb{width:46px;height:46px;border-radius:12px}
+.pbar .tb{width:46px;height:46px;border-radius:12px;background:none}
 .pbar .tb:focus{outline:none}
 .pbar .tb.on{color:#4ADE80}
 .pbar .tb.liked .svg-ico{fill:currentColor}
@@ -155,3 +164,9 @@ input{font:inherit}
 .opts{display:grid;grid-template-columns:repeat(4,1fr)}
 .radio{flex:none;margin-left:auto;width:24px;height:24px;border:2px solid rgba(255,255,255,.4);border-radius:50%}
 .radio.on{background:radial-gradient(circle,#4ADE80 0 6px,transparent 6.5px);border-color:#4ADE80}
+
+/* ничего не найдено, пустое избранное */
+.none{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;font-size:18px;line-height:1.5;color:var(--soft)}
+.none>svg{width:72px;height:72px;fill:none;stroke:var(--muted);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.none b{font:700 28px var(--head);color:var(--ink)}
+.nbtns{display:flex;gap:12px;margin-top:8px}

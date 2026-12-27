@@ -570,14 +570,14 @@
       if (it.type === 'BoxSet') return this.openCollection(it);
       this.storageItem(it);
       if (it.type === 'Series') {
-        this.setState({ sheet: { kind: 'item', it }, panel: null, opt: 0, zone: 'sheet' });
+        this.setState({ sheet: { kind: 'item', it }, panel: null, opt: 1, zone: 'sheet' });
         C.call('seasons', { seriesId: it.id }).then(r => {
           if (r.ok && this.state.sheet && this.state.sheet.it === it) this.setState({ sheet: { kind: 'item', it, nextUp: r.nextUp || null, nuLoaded: true } });
         });
         return;
       }
       this.fetchDetail(it.id);
-      this.setStreams(null, { sheet: { kind: 'item', it }, panel: null, opt: 0, zone: 'sheet' });
+      this.setStreams(null, { sheet: { kind: 'item', it }, panel: null, opt: 1, zone: 'sheet' });
       if (this.srcCaps().streamOptions) this.loadStreams(it.id, {});
     }
 
@@ -674,7 +674,7 @@
           const was = this.state.copy;
           this.setState({ copy: j && j.state === 'running' ? j : null, stItem: {} });
           if (was && j && j.id === was.id) {
-            if (j.state === 'done') { this.toast(j.conflicts && j.kind !== 'resolve' ? T('«{x}»: на сервере уже есть другие файлы с такими именами ({n}). Решите в лаунчере: Настройки → Система → «Требует внимания».', { x: j.title, n: j.conflicts }) : T('Скопировано на сервер: «{x}»', { x: j.title }), !!(j.conflicts && j.kind !== 'resolve')); if (j.target) C.call('storageRefresh', { target: j.target }); }
+            if (j.state === 'done') { this.toast(j.conflicts && j.kind !== 'resolve' ? T('«{x}»: на сервере уже есть другие файлы с такими именами ({n}). Решите в лаунчере: Настройки → Состояние → «Требует внимания».', { x: j.title, n: j.conflicts }) : T('Скопировано на сервер: «{x}»', { x: j.title }), !!(j.conflicts && j.kind !== 'resolve')); if (j.target) C.call('storageRefresh', { target: j.target }); }
             else if (j.state === 'cancelled') this.toast(T('Копирование отменено'));
             else if (j.state === 'error') this.toast(j.message || T('Копирование не удалось'), true);
           }
@@ -701,12 +701,12 @@
         return o;
       }
       const it = this.full(sh.it);
-      const o = [];
+      const o = [{ id: 'close', icon: I.x, label: T('Отмена'), sub: '' }];
       if (it.type === 'Series') {
         const nu = sh.nextUp;
         o.push({ id: 'playNext', icon: I.play, label: nu ? T('Смотреть') : T('Сезоны и серии'), sub: nu ? T('S{s} E{e} · {n}', { s: nu.season, e: nu.episode, n: nu.name }) : (sh.nuLoaded ? T('всё просмотрено') : '…') });
         if (nu) o.push({ id: 'seasons', icon: I.list, label: T('Сезоны и серии'), sub: it.children ? plural(it.children, 'сезон') : '' });
-        o.push({ id: 'autoplay', icon: I.next, label: T('Автозапуск'), sub: this.autoplay() ? T('следующая серия: вкл.') : T('следующая серия: выкл.') });
+        o.push({ id: 'autoplay', icon: I.next, label: T('Автозапуск'), sub: this.autoplay() ? T('вкл.') : T('выкл.') });
         o.push({ id: 'cast', icon: I.people, label: T('Создатели'), sub: T('в ролях и создатели'), toggle: true });
         return o.concat(this.copyOpts(it));
       }
@@ -1762,13 +1762,13 @@
               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
                 <span style="font:700 24px Manrope,sans-serif">${(s.account || {}).userName || ''}</span>
                 <span style="font-size:14px;color:#9FB0C2">${[(this.activeSrc() || {}).name, (s.account || {}).server || (this.activeSrc() || {}).address].filter(Boolean).join(' · ')}</span></div>
-              <button class="xb" onClick=${() => this.closeSheet()} aria-label=${T('Закрыть')}>${I.x(20)}</button></div>`
+              <button class="shx" tabindex="-1" onMouseDown=${e => e.preventDefault()} onClick=${() => this.closeSheet()} aria-label=${T('Закрыть')}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button></div>`
             : it ? html`<div class="shead">
               <span class="mini" style=${pu ? `background-image:url("${pu}"), ${fallbackBg(it)}` : `background:${fallbackBg(it)}`}></span>
               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
                 <span style="font:700 24px Manrope,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${it.type === 'Episode' ? it.episode + '. ' + it.name : it.name}</span>
                 <span style="font-size:14px;color:#9FB0C2">${it.type === 'Episode' ? T('S{s} E{e} · {n}', { s: it.season, e: it.episode, n: it.seriesName || '' }) + ' · ' : ''}${meta}</span></div>
-              <button class="xb" onClick=${() => this.closeSheet()} aria-label=${T('Закрыть')}>${I.x(20)}</button></div>` : null}
+              <button class="shx" tabindex="-1" onMouseDown=${e => e.preventDefault()} onClick=${() => this.closeSheet()} aria-label=${T('Закрыть')}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button></div>` : null}
           <div class="panel" style=${'height:' + panelH + 'px'}>
             <div class=${'pane' + (s.panel === 'cast' ? ' on' : '')}>
               <div class="pcast">
@@ -1794,7 +1794,7 @@
                 : html`<div style="color:var(--muted)">${T('Загрузка…')}</div>`}
             </div>
           </div>
-          <div class="opts">
+          <div class=${'opts' + (it ? ' film' : '') + (opts.length > 4 ? ' many' : '')}>
             ${opts.map((o, i) => html`<button class=${'opt' + (s.zone === 'sheet' && !(s.panel === 'streams' && st && st.f >= 0) && i === Math.min(s.opt, opts.length - 1) ? ' f' : '') + (o.toggle && s.panel === o.id ? ' act' : '')}
                 onClick=${() => { this.setState({ opt: i }); this.sheetAct(o.id); }}>
               <span class="ico">${o.icon(26)}</span>

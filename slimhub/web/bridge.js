@@ -518,21 +518,19 @@
       else if (action === 'close') vc.seq++;
       else if (action === 'retry') { vc.seq++; vcFind(vc.last.kind); }
       else if (action === 'youtube') { vc.seq++; vcFind('youtube'); }
-      // SlimTube (ярлык): без запроса — «недавние» (первые 5 примеров), с запросом — поиск на YouTube
+      // SlimTube (ярлык): без запроса — страница «Рекомендации» или «Недавние» (view), с запросом — поиск на YouTube
       else if (action === 'tube') {
         vc.seq++; vc.last = { mode: 'tube', kind: 'youtube', phrase: d.q || '', query: d.q || '', items: [] };
         if (!d.q) {
-          // первый раз — без недавних; дальше 2 недавних; рекомендации — после входа в Google (шестерёнка), приходят через 1,5 с
-          const recent = vc.tubeSeen ? vcTube().slice(0, 2) : [], signed = !!vc.yt;
-          const recs = signed ? vcTube().slice(4).map(x => Object.assign({}, x, { id: 'r' + x.id, name: T('Рекомендация {n}', { n: x.id.slice(4) }) })) : [];
-          const fill = recent.length && recs.length ? Array.from({ length: 3 - recent.length }, (_, i) => ({ id: 'filler' + i, filler: true, name: '' })) : [];
-          vc.tubeSeen = true;
-          vc.last.items = recent;
-          vcShow('results', { home: true, recent: recent.length, needLogin: !signed, recLoading: signed });
-          if (signed) vcLater(1500, () => { vc.last.items = recent.concat(fill, recs); vcShow('results', { home: true, recent: recent.length, needLogin: false, recLoading: false }); });
+          // «Недавние» — после первого открытого видео; «Рекомендации» — после входа в Google (шестерёнка), приходят через 1,5 с
+          const view = d.view === 'recent' ? 'recent' : 'recs', signed = !!vc.yt;
+          Object.assign(vc.last, { home: true, view });
+          if (view === 'recent') { vc.last.items = vc.tubeSeen ? vcTube().slice(0, 7) : []; return vcShow('results'), { ok: true }; }
+          vcShow('results', { needLogin: !signed, recLoading: signed });
+          if (signed) vcLater(1500, () => { vc.last.items = vcTube().slice(4).map(x => Object.assign({}, x, { id: 'r' + x.id, name: T('Рекомендация {n}', { n: x.id.slice(4) }) })); vcShow('results'); });
         } else vcFind('youtube');
       }
-      else if (action === 'open') { vcShow('opening', { at: d.i }); vcLater(1800, () => { vcShow('results', { at: d.i }); emit('notify', T('В демо-режиме воспроизведение недоступно')); }); }
+      else if (action === 'open') { vc.tubeSeen = true; vcShow('opening', { at: d.i }); vcLater(1800, () => { vcShow('results', { at: d.i }); emit('notify', T('В демо-режиме воспроизведение недоступно')); }); }
       else if (action === 'stopOpening') { vc.seq++; vcShow('results', { at: d.at }); }
       else if (action === 'update') { vc.busy = { name: 'youtube', step: 'check', pct: null }; emit('stats', stats()); setTimeout(() => { vc.busy = null; emit('stats', stats()); }, 3000); }
       else if (action === 'status') return { ok: true, installed: true, ready: true, youtube: true, device: 'G20S PRO', errors: {}, running: vc.busy,

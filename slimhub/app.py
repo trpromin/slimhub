@@ -513,10 +513,10 @@ class SlimhubApp(Gtk.Application):
             menukey.replay_async(sym)
 
     def cmd_pointers(self, a):
-        """Список указателей (мышь, аэромышь пульта) для Настройки → Кнопки → «Аэромышь»."""
+        """Список указателей (мышь, аэромышь пульта) для Настройки → Пульт и ввод → «Аэромышь»."""
         return {"ok": True, "devices": pointers.devices()}
 
-    # ---------- выходы (Настройки → Выходы) ----------
+    # ---------- выходы (Настройки → Изображение и звук) ----------
     def cmd_outputs(self, a):
         return {**outputs.snapshot(), "pending": self.out_rollback is not None}
 
@@ -745,7 +745,7 @@ class SlimhubApp(Gtk.Application):
         self.collector.kick("bt", "stats")
         return res
 
-    # ---- дата, время и часовой пояс (Настройки → Регион): systemd-timedated через timedatectl ----
+    # ---- дата, время и часовой пояс (Настройки → Система): systemd-timedated через timedatectl ----
     def cmd_clockState(self, a):
         return sysclock.state()
 
@@ -765,7 +765,7 @@ class SlimhubApp(Gtk.Application):
         self.collector.kick("stats")
         return res
 
-    # ---- раскладки физической клавиатуры (Настройки → Регион): XKB в sway ----
+    # ---- раскладки физической клавиатуры (Настройки → Пульт и ввод): XKB в sway ----
     def cmd_kbCatalog(self, a):
         return xkb.catalog(i18n.normalize(a.get("lang")) or i18n.get_language())
 

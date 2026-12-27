@@ -102,7 +102,7 @@ def login(cfg: dict, action: str = "status") -> dict:
     return {k: res.get(k) for k in ("ok", "state", "url", "code", "expires_at", "error")}
 
 
-# ---------- исключения сайтов (Настройки → Система → AdGuard VPN → «Сайты без VPN») ----------
+# ---------- исключения сайтов (Настройки → Подключения → AdGuard VPN → «Сайты без VPN») ----------
 # Как EXCL_RE в vpnd.py и SITE_RE / IP_RE в обёртке slimhub-vpn-cli: домен (можно «*.» в начале) или IP-адрес
 SITE_RE = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$|^([0-9]{1,3}\.){3}[0-9]{1,3}$|^[0-9a-f:]{2,39}$")
 
