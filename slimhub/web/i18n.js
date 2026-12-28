@@ -3565,3 +3565,43 @@ Object.assign(window.SlimhubI18n.dict.de, {
   'Команды из файла config.json, раздел devPower.': 'Befehle aus config.json, Abschnitt devPower.',
   'Голосовые команды для этого устройства не действуют.': 'Sprachbefehle wirken auf dieses Gerät nicht.'
 });
+
+// HDMI-CEC: кто кем управляет
+(() => {
+  Object.assign(window.SlimhubI18n.dict.en, {
+    "Кто кем управляет по кабелю HDMI. Сигнал телевизора никогда не выключает и не усыпляет сервер.": "Who controls whom over HDMI. A signal from the TV never shuts down or suspends the server.",
+    "Адаптер HDMI-CEC не найден: настройки подействуют после подключения.": "HDMI-CEC adapter not found: the settings take effect once it is connected.",
+    "Пульт телевизора управляет сервером": "TV remote controls the server",
+    "Стрелки, OK, Back, пауза": "Arrows, OK, Back, pause",
+    "Сервер управляет устройствами": "Server controls devices",
+    "Включение и выключение телевизора и ресивера": "Turning the TV and receiver on and off",
+    "Сервер не управляет телевизором и ресивером": "The server does not control the TV and receiver",
+    "Кнопка питания на пульте ТВ": "Power button on the TV remote",
+    "Меню питания": "Power menu",
+    "Переключать ТВ на сервер": "Switch the TV to the server",
+    "При подключении и включении; может перебить другой вход": "On connect and power-on; may take over from another input",
+    "Вход телевизора не переключается": "The TV input is not switched",
+    "Отключить пульт телевизора?": "Disable the TV remote?",
+    "Если другого пульта или клавиатуры нет, вернуть настройку будет нечем.": "Without another remote or keyboard you cannot turn it back on.",
+    "Пульт телевизора отключён": "TV remote disabled",
+    "Выключено в настройках: HDMI-CEC → «Сервер управляет устройствами».": "Turned off in settings: HDMI-CEC → “Server controls devices”.",
+  });
+  Object.assign(window.SlimhubI18n.dict.de, {
+    "Кто кем управляет по кабелю HDMI. Сигнал телевизора никогда не выключает и не усыпляет сервер.": "Wer wen über HDMI steuert. Ein Signal des Fernsehers schaltet den Server nie aus und versetzt ihn nie in den Ruhezustand.",
+    "Адаптер HDMI-CEC не найден: настройки подействуют после подключения.": "HDMI-CEC-Adapter nicht gefunden: Die Einstellungen gelten nach dem Anschließen.",
+    "Пульт телевизора управляет сервером": "TV-Fernbedienung steuert den Server",
+    "Стрелки, OK, Back, пауза": "Pfeile, OK, Back, Pause",
+    "Сервер управляет устройствами": "Server steuert Geräte",
+    "Включение и выключение телевизора и ресивера": "Fernseher und Receiver ein- und ausschalten",
+    "Сервер не управляет телевизором и ресивером": "Der Server steuert Fernseher und Receiver nicht",
+    "Кнопка питания на пульте ТВ": "Ein/Aus-Taste der TV-Fernbedienung",
+    "Меню питания": "Ein/Aus-Menü",
+    "Переключать ТВ на сервер": "Fernseher auf den Server umschalten",
+    "При подключении и включении; может перебить другой вход": "Beim Anschließen und Einschalten; kann einen anderen Eingang verdrängen",
+    "Вход телевизора не переключается": "Der TV-Eingang wird nicht umgeschaltet",
+    "Отключить пульт телевизора?": "TV-Fernbedienung deaktivieren?",
+    "Если другого пульта или клавиатуры нет, вернуть настройку будет нечем.": "Ohne andere Fernbedienung oder Tastatur lässt sie sich nicht wieder einschalten.",
+    "Пульт телевизора отключён": "TV-Fernbedienung deaktiviert",
+    "Выключено в настройках: HDMI-CEC → «Сервер управляет устройствами».": "In den Einstellungen aus: HDMI-CEC → „Server steuert Geräte“.",
+  });
+})();

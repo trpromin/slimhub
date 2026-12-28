@@ -543,6 +543,8 @@ if [ "$CEC" -eq 1 ]; then
   install -Dm644 "$REPO/system/cec/70-slimhub-cec.rules" /etc/udev/rules.d/70-slimhub-cec.rules
   install -Dm644 "$REPO/system/cec/cec-keymap.toml" "$ETC/cec-keymap.toml"
   [ -f "$ETC/cec.conf" ] || install -Dm644 "$REPO/system/cec/cec.conf" "$ETC/cec.conf"
+  # Настройки CEC из интерфейса: пишет лаунчер, читает служба (slimhub/cecprefs.py)
+  install -d -m 755 -o "$USER_NAME" -g "$USER_GROUP" /var/lib/slimhub-cec
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
     udevadm control --reload 2>/dev/null || true
@@ -553,6 +555,7 @@ if [ "$CEC" -eq 1 ]; then
 else
   systemctl stop 'slimhub-cec@*.service' 2>/dev/null || true
   rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules "$ETC/cec-keymap.toml"
+  rm -rf /var/lib/slimhub-cec
   udevadm control --reload 2>/dev/null || true
 fi
 

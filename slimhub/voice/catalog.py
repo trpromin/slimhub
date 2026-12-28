@@ -82,9 +82,22 @@ _toggle("av.longMute", "outLongMenu", "Удержание «Выкл. звук»
         ["hold mute", "quick audio switching"], ["stumm gedrückt halten", "schneller tonwechsel"])
 _item("av.power", "Телевизор, монитор и ресивер", "Включение и выключение голосом",
       ["ресивер", "усилитель", "включение телевизора", "выключение телевизора", "управление телевизором", "управление ресивером",
-       "управление усилителем", "управление монитором", "hdmi cec", "cec"],
-      ["tv power", "receiver power", "monitor power", "hdmi cec", "tv control"],
-      ["fernseher steuern", "receiver steuern", "verstärker steuern", "monitor steuern", "hdmi cec"])
+       "управление усилителем", "управление монитором"],
+      ["tv power", "receiver power", "monitor power", "tv control"],
+      ["fernseher steuern", "receiver steuern", "verstärker steuern", "monitor steuern"])
+_toggle("av.tvRemote", "cecRemote", "Пульт телевизора управляет сервером", "HDMI-CEC",
+        ["пульт телевизора", "управление с пульта телевизора", "пульт тв", "hdmi cec", "cec"],
+        ["tv remote", "tv remote control", "hdmi cec", "cec"], ["fernseher fernbedienung", "tv fernbedienung", "hdmi cec", "cec"])
+_toggle("av.tvControl", "cecControl", "Сервер управляет устройствами", "HDMI-CEC",
+        ["управление устройствами", "управление техникой", "сервер управляет устройствами"],
+        ["device control", "server controls devices"], ["gerätesteuerung"])
+_choice("av.tvPower", "cecPower", "Кнопка питания на пульте ТВ", "HDMI-CEC",
+        [("none", "Ничего"), ("menu", "Меню питания")],
+        ["кнопка питания на пульте тв", "кнопка питания на пульте телевизора", "кнопка выключения пульта телевизора"],
+        ["tv remote power button"], ["ein aus taste der tv fernbedienung"])
+_toggle("av.tvInput", "cecInput", "Переключать ТВ на сервер", "HDMI-CEC",
+        ["переключение телевизора на сервер", "переключать телевизор на сервер", "переключать тв на сервер", "вход телевизора"],
+        ["switch tv to server", "tv input switching"], ["fernseher auf server umschalten"])
 _choice("av.scale", "scaleMode", "Масштаб интерфейса", "Масштаб",
         [("adaptive", "Адаптивно"), ("fit", "Вписать"), ("fill", "Заполнить")],
         ["масштаб интерфейса", "масштаб", "размер интерфейса", "размер элементов"],
@@ -234,13 +247,13 @@ _topic("power",
         "расход энергии", "сон", "спящий режим", "режим сна", "таймер сна", "режим ожидания", "питание"],
        ["power saving", "energy saving", "energy", "electricity", "sleep", "sleep mode", "sleep timer", "standby"],
        ["energiesparen", "stromsparen", "energie", "strom", "ruhezustand", "standby", "schlafmodus"],
-       ["system.energy", "av.screenOff", "av.dim", "av.keepAwake", "av.power", "system.price", "input.pwrKey", "win.power"])
+       ["system.energy", "av.screenOff", "av.dim", "av.keepAwake", "av.power", "av.tvPower", "system.price", "input.pwrKey", "win.power"])
 _topic("sound", ["звук", "громкость", "аудио", "колонки", "динамики", "наушники"],
        ["sound", "volume", "audio", "speakers", "headphones"], ["ton", "lautstärke", "audio", "lautsprecher", "kopfhörer"],
        ["av.outputs", "network.bt", "av.longMute", "av.keepAwake", "av.power"])
 _topic("picture", ["изображение", "картинка", "экран", "дисплей", "телевизор", "монитор", "яркость"],
        ["picture", "image", "screen", "display", "brightness"], ["bild", "bildschirm", "anzeige", "helligkeit"],
-       ["av.outputs", "av.scale", "av.screenOff", "av.dim", "av.dimLevel", "av.power"])
+       ["av.outputs", "av.scale", "av.screenOff", "av.dim", "av.dimLevel", "av.power", "av.tvRemote", "av.tvInput"])
 _topic("network", ["сеть", "интернет", "подключение", "соединение"], ["network", "internet", "connection"],
        ["netzwerk", "internet", "verbindung"],
        ["network.wifi", "network.bt", "network.vpn", "network.vpnex", "status.net", "storage.shares"])

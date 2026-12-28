@@ -530,7 +530,8 @@
     no_answer: 'Устройство не отвечает. Проверьте, что оно подключено и что на нём включено управление по CEC или по сети.',
     no_output: 'Не найден подключённый экран.', which_output: 'Подключено несколько экранов: выберите нужный в настройках.',
     no_ddc: 'Монитор не отвечает по DDC/CI. Включите DDC/CI в меню монитора или выберите «Гасить выход».',
-    no_host: 'Не указан адрес устройства в сети.', no_command: 'В config.json нет команды для этого действия.', failed: 'Команда не выполнена.'
+    no_host: 'Не указан адрес устройства в сети.', no_command: 'В config.json нет команды для этого действия.', failed: 'Команда не выполнена.',
+    disabled: 'Выключено в настройках: HDMI-CEC → «Сервер управляет устройствами».'
   };
   const devNames = list => list.map(d => T(DEV_NAME[d] || d)).join(', ');
   // Итог для уведомления: что получилось и что нет
@@ -559,7 +560,9 @@
   }
   function renderPowerFail(app, vc) {
     const p = vc.pw, bad = p.results.find(x => !x.ok) || { device: 'all', code: 'none' };
-    const setup = () => openSetting(app, { id: 'av.power', tab: 'av', title: 'Телевизор, монитор и ресивер', section: 'Включение и выключение голосом', kind: 'view' });
+    const setup = () => openSetting(app, bad.code === 'disabled'
+      ? { id: 'av.tvControl', tab: 'av', title: 'Сервер управляет устройствами', section: 'HDMI-CEC', kind: 'toggle' }
+      : { id: 'av.power', tab: 'av', title: 'Телевизор, монитор и ресивер', section: 'Включение и выключение голосом', kind: 'view' });
     return center(warn, YELLOW, T(p.on ? 'Не получилось включить: {x}' : 'Не получилось выключить: {x}', { x: T(DEV_NAME[bad.device] || bad.device) }),
       T(POWER_ERR[bad.code] || POWER_ERR.failed), [btn(T('Настроить'), () => { shut(app); setup(); }, true), btn(T('Закрыть'), () => close(app, false))],
       foot([['← →', T('выбор')], ['OK', T('нажать')], ['Back', T('назад')]]));

@@ -32,6 +32,7 @@ from slimhub import config, outputs
 log = logging.getLogger(__name__)
 
 DEVICES = ("tv", "monitor", "receiver")
+CONTROLLED = ("tv", "receiver")     # на них действует «Сервер управляет устройствами»
 METHODS = {"tv": ("auto", "cec", "dpms", "command", "none"),
            "monitor": ("auto", "ddc", "dpms", "command", "none"),
            "receiver": ("auto", "cec", "denon", "yamaha", "onkyo", "command", "none")}
@@ -54,6 +55,16 @@ class Failed(Exception):
 def settings() -> dict:
     d = (config.load_settings() or {}).get("devPower")
     return d if isinstance(d, dict) else {}
+
+
+def server_control() -> bool:
+    """«Сервер управляет устройствами»: выключено — телевизор и ресивер сервер не трогает."""
+    return (config.load_settings() or {}).get("cecControl") is not False
+
+
+def tv_input() -> bool:
+    """«Переключать ТВ на сервер»."""
+    return (config.load_settings() or {}).get("cecInput") is not False
 
 
 def device_settings(device: str) -> dict:
@@ -169,7 +180,8 @@ def cec(device: str, on: bool) -> None:
         _extra(_cec_send, dev, to, "--user-control-released")
     pa = _cec_address(dev)
     if pa and device == "tv":       # телевизор переключается на вход сервера
-        _extra(_cec_send, dev, to, "--active-source", "phys-addr=" + pa)
+        if tv_input():
+            _extra(_cec_send, dev, to, "--active-source", "phys-addr=" + pa)
     elif pa:                        # ресивер берёт на себя звук
         _extra(_cec_send, dev, to, "--system-audio-mode-request", "phys-addr=" + pa)
 
@@ -284,6 +296,8 @@ def switch(device: str, on: bool) -> dict:
         return {"ok": False, "code": "bad_args", "device": device}
     how = method(device)
     res = {"ok": False, "device": device, "method": how, "on": on}
+    if device in CONTROLLED and not server_control():
+        return dict(res, code="disabled")
     try:
         if how == "ddc" and (device_settings(device).get("method") or "auto") == "auto":
             try:
@@ -340,6 +354,8 @@ def targets(devices: list[str]) -> list[str]:
     out = [d for d in ("tv", "monitor", "receiver") if how[d] != "none"]
     if how["tv"] == "dpms" and how["monitor"] == "dpms" and not device_settings("monitor").get("output"):
         out.remove("monitor")
+    if not server_control():        # «выключи всё» — без телевизора и ресивера; нет ничего другого — объяснить почему
+        out = [d for d in out if d not in CONTROLLED] or out[:1]
     return out
 
 

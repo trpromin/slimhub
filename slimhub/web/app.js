@@ -282,6 +282,8 @@
       // Прежняя опция «Удержание «Удалить»»: теперь удержание любой выбранной кнопки пульта «Закрыть приложение»
       if (saved.delHold && !base.keys.quit[0] && K.quitKeyOk(base.keys.del[0])) base.keys.quit[0] = base.keys.del[0] || null;
       if (!['menu', 'off', 'none'].includes(base.powerKey)) base.powerKey = DEFAULTS.powerKey;
+      if (!['none', 'menu'].includes(base.cecPower)) base.cecPower = DEFAULTS.cecPower;
+      ['cecRemote', 'cecControl', 'cecInput'].forEach(k => { base[k] = base[k] !== false; });
       base.pointerOff = Array.isArray(base.pointerOff) ? base.pointerOff.filter(x => typeof x === 'string') : [];
       base.keyRepeat = base.keyRepeat !== false;
       if (![300, 500, 800].includes(base.keyRepeatDelay)) base.keyRepeatDelay = DEFAULTS.keyRepeatDelay;
@@ -599,6 +601,7 @@
       S.on('home', () => { if (this.state.keyTest) this.keyTestSeen('Home'); else this.goHome(); });   // Home/«Домой» (sway → D-Bus → лаунчер)
       S.on('notify', d => this.notify(d && d.text ? d.text : String(d)));
       S.on('power', () => { if (this.state.keyTest) this.keyTestSeen('Power'); else this.remotePower(); });   // кнопка питания (sway → D-Bus)
+      S.on('tvPower', () => { if (this.state.keyTest) this.keyTestSeen('Power'); else this.tvPower(); });   // питание на пульте ТВ (CEC)
       S.on('osk', d => { this.oskFrac = (d && d.h) || 0; this.liftSoon(); });   // высота экранной клавиатуры (slimhub-osk → D-Bus)
       // Клавишу Menu окно забирает до WebKit (app.py, on_key_capture) и присылает сюда: так же, как нажатую в странице.
       S.on('menukey', () => this.onKey({ key: 'ContextMenu', code: 'ContextMenu', keyCode: 93, repeat: false, target: document.activeElement || document.body, preventDefault() {}, stopPropagation() {} }));
@@ -671,6 +674,7 @@
           S.call('saveSettings', out).then(r => {
             if (r && r.ok === false) this.notify(T('Настройки не сохранены: {err}', { err: r.error }));
             else if (r && r.quit && r.quit.ok === false && r.quit.error) this.notify(T('Закрыть приложение') + ': ' + r.quit.error);   // привязка кнопки пульта в sway не прошла
+            else if (r && r.cec && r.cec.ok === false) this.notify('HDMI-CEC: ' + r.cec.error);
           });
         }, 400);
       }
@@ -1652,6 +1656,14 @@
       if (s.powerKey === 'off') this.setState({ confirm: 'poweroff', confirmArg: null, confirmBack: null });
       else this.setState({ powerOpen: true, powerRemote: true });
     }
+    // Кнопка питания на пульте телевизора: только меню, выключение из него — с обычным подтверждением
+    tvPower() {
+      const s = this.state;
+      this.wake();
+      if (s.cecPower !== 'menu' || s.powerOpen || s.confirm === 'poweroff') return;
+      this.goHome();
+      this.setState({ powerOpen: true, powerRemote: true });
+    }
     startLearn(act, slot, col = slot) {
       const l = { act, slot, col };
       this.setState({ learn: l });
@@ -2090,7 +2102,7 @@
     }
 
     renderOutputsTab(o) {
-      const { sw, toggleRow, choice, mk } = o, s = this.state, d = s.outData;
+      const { sw, toggleRow, flip, choice, mk } = o, s = this.state, d = s.outData;
       const rows = (d && d.rows) || [];
       const svg = (p, size = 22) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
       const ICO = {
@@ -2138,6 +2150,14 @@
           <button class="btn" data-nav aria-haspopup="dialog" disabled=${!sel.length} onClick=${() => this.setState({ cycleOpen: sel.filter(r => !Array.isArray(cyc) || !cyc.length || cyc.includes(r.id)).map(r => r.id) })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Выходы для переключения')}</span><span style="color: #8B98A7">${T('{n} из {m}', { n: inCycle, m: sel.length })} ›</span>
           </button>
+        </section>
+        <section class="grp"><span class="gh">HDMI-CEC</span>
+          <span style="font-size: 13px; color: #8B98A7; line-height: 1.45">${T('Кто кем управляет по кабелю HDMI. Сигнал телевизора никогда не выключает и не усыпляет сервер.')}</span>
+          ${s.pwStatus && !s.pwStatus.cec ? html`<span style="font-size: 13px; color: #FFE600; line-height: 1.45">${T('Адаптер HDMI-CEC не найден: настройки подействуют после подключения.')}</span>` : null}
+          ${toggleRow(T('Пульт телевизора управляет сервером'), T('Стрелки, OK, Back, пауза'), s.cecRemote, () => { if (s.cecRemote) this.setState({ confirm: 'cecRemoteOff' }); else { this.setState({ cecRemote: true }); this.notify(T('Пульт телевизора управляет сервером')); } })}
+          ${toggleRow(T('Сервер управляет устройствами'), T('Включение и выключение телевизора и ресивера'), s.cecControl, flip('cecControl', T('Сервер не управляет телевизором и ресивером'), T('Сервер управляет устройствами')))}
+          ${choice('cecpw', T('Кнопка питания на пульте ТВ'), mk([['none', T('Ничего')], ['menu', T('Меню питания')]], s.cecPower, 'cecPower', x => T('Кнопка питания на пульте ТВ') + ': ' + x[1]))}
+          ${s.cecControl ? toggleRow(T('Переключать ТВ на сервер'), T('При подключении и включении; может перебить другой вход'), s.cecInput, flip('cecInput', T('Вход телевизора не переключается'), T('Переключать ТВ на сервер'))) : null}
         </section>
         ${this.renderDevPower(choice)}
         ${(() => {
@@ -2191,7 +2211,7 @@
             ${HINT[how] ? html`<span style="font-size: 13px; color: #8B98A7; line-height: 1.45">${T(HINT[how])}</span>` : null}
             ${['denon', 'yamaha', 'onkyo'].includes(how) ? html`<input class="in" data-nav aria-label=${T(name) + ': ' + T('адрес в сети')} placeholder=${T('Адрес в сети, например 192.168.1.40')} maxlength="100" value=${cfg.host || ''} onInput=${e => this.setState({ devPower: Object.assign({}, this.state.devPower, { [d]: Object.assign({}, cfg, { host: e.target.value.trim() }) }) })}/>` : null}
             ${d !== 'receiver' && outs.length > 1 && (how === 'dpms' || how === 'ddc') ? choice('pwo_' + d, T('Выход') + ' · ' + T(name), outItems, { val: (outs.find(o => o.name === cfg.output) || {}).label || T('не выбран') }) : null}
-            ${how !== 'none' ? html`<div data-nav-row style="display: flex; gap: 10px">
+            ${how !== 'none' && (d === 'monitor' || s.cecControl) ? html`<div data-nav-row style="display: flex; gap: 10px">
               <button class="btn" data-nav aria-label=${T(name) + ': ' + T('Включить')} onClick=${() => this.devPowerTest(d, true)}>${T('Включить')}</button>
               <button class="btn" data-nav aria-label=${T(name) + ': ' + T('Выключить')} onClick=${() => this.devPowerTest(d, false)}>${T('Выключить')}</button></div>` : null}
           </div>`;
@@ -2885,6 +2905,7 @@
       // подтверждения
       const delT = s.tiles.find(t => t.id === s.confirmArg);
       const conf = {
+        cecRemoteOff: [T('Отключить пульт телевизора?'), T('Если другого пульта или клавиатуры нет, вернуть настройку будет нечем.'), T('Отключить'), 'btn'],
         keysReset: [T('Сбросить управление?'), T('Кнопки, повтор при удержании и кнопка питания вернутся к стандартным.'), T('Сбросить'), 'btn'],
         delete: delT && delT.ph
           ? [T('Удалить пример «{name}»?', { name: T(delT.name) }), T('Пример больше не появится.'), T('Удалить'), 'btn']
@@ -2893,7 +2914,7 @@
         reboot: [T('Перезагрузить сервер?'), T('Медиатека, фото и сетевые папки будут недоступны около минуты.'), T('Перезагрузить'), 'btn'],
         poweroff: [T('Выключить сервер?'), T('Медиатека, фото и сетевые папки станут недоступны. Включить снова — кнопкой на корпусе.'), T('Выключить'), 'btn pwr']
       }[s.confirm] || ['', '', '', 'btn'];
-      const doConfirm = () => (s.confirm === 'keysReset' ? this.resetKeys() : s.confirm === 'delete' ? this.deleteTile(s.confirmArg) : this.power(s.confirm));
+      const doConfirm = () => (s.confirm === 'cecRemoteOff' ? (this.cancelConfirm(), this.setState({ cecRemote: false }), this.notify(T('Пульт телевизора отключён'))) : s.confirm === 'keysReset' ? this.resetKeys() : s.confirm === 'delete' ? this.deleteTile(s.confirmArg) : this.power(s.confirm));
       // Из меню питания: «Отмена»/«Назад» в подтверждении возвращает в меню питания (на уровень ниже).
       const ask = c => () => this.setState({ confirm: c, confirmBack: this.state.powerOpen ? 'power' : null, powerOpen: false });
       const askRelaunch = ask('relaunch'), askReboot = ask('reboot'), askOff = ask('poweroff');
@@ -4133,7 +4154,7 @@ ${s.toasts.length > 0 ? html`
           </button>`}` : null}
         </section>`, null);
       if (cur[0] === 'av') content = layout(html`
-${this.renderOutputsTab({ sw, toggleRow, choice, mk })}`, html`
+${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk })}`, html`
         <section class="grp"><span class="gh">${T('Масштаб')}</span>
         ${choice('scale', T('Масштаб интерфейса'), mk([['adaptive', T('Адаптивно')], ['fit', T('Вписать')], ['fill', T('Заполнить')]], s.scaleMode, 'scaleMode', x => T('Масштаб интерфейса: {x}', { x: x[1].toLowerCase() })).map((o, i) => ({ ...o, desc: [T('Раскладка подстраивается под пропорции экрана, без полей.'), T('Полотно 16:9 целиком, при другом экране по краям поля.'), T('Полотно 16:9 на весь экран, края обрезаются.')][i] })))}
         </section>

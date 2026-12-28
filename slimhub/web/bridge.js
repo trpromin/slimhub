@@ -645,7 +645,14 @@
         Object.keys(all).forEach(d => { const m = (cfg[d] || {}).method; devices[d] = { resolved: m && m !== 'auto' ? m : all[d][0], methods: all[d][1] }; });
         return { ok: true, cec: true, ddc: false, outputs: [{ name: 'HDMI-A-1', label: 'HDMI 1 · LG TV' }], devices };
       },
-      devPower: a => ({ ok: true, results: a.devices.map(d => ({ ok: true, device: d === 'all' ? 'tv' : d, method: d === 'monitor' ? 'dpms' : 'cec', on: a.on })) }),
+      devPower: a => {
+        let off = false;   // «Сервер управляет устройствами» выключено — как в devpower.py
+        try { off = JSON.parse(localStorage.getItem(storeKey) || '{}').cecControl === false; } catch (e) { off = false; }
+        const results = a.devices.map(d => (off && d !== 'monitor' && d !== 'screen'
+          ? { ok: false, code: 'disabled', device: d === 'all' ? 'tv' : d }
+          : { ok: true, device: d === 'all' ? 'tv' : d, method: d === 'monitor' ? 'dpms' : 'cec', on: a.on }));
+        return { ok: results.every(r => r.ok), results };
+      },
       closeApps: () => ({ ok: true, closed: 0, left: 0 }),
       stopBackground: () => ({ ok: true }),
       resumeBackground: () => ({ ok: true }),

@@ -20,6 +20,12 @@ window.SLIMHUB_DEFAULTS = {
   keys: window.SlimKeys.defaults(),
   powerKey: 'menu',        // кнопка питания: menu (меню питания) | off (выключение с подтверждением) | none (ничего)
   keyRepeat: true,         // повтор при удержании стрелки
+
+  // HDMI-CEC: кто кем управляет (служба slimhub-cec получает эти ключи через cecprefs.py)
+  cecRemote: true,         // пульт телевизора управляет сервером
+  cecControl: true,        // сервер управляет телевизором и ресивером
+  cecPower: 'none',        // кнопка питания на пульте ТВ: none (ничего) | menu (меню питания)
+  cecInput: true,          // переключать ТВ на сервер при подключении и включении
   keyRepeatDelay: 500,     // мс до начала повтора
   keyRepeatRate: 150,      // мс между повторами
 

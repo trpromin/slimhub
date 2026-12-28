@@ -44,9 +44,8 @@ protocol = "cec"
 0x49 = "KEY_FASTFORWARD"
 0x4b = "KEY_NEXTSONG"     # Forward (следующий)
 0x4c = "KEY_PREVIOUSSONG" # Backward (предыдущий)
-# питание: окно «Питание» в лаунчере (не выключает сразу)
-0x6b = "KEY_POWER"        # Power Toggle Function
-0x6c = "KEY_POWER"        # Power Off Function
+# питание (0x40, 0x6b, 0x6c) здесь не задаётся: служба slimhub-cec добавляет эти коды сама по настройке
+# «Кнопка питания на пульте ТВ» — ничего или меню питания. Строки с этими кодами она из файла убирает.
 # громкость (если ТВ передаёт её устройству)
 0x41 = "KEY_VOLUMEUP"
 0x42 = "KEY_VOLUMEDOWN"
