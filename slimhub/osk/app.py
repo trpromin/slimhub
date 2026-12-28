@@ -40,7 +40,7 @@ log = logging.getLogger("slimhub.osk")
 
 KEY_BACKSPACE, KEY_ENTER, KEY_LEFT, KEY_RIGHT = 14, 28, 105, 106
 
-# Темы лаунчера (web/app.js → THEMES): акцент и «включённая» клавиша.
+# Темы лаунчера (web/app/common.js → THEMES): акцент и «включённая» клавиша.
 THEMES = {
     "red": {"acc": "#C91D28", "accText": "#FF6B73", "onBg": "#3A1D1D", "onBd": "#8A3333", "onInk": "#FFFFFF"},
     "teal": {"acc": "#5EEAD4", "accText": "#5EEAD4", "onBg": "#123A35", "onBd": "#2E8F80", "onInk": "#FFFFFF"},

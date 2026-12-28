@@ -1,4 +1,4 @@
-"""Темы оформления Фильмотеки — те же, что в лаунчере (web/app.js → THEMES; настройка «theme» в config.json)."""
+"""Темы оформления Фильмотеки — те же, что в лаунчере (web/app/common.js → THEMES; настройка «theme» в config.json)."""
 from __future__ import annotations
 
 DEFAULT = "red"

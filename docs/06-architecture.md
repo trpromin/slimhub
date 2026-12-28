@@ -392,7 +392,8 @@ slimhub/
 │   ├── locales/                  каталоги переводов ru/en/de (плоские JSON-ключи)
 │   └── web/
 │       ├── index.html, app.css   страница и стили (из прототипа)
-│       ├── app.js                интерфейс (Preact + htm)
+│       ├── app.js                интерфейс (Preact + htm): компонент App, главный экран, навигация
+│       ├── app/                  части App: common.js (общее), по файлу на окно (raid, wifi, bluetooth, vpn, settings…)
 │       ├── nav.js                пространственная навигация стрелками (SlimNav)
 │       ├── i18n.js               перевод T() и выбор языка
 │       ├── lang/                 словари en и de по разделам (порядок подключения — в index.html)

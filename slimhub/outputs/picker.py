@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 
 TIMEOUT_S = 5
 SHOW_DONE_MS = 1500   # после выбора окно остаётся ещё на столько миллисекунд
-# Темы лаунчера (web/app.js → THEMES), как у экранной клавиатуры
+# Темы лаунчера (web/app/common.js → THEMES), как у экранной клавиатуры
 THEMES = {
     "red": {"acc": "#C91D28", "accText": "#FF6B73", "onBg": "#3A1D1D", "onBd": "#8A3333", "onInk": "#FFFFFF"},
     "teal": {"acc": "#5EEAD4", "accText": "#5EEAD4", "onBg": "#123A35", "onBd": "#2E8F80", "onInk": "#FFFFFF"},

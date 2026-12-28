@@ -6,7 +6,7 @@
 
 Места — избранные из окна «Страна VPN» лаунчера (settings.json → vpnFav, с названием на языке интерфейса).
 Подключение — через службу slimhub-vpn (vpn.switch), как переключатель в настройках; лаунчер увидит новое место при
-следующем опросе и покажет его везде (web/app.js, vpnSync).
+следующем опросе и покажет его везде (web/app/vpn.js, vpnSync).
 Запуск: python3 -m slimhub.vpnpick (его делает лаунчер по действию D-Bus vpnPicker, outputs/menukey.VpnPicker).
 """
 from __future__ import annotations
