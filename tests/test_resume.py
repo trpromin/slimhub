@@ -5,6 +5,7 @@ import datetime as dt
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -16,6 +17,27 @@ from slimhub import backupctl as b  # noqa: E402
 from tests import test_backupcloud as clouds  # noqa: E402
 from tests.test_backupctl import FakeRunner, put  # noqa: E402
 from tests.test_crash import USB, power_loss  # noqa: E402
+
+
+class RestoreWaitsForUser(unittest.TestCase):
+    """Ошибки, которые повтор не исправит, не запускают восстановление заново."""
+
+    def test_no_automatic_retry(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(b, "STATE", Path(tmp)), mock.patch.object(b, "RUN", Path(tmp)), \
+             mock.patch.object(b, "run_restore") as run, mock.patch.object(b, "busy", lambda _r: None), \
+             mock.patch.object(b, "online", lambda _d: True), mock.patch.object(b, "is_cloud", lambda _d: True), \
+             mock.patch.object(b, "_stopped", lambda: {}), mock.patch.object(b, "boot_time", lambda: 0.0):
+            for code in b.NEED_USER:
+                for sys_done, age in ((False, 3600), (True, 3600), (True, 3 * 86400)):
+                    before = time.time() - b.SLOW_GAP * 2
+                    b.write_json(b.resume_file(), {"req": {"dest": "cloud-x"}, "started": time.time() - age,
+                                                   "sys_done": sys_done, "tried": before,
+                                                   "error": {"code": code, "ts": before}})
+                    res = b.tick_restore(None)
+                    run.assert_not_called()
+                    # первые сутки копии по расписанию по-прежнему ждут конца восстановления
+                    self.assertEqual(res, {"ok": True, "skipped": "restore"} if age < 86400 else None, code)
 
 
 class Resume(clouds.TestWithWebdav):

@@ -2588,7 +2588,7 @@ def tick_restore(runner: Runner) -> dict | None:
         return None
     hold = {"ok": True, "skipped": "restore"} if age < 86400 else None
     dest = rec["req"]["dest"]
-    if not may_retry(rec):
+    if dest_state(rec) == "user" or not may_retry(rec):     # нет места, нужен вход и т. п.: ждём «Продолжить»
         return hold
     gone = None
     if is_cloud(dest):
