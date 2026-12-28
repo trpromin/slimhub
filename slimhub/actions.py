@@ -241,10 +241,11 @@ def parse_volume(text: str) -> dict | None:
     return {"level": int(round(float(m.group(1)) * 100)), "muted": bool(m.group(2))}
 
 
-def volume(action: str) -> dict:
+def volume(action: str, value: int | None = None) -> dict:
     """Кнопки громкости лаунчера (Настройки → Пульт и ввод): up | down | mute | get. Через PipeWire (wpctl), как в sway.conf.
-    Громкость всегда кратна 5 % (sinkvol.snap): со 47 % «+» даёт 50, «−» даёт 45."""
-    if action not in ("up", "down", "mute", "get"):
+    Громкость всегда кратна 5 % (sinkvol.snap): со 47 % «+» даёт 50, «−» даёт 45.
+    Голосом ещё: set (value — проценты 0…100), silence и unsilence — выключить и включить звук без переключения."""
+    if action not in ("up", "down", "mute", "get", "set", "silence", "unsilence") or (action == "set" and value is None):
         return {"ok": False, "error": i18n.t("actions.unknown_action")}
     if not shutil.which("wpctl"):
         return {"ok": False, "error": i18n.t("actions.wpctl_missing")}
@@ -259,6 +260,11 @@ def volume(action: str) -> dict:
                 run("set-volume", SINK, "%.2f" % (sinkvol.snap(cur["level"], 1 if action == "up" else -1) / 100))
         elif action == "mute":
             run("set-mute", SINK, "toggle")
+        elif action in ("silence", "unsilence"):
+            run("set-mute", SINK, "1" if action == "silence" else "0")
+        elif action == "set":
+            run("set-mute", SINK, "0")
+            run("set-volume", SINK, "%.2f" % (max(0, min(100, int(value))) / 100))
         r = run("get-volume", SINK)
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "error": str(e)[:160]}

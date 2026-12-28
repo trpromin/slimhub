@@ -73,6 +73,7 @@ sudo reboot
 | `--no-chromium` | Устарел и ничего не делает: Chromium больше не ставится, киоски открываются во встроенном окне WebKit |
 | `--no-immich`, `--no-jellyfin-server`, `--media-dir` | Устарели и ничего не делают: Jellyfin и Immich ставятся в Runtipi, а Jellyfin видит `/mnt`, `/srv` и `/media` целиком |
 | `--no-cec` | Не настраивать HDMI-CEC: пульт телевизора через USB-адаптер Pulse-Eight ([Интеграции](05-integrations.md#пульт-телевизора-hdmi-cec)) |
+| `--no-ddc` | Не ставить `ddcutil` и доступ к DDC/CI: «выключи монитор» тогда гасит выход видеокарты ([Голосовой помощник](18-voice.md#телевизор-монитор-и-ресивер)) |
 | `--no-backup` | Не ставить резервное копирование: пакеты `restic`, `rclone`, `nftables`, помощник `slimhub-backup`, правило sudo и расписание ([Резервные копии](13-backup.md)) |
 | `--no-shares` | Не ставить [сетевые папки](14-shares.md) (пакеты `samba`, `samba-vfs-modules`, `avahi-daemon`, `wsdd2`, помощник `slimhub-shares`, правило sudo и таймер); уже установленные — выключить и убрать |
 | `--no-files` | Не ставить [окно «Файлы» и просмотр USB-дисков](15-files.md) (помощник `slimhub-files` и правило sudo) |

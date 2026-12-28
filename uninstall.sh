@@ -46,6 +46,7 @@ rm -f /etc/systemd/journald.conf.d/slimhub.conf
 rm -f /etc/systemd/logind.conf.d/90-slimhub-power.conf
 [ -d /run/systemd/system ] && systemctl kill -s HUP systemd-logind 2>/dev/null || true
 systemctl stop 'slimhub-cec@*.service' >/dev/null 2>&1 || true
+rm -f /etc/modules-load.d/slimhub-ddc.conf /etc/udev/rules.d/70-slimhub-ddc.rules
 rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules /etc/udev/rules.d/39-slimhub-wifi-modeswitch.rules \
       /etc/udev/rules.d/60-slimhub-rapl.rules
 udevadm control --reload 2>/dev/null || true

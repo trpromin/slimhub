@@ -19,6 +19,11 @@ parse(text, lang, tiles, people=…, albums=…, context=…) возвращае
   {"kind": "wifi", "action": "scan"}         поиск сетей Wi-Fi и подключение
   {"kind": "go", "target": "settings:wifi"}  открыть окно настроек
   {"kind": "go", "target": "tile:<id>"}      открыть ярлык главного экрана
+  {"kind": "power" | "volume" | "media" | "dim" | "help" | "set" | "setting"}
+                                             управление голосом (voice/control.py): питание телевизора и ресивера,
+                                             громкость, пауза и треки, переключение настроек, открыть настройку
+  {"kind": "suggest", "query": …, "ids": [настройки]}
+                                             точной настройки нет: экран с похожими (voice/catalog.py)
   {"kind": "none"}                           пустая фраза
 Язык интерфейса выбирает шаблоны; чужие слова команд тоже понимаются («find …» при русском интерфейсе).
 context — где нажали кнопку микрофона: в «Музыке» ("music") фраза без явной команды ищется в музыке, в «Фотографиях»
@@ -675,9 +680,9 @@ SETTINGS = {
     "language": {"ru": ["язык", "язык интерфейса", "настройки языка"], "en": ["language", "interface language"],
                  "de": ["sprache", "oberflächensprache"]},
     "containers": {"ru": ["контейнеры", "докер"], "en": ["containers", "docker"], "de": ["container", "docker"]},
-    "power": {"ru": ["питание", "выключи сервер", "выключить сервер", "перезагрузи сервер", "перезагрузка", "выключение"],
-              "en": ["power", "shut down", "shutdown", "restart the server", "turn off the server"],
-              "de": ["ausschalten", "neustart", "server ausschalten", "server neu starten"]},
+    "power": {"ru": ["питание", "выключи сервер", "выключить сервер", "перезагрузи сервер", "перезагрузка", "выключение", "выключи компьютер", "перезагрузи компьютер"],
+              "en": ["power", "shut down", "shutdown", "restart the server", "turn off the server", "turn off the computer"],
+              "de": ["ausschalten", "neustart", "server ausschalten", "server neu starten", "computer ausschalten"]},
     "mic": {"ru": ["проверка микрофона", "проверь микрофон", "голосовой поиск"],
             "en": ["microphone check", "check the microphone", "voice search"],
             "de": ["mikrofontest", "mikrofon prüfen", "sprachsuche"]},
@@ -760,6 +765,10 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
     vpn = parse_vpn(phrase, lang)
     if vpn:
         return vpn
+    from slimhub.voice import control      # control сам пользуется сравнением слов из этого модуля
+    cmd = control.command(phrase)
+    if cmd:
+        return cmd
     dev = parse_weather(phrase) or parse_devices(phrase, lang)
     if dev:
         return dev
@@ -794,14 +803,22 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
         return {"kind": "youtube", "query": q}
     phrase, in_cinema = _strip_place(phrase, lang)
     if not in_cinema:
+        hit = None if _find(MEDIA_WORDS, phrase) else control.search(phrase, lang)
         # Сначала фраза целиком: «выключи сервер» — это не «включи» + «сервер»
         target, s = find_target(phrase, lang, tiles)
-        if s >= GO_BARE:
+        if s < GO_BARE:
+            rest, opened = _strip_lead(phrase, OPEN, lang)
+            target, s = find_target(rest or phrase, lang, tiles)
+            if s < (GO if opened and rest else GO_BARE):
+                target = ""
+        # Окно и ярлык названы — они и открываются; настройка из каталога важнее, только когда спросили о настройке
+        # и названа она точнее («настройки микрофона» — не «настройки системы»)
+        if hit and hit["exact"] and (not target or hit["cue"] and hit["score"] > s + 0.02):
+            return {"kind": "setting", "id": hit["exact"]}
+        if target:
             return {"kind": "go", "target": target}
-        rest, opened = _strip_lead(phrase, OPEN, lang)
-        target, s = find_target(rest or phrase, lang, tiles)
-        if s >= (GO if opened and rest else GO_BARE):
-            return {"kind": "go", "target": target}
+        if hit:
+            return {"kind": "suggest", "query": hit["query"], "ids": hit["ids"]}
     if bare_photos:
         return bare_photos
     q, found = _strip_lead(phrase, FIND, lang)
@@ -832,6 +849,11 @@ def hotwords(lang: str, titles: list[str] | None = None, limit: int = 300) -> li
     cmds += VPN_ON[code] + VPN_OFF[code] + VPN_SWITCH[code] + ["VPN", "ВПН"] + [
         {"ru": "страну", "en": "country", "de": "Land"}[code], {"ru": "кинотека", "en": "movie library", "de": "Filmothek"}[code]]
     cmds += [p for t in SETTINGS.values() for p in t[code] if len(p) > 4]
+    from slimhub.voice import catalog
+    cmds += [p for t in list(catalog.ITEMS.values()) + list(catalog.TOPICS.values()) for p in t["words"][code][:2] if len(p) > 4]
+    cmds += {"ru": ["телевизор", "монитор", "ресивер", "усилитель", "громче", "тише", "пауза", "настройки"],
+             "en": ["television", "monitor", "receiver", "amplifier", "louder", "quieter", "pause", "settings"],
+             "de": ["Fernseher", "Monitor", "Receiver", "Verstärker", "lauter", "leiser", "Pause", "Einstellungen"]}[code]
     out = [w + " :3.0" for w in dict.fromkeys(cmds) if len(w) > 3 or w in ("VPN", "ВПН")]
     for t in (titles or [])[:limit]:
         t = " ".join(re.sub(r"[^\w\s'-]", " ", str(t)).split())

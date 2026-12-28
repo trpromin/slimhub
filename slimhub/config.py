@@ -83,6 +83,9 @@ DEFAULT_CONFIG: dict = {
         "login_command": "sudo slimhub-vpn-cli login",
         "status_command": "sudo slimhub-vpn-cli status",
     },
+    # Свои команды включения и выключения для голосового помощника (devpower.py), когда CEC, DDC/CI и сеть
+    # не подходят: {"tv": {"on": ["команда", "аргумент"], "off": [...]}, "monitor": {...}, "receiver": {...}}.
+    "devPower": {},
     "raid": {
         # Помощник мастера RAID (install.sh, system/raid): создание массива и замена диска.
         "helper": "/usr/local/sbin/slimhub-raid",

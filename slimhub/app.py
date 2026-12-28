@@ -32,7 +32,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, config, devpower, docker, files, i18n, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
 from slimhub.music import mediakeys as music_keys, now as music_now, remote as music_remote  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 from slimhub.voice import key as voicekey, service as voiceservice, setup_log as voice_setup_log  # noqa: E402
@@ -517,6 +517,15 @@ class SlimhubApp(Gtk.Application):
         return {"ok": True, "devices": pointers.devices()}
 
     # ---------- выходы (Настройки → Изображение и звук) ----------
+    def cmd_devPower(self, a):
+        """Включить или выключить телевизор, монитор, ресивер («screen» — гашение экранов, «all» — всё, чем есть как)."""
+        names = [str(x) for x in a.get("devices") or [] if isinstance(x, str)]
+        res = [devpower.switch(d, bool(a.get("on"))) for d in devpower.targets(names)]
+        return {"ok": bool(res) and all(r["ok"] for r in res), "results": res}
+
+    def cmd_devPowerStatus(self, a):
+        return devpower.status()
+
     def cmd_outputs(self, a):
         return {**outputs.snapshot(), "pending": self.out_rollback is not None}
 

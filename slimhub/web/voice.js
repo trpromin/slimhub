@@ -422,7 +422,14 @@
       : u.kind === 'music' ? (u.query ? T(u.play ? 'Включить в «Музыке»: {q}' : 'Искать в «Музыке»: {q}', { q: u.query }) : T('Открыть «Музыку»'))
       : u.kind === 'photos' ? (photoWhat ? T('Показать фото: {x}', { x: photoWhat }) : T('Фото: не узнано, чьи или какие'))
       : u.kind === 'vpn' ? ({ on: T('Включить VPN'), off: T('Выключить VPN'), next: T('Переключить VPN на другое место') }[u.action] || T('Переключить VPN: {x}', { x: u.place }))
-      : u.kind === 'go' ? T('Открыть окно или ярлык') : T('Команда не распознана');
+      : u.kind === 'go' ? T('Открыть окно или ярлык')
+      : u.kind === 'power' ? T(u.on ? 'Включить: {x}' : 'Выключить: {x}', { x: devNames(u.devices) })
+      : u.kind === 'volume' ? T('Изменить громкость') : u.kind === 'media' ? T('Управлять воспроизведением')
+      : u.kind === 'dim' ? T('Затемнить экран') : u.kind === 'help' ? T('Показать, что можно сказать')
+      : u.kind === 'set' || u.kind === 'setting' ? T('Настройка: {x}', { x: T(u.item.title) })
+      : u.kind === 'suggest' ? T('Предложить похожие настройки: {q}', { q: u.query })
+      : u.kind === 'weather' ? T('Показать погоду') : u.kind === 'output' ? T('Переключить выход')
+      : u.kind === 'bt' ? T('Подключить по Bluetooth') : u.kind === 'wifi' ? T('Найти сети Wi-Fi') : T('Команда не распознана');
     const row = (a, b) => html`<div class="vrow"><span style=${'color: ' + GREY}>${a}</span>${b}</div>`;
     const sec = (vc.ms / 1000).toLocaleString({ ru: 'ru-RU', de: 'de-DE' }[window.SlimhubI18n.lang] || 'en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     return wrap(html`<div class="rtop"><h2>${T('Проверка микрофона')}</h2></div>
@@ -507,8 +514,118 @@
     if (cmd.kind === 'output') return output(app, seq, cmd);
     if (cmd.kind === 'bt') return cmd.action === 'scan' ? scanBt(app, seq, cmd) : connectBt(app, seq, cmd);
     if (cmd.kind === 'wifi') return scanWifi(app, seq);
+    if (cmd.kind === 'power') return power(app, seq, cmd);
+    if (cmd.kind === 'dim') { shut(app); return app.setState({ dimmed: true }); }
+    if (cmd.kind === 'help') return devShow(app, seq, { step: 'help' });
+    if (cmd.kind === 'set') return applySet(app, cmd);
+    if (cmd.kind === 'setting') { shut(app); return openSetting(app, cmd.item); }
+    if (cmd.kind === 'suggest') return devShow(app, seq, { step: 'suggest', sg: cmd });
     devDone(app);
   }
+
+  // ---------- телевизор, монитор, ресивер (devpower.py) ----------
+  const DEV_NAME = { tv: 'Телевизор', monitor: 'Монитор', receiver: 'Ресивер', screen: 'Экран', all: 'Всё' };
+  const POWER_ERR = {
+    none: 'Не выбрано, чем управлять этим устройством.', no_cec: 'Не найден адаптер HDMI-CEC или нет доступа к нему.',
+    no_answer: 'Устройство не отвечает. Проверьте, что оно подключено и что на нём включено управление по CEC или по сети.',
+    no_output: 'Не найден подключённый экран.', which_output: 'Подключено несколько экранов: выберите нужный в настройках.',
+    no_ddc: 'Монитор не отвечает по DDC/CI. Включите DDC/CI в меню монитора или выберите «Гасить выход».',
+    no_host: 'Не указан адрес устройства в сети.', no_command: 'В config.json нет команды для этого действия.', failed: 'Команда не выполнена.'
+  };
+  const devNames = list => list.map(d => T(DEV_NAME[d] || d)).join(', ');
+  // Итог для уведомления: что получилось и что нет
+  function powerText(results, on) {
+    const list = results || [], ok = list.filter(x => x.ok).map(x => x.device), bad = list.find(x => !x.ok);
+    if (!list.length) return T(POWER_ERR.none);
+    const done = ok.length ? T(on ? 'Включено: {x}' : 'Выключено: {x}', { x: devNames(ok) }) : '';
+    const fail = bad ? T(DEV_NAME[bad.device] || bad.device) + ' — ' + T(POWER_ERR[bad.code] || POWER_ERR.failed) : '';
+    const wake = !on && list.some(x => x.ok && (x.method === 'dpms' || x.method === 'ddc')) ? T('Включить — любой кнопкой.') : '';
+    return [done, wake, fail].filter(Boolean).join(' · ');
+  }
+  async function power(app, seq, cmd) {
+    devShow(app, seq, { step: 'doing', text: T(cmd.on ? 'Включаю: {x}…' : 'Выключаю: {x}…', { x: devNames(cmd.devices) }) });
+    await app.flushSettings();      // способ и адрес, только что выбранные в настройках
+    const r = await S.call('devPower', { devices: cmd.devices, on: cmd.on });
+    if (!devLive(app, seq)) return;
+    const list = (r && r.results) || [], bad = list.find(x => !x.ok);
+    if (bad && bad.code === 'which_output') {
+      return devShow(app, seq, { step: 'ask', ask: { kind: 'screen', device: bad.device, on: cmd.on,
+        items: (bad.outputs || []).map(o => ({ id: o.name, icon: 'tv', label: o.label })) } });
+    }
+    if (bad || !list.length) return devShow(app, seq, { step: 'powerfail', pw: { results: list, on: cmd.on } });
+    call('close', { home: false, resume: !!cmd.on });      // туда, где нажали кнопку микрофона; после «включи» фильм идёт дальше
+    shut(app);
+    app.notify(powerText(list, cmd.on));
+  }
+  function renderPowerFail(app, vc) {
+    const p = vc.pw, bad = p.results.find(x => !x.ok) || { device: 'all', code: 'none' };
+    const setup = () => openSetting(app, { id: 'av.power', tab: 'av', title: 'Телевизор, монитор и ресивер', section: 'Включение и выключение голосом', kind: 'view' });
+    return center(warn, YELLOW, T(p.on ? 'Не получилось включить: {x}' : 'Не получилось выключить: {x}', { x: T(DEV_NAME[bad.device] || bad.device) }),
+      T(POWER_ERR[bad.code] || POWER_ERR.failed), [btn(T('Настроить'), () => { shut(app); setup(); }, true), btn(T('Закрыть'), () => close(app, false))],
+      foot([['← →', T('выбор')], ['OK', T('нажать')], ['Back', T('назад')]]));
+  }
+
+  // ---------- настройки: изменить значение, открыть на нужном элементе, похожие ----------
+  const valueText = (item, v) => (item.kind === 'toggle' ? T(v ? 'включено' : 'выключено') : T(((item.values || []).find(x => x[0] === v) || [v, String(v)])[1]));
+  function applySet(app, cmd) {
+    const item = cmd.item, v = cmd.value;
+    shut(app);
+    if (item.id === 'system.lang') return app.setLang(v);
+    // тема меняет и фон — так же, как выбор темы в настройках
+    app.setState(item.id === 'home.theme' ? { theme: v, bg: { red: 'cinema', teal: 'wave', blue: 'hex' }[v], bgDim: 50 }
+      : item.id === 'home.loop' ? { loop: v, ci: app.ciNow || 0 } : { [item.key]: v });
+    app.notify(T(item.title) + ': ' + valueText(item, v));
+  }
+  function openSetting(app, item) {
+    if (item.go) return go(app, item.go);
+    app.goHome();
+    app.openSettings(item.tab);
+    app.focusSetting(item);
+  }
+  function pickSetting(app, query, item) {
+    if (query) app.setState(s => ({ setNames: Object.assign({}, s.setNames, { [low(query)]: { id: item.id, title: item.title } }) }));
+    shut(app);
+    openSetting(app, item);
+  }
+  const SECTIONS = [['av', 'Изображение и звук'], ['home', 'Главный экран'], ['network', 'Подключения'], ['input', 'Пульт и ввод'],
+    ['system', 'Система'], ['storage', 'Диски и копии']];
+  function renderSuggest(app, vc) {
+    const g = vc.sg || {}, q = g.query || '';
+    const used = (app.state.setNames || {})[low(q)];
+    const items = (g.items || []).slice();
+    const at = used ? items.findIndex(x => x.id === used.id) : -1;
+    if (at > 0) items.unshift(items.splice(at, 1)[0]);       // то, что выбирали на эти слова раньше, — первым
+    const value = it => (it.key && it.kind !== 'view' && app.state[it.key] !== undefined
+      ? html`<span style=${'font-size: 14px; color: ' + GREY}>${valueText(it, app.state[it.key])}</span>` : null);
+    const rows = items.map((it, i) => devRow({ id: it.id, low: true, icon: it.tab || 'system', label: T(it.title),
+      sub: it.tab ? [T('Настройки')].concat((it.path || []).map(x => T(x))).join(' → ') : T('Окно'), names: used && used.id === it.id ? [q] : [] },
+      i, () => pickSetting(app, q, it), value(it)));
+    if (!items.length) SECTIONS.forEach((x, i) => rows.push(devRow({ id: x[0], low: true, icon: x[0], label: T(x[1]), sub: T('Настройки') }, i,
+      () => { shut(app); app.goHome(); app.openSettings(x[0]); }, null)));
+    rows.push(devRow({ id: 'films', low: true, icon: 'film', label: T('Искать в Фильмотеке'), sub: '«' + vc.phrase + '»' }, rows.length,
+      () => { shut(app); call('cinema', { q: vc.phrase }); }, null));
+    return devScreen(vc, items.length ? T('Точной настройки нет — вот похожее') : T('Такой настройки не нашёл'),
+      items.length ? T('Выберите — открою настройки сразу на этом месте.') : T('Откройте раздел настроек или поищите эту фразу среди фильмов.'),
+      rows, used && at >= 0 ? T('То, что вы выбирали на эти слова раньше, стоит первым.') : null, T('открыть'));
+  }
+
+  // ---------- «что ты умеешь» ----------
+  // Примеры — на языке интерфейса; каждый проверяется тестом: помощник понимает его именно так
+  const HELP = [
+    ['Фильмы, музыка и фото', ['найди Интерстеллар', 'покажи на YouTube смешных котов', 'включи музыку', 'фото 2019 года']],
+    ['Телевизор и звук', ['выключи телевизор', 'включи ресивер', 'сделай громче', 'громкость 30', 'пауза', 'звук на ресивер']],
+    ['Настройки', ['настройки электропитания', 'выключи подсказки', 'тема синяя', 'гаси экран через 30 минут', 'открой настройки звука']],
+    ['Сеть и остальное', ['переключи VPN', 'добавь сеть Wi-Fi', 'подключи колонку', 'погода на выходных', 'затемни экран']]
+  ];
+  function renderHelp(app, vc) {
+    return wrap(html`<div class="rtop"><h2>${T('Что можно сказать')}</h2></div>
+      <div class="rbody" style="gap: 10px">
+        ${HELP.map(g => html`<div class="vrow" style="flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 22px"><span style=${'color: ' + GREY}>${T(g[0])}</span>
+          <span style="font-size: 17px; line-height: 1.55">${g[1].map(x => '«' + T(x) + '»').join(' · ')}</span></div>`)}
+        <div data-nav-row style="display: flex; gap: 12px; margin-top: 4px">${btn(T('Закрыть'), () => close(app), true)}</div>
+      </div>`, foot([['OK', T('нажать')], ['Back', T('назад')]]));
+  }
+  const showHelp = app => app.setState({ vcOpen: true, vc: { step: 'help', mode: 'search', phrase: '', items: [], failed: [] } });
 
   // ---------- выходы звука и изображения ----------
   async function output(app, seq, cmd) {
@@ -621,6 +738,10 @@
   }
   function askPick(app, it) {
     const a = app.state.vc.ask;
+    if (a.kind === 'screen') {      // какой из экранов — телевизор или монитор: запоминается и команда повторяется
+      const seq = app.vcDev;
+      return app.setDevPower(a.device, { output: it.id }, () => { if (devLive(app, seq)) power(app, seq, { devices: [a.device], on: a.on }); });
+    }
     if (a.kind === 'bt') return btGo(app, a.devs.find(x => x.mac === it.id), a.word);
     outApply(app, a.rows.find(x => x.id === it.id), a.what, a.word);
   }
@@ -636,12 +757,16 @@
     phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
     pad: 'M6 8h12a4 4 0 0 1 4 4v1a4 4 0 0 1-7 2.6L14 14h-4l-1 1.6A4 4 0 0 1 2 13v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M16 12h.01M18 13h.01',
     kbd: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10', mouse: 'M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM12 4v5',
+    av: 'M3 5h18v12H3zM8 21h8M12 17v4', home: 'M3 11l9-7 9 7M5 10v10h14V10', network: 'M12 19.5h.01M9.2 16.6a4 4 0 0 1 5.6 0M6.3 13.7a8 8 0 0 1 11.4 0',
+    input: 'M9 2h6a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 7h.01M10 14h4', system: 'M4 7h16M4 17h16M9 4v6M15 14v6',
+    storage: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01', status: 'M3 12h4l3-7 4 14 3-7h4', tiles: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+    film: 'M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4',
     other: 'M7 7l10 10-5 4V3l5 4L7 17', lock: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z',
     w1: 'M12 19.5h.01M9.2 16.6a4 4 0 0 1 5.6 0', w2: 'M12 19.5h.01M9.2 16.6a4 4 0 0 1 5.6 0M6.3 13.7a8 8 0 0 1 11.4 0',
     w3: 'M12 19.5h.01M9.2 16.6a4 4 0 0 1 5.6 0M6.3 13.7a8 8 0 0 1 11.4 0M3.4 10.8a12 12 0 0 1 17.2 0'
   };
   const devRow = (it, i, onPick, right, radio) => html`<div key=${it.id} data-nav-row style="display: flex"><button class="wrow" role=${radio ? 'radio' : null} aria-checked=${radio ? (it.cur ? 'true' : 'false') : null}
-      data-autofocus=${i === 0 ? 'true' : null} onClick=${onPick} style="min-height: 72px; padding: 10px 18px">
+      data-autofocus=${i === 0 ? 'true' : null} onClick=${onPick} style=${'padding: ' + (it.low ? '6px 18px; min-height: 60px' : '10px 18px; min-height: 72px')}>
     <span style="display: flex; align-items: center; gap: 16px; min-width: 0">
       <span style="display: flex; flex: none; color: #C9D4DF">${ico(DEV_ICO[it.icon] || DEV_ICO.other, 28)}</span>
       <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left">
@@ -651,23 +776,25 @@
       ${(it.names || []).map(n => html`<span class="vchip">«${n}»</span>`)}</span></button></div>`;
   const devScreen = (vc, title, why, list, foot, hint) => wrap(html`
       <div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span></div>
-      <div class="rbody" style="padding-top: 4px; gap: 12px; align-items: center; justify-content: center; padding-bottom: 40px">
-        <div style="display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 6px; text-align: center; max-width: 900px">
+      <div class="rbody" style="padding-top: 4px; gap: 12px; align-items: center; padding-bottom: 24px">
+        <div style="flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; margin: auto 0 6px; text-align: center; max-width: 900px">
           <span role="status" style="font: 800 30px Manrope, sans-serif">${title}</span>
           <span style="font-size: 17px; line-height: 1.45; color: #C9D4DF">${why}</span></div>
-        <div style="display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 940px">${list}</div>
-        ${foot ? html`<span style=${'font-size: 14px; text-align: center; color: ' + GREY + '; margin-top: 4px'}>${foot}</span>` : null}
+        <div style="flex: none; display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 940px">${list}</div>
+        ${foot ? html`<span style=${'flex: none; font-size: 14px; text-align: center; color: ' + GREY + '; margin-top: 4px'}>${foot}</span>` : null}
+        <span style="flex: none; margin-bottom: auto"></span>
       </div>`, hints(['↑ ↓', T('выбор')], ['OK', hint]));
 
   function renderAsk(app, vc) {
     const a = vc.ask || { items: [] };
-    const title = { audio: T('Куда вывести звук?'), picture: T('Куда вывести изображение?'), bt: T('Что подключить по Bluetooth?') }[a.kind];
-    const why = a.kind === 'bt' ? (a.word ? T('Под «{w}» подходят несколько устройств. Выберите — в следующий раз подключу сразу.', { w: a.word }) : T('Выберите устройство.'))
+    const title = a.kind === 'screen' ? T('Какой выход: {x}?', { x: T(DEV_NAME[a.device]) })
+      : { audio: T('Куда вывести звук?'), picture: T('Куда вывести изображение?'), bt: T('Что подключить по Bluetooth?') }[a.kind];
+    const why = a.kind === 'screen' ? T('Подключено несколько экранов. Выберите — запомню.') : a.kind === 'bt' ? (a.word ? T('Под «{w}» подходят несколько устройств. Выберите — в следующий раз подключу сразу.', { w: a.word }) : T('Выберите устройство.'))
       : a.word ? T('Я ещё не знаю, что такое «{w}». Выберите — запомню это название.', { w: a.word }) : T('Выберите выход.');
     const cur = it => (it.cur ? html`<span style=${'font-size: 14px; color: ' + GREEN}>${a.kind === 'bt' ? T('подключено') : T('сейчас здесь')}</span>` : null);
     return devScreen(vc, title, why, a.items.map((it, i) => devRow(it, i, () => askPick(app, it), cur(it), true)),
-      a.kind === 'bt' ? T('Список — устройства, которые уже подключались: Настройки → Подключения → Bluetooth.') : T('Запомненные названия можно удалить: Настройки → Изображение и звук.'),
-      a.kind === 'bt' ? T('подключить') : T('вывести сюда'));
+      a.kind === 'screen' ? T('Изменить выбор: Настройки → Изображение и звук.') : a.kind === 'bt' ? T('Список — устройства, которые уже подключались: Настройки → Подключения → Bluetooth.') : T('Запомненные названия можно удалить: Настройки → Изображение и звук.'),
+      a.kind === 'bt' ? T('подключить') : a.kind === 'screen' ? T('выбрать') : T('вывести сюда'));
   }
   function renderScan(app, vc) {
     const sc = vc.scan || { items: [] }, wifi = sc.kind === 'wifi';
@@ -767,6 +894,9 @@
     if (vc.step === 'scan') return renderScan(app, vc);
     if (vc.step === 'weather') return renderWeather(app, vc);
     if (vc.step === 'doing') return overlay(app, BLUE, vc.text);
+    if (vc.step === 'suggest') return renderSuggest(app, vc);
+    if (vc.step === 'help') return renderHelp(app, vc);
+    if (vc.step === 'powerfail') return renderPowerFail(app, vc);
     if (vc.step === 'check') return renderCheck(app, vc);
     if (vc.step === 'setup') return renderSetup(app, vc);
     return renderError(app, vc);
@@ -788,6 +918,8 @@
     return html`<section class="grp"><span class="gh">${T('Голосовой поиск')}</span>
       ${toggleRow(T('Поиск голосом'), T('Кнопка микрофона на пульте. Речь распознаётся на сервере и никуда не отправляется.'), s.voice, flip('voice', T('Голосовой поиск выключен'), T('Голосовой поиск включён')))}
       ${toggleRow(T('Обновлять автоматически'), T('Новые версии ставятся ночью и проверяются.'), s.voiceUpdate, flip('voiceUpdate', T('Автообновление голосового поиска выключено'), T('Автообновление голосового поиска включено')))}
+      <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => showHelp(app)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+        <span>${T('Что можно сказать')}</span><span style="color: #8B98A7">›</span></button>
       <button class="btn" data-nav disabled=${!!r} onClick=${() => update(app)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
         <span style="white-space: nowrap">${T('Проверить обновления')}</span><span style=${'min-width: 0; text-align: right; color: ' + color}>● ${val} ›</span></button>
       ${Object.keys(parts).length ? html`<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px 18px; font-size: 13px">${Object.keys(PARTS).filter(n => parts[n]).map(n => html`<span style="color: #8B98A7">${T(PARTS[n])}</span><span style="overflow-wrap: anywhere">${n === 'model' ? 'Parakeet TDT 0.6B ' + parts[n].version + ' · NVIDIA, CC BY 4.0' : parts[n].version}</span>`)}</div>` : null}
@@ -802,5 +934,5 @@
     return { title: T('Голосовой поиск не обновлён: {x}', { x: bad.map(n => T(PARTS[n] || n)).join(', ') }), sub: T(SETUP_ERR[e] || SETUP_ERR.install) + (h.ready ? ' ' + T('Работает прежняя версия.') : ''), btn: T('Открыть'), act: 'voice' };
   }
 
-  window.SlimhubVoice = { checkRow, event, level, images, played, back, close, press, menu, sync, render, settings, load, attention, step, tube };
+  window.SlimhubVoice = { checkRow, event, level, images, played, back, close, press, menu, sync, render, settings, load, attention, step, tube, powerText, HELP };
 })();

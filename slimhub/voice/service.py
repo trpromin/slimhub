@@ -21,8 +21,10 @@ from pathlib import Path
 from slimhub import actions, config, files, i18n, keymap, vpn
 from slimhub.cinema.player import Player
 from slimhub.cinema.providers import ProviderError, youtube
+from slimhub.music import remote as music_remote
+from slimhub.outputs.volume import Osd
 
-from . import capture, engine, intent, photosindex, search, update, vpnvoice, ytlogin
+from . import capture, catalog, engine, intent, photosindex, players, search, update, vpnvoice, ytlogin
 from .remote import Remote
 
 log = logging.getLogger(__name__)
@@ -32,6 +34,7 @@ IMAGES_S = 25
 REC_FRESH_S = 30 * 60           # рекомендации свежее этого показываются без обновления
 REC_EVERY_S = 30 * 60           # заранее (предзагрузка включена) — не чаще; YouTube не любит частые запросы аккаунта
 REC_FIRST_S = 90                # первая загрузка после старта лаунчера
+SCREEN_KINDS = ("weather", "output", "bt", "wifi", "power", "dim", "help", "set", "setting", "suggest")
 CINEMA_WS = 3
 MUSIC_WS, PHOTOS_WS = 11, 4             # столы «Музыки» и «Фотографий», если в ярлыках другого нет
 APP_CONTEXT = {"io.github.trpromin.slimhub.music": "music", "io.github.trpromin.slimhub.photos": "photos"}
@@ -173,6 +176,7 @@ class Voice:
         self.session: Session | None = None
         self.prev_ws: int | None = None
         self.context: str | None = None    # где нажали кнопку микрофона: music | photos | None (intent.parse)
+        self.playing: list[str] = []       # плееры Фильмотеки, игравшие до открытия экрана (players.py)
         self.tiles: list[dict] = []
 
     def start(self):
@@ -312,6 +316,10 @@ class Voice:
         except ValueError:
             pass
         self.context = APP_CONTEXT.get(self._focused_app()) if cur != 1 else None
+        if cur != 1:
+            self.playing = players.playing()
+        elif self.prev_ws is None:
+            self.playing = []
         if cur != 1 or self.prev_ws is None:
             self.prev_ws = cur
         if cur != 1:
@@ -387,7 +395,13 @@ class Voice:
 
     def describe(self, phrase: str) -> dict:
         ph = photosindex.get() if self._photos_words(phrase) else photosindex.cached()
-        return intent.parse(phrase, i18n.get_language(), self.tiles, ph["people"], ph["albums"], self.context)
+        cmd = intent.parse(phrase, i18n.get_language(), self.tiles, ph["people"], ph["albums"], self.context)
+        # настройки из каталога — с тем, что нужно экрану: названием, местом и значениями
+        if cmd["kind"] in ("set", "setting"):
+            cmd = dict(cmd, item=catalog.public(cmd["id"]))
+        elif cmd["kind"] == "suggest":
+            cmd = dict(cmd, items=[catalog.public(i) for i in cmd["ids"]])
+        return cmd
 
     def _photos_words(self, phrase: str) -> bool:
         """Нужны ли свежие имена людей и альбомов (запрос к Immich): фраза про фото или кнопку нажали в «Фотографиях»."""
@@ -409,15 +423,18 @@ class Voice:
             return self._photos(s, cmd)
         if cmd["kind"] == "vpn":
             return self._vpn(s, cmd)
-        if cmd["kind"] in ("weather", "output", "bt", "wifi"):
-            # Погода, выходы, Bluetooth и Wi-Fi выполняет экран (web/voice.js) командами лаунчера: им нужны окна
-            # и подтверждения интерфейса (пароль сети, код сопряжения, откат картинки)
+        if cmd["kind"] in ("volume", "media"):
+            return self._quick(s, cmd)
+        if cmd["kind"] in SCREEN_KINDS:
+            # Погода, выходы, Bluetooth, Wi-Fi, питание и настройки выполняет экран (web/voice.js) командами лаунчера:
+            # им нужны окна и подтверждения интерфейса (пароль сети, код сопряжения, откат картинки)
             log.info("устройства: %s", cmd["kind"])
             self.show(s, "device", cmd=cmd)
             with self.lock:
                 if self.session is s:
                     self.session = None
-            self.prev_ws = None
+            if cmd["kind"] != "power":      # после команды питания экран возвращает туда, где нажали кнопку (close)
+                self.prev_ws = None
             return
         if cmd["kind"] == "cinema" and cmd.get("query"):
             return self._cinema(s, cmd)
@@ -425,6 +442,37 @@ class Voice:
             return self.error(s, "yt_empty" if cmd["kind"] == "youtube" else "empty")
         s.kind, s.query = cmd["kind"], cmd["query"]
         self._search(s)
+
+    # ---------- громкость и воспроизведение ----------
+    def _quick(self, s: Session, cmd: dict):
+        """«Громче», «пауза», «следующий трек»: экран закрывается, человек остаётся там, где был."""
+        self.show(s, "opened")
+        self.cancel()
+        ws, self.prev_ws = self.prev_ws, None
+        film, self.playing = self.playing, []
+        if ws and ws != 1:
+            actions.goto_workspace(ws)
+        act = cmd["action"]
+        log.info("%s: %s", cmd["kind"], act)
+        if cmd["kind"] == "volume":
+            if act in ("up", "down"):
+                res = {}
+                for _ in range(max(1, cmd["step"] // 5)):       # шаг громкости лаунчера — 5 %
+                    res = actions.volume(act)
+            else:
+                res = actions.volume({"mute": "silence", "unmute": "unsilence"}.get(act, act), cmd.get("value"))
+            Osd.show(res)
+        elif act == "pause":
+            players.set_pause(film or players.sockets(), True)
+            music_remote.send("pause")
+            return
+        elif act == "play":
+            paused = film or (players.sockets() if ws and ws != 1 else [])
+            players.set_pause(paused, False) if paused else music_remote.send("toggle")
+            return
+        else:
+            music_remote.send(act)
+        players.set_pause(film, False)      # фильм шёл до команды — идёт дальше
 
     # ---------- VPN ----------
     def _vpn(self, s: Session, cmd: dict):
@@ -622,7 +670,7 @@ class Voice:
             if s:
                 s.finish.set()
         elif action == "close":
-            self.close(bool(d.get("home")))
+            self.close(bool(d.get("home")), bool(d.get("resume")))
         elif action == "retry":
             if s and s.query:
                 self._again(s, s.kind)
@@ -631,6 +679,16 @@ class Voice:
         elif action == "youtube":
             if s and s.query:
                 self._again(s, "youtube")
+        elif action == "cinema":
+            # строка «Искать в Фильмотеке» на экране похожих настроек: фраза могла быть названием фильма
+            q = d.get("q")
+            if not isinstance(q, str) or not q.strip():
+                return {"ok": False, "code": "bad_args"}
+            with self.lock:
+                self.cancel()
+                n = self.session = Session("search", "ui")
+            threading.Thread(target=self._guard, args=(n, self._cinema, {"query": " ".join(q.split())[:200]}),
+                             daemon=True, name="voice-cinema").start()
         elif action == "open":
             i = d.get("i")
             if not s or s.step != "results" or not isinstance(i, int) or not 0 <= i < len(s.items):
@@ -674,10 +732,14 @@ class Voice:
             self.session = n
         threading.Thread(target=self._guard, args=(n, self._search), daemon=True, name="voice").start()
 
-    def close(self, home: bool):
-        """Окно закрыто. «Назад» возвращает на стол, с которого нажали кнопку; Home — остаётся в лаунчере."""
+    def close(self, home: bool, resume: bool = False):
+        """Окно закрыто. «Назад» возвращает на стол, с которого нажали кнопку; Home — остаётся в лаунчере.
+        resume — после «включи телевизор / ресивер» фильм, игравший до команды, идёт дальше."""
         self.cancel()
         self.stop_player()
         ws, self.prev_ws = self.prev_ws, None
+        film, self.playing = self.playing, []
         if not home and ws and ws != 1:
             actions.goto_workspace(ws)
+            if resume:
+                players.set_pause(film, False)

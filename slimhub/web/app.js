@@ -346,7 +346,7 @@
         ...base,
         now: new Date(), openId: null, settings: false, side: false, sideClosing: false, tab: 'status', dimmed: false, preview: false, ci: 0,
         learn: null, osd: null, powerRemote: false,
-        powerOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false,
+        powerOpen: false, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, pwStatus: null,
         // дата и время сервера (sysclock.py): состояние, окно «Часовой пояс» (список и поиск), окно «Дата и время» (поля)
         clock: null, tzOpen: false, tzZones: null, tzErr: '', tzQ: '', timeOpen: false, tmD: '', tmM: '', tmY: '', tmH: '', tmMin: '', tmErr: '', tmBusy: false,
         // окно «Физическая клавиатура» (xkb.py): шаг list | add | variant | switch, выбор, список раскладок, поиск
@@ -717,7 +717,7 @@
       if (s.settings && s.tab === 'input' && !(prevState.settings && prevState.tab === 'input')) this.hwLoad();
       // Настройки → Изображение и звук: список выходов, пока вкладка открыта — раз в 4 с (Bluetooth подключили, выход звука сменился)
       const outOn = !!(s.settings && s.tab === 'av');
-      if (outOn && !this.outTimer) { this.outLoad(); this.outTimer = setInterval(() => this.outLoad(), 4000); }
+      if (outOn && !this.outTimer) { this.outLoad(); this.pwLoad(); this.outTimer = setInterval(() => this.outLoad(), 4000); }
       if (!outOn && this.outTimer) { clearInterval(this.outTimer); this.outTimer = null; }
       // окно «Новый ярлык» → «Программа»: список установленных программ (один раз за запуск лаунчера)
       if (s.addOpen && s.aKind === 'app' && !(prevState.addOpen && prevState.aKind === 'app') && !s.apps) this.loadApps();
@@ -2139,8 +2139,9 @@
             <span>${T('Выходы для переключения')}</span><span style="color: #8B98A7">${T('{n} из {m}', { n: inCycle, m: sel.length })} ›</span>
           </button>
         </section>
+        ${this.renderDevPower(choice)}
         ${(() => {
-          const on = s.outNames || {}, bn = s.btNames || {}, keys = Object.keys(on).concat(Object.keys(bn));
+          const on = s.outNames || {}, bn = s.btNames || {}, sn = s.setNames || {}, keys = Object.keys(on).concat(Object.keys(bn), Object.keys(sn));
           if (!keys.length) return null;
           const forget = (what, k) => { const x = Object.assign({}, s[what]); delete x[k]; this.setState({ [what]: x }); this.notify(T('Название «{w}» забыто', { w: k })); };
           return html`<section class="grp"><span class="gh">${T('Названия для голосового помощника')}</span>
@@ -2151,8 +2152,91 @@
             ${Object.keys(bn).map(k => html`<div data-nav-row style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
               <span style="min-width: 0"><b>«${k}»</b><span style="color: #8B98A7"> → ${bn[k].name} · Bluetooth</span></span>
               <button class="btn" data-nav onClick=${() => forget('btNames', k)}>${T('Забыть')}</button></div>`)}
+            ${Object.keys(sn).map(k => html`<div data-nav-row style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+              <span style="min-width: 0"><b>«${k}»</b><span style="color: #8B98A7"> → ${T(sn[k].title)}</span></span>
+              <button class="btn" data-nav onClick=${() => forget('setNames', k)}>${T('Забыть')}</button></div>`)}
           </section>`;
         })()}`;
+    }
+
+    // Настройки → Изображение и звук: чем включаются и выключаются телевизор, монитор и ресивер (devpower.py)
+    pwLoad() { S.call('devPowerStatus', {}).then(r => { if (r && r.ok) this.setState({ pwStatus: r }); }); }
+    setDevPower(device, patch, done) {
+      this.setState(s => ({ devPower: Object.assign({}, s.devPower, { [device]: Object.assign({}, (s.devPower || {})[device], patch) }) }),
+        () => this.flushSettings().then(() => { this.pwLoad(); if (done) done(); }));
+    }
+    devPowerTest(device, on) {
+      this.flushSettings().then(() => S.call('devPower', { devices: [device], on })).then(r => this.notify(window.SlimhubVoice.powerText(r && r.results, on)));
+    }
+    renderDevPower(choice) {
+      const s = this.state, st = s.pwStatus;
+      const METHOD = { auto: 'Автоматически', cec: 'HDMI-CEC', ddc: 'DDC/CI', dpms: 'Гасить выход', denon: 'Denon, Marantz', yamaha: 'Yamaha', onkyo: 'Onkyo, Pioneer', command: 'Своя команда', none: 'Не управлять' };
+      const HINT = {
+        cec: 'По HDMI через USB-адаптер Pulse-Eight; на устройстве должен быть включён HDMI-CEC.',
+        ddc: 'Монитор засыпает по команде через кабель; DDC/CI в меню монитора должен быть включён.',
+        dpms: 'Сервер перестаёт подавать картинку: монитор засыпает, телевизор может только погаснуть. Включается любой кнопкой.',
+        denon: 'На ресивере включите сетевое управление в режиме ожидания (Network Control).',
+        yamaha: 'Ресивер с MusicCast в той же сети.', onkyo: 'На ресивере включите Network Standby.',
+        command: 'Команды из файла config.json, раздел devPower.', none: 'Голосовые команды для этого устройства не действуют.'
+      };
+      const block = (d, name) => {
+        const info = (st && st.devices && st.devices[d]) || { resolved: 'none', methods: ['auto', 'none'] };
+        const cfg = (s.devPower || {})[d] || {}, cur = cfg.method || 'auto', how = info.resolved;
+        const items = info.methods.map(m => ({ label: T(METHOD[m]), cls: m === cur ? 'pill on' : 'pill', pick: () => this.setDevPower(d, { method: m }) }));
+        const outs = (st && st.outputs) || [];
+        const outItems = outs.map(o => ({ label: o.label, cls: cfg.output === o.name ? 'pill on' : 'pill', pick: () => this.setDevPower(d, { output: o.name }) }));
+        return html`
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            ${choice('pw_' + d, T(name), items, { val: cur === 'auto' ? T('Автоматически') + ' · ' + T(METHOD[how]) : T(METHOD[cur]) })}
+            ${HINT[how] ? html`<span style="font-size: 13px; color: #8B98A7; line-height: 1.45">${T(HINT[how])}</span>` : null}
+            ${['denon', 'yamaha', 'onkyo'].includes(how) ? html`<input class="in" data-nav aria-label=${T(name) + ': ' + T('адрес в сети')} placeholder=${T('Адрес в сети, например 192.168.1.40')} maxlength="100" value=${cfg.host || ''} onInput=${e => this.setState({ devPower: Object.assign({}, this.state.devPower, { [d]: Object.assign({}, cfg, { host: e.target.value.trim() }) }) })}/>` : null}
+            ${d !== 'receiver' && outs.length > 1 && (how === 'dpms' || how === 'ddc') ? choice('pwo_' + d, T('Выход') + ' · ' + T(name), outItems, { val: (outs.find(o => o.name === cfg.output) || {}).label || T('не выбран') }) : null}
+            ${how !== 'none' ? html`<div data-nav-row style="display: flex; gap: 10px">
+              <button class="btn" data-nav aria-label=${T(name) + ': ' + T('Включить')} onClick=${() => this.devPowerTest(d, true)}>${T('Включить')}</button>
+              <button class="btn" data-nav aria-label=${T(name) + ': ' + T('Выключить')} onClick=${() => this.devPowerTest(d, false)}>${T('Выключить')}</button></div>` : null}
+          </div>`;
+      };
+      return html`
+        <section class="grp"><span class="gh">${T('Включение и выключение голосом')}</span>
+          <span style="font-size: 13px; color: #8B98A7; line-height: 1.45">${T('«Выключи телевизор», «включи ресивер», «выключи всё». Сервер этими командами не выключается.')}</span>
+          ${st ? [block('tv', 'Телевизор'), block('monitor', 'Монитор'), block('receiver', 'Ресивер')] : html`<span style="font-size: 13px; color: #8B98A7">${T('Загрузка…')}</span>`}
+        </section>`;
+    }
+
+    // Голосовой помощник: фокус на настройку item (catalog.py) в открытой вкладке; окно или список — сразу открыть.
+    // Вкладка дорисовывается не сразу (выходы, часы), поэтому элемент ищется несколько раз.
+    focusSetting(item) {
+      let tries = 0;
+      const title = T(item.title), section = item.section ? T(item.section) : '';
+      const text = el => (el ? (el.textContent || '').trim() : '');
+      const find = col => {
+        const els = visibleFocusables(col);
+        const row = els.find(el => el.getAttribute('aria-label') === title || text(el.querySelector('span')) === title);
+        if (row) return row;
+        // переключатель: подпись — в соседней части строки
+        for (const span of col.querySelectorAll('span')) {
+          if (text(span) !== title || span.classList.contains('gh')) continue;
+          for (let box = span.parentElement; box && box !== col && !box.classList.contains('grp'); box = box.parentElement) {
+            const near = els.find(el => box.contains(el));
+            if (near) return near;
+          }
+        }
+        const head = Array.from(col.querySelectorAll('.gh')).find(g => { const x = text(g.firstChild); return x === title || x === section; });
+        return head ? els.find(el => head.parentElement.contains(el)) : null;
+      };
+      const step = () => {
+        if (!this.state.settings || this.state.tab !== item.tab) return;      // человек уже ушёл из раздела
+        const root = this.modalRoot('settings'), col = root && root.querySelector('[data-col="c0"]');
+        const hit = col && find(col);
+        const el = hit || (tries >= 15 && col && visibleFocusables(col)[0]);
+        if (el) {
+          focusEl(el);
+          if (hit && (item.kind === 'window' || item.kind === 'choice')) el.click();
+          return;
+        }
+        if (++tries <= 15) setTimeout(step, 120);
+      };
+      setTimeout(step, 120);
     }
 
     // Окно «Выходы для переключения»: какие выходы звука предлагает долгое «Меню». OK отмечает, «Подтвердить» сохраняет.
