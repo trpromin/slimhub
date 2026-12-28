@@ -15,6 +15,7 @@ WEB = Path(__file__).resolve().parents[1] / "slimhub" / "web"
 
 if os.name == "posix":
     from slimhub import backupctl, files, i18n  # noqa: E402
+    from tests import webfiles  # noqa: E402
     from slimhub import filesctl as f  # noqa: E402
 
 USB = "fs-1234-ABCD"
@@ -393,7 +394,7 @@ class Client(Case):
         self.assertEqual(p.positions(), {})
 
     def test_window_is_translated(self):
-        i18n_js = (WEB / "i18n.js").read_text(encoding="utf-8")
+        i18n_js = webfiles.read(webfiles.dictionary_files())
         text = "".join((WEB / n).read_text(encoding="utf-8") for n in ("files.js", "conflicts.js"))
         for key in set(re.findall(r"\bT\('([^']+)'", text)):
             self.assertGreaterEqual(i18n_js.count(f"'{key}':") + i18n_js.count(f'"{key}":'), 2, key)

@@ -18,21 +18,17 @@ sys.path.insert(0, str(ROOT))
 
 from slimhub import actions, devpower, i18n  # noqa: E402
 from slimhub.voice import catalog, intent, players, service  # noqa: E402
+from tests import webfiles  # noqa: E402
+from tests.webfiles import dictionaries  # noqa: E402
 
 WEB = ROOT / "slimhub" / "web"
-APP_JS = (WEB / "app.js").read_text(encoding="utf-8")
+APP_JS = webfiles.read(webfiles.app_files())
 VOICE_JS = (WEB / "voice.js").read_text(encoding="utf-8")
-ALL_JS = "\n".join(p.read_text(encoding="utf-8") for p in sorted(WEB.glob("*.js")) if p.name not in ("i18n.js", "bridge.js"))
+ALL_JS = webfiles.read(p for p in sorted(WEB.glob("*.js")) + sorted(WEB.glob("app/*.js")) if p.name not in ("i18n.js", "bridge.js"))
 
 
 def parse(text, lang="ru"):
     return intent.parse(text, lang, [])
-
-
-def dictionaries():
-    code = ("global.window={};global.document={documentElement:{}};require(%s);"
-            "console.log(JSON.stringify(window.SlimhubI18n.dict))" % json.dumps(str(WEB / "i18n.js")))
-    return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
 
 
 def help_phrases():

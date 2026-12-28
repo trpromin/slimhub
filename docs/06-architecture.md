@@ -310,7 +310,7 @@ name, role, type, img}], played, progress, positionTicks, unplayed, children, po
 сохранён как исходный каталог интерфейса. Язык берётся из `config.json → language` (по умолчанию
 `en`) или `SLIMHUB_LANG`, значение `auto` — из `LANG` / `LC_ALL`.
 
-Интерфейс переводится отдельно, в `slimhub/web/i18n.js` (ключ — русский текст из `T('…')`, словари `en` и `de`).
+Интерфейс переводится отдельно: `slimhub/web/i18n.js` (функция `T`) и словари `slimhub/web/lang/*.js` (ключ — русский текст из `T('…')`, словари `en` и `de`).
 Переключатель — Настройки → Система → «Язык интерфейса»: выбор сохраняется в `settings.json` (ключ `language`) и
 сообщает ядру команду `setLanguage`. Начальный язык: переменная `SLIMHUB_LANG`, затем `language` из `settings.json`,
 затем `config.json`. В `window.SLIMHUB_BOOT` ядро передаёт текущий `language` и список `languages`.
@@ -394,7 +394,8 @@ slimhub/
 │       ├── index.html, app.css   страница и стили (из прототипа)
 │       ├── app.js                интерфейс (Preact + htm)
 │       ├── nav.js                пространственная навигация стрелками (SlimNav)
-│       ├── i18n.js               переводы интерфейса (en, de)
+│       ├── i18n.js               перевод T() и выбор языка
+│       ├── lang/                 словари en и de по разделам (порядок подключения — в index.html)
 │       ├── stage.js              размер сцены и масштаб под экран (режимы adaptive, fit, fill)
 │       ├── splash.js             экраны приветствия и завершения
 │       ├── loader.css            экран загрузки #cload — общий для Фильмотеки и Фотографий, размер знака как в splash
