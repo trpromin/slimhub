@@ -199,11 +199,15 @@ class TestRules(Case):
             b._dest_entry({"id": "fs-1", "freq": {"photo": "daily"}}, c)
 
     def test_cloud_limits_up_and_down(self):
-        self.assertEqual(core.norm_limit(4096), {"up": 5, "down": 0})              # прежний формат: КиБ/с на отправку
+        self.assertEqual(core.norm_limit(4096), {"up": 20, "down": 0})             # прежний формат: КиБ/с (≈33 Мбит/с) на отправку
+        self.assertEqual(core.NET_LIMITS, (0, 2, 5, 10, 20, 50))
+        self.assertEqual(core.norm_limit({"up": 1, "down": 0}), {"up": 2, "down": 0})    # прежнее «1 МБ/с» — не вариант, но и не «без ограничения»
+        self.assertEqual(core.norm_limit({"up": 100, "down": -5}), {"up": 0, "down": 0})
+        self.assertEqual(core.norm_limit({}), {"up": 0, "down": 0})                      # по умолчанию ограничения нет
         self.assertEqual(core.norm_limit(0), {"up": 0, "down": 0})
-        self.assertEqual(core.norm_limit({"up": 10, "down": 3}), {"up": 10, "down": 0})   # 3 МБ/с нет среди вариантов
-        self.assertEqual(core.bwlimit({"up": 10, "down": 0}), "10M:off")
-        self.assertEqual(core.bwlimit({"up": 0, "down": 50}), "off:50M")
+        self.assertEqual(core.norm_limit({"up": 10, "down": 3}), {"up": 10, "down": 0})   # 3 Мбит/с нет среди вариантов
+        self.assertEqual(core.bwlimit({"up": 10, "down": 0}), "1250000B:off")           # 10 Мбит/с = 1 250 000 байт/с
+        self.assertEqual(core.bwlimit({"up": 0, "down": 50}), "off:6250000B")
         with self.assertRaises(core.BackupError):
             b.cmd_limit({"up": 7}, FakeRunner(self.usb))
         with self.assertRaises(core.BackupError):
@@ -217,6 +221,19 @@ class TestRules(Case):
         jobs.Job("restore", ["check"])
         b.cmd_limit({"up": 0, "down": 5}, FakeRunner(self.usb))
         self.assertEqual(self.job()["limit"], {"up": 0, "down": 5})
+
+    def test_job_keeps_the_limit_set_on_the_fly(self):
+        """Идущая операция пишет job.json каждые пару секунд: она не должна затирать новое ограничение старым снимком."""
+        job = jobs.Job("backup", ["check"], limit={"up": 5, "down": 0})
+        self.assertEqual(self.job()["limit"], {"up": 5, "down": 0})
+        b.cmd_limit({"up": 2, "down": 0}, FakeRunner(self.usb))
+        job.save()
+        self.assertEqual(self.job()["limit"], {"up": 2, "down": 0})
+
+    def test_current_limit_prefers_the_saved_file(self):
+        self.assertEqual(core.current_limit({"up": 5, "down": 0}), {"up": 5, "down": 0})      # файла ещё нет
+        core.save_limit({"up": 2, "down": 0})
+        self.assertEqual(core.current_limit({"up": 5, "down": 0}), {"up": 2, "down": 0})
 
     def test_keep_of_older_versions_moves_to_the_nearest_choice(self):
         core.write_json(core.ETC / "config.json", {"dests": [], "keep": {"daily": 14, "weekly": 12, "monthly": 12}})

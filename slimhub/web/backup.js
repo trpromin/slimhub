@@ -80,6 +80,15 @@
     : p.state === 'wait' ? (p.code === 'dest_missing' ? T('диск не подключён') : p.code === 'no_network' ? T('ждём интернет') : message || T('отправка продолжится'))
     : isCloud(p.kind) ? T('отправка продолжится') : T('копия продолжится'));
 
+  // Коротко для столбца «Состояние» (не больше трёх слов): полный текст ошибки там не помещается
+  const shortErr = code => ({
+    no_network: T('ждём интернет'), dest_missing: T('диск не подключён'), cloud_offline: T('облако молчит'),
+    cloud_login: T('нужен вход'), cloud_hostkey: T('нужен вход'), vpn_failed: T('VPN не подключён'),
+    no_space: T('мало места'), no_space_stage: T('мало места'), wrong_key: T('ключ не подходит'),
+    repo_damaged: T('копия повреждена'), read_error: T('диск не читается'), dest_io: T('ошибка диска'),
+    interrupted: T('прервано'), busy: T('занято'), media_offline: T('нет медиатеки')
+  })[code] || T('ошибка');
+
   const itemName = id => {
     if (id === 'slim') return 'Slimhub';
     if (id.startsWith('app:')) { const n = id.slice(4).split('/').pop(); return I.appTitle(n, n.charAt(0).toUpperCase() + n.slice(1)); }
@@ -417,10 +426,10 @@
   ${app.state.bkAsk === 'net' ? netModal() : app.state.bkAsk ? askModal() : null}`;
 
     // ---------- скорость сети на ходу ----------
-    const SPEEDS = [[0, T('Нет')]].concat([20, 10, 5, 2, 1].map(n => [n, String(n)]));
+    const SPEEDS = [[0, T('Нет')]].concat([50, 20, 10, 5, 2].map(n => [n, String(n)]));
     const curLim = () => Object.assign({ up: 0, down: 0 }, (bk.job && bk.job.limit) || (info && info.config && info.config.limit), bk.netLim);
     const hasNet = j => !!(j && (j.steps || []).concat(j.bg || []).some(x => x.net && x.status !== 'ok'));
-    const limWord = v => (v ? v + ' ' + T('МБ/с') : T('без ограничения'));
+    const limWord = v => (v ? v + ' ' + T('Мбит/с') : T('без ограничения'));
     const openNet = () => { set(app, { netLim: null }); app.setState({ bkAsk: 'net' }, () => setTimeout(() => { const el = document.querySelector('[data-modal="bkAsk"] [data-autofocus]'); if (el) el.focus(); }, 60)); };
     const setLim = (dir, v) => { const n = Object.assign(curLim(), { [dir]: v }); set(app, { netLim: n }); call('limit', n); };
     const netModal = () => {
@@ -431,7 +440,7 @@
   <div data-modal="bkAsk" role="dialog" aria-modal="true" aria-label=${T('Скорость сети')} style="position: absolute; inset: 0; background: rgba(0,0,0,.72); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div class="rpanel" style="width: 760px; gap: 18px">
       <span style="font: 800 26px Manrope, sans-serif">${T('Скорость сети')}</span>
-      <span style="font-size: 15px; color: #8B98A7; line-height: 1.5">${T('Ограничение скорости, МБ/с. Касается только облаков. Время пересчитается само.')}</span>
+      <span style="font-size: 15px; color: #8B98A7; line-height: 1.5">${T('Ограничение скорости, Мбит/с. Касается только облаков. Время пересчитается само.')}</span>
       ${row('up', T('Отправка в облако'), true)}${row('down', T('Загрузка из облака'))}
       <div data-nav-row style="display: flex; justify-content: flex-end">${btn(T('Готово'), 'btn', () => app.setState({ bkAsk: false }))}</div>
     </div>
@@ -511,16 +520,22 @@
         const last = Math.max(0, ...Object.values(s.last || {}));
         const relog = isCloud(d.kind) && (!here || (s.error && ['cloud_login', 'cloud_hostkey'].includes(s.error.code)));
         const p = pend.find(x => x.id === d.id);
-        const state = relog ? [YELLOW, s.message || T('нужен вход')] : p ? [YELLOW, pendingWord(p, s.message)]
-          : s.error ? [YELLOW, s.message] : !here ? [YELLOW, T('диск не подключён')]
+        // Отправка в это облако идёт прямо сейчас: «продолжится» тут неверно
+        const jb = info.job, live = !!jb && (jb.state === 'running' || bgActive(jb));
+        const sendItem = live && isCloud(d.kind) ? [].concat(jb.steps || [], jb.bg || []).find(x => x.status === 'run' && (x.id === 'upload' || x.id.endsWith(':' + d.id))) : null;
+        const sending = !!sendItem || (live && jb.state === 'running' && isCloud(d.kind) && !!s.resume);
+        const prog = p && p.total ? p : sendItem && sendItem.total ? sendItem : null;
+        const state = relog ? [YELLOW, T('нужен вход')] : sending ? [GREEN, T('отправляется')]
+          : p ? [YELLOW, pendingWord(p, p.state === 'user' || p.state === 'stuck' ? shortErr(p.code) : null)]
+          : s.error ? [YELLOW, shortErr((s.error || {}).code)] : !here ? [YELLOW, T('диск не подключён')]
           : s.resume ? [YELLOW, T('отправка продолжится')] : last ? [GREEN, T('в порядке')] : [GREY, T('ещё не копировалось')];
         return html`<div class="rtr" data-nav-row style="grid-template-columns: 200px minmax(0,1fr) 200px 250px 130px; min-height: 56px">
           <span style="font-weight: 600">${kindName(d.kind)}<br/><span style="font-weight: 400; font-size: 13px; color: #8B98A7">${d.name === kindName(d.kind) ? T('облако') : d.name}</span></span>
           <span>${what}</span><span>${when(last)}</span>
           <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0">
             <span style="display: flex; align-items: center; gap: 8px"><span class="rled" style=${'background: ' + state[0]}></span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap" title=${state[1]}>${state[1]}</span></span>
-            ${p && p.total ? html`<span style="font-size: 13px; color: #8B98A7">${amount(d.kind, p.done, p.total)}</span>
-              <span class="rbar" style="display: block; height: 6px"><i style=${'width: ' + Math.floor(100 * Math.min(1, p.done / p.total)) + '%'}></i></span>` : null}</span>
+            ${prog ? html`<span style="font-size: 13px; color: #8B98A7">${amount(d.kind, prog.done, prog.total)}</span>
+              <span class="rbar" style="display: block; height: 6px"><i style=${'width: ' + Math.floor(100 * Math.min(1, prog.done / prog.total)) + '%'}></i></span>` : null}</span>
           ${relog ? html`<button class="btn" onClick=${() => { set(app, { flow: 'relogin' }); startLogin(app, d.kind, d.id); }}>${T('Войти')}</button>`
             : html`<button class="btn" onClick=${() => go('edit', { flow: '', editId: d.id, freq: Object.assign({}, d.freq) })}>${T('Изменить')}</button>`}
         </div>`;
@@ -949,7 +964,7 @@
         <span style="font-weight: 600">${name}</span><span style="color: #8B98A7">${note}</span>
         <span style="display: flex; gap: 8px">${choices.map(c => pill(c[1], keep[k] === c[0], () => set(app, { keep: Object.assign({}, keep, { [k]: c[0] }) })))}</span></div>`;
       const nums = list => list.map(n => [n, String(n)]);
-      const L = keep.limit || {}, speeds = [[0, T('Нет')]].concat([20, 10, 5, 2, 1].map(n => [n, String(n)]));
+      const L = keep.limit || {}, speeds = [[0, T('Нет')]].concat([50, 20, 10, 5, 2].map(n => [n, String(n)]));
       const lim = (dir, name, note) => html`<div class="rtr" data-nav-row style="grid-template-columns: 250px 360px minmax(0,1fr); min-height: 50px">
         <span style="font-weight: 600">${name}</span><span style="color: #8B98A7">${note}</span>
         <span style="display: flex; gap: 8px; flex-wrap: wrap">${speeds.map(c => pill(c[1], (L[dir] || 0) === c[0], () => set(app, { keep: Object.assign({}, keep, { limit: Object.assign({}, L, { [dir]: c[0] }) }) })))}</span></div>`;
@@ -967,7 +982,7 @@
           ${lim('up', T('Отправка в облако'), T('Для копирования в облако'))}
           ${lim('down', T('Загрузка из облака'), T('Для восстановления из облака'))}
         </div>
-        ${sub(T('Ограничение задаётся в МБ/с и касается только облаков. Копии на RAID и USB-диск идут на полной скорости. Остальную сеть оно освобождает для фильмов и звонков.'))}
+        ${sub(T('Ограничение задаётся в Мбит/с и касается только облаков. Копии на RAID и USB-диск идут на полной скорости. Остальную сеть оно освобождает для фильмов и звонков.'))}
         ${err}${nav(null, [prev, btn(T('Сохранить'), 'btn', () => act(app, 'settings', { keep, limit: keep.limit }, () => { go('home'); refresh(app); }), bk.busy, true)])}`);
     }
 

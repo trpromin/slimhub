@@ -41,8 +41,9 @@ class Restic:
         if self.cloud:
             cmd += ["-o", "rclone.program=rclone", "-o", "rclone.args=serve restic --stdio"]
             # Скорость ограничивает rclone, отдельно отправку и загрузку. Через его пульт (rc) ограничение
-            # меняется на ходу: окно «Скорость сети» вызывает команду limit.
-            env["RCLONE_BWLIMIT"] = core.bwlimit(self.limit)
+            # меняется на ходу: окно «Скорость сети» вызывает команду limit. Каждая команда restic начинается
+            # с ограничения из файла, а не с того, что было при старте операции.
+            env["RCLONE_BWLIMIT"] = core.bwlimit(core.current_limit(self.limit))
             if long:
                 env.update(core.rc_start())
                 rc = True

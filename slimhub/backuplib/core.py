@@ -61,7 +61,8 @@ LATE_START = 30 * 60                         # сервер включился �
 RETRY_WINDOW = 4 * 3600                      # после ошибки повторяем только в эти часы после срока: каждый повтор останавливает программы
 STAGE = "stage"                              # своё хранилище на системном диске: из него программы уходят в облако
 CLOUD_LIMITS = (0, 1024, 2048, 4096)         # прежний формат (КиБ/с, только отправка): переводится в NET_LIMITS
-NET_LIMITS = (0, 1, 2, 5, 10, 20, 50)        # МБ/с отдельно для отправки в облако и загрузки из него, 0 — без ограничения
+NET_LIMITS = (0, 2, 5, 10, 20, 50)           # Мбит/с отдельно для отправки в облако и загрузки из него, 0 — без ограничения
+MBIT = 125_000                               # байт в секунду в одном Мбит/с
 # Прикидка скорости до первых замеров: дальше остаток времени окно считает по настоящей скорости
 SPEED_DISK = 100 * 10 ** 6
 SPEED_CLOUD = 10 * 10 ** 6
@@ -168,11 +169,17 @@ def load_config() -> dict | None:
 
 
 def norm_limit(value) -> dict:
-    """{"up": МБ/с, "down": МБ/с}. Прежний формат — одно число КиБ/с на отправку."""
+    """{"up": Мбит/с, "down": Мбит/с}. Прежний формат — одно число КиБ/с на отправку.
+    Раньше окно считало в МБ/с: сохранённое «1» (МБ/с) уже не вариант и становится наименьшим, 2 Мбит/с, —
+    ограничение не пропадает молча."""
+    def one(v):
+        if type(v) is not int or v <= 0:
+            return 0
+        return v if v in NET_LIMITS else NET_LIMITS[1] if v < NET_LIMITS[1] else 0
     if isinstance(value, dict):
-        return {k: value.get(k) if value.get(k) in NET_LIMITS else 0 for k in ("up", "down")}
+        return {k: one(value.get(k)) for k in ("up", "down")}
     if value in CLOUD_LIMITS and value:
-        return {"up": min(NET_LIMITS[1:], key=lambda c: abs(c - value / 1024)), "down": 0}
+        return {"up": min(NET_LIMITS[1:], key=lambda c: abs(c - value * 1024 * 8 / 1e6)), "down": 0}
     return {"up": 0, "down": 0}
 
 
@@ -182,14 +189,22 @@ def load_limit(old=None) -> dict:
     return norm_limit(saved if isinstance(saved, dict) else old)
 
 
+def current_limit(fallback: dict | None = None) -> dict:
+    """Ограничение, какое выбрано сейчас: файл — единственный источник правды (его пишут и окно «Скорость сети»,
+    и «Параметры хранения»). Снимок, сделанный при старте операции, устаревает, если ограничение изменили на ходу.
+    Файла ещё нет — берём переданное."""
+    saved = read_json(ETC / "limit.json")
+    return norm_limit(saved if isinstance(saved, dict) else fallback)
+
+
 def save_limit(limit: dict) -> None:
     write_json(ETC / "limit.json", norm_limit(limit))
 
 
 def bwlimit(limit: dict | None) -> str:
-    """Для rclone: «отправка:загрузка», off — без ограничения."""
+    """Для rclone: «отправка:загрузка» в байтах в секунду (суффикс B), off — без ограничения."""
     lim = norm_limit(limit)
-    return ":".join(f"{lim[k]}M" if lim[k] else "off" for k in ("up", "down"))
+    return ":".join(f"{lim[k] * MBIT}B" if lim[k] else "off" for k in ("up", "down"))
 
 
 def rc_start() -> dict:

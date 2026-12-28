@@ -37,6 +37,8 @@ class Job:
 
     def save(self):
         self.saved = time.monotonic()
+        # ограничение могли изменить на ходу (команда limit правит и job.json): не затираем его своим снимком
+        self.data["limit"] = core.current_limit(self.data.get("limit"))
         core.write_json(core.RUN / "job.json", self.data, 0o644)
 
     def _list(self, sid: str) -> list:

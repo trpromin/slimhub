@@ -339,17 +339,19 @@ class TestWithWebdav(Case):
                 req = urllib.request.Request(f"http://127.0.0.1:{rc['port']}/core/bwlimit", data=b"{}", method="POST",
                                              headers={"Content-Type": "application/json", "Authorization": "Basic " + base64.b64encode(
                                                  f"slimhub:{rc['pass']}".encode()).decode()})
-                return json.loads(urllib.request.urlopen(req, timeout=5).read())["rate"]
-            self.assertTrue(rate().startswith("5"))                             # rclone взял ограничение из окружения
+                return json.loads(urllib.request.urlopen(req, timeout=5).read())
+            r = rate()                                                          # rclone взял ограничение из окружения: 5 Мбит/с
+            self.assertEqual((r["bytesPerSecondTx"], r["bytesPerSecondRx"]), (5 * core.MBIT, -1), r)
             self.assertTrue(core.rc_bwlimit({"up": 0, "down": 20}))
-            self.assertTrue(rate().startswith("off:20"), rate())
+            r = rate()
+            self.assertEqual((r["bytesPerSecondTx"], r["bytesPerSecondRx"]), (-1, 20 * core.MBIT), r)
             with self.assertRaises(urllib.error.HTTPError):                     # без пароля пульт не отвечает
                 urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{rc['port']}/core/bwlimit", data=b"{}"), timeout=5)
         finally:
             p.terminate()
             p.wait()
             core.rc_stop()
-        self.assertFalse(core.rc_bwlimit({"up": 1, "down": 0}))                    # отправки больше нет
+        self.assertFalse(core.rc_bwlimit({"up": 2, "down": 0}))                    # отправки больше нет
 
     def test_removing_the_destination_keeps_the_login(self):
         cid, key = self.cloud_only()

@@ -53,7 +53,7 @@ def speed_of(did: str, limit: dict, way: str = "up") -> float:
     """Прикидка скорости до первых замеров: облако — по ограничению, иначе SPEED_CLOUD; диск — SPEED_DISK."""
     if not targets.is_cloud(did):
         return core.SPEED_DISK
-    return (limit.get(way) or 0) * 10 ** 6 or core.SPEED_CLOUD
+    return (limit.get(way) or 0) * core.MBIT or core.SPEED_CLOUD
 
 
 def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: core.Runner, reuse: bool = False, resume: bool = False) -> dict:

@@ -87,8 +87,8 @@
       { id: 'fs-usb', kind: 'usb', name: 'Backup 2TB', device: 'sde1', fstype: 'ext4', size: 2000 * GBn, free: 1800 * GBn, has_repo: bk.copy }], bk.clouds.map(c => Object.assign({ has_repo: bk.copy }, c)));
     const bkSizes = { slim: 0.4 * GBn, 'app:migrated/immich': 9 * GBn, 'app:migrated/jellyfin': 8 * GBn, 'app:migrated/adguard': 0.2 * GBn, photo: 420 * GBn, film: 610 * GBn, music: 85 * GBn, rest: 19 * GBn };
     // Ход операции в демо. Время «виртуальное»: job.clock идёт в десятки раз быстрее настоящего, чтобы за минуту показать часы работы.
-    // Скорость каждого этапа немного плавает, а у облачных этапов её режет заданное ограничение (МБ/с, отдельно на отправку и на загрузку).
-    const MBs = 1e6;
+    // Скорость каждого этапа немного плавает, а у облачных этапов её режет заданное ограничение (Мбит/с, отдельно на отправку и на загрузку).
+    const MBs = 125000;      // байт в секунду в одном Мбит/с
     bk.limit = { up: 0, down: 0 };
     const bkRun = (kind, fg, bgList, result) => {
       clearInterval(bk.timer);
