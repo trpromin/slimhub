@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 WEB = Path(__file__).resolve().parents[1] / "slimhub" / "web"
 
 if os.name == "posix":
-    from slimhub import backupctl, files, i18n  # noqa: E402
+    from slimhub import files, i18n  # noqa: E402
+    from slimhub.backuplib import core, targets  # noqa: E402
     from tests import webfiles  # noqa: E402
     from slimhub import filesctl as f  # noqa: E402
 
@@ -107,22 +108,22 @@ class Disks(Case):
         """«Хранилища» держат диск подключённым только для чтения: копия туда не запишется, и место это не её."""
         node = {"name": "sdx1", "path": "/dev/sdx1", "type": "part", "tran": "usb", "fstype": "ext4", "uuid": "aaaa", "size": 1,
                 "mountpoints": ["/run/slimhub-storage/disk/aaaa", "/run/slimhub-storage/lib/lib-00000001"]}
-        c, = backupctl.candidates([node])
+        c, = targets.candidates([node])
         self.assertIsNone(c["mount"])
-        with self.assertRaises(backupctl.BackupError) as e:
-            backupctl.Mounted("fs-aaaa", mock.Mock(), [c]).__enter__()
+        with self.assertRaises(core.BackupError) as e:
+            targets.Mounted("fs-aaaa", mock.Mock(), [c]).__enter__()
         self.assertEqual(e.exception.code, "dest_storage")
 
     def test_backup_ignores_viewer_mount(self):
         """Диск открыт в «Файлах» только для чтения: копия не должна писать в это подключение."""
         node = {"name": "sdx1", "path": "/dev/sdx1", "type": "part", "tran": "usb", "fstype": "ext4", "uuid": "aaaa", "size": 1,
-                "mountpoints": [backupctl.FILES_MNT + "fs-aaaa"]}
-        c, = backupctl.candidates([node])
+                "mountpoints": [targets.FILES_MNT + "fs-aaaa"]}
+        c, = targets.candidates([node])
         self.assertIsNone(c["mount"])
-        self.assertEqual(c["viewed"], [backupctl.FILES_MNT + "fs-aaaa"])
+        self.assertEqual(c["viewed"], [targets.FILES_MNT + "fs-aaaa"])
         run = mock.Mock(run=mock.Mock(return_value=mock.Mock(returncode=32)))
-        with self.assertRaises(backupctl.BackupError) as e:
-            backupctl.Mounted("fs-aaaa", run, [c]).__enter__()
+        with self.assertRaises(core.BackupError) as e:
+            targets.Mounted("fs-aaaa", run, [c]).__enter__()
         self.assertEqual(e.exception.code, "dest_viewed")
 
 

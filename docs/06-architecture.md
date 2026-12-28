@@ -365,7 +365,11 @@ slimhub/
 │   ├── power.py                  энергопотребление и накопители: RAPL, тип и мощность дисков, накопление кВт·ч
 │   ├── storage.py                ZFS и mdadm
 │   ├── backup.py                 резервные копии: клиент помощника slimhub-backup
-│   ├── backupctl.py              slimhub-backup (от root): restic, расписание, блокировка интернета, восстановление
+│   ├── backupctl.py              slimhub-backup (от root): команды помощника, долгие операции в фоне
+│   ├── backuplib/                части помощника (ставятся с ним в /usr/local/lib/slimhub-backup): core — пути, файлы,
+│   │                             ключ; targets — диски и облака; content — что копируется; engine — restic; services —
+│   │                             программы, блокировка интернета, уведомления; planning — расписание и повторы; jobs —
+│   │                             ход операции; report — сводка для лаунчера; copying — копии; recovery — восстановление
 │   ├── cloudstore.py             облака (общее для копий и хранилищ): вход по коду и по паролю, данные входа, rclone
 │   ├── storages.py               хранилища: клиент помощника slimhub-storage, страница телефона, медиатеки Jellyfin, копирование
 │   ├── storagectl.py             slimhub-storage (от root): диски и облака только для чтения, медиатеки, том Jellyfin, копирование

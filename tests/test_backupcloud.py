@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from slimhub import cloudstore as c  # noqa: E402
 from slimhub import backupctl as b  # noqa: E402
+from slimhub.backuplib import core, targets, planning, report, copying  # noqa: E402
 from tests.test_backupctl import Case, FakeRunner, put  # noqa: E402
 
 RCLONE = shutil.which("rclone") and shutil.which("restic")
@@ -30,16 +31,16 @@ class CloudRunner(FakeRunner):
 
     def run(self, cmd, check=True, timeout=600, input=None, env=None):
         if cmd[0] in ("rclone", "timeout", "ssh-keyscan"):
-            return b.Runner.run(self, cmd, check=check, timeout=timeout, input=input, env=env)
+            return core.Runner.run(self, cmd, check=check, timeout=timeout, input=input, env=env)
         return super().run(cmd, check=check, timeout=timeout, input=input, env=env)
 
 
 class TestInput(unittest.TestCase):
     def test_newline_cannot_add_options(self):
         for bad in ("u\nssh = touch /tmp/x", "a\rb", "a\0b"):
-            with self.assertRaises(b.BackupError):
+            with self.assertRaises(core.BackupError):
                 c.form_section("webdav", {"url": "https://x.org", "user": bad, "pass": "p"}, lambda p: p)
-        with self.assertRaises(b.BackupError):
+        with self.assertRaises(core.BackupError):
             c.dump_sections({"cloud": {"a": "b\nc = d"}})
 
     def test_import_takes_only_clouds_and_no_commands(self):
@@ -51,14 +52,14 @@ class TestInput(unittest.TestCase):
                      "[x]\ntype = sftp\nkey_file = /etc/shadow\n", "[x]\ntype = drive\nservice_account_file = /etc/shadow\n",
                      "[x]\ntype = webdav\nglobal.password_command = id\n", "[x]\ntype = s3\nshared_credentials_file = /x\n",
                      "[x]\ntype = webdav\nunix_socket = /run/docker.sock\n", "[x]\ntype = s3\n[y]\ntype = s3\n", "garbage", ""):
-            with self.assertRaises(b.BackupError, msg=text) as e:
+            with self.assertRaises(core.BackupError, msg=text) as e:
                 c.import_section(text, "")
             self.assertEqual(e.exception.code, "cloud_import", text)
 
     def test_folder_stays_inside_the_cloud(self):
         self.assertEqual(c.folder_of("/a//b/", "x"), "a/b")
         self.assertEqual(c.folder_of("", "x"), "x")
-        with self.assertRaises(b.BackupError):
+        with self.assertRaises(core.BackupError):
             c.folder_of("a/../../b", "x")
 
     def test_bad_fields(self):
@@ -67,7 +68,7 @@ class TestInput(unittest.TestCase):
                         ("sftp", {"host": "h", "port": "99999", "user": "u", "pass": "p"}),
                         ("s3", {"endpoint": "x y", "bucket": "abc", "key_id": "k", "key_secret": "s"}),
                         ("b2", {"bucket": "../x", "key_id": "k", "key_secret": "s"})):
-            with self.assertRaises(b.BackupError, msg=(kind, f)) as e:
+            with self.assertRaises(core.BackupError, msg=(kind, f)) as e:
                 c.form_section(kind, f, lambda p: p)
             self.assertEqual(e.exception.code, "cloud_field")
 
@@ -103,7 +104,7 @@ class TestDeviceLogin(Case):
         return c.cmd_cloud_poll({"id": cid}, self.r)
 
     def test_code_then_token(self):
-        with self.assertRaises(b.BackupError) as e:
+        with self.assertRaises(core.BackupError) as e:
             c.cmd_cloud_start({"kind": "google"}, self.r)
         self.assertEqual(e.exception.code, "cloud_no_keys")
         c.cmd_cloud_keys(self.KEYS, self.r)
@@ -129,7 +130,7 @@ class TestDeviceLogin(Case):
         for answer, code in ((403, {"error": "access_denied"}), "cloud_denied"), ((400, {"error": "expired_token"}), "cloud_expired"):
             cid = c.cmd_cloud_start({"kind": "google"}, self.r)["id"]
             self.answers = [answer]
-            with self.assertRaises(b.BackupError) as e:
+            with self.assertRaises(core.BackupError) as e:
                 self.poll(cid)
             self.assertEqual(e.exception.code, code)
             self.assertEqual(c.list_clouds(), [])
@@ -206,14 +207,14 @@ class TestWithWebdav(Case):
         return cid, key
 
     def snaps(self, cid):
-        with b.Place(cid, self.r) as p:
+        with targets.Place(cid, self.r) as p:
             return p.restic().snapshots()
 
     def stops(self):
         return [x for x in self.r.calls if x[:2] == ["docker", "stop"]]
 
     def test_wrong_password_is_not_saved(self):
-        with self.assertRaises(b.BackupError) as e:
+        with self.assertRaises(core.BackupError) as e:
             c.cmd_cloud_form({"kind": "webdav", "fields": {"url": f"http://127.0.0.1:{self.port}", "user": "anna", "pass": "no"}}, self.r)
         self.assertEqual(e.exception.code, "cloud_login")
         self.assertEqual(c.list_clouds(), [])
@@ -221,22 +222,22 @@ class TestWithWebdav(Case):
 
     def test_backup_upload_and_restore_on_a_new_install(self):
         cid, key = self.cloud_only()
-        cfg = b.load_config()
-        res = b.run_backup(cfg, b.all_pairs(cfg), self.r)
+        cfg = core.load_config()
+        res = copying.run_backup(cfg, planning.all_pairs(cfg), self.r)
         self.assertEqual(res["errors"], {}, self.job())
         self.assertTrue((self.remote / "Backups" / "tv" / "config").is_file())
         self.assertEqual({s["item"] for s in self.snaps(cid)}, {"slim", "app:migrated/immich", "app:migrated/jellyfin", "photo", "rest"})
         self.assertEqual([s["id"] for s in self.job()["steps"]], ["check", "stop", "copy", "start"])
         self.assertEqual([s["id"] for s in self.job()["bg"]], ["upload", f"files:photo:{cid}", f"files:rest:{cid}", "keep"])   # фоном
         self.assertEqual({s["net"] for s in self.job()["bg"][:3]}, {"up"})
-        self.assertTrue((b.STATE / b.STAGE / "config").is_file())
+        self.assertTrue((core.STATE / core.STAGE / "config").is_file())
         info = next(x for x in b.cmd_scan({}, self.r)["dests"] if x["id"] == cid)
         self.assertTrue(info["has_repo"])
 
         # новая установка: другой вход, ключ с бумаги
-        shutil.rmtree(b.ETC)
+        shutil.rmtree(core.ETC)
         shutil.rmtree(c.ETC)
-        shutil.rmtree(b.STATE)
+        shutil.rmtree(core.STATE)
         shutil.rmtree(self.tipi)
         new = self.login()["id"]
         self.assertNotEqual(new, cid)
@@ -250,29 +251,29 @@ class TestWithWebdav(Case):
         self.assertEqual((self.tipi / ".env").read_text(), "SECRET=1")
         self.assertEqual((self.tipi / "media" / "data" / "images" / "a.jpg").read_text(), "photo-a")
         self.assertEqual((self.tipi / "media" / "torrents" / "file").read_text(), "rest")
-        self.assertEqual([d["id"] for d in b.load_config()["dests"]], [new])     # копии продолжаются под новым входом
-        self.assertEqual(list(b.RUN.glob("key.*")), [])
+        self.assertEqual([d["id"] for d in core.load_config()["dests"]], [new])     # копии продолжаются под новым входом
+        self.assertEqual(list(core.RUN.glob("key.*")), [])
 
     def test_fresh_disk_copy_is_uploaded_without_stopping_apps(self):
         cid, key = self.cloud_only({"sys": "daily"})
         b.cmd_setup({"dests": [{"id": "fs-aaaa-bbbb", "freq": {"sys": "daily"}}]}, self.r)
-        cfg = b.load_config()
-        b.run_backup(cfg, [("fs-aaaa-bbbb", "sys")], self.r)
+        cfg = core.load_config()
+        copying.run_backup(cfg, [("fs-aaaa-bbbb", "sys")], self.r)
         self.assertEqual(len(self.stops()), 1)
-        res = b.run_backup(cfg, [(cid, "sys")], self.r, reuse=True)
+        res = copying.run_backup(cfg, [(cid, "sys")], self.r, reuse=True)
         self.assertEqual(res["errors"], {})
         self.assertEqual(len(self.stops()), 1)                                   # второй раз не останавливали
         self.assertEqual(len(self.snaps(cid)), 3)
-        self.assertFalse((b.STATE / b.STAGE).exists())                           # своё хранилище не понадобилось
+        self.assertFalse((core.STATE / core.STAGE).exists())                           # своё хранилище не понадобилось
         # вручную — всегда свежая копия
-        b.run_backup(cfg, [(cid, "sys")], self.r)
+        copying.run_backup(cfg, [(cid, "sys")], self.r)
         self.assertEqual(len(self.stops()), 2)
 
     def test_unreachable_cloud_does_not_stop_apps(self):
         cid, key = self.cloud_only()
         self.stop()
-        cfg = b.load_config()
-        res = b.run_backup(cfg, b.all_pairs(cfg), self.r)
+        cfg = core.load_config()
+        res = copying.run_backup(cfg, planning.all_pairs(cfg), self.r)
         self.assertEqual(res["errors"], {cid: "cloud_offline"})
         self.assertEqual(self.stops(), [])
         self.assertEqual(self.job()["error"]["error"], "cloud_offline")
@@ -287,19 +288,19 @@ class TestWithWebdav(Case):
                 self.vpn["state"] = "disconnected"
             return orig(cmd, *a, **k)
         self.r.run = run_
-        cfg = b.load_config()
+        cfg = core.load_config()
         with mock.patch.dict(os.environ, {"SLIMHUB_BACKUP_VPN_WAIT": "0.1"}):
-            res = b.run_backup(cfg, b.all_pairs(cfg), self.r)
+            res = copying.run_backup(cfg, planning.all_pairs(cfg), self.r)
         self.assertEqual(res["waiting"], {cid: "vpn"})
         self.assertEqual(self.job()["state"], "done", self.job())                # не ошибка: копия сделана, отправка позже
         self.assertEqual(len(self.stops()), 1)
-        with mock.patch.object(b, "busy", lambda r: None):
+        with mock.patch.object(planning, "busy", lambda r: None):
             self.assertEqual(b.cmd_tick({}, self.r)["skipped"], "not_due")       # интернет ещё закрыт
             self.vpn["state"] = "connected"
             self.assertIn([cid, "sys"], b.cmd_tick({}, self.r)["ran"])
         self.assertEqual(len(self.stops()), 1)
         self.assertEqual({s["item"] for s in self.snaps(cid)}, {"slim", "app:migrated/immich", "app:migrated/jellyfin", "photo"})
-        self.assertNotIn("resume", b.load_status()["dests"][cid])
+        self.assertNotIn("resume", report.load_status()["dests"][cid])
 
     def test_partial_upload_is_not_an_error_and_resumes(self):
         cid, key = self.cloud_only({"photo": "weekly"})
@@ -311,20 +312,20 @@ class TestWithWebdav(Case):
             return orig(cmd, *a, **k)
         self.r.run = slow
         self.r.watch = lambda cmd, **k: slow(cmd)                    # большие файлы идут с наблюдением за ходом
-        cfg = b.load_config()
-        res = b.run_backup(cfg, b.all_pairs(cfg), self.r)
+        cfg = core.load_config()
+        res = copying.run_backup(cfg, planning.all_pairs(cfg), self.r)
         self.assertEqual((res["waiting"], res["errors"]), ({cid: "partial"}, {}))
         self.assertEqual(self.job()["bg"][0]["status"], "skip")     # не ошибка: продолжится сама
         self.r.run = orig
         del self.r.watch
-        with mock.patch.object(b, "busy", lambda r: None):
+        with mock.patch.object(planning, "busy", lambda r: None):
             self.assertEqual(b.cmd_tick({}, self.r)["ran"], [[cid, "photo"]])
 
     def test_speed_limit_changes_on_the_fly(self):
-        env = b.rc_start()
-        rc = json.loads((b.RUN / "rc.json").read_text())
+        env = core.rc_start()
+        rc = json.loads((core.RUN / "rc.json").read_text())
         p = subprocess.Popen(["rclone", "serve", "webdav", "--addr", "127.0.0.1:0", str(self.remote)],
-                             env={**os.environ, **env, "RCLONE_BWLIMIT": b.bwlimit({"up": 5, "down": 0})},
+                             env={**os.environ, **env, "RCLONE_BWLIMIT": core.bwlimit({"up": 5, "down": 0})},
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for _ in range(100):
@@ -340,21 +341,21 @@ class TestWithWebdav(Case):
                                                  f"slimhub:{rc['pass']}".encode()).decode()})
                 return json.loads(urllib.request.urlopen(req, timeout=5).read())["rate"]
             self.assertTrue(rate().startswith("5"))                             # rclone взял ограничение из окружения
-            self.assertTrue(b.rc_bwlimit({"up": 0, "down": 20}))
+            self.assertTrue(core.rc_bwlimit({"up": 0, "down": 20}))
             self.assertTrue(rate().startswith("off:20"), rate())
             with self.assertRaises(urllib.error.HTTPError):                     # без пароля пульт не отвечает
                 urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{rc['port']}/core/bwlimit", data=b"{}"), timeout=5)
         finally:
             p.terminate()
             p.wait()
-            b.rc_stop()
-        self.assertFalse(b.rc_bwlimit({"up": 1, "down": 0}))                    # отправки больше нет
+            core.rc_stop()
+        self.assertFalse(core.rc_bwlimit({"up": 1, "down": 0}))                    # отправки больше нет
 
     def test_removing_the_destination_keeps_the_login(self):
         cid, key = self.cloud_only()
         b.cmd_remove({"id": cid}, self.r)
         self.assertEqual([x["id"] for x in c.list_clouds()], [cid])         # вход остаётся в «Хранилищах»
-        self.assertEqual(b.load_config()["dests"], [])
+        self.assertEqual(core.load_config()["dests"], [])
 
 
 if __name__ == "__main__":

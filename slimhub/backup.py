@@ -9,7 +9,8 @@ import json
 import os
 import subprocess
 
-from slimhub import backupctl, i18n, phonepage, storages
+from slimhub import i18n, phonepage, storages
+from slimhub.backuplib import core
 
 DEFAULT_HELPER = "/usr/local/sbin/slimhub-backup"
 TIMEOUT = 27.0          # интерфейс ждёт ответа 30 секунд; долгие операции помощник запускает отдельно
@@ -44,7 +45,7 @@ def message(err: dict | None) -> str:
 
 
 def job() -> dict | None:
-    j = backupctl.read_json(backupctl.RUN / "job.json")
+    j = core.read_json(core.RUN / "job.json")
     if j and j.get("error"):
         j = {**j, "message": message(j["error"])}
     return j
@@ -54,8 +55,8 @@ def hint() -> dict:
     """Для строки состояния: настроено ли копирование, заблокирован ли интернет, есть ли ошибки и что прервано.
 
     Пока помощник ждёт сеть или диск и повторяет попытки, о копии не сообщается: он продолжит сам."""
-    pub = backupctl.read_json(backupctl.RUN / "public.json") or {}
-    j = backupctl.read_json(backupctl.RUN / "job.json") or {}
+    pub = core.read_json(core.RUN / "public.json") or {}
+    j = core.read_json(core.RUN / "job.json") or {}
     problems = [{**{k: d.get(k) for k in ("id", "kind", "name", "state", "done", "total", "stops")},
                  "code": (d.get("error") or {}).get("code"), "text": message(d.get("error"))}
                 for d in pub.get("dests") or [] if d.get("state") in ("user", "stuck", "absent", "paused")]
@@ -78,7 +79,7 @@ CLOUD = ("cloud-keys", "cloud-start", "cloud-poll", "cloud-form")
 
 
 def check_key(text: str) -> str:
-    key = backupctl.normalize_key(text)
+    key = core.normalize_key(text)
     if len(key.split("-")) != 6:
         raise phonepage.PageError(i18n.t("backup.err.key_words"))
     return key

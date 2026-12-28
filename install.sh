@@ -884,6 +884,10 @@ if [ "$BACKUP" -eq 1 ]; then
   install -D -m 0644 -o root -g root "$REPO/slimhub/backupctl.py" /usr/local/lib/slimhub-backup/backupctl.py
   install -D -m 0644 -o root -g root "$REPO/slimhub/cloudstore.py" /usr/local/lib/slimhub-backup/cloudstore.py
   rm -f /usr/local/lib/slimhub-backup/backupcloud.py    # прежнее имя общего модуля облаков
+  rm -rf /usr/local/lib/slimhub-backup/backuplib        # части помощника ставятся заново: без старых модулей и кэша
+  for part in "$REPO"/slimhub/backuplib/*.py; do
+    install -D -m 0644 -o root -g root "$part" "/usr/local/lib/slimhub-backup/backuplib/$(basename "$part")"
+  done
   install -D -m 0644 -o root -g root "$REPO/slimhub/backup_words.txt" /usr/local/lib/slimhub-backup/backup_words.txt
   install -D -m 0755 -o root -g root "$REPO/system/backup/slimhub-backup" /usr/local/sbin/slimhub-backup
   BACKUP_SUDO="$(mktemp)"
