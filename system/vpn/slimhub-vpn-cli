@@ -4,7 +4,7 @@
 # Зачем: adguardvpn-cli поднимает туннель только с правами root. Служба slimhub-vpn работает от
 # непривилегированного пользователя и через sudo может вызвать только эту обёртку, а обёртка для неё
 # пропускает только такие действия:
-#     status | connect [-l <город, страна или ISO-код>] | disconnect | list-locations | login
+#     status | connect [-l <город, страна или ISO-код>] | disconnect | kill-stale | list-locations | login
 #     site-exclusions show | site-exclusions mode [general|selective] | site-exclusions add|remove <сайт>…
 # Сайт — домен (можно с «*.» в начале) или IP-адрес, до 20 за раз; каждый проверяется отдельно
 # (adguardvpn-cli сам делит строку по пробелам, поэтому «плохой домен» стал бы двумя записями).
@@ -56,6 +56,14 @@ case "${1:-}" in
   login)
     [ $# -eq 1 ] || die "login без аргументов"
     exec "$CLI" login ;;
+  kill-stale)
+    # Зависший туннель (`connect --no-fork`, «Waiting recovery» без конца): disconnect его не снимает.
+    [ $# -eq 1 ] || die "kill-stale без аргументов"
+    pat='^/opt/adguardvpn_cli/adguardvpn-cli connect --no-fork'
+    pkill -TERM -f "$pat" || true
+    sleep 2
+    pkill -KILL -f "$pat" || true
+    exit 0 ;;
   connect)
     if [ $# -eq 1 ]; then
       exec "$CLI" connect --no-progress
@@ -81,5 +89,5 @@ case "${1:-}" in
     esac
     die "site-exclusions show | mode [general|selective] | add <сайт>… | remove <сайт>…" ;;
   *)
-    die "службе разрешены только status, connect, disconnect, list-locations, login, site-exclusions" ;;
+    die "службе разрешены только status, connect, disconnect, kill-stale, list-locations, login, site-exclusions" ;;
 esac

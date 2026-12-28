@@ -159,7 +159,7 @@ sudo slimhub-vpn-cli status     # проверка: «VPN is disconnected» ил
 | Кто | Права | Что может |
 |---|---|---|
 | Служба `slimhub-vpn` (HTTP API) | Обычный системный пользователь | Принимать запросы на 127.0.0.1 и вызывать обёртку через `sudo -n` |
-| `sudo` (`/etc/sudoers.d/slimhub-vpn`) | Только `slimhub-vpn-cli status`, `disconnect`, `list-locations`, `login`, `connect`, `connect -l *` | Ничего другого: ни shell, ни сам `adguardvpn-cli` |
+| `sudo` (`/etc/sudoers.d/slimhub-vpn`) | Только `slimhub-vpn-cli status`, `disconnect`, `kill-stale`, `list-locations`, `login`, `connect`, `connect -l *` | Ничего другого: ни shell, ни сам `adguardvpn-cli` |
 | Обёртка `slimhub-vpn-cli` (root) | Для службы — ровно пять действий без лишних аргументов, место проверяется по шаблону | Запускает `adguardvpn-cli` списком аргументов, `HOME=/var/lib/slimhub-vpn/adguard` |
 | `adguardvpn-cli` и туннель | root | Маршруты, DNS, устройство tun |
 

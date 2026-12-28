@@ -9,7 +9,7 @@
 #      если он ещё не установлен.
 #   2. Создаёт системного пользователя slimhub-vpn (без входа в систему) и каталог /var/lib/slimhub-vpn.
 #   3. Ставит обёртку /usr/local/sbin/slimhub-vpn-cli и правило sudo: служба может запускать от root
-#      только status, connect [-l место], disconnect, list-locations, login.
+#      только status, connect [-l место], disconnect, kill-stale, list-locations, login.
 #   4. Ставит и запускает службу slimhub-vpn.service: HTTP только на 127.0.0.1, GET/POST /api/vpn.
 #
 # Автоподключение: если вход в AdGuard VPN выполнен, служба сама подключает VPN при старте (загрузка системы,

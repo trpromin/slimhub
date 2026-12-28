@@ -257,6 +257,48 @@ class TestService(unittest.TestCase):
             delays.append(k.delay())
         self.assertEqual(delays, [20, 40, 40, 40])
 
+    def test_keeper_hung_status_recovers(self):
+        """`status` подряд даёт error (зависший туннель): после ERROR_RECOVER_AFTER проверок переподключаем."""
+        runner = vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False, status_timeout=3, action_timeout=3)
+        k = vpnd.Keeper(runner, None, sleep=lambda s: None, probe=lambda: True)
+        before = len((self.wrapper.parent / "calls").read_text().split())
+        calls = lambda: (self.wrapper.parent / "calls").read_text().split()[before:]
+        self.set_state("error")
+        for _ in range(vpnd.ERROR_RECOVER_AFTER - 1):
+            self.assertEqual(k.step(), "error")
+        self.assertNotIn("connect", calls())
+        self.assertEqual(k.step(), "connected")          # фейковый connect ставит состояние connected
+        self.assertIn("connect", calls())
+        self.assertNotIn("kill-stale", calls())
+        self.assertEqual((k.errors, k.fails), (0, 0))
+        # пользователь выключил VPN — error не повод его включать
+        k.wanted = False
+        self.set_state("error")
+        for _ in range(vpnd.ERROR_RECOVER_AFTER + 1):
+            self.assertEqual(k.step(), "error")
+        self.assertEqual((self.wrapper.parent / "state").read_text().strip(), "error")
+
+    def test_keeper_hung_status_kills_stale_process(self):
+        runner = vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False, status_timeout=3, action_timeout=3)
+        results = iter([False, True])                     # после переподключения связи нет, после kill-stale есть
+        k = vpnd.Keeper(runner, None, sleep=lambda s: None, probe=lambda: next(results))
+        before = len((self.wrapper.parent / "calls").read_text().split())
+        self.set_state("error")
+        for _ in range(vpnd.ERROR_RECOVER_AFTER):
+            state = k.step()
+        self.assertEqual(state, "connected")
+        self.assertIn("kill-stale", (self.wrapper.parent / "calls").read_text().split()[before:])
+        self.assertEqual(k.fails, 0)
+
+    def test_keeper_hung_status_gives_up_with_backoff(self):
+        runner = vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False, status_timeout=3, action_timeout=3)
+        k = vpnd.Keeper(runner, None, interval=10, max_backoff=40, sleep=lambda s: None, probe=lambda: False)
+        self.set_state("error")
+        for _ in range(vpnd.ERROR_RECOVER_AFTER):
+            k.step()
+        self.assertEqual(k.fails, 1)
+        self.assertEqual(k.delay(), 20)
+
     def test_keeper_dead_tunnel(self):
         """«connected», но данные не идут: переподключение, а если не помогло — состояние error и сообщение."""
         runner = vpnd.Runner(str(self.wrapper), str(self.cli), use_sudo=False, status_timeout=3, action_timeout=3)

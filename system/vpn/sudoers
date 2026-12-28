@@ -3,6 +3,7 @@
 # Устанавливается в /etc/sudoers.d/slimhub-vpn (0440) после проверки visudo -c.
 Cmnd_Alias SLIMHUB_VPN = /usr/local/sbin/slimhub-vpn-cli status, \
                          /usr/local/sbin/slimhub-vpn-cli disconnect, \
+                         /usr/local/sbin/slimhub-vpn-cli kill-stale, \
                          /usr/local/sbin/slimhub-vpn-cli list-locations, \
                          /usr/local/sbin/slimhub-vpn-cli login, \
                          /usr/local/sbin/slimhub-vpn-cli connect, \

@@ -99,6 +99,7 @@ PROBE_HOSTS = (("1.1.1.1", 443), ("8.8.8.8", 443), ("9.9.9.9", 443))
 PROBE_TIMEOUT = 2.5
 TUNNEL_DEAD_AFTER = 2      # столько проверок подряд без связи — туннель считаем мёртвым и переподключаем
 RECONNECT_SETTLE = 4.0     # пауза после переподключения перед повторной проверкой
+ERROR_RECOVER_AFTER = 3    # столько статусов `error` подряд (таймаут status или сбой программы) — туннель завис, чиним
 
 
 def tunnel_alive(hosts=PROBE_HOSTS, timeout: float = PROBE_TIMEOUT) -> bool:
@@ -273,6 +274,10 @@ class Runner:
         if rc < 0:
             return state("error", error=out)
         return parse_status(rc, out)
+
+    def kill_stale(self) -> None:
+        """Завершить зависший процесс туннеля (`adguardvpn-cli connect --no-fork`): обёртка делает это от root."""
+        self.run(["kill-stale"], self.action_timeout)
 
     def locations(self) -> tuple[HTTPStatus, dict]:
         if not self.installed():
@@ -544,6 +549,7 @@ class Keeper:
         self.wanted = True
         self.fails = 0
         self.dead = 0               # проверок подряд, когда «connected», но данные не идут
+        self.errors = 0             # проверок подряд, когда статус не удалось получить (`error`)
         self.tunnel_dead = False    # туннель мёртв и переподключение не помогло: GET /api/vpn отдаёт ошибку
         self._last = None
 
@@ -579,6 +585,8 @@ class Keeper:
         """Одна проверка; возвращает состояние после неё."""
         st = self.runner.status()
         state = st["state"]
+        if state != "error":
+            self.errors = 0
         if state in ("not_installed", "not_logged_in"):
             self._note("поддержание VPN: пропуск, AdGuard VPN не настроен (%s)", state)
             self.fails = 0
@@ -605,7 +613,40 @@ class Keeper:
                 self.fails += 1
                 self._note("поддержание VPN: подключить не удалось (%s), попытка %d", "ok" if res.get("ok") else "ошибка",
                            self.fails, level=logging.WARNING)
+        elif state == "error" and self.wanted:
+            self.errors += 1
+            self._note("поддержание VPN: статус не получен: %s", st.get("error") or "без текста", level=logging.WARNING)
+            if self.errors >= ERROR_RECOVER_AFTER:
+                self.errors = 0
+                state = self._recover_hung(st.get("error"))
         return state
+
+    def _recover_hung(self, error: str | None) -> str:
+        """`status` подряд не отвечает или падает — туннель завис (обрыв сети, «Waiting recovery» без конца).
+        Переподключаем; не помогло — завершаем зависший процесс туннеля и подключаем заново."""
+        log.warning("поддержание VPN: статус недоступен %d раз подряд (%s), переподключаю", ERROR_RECOVER_AFTER,
+                    error or "без текста")
+        self.runner.action("disconnect", None)
+        self.runner.action("connect", self.location)
+        self.sleep(RECONNECT_SETTLE)
+        if self.runner.status()["state"] == "connected" and self.probe():
+            return self._recovered()
+        log.warning("поддержание VPN: переподключение не помогло, завершаю зависший процесс туннеля")
+        self.runner.kill_stale()
+        self.sleep(1.0)
+        self.runner.action("connect", self.location)
+        self.sleep(RECONNECT_SETTLE)
+        state = self.runner.status()["state"]
+        if state == "connected" and self.probe():
+            return self._recovered()
+        self.fails += 1
+        self._note("поддержание VPN: туннель не восстановился (%s), попытка %d", state, self.fails, level=logging.ERROR)
+        return state
+
+    def _recovered(self) -> str:
+        log.info("поддержание VPN: туннель восстановлен")
+        self.dead, self.tunnel_dead, self.fails, self._last = 0, False, 0, None
+        return "connected"
 
     def _recover(self) -> str:
         """Туннель «подключён», но молчит: переподключаем. Не помогло — помечаем мёртвым (лаунчер скажет об этом
