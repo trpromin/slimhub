@@ -482,8 +482,8 @@ Object.assign(window.SlimhubI18n.dict.de || {}, {
   'Канал': 'Kanal',
   'В демо-режиме воспроизведение недоступно': 'Wiedergabe ist im Demomodus nicht verfügbar'
 });
-Object.assign(window.SlimhubI18n.dict.en || {}, { 'пауза': 'pause', 'громкость': 'volume', 'трек': 'track', 'пуск': 'play', 'Страна или город': 'Country or city', 'Удержите Menu на месте — добавить в избранное или убрать.': 'Hold Menu on a location to add it to favorites or remove it.', 'Стоимость электроэнергии': 'Electricity cost', 'Требует внимания: нет': 'Needs attention: none', 'Замечаний нет: диски, копии, сеть и VPN работают.': 'No issues: disks, backups, network and VPN are fine.', 'Замечаний нет': 'No issues', 'Уведомления пока недоступны': 'Notifications are not available yet', 'Они настраиваются вместе с резервным копированием: сообщение приходит на телефон, когда копия не удалась или давно не делалась.': 'They are set up together with backups: a message reaches your phone when a backup failed or has not run for a long time.', 'Сообщения на телефон через приложение ntfy': 'Messages to your phone through the ntfy app', 'Около минуты. Понадобится приложение ntfy на телефоне.': 'About a minute. You will need the ntfy app on your phone.', 'О чём сообщим': 'What we will report', 'Сообщения идут через сервер ntfy.sh: в них только название диска и что случилось.': 'Messages go through the ntfy.sh server: they contain only the drive name and what happened.', 'Когда присылать': 'When to send', 'Хранилищ пока нет': 'No storages yet', 'Подключите облако, сервер или диск — и добавьте папку с фильмами в Фильмотеку.': 'Connect a cloud, server or disk and add a movie folder to the Cinema.', 'обычно хватает': 'usually enough', 'меньше места': 'less space', 'больше места': 'more space' });
-Object.assign(window.SlimhubI18n.dict.de || {}, { 'пауза': 'Pause', 'громкость': 'Lautstärke', 'трек': 'Titel', 'пуск': 'Wiedergabe', 'Страна или город': 'Land oder Stadt', 'Удержите Menu на месте — добавить в избранное или убрать.': 'Menu auf einem Ort gedrückt halten: zu den Favoriten hinzufügen oder entfernen.', 'Стоимость электроэнергии': 'Stromkosten', 'Требует внимания: нет': 'Beachtung nötig: keine', 'Замечаний нет: диски, копии, сеть и VPN работают.': 'Keine Probleme: Laufwerke, Sicherungen, Netzwerk und VPN laufen.', 'Замечаний нет': 'Keine Probleme', 'Уведомления пока недоступны': 'Benachrichtigungen sind noch nicht verfügbar', 'Они настраиваются вместе с резервным копированием: сообщение приходит на телефон, когда копия не удалась или давно не делалась.': 'Sie werden zusammen mit der Sicherung eingerichtet: Eine Nachricht kommt aufs Handy, wenn eine Sicherung fehlschlug oder lange nicht lief.', 'Сообщения на телефон через приложение ntfy': 'Nachrichten aufs Handy über die App ntfy', 'Около минуты. Понадобится приложение ntfy на телефоне.': 'Etwa eine Minute. Sie brauchen die App ntfy auf dem Handy.', 'О чём сообщим': 'Worüber wir informieren', 'Сообщения идут через сервер ntfy.sh: в них только название диска и что случилось.': 'Nachrichten laufen über den Server ntfy.sh: Sie enthalten nur den Laufwerksnamen und was passiert ist.', 'Когда присылать': 'Wann senden', 'Хранилищ пока нет': 'Noch keine Speicher', 'Подключите облако, сервер или диск — и добавьте папку с фильмами в Фильмотеку.': 'Verbinden Sie eine Cloud, einen Server oder ein Laufwerk und fügen Sie der Filmothek einen Filmordner hinzu.', 'обычно хватает': 'reicht meist', 'меньше места': 'weniger Platz', 'больше места': 'mehr Platz' });
+Object.assign(window.SlimhubI18n.dict.en || {}, { 'пауза': 'pause', 'громкость': 'volume', 'трек': 'track', 'пуск': 'play', 'Страна или город': 'Country or city', 'Удержите Menu на месте — добавить в избранное или убрать.': 'Hold Menu on a location to add it to favorites or remove it.', 'Требует внимания: нет': 'Needs attention: none', 'Замечаний нет: диски, копии, сеть и VPN работают.': 'No issues: disks, backups, network and VPN are fine.', 'Замечаний нет': 'No issues', 'Уведомления пока недоступны': 'Notifications are not available yet', 'Они настраиваются вместе с резервным копированием: сообщение приходит на телефон, когда копия не удалась или давно не делалась.': 'They are set up together with backups: a message reaches your phone when a backup failed or has not run for a long time.', 'Сообщения на телефон через приложение ntfy': 'Messages to your phone through the ntfy app', 'Около минуты. Понадобится приложение ntfy на телефоне.': 'About a minute. You will need the ntfy app on your phone.', 'О чём сообщим': 'What we will report', 'Сообщения идут через сервер ntfy.sh: в них только название диска и что случилось.': 'Messages go through the ntfy.sh server: they contain only the drive name and what happened.', 'Когда присылать': 'When to send', 'Хранилищ пока нет': 'No storages yet', 'Подключите облако, сервер или диск — и добавьте папку с фильмами в Фильмотеку.': 'Connect a cloud, server or disk and add a movie folder to the Cinema.', 'обычно хватает': 'usually enough', 'меньше места': 'less space', 'больше места': 'more space' });
+Object.assign(window.SlimhubI18n.dict.de || {}, { 'пауза': 'Pause', 'громкость': 'Lautstärke', 'трек': 'Titel', 'пуск': 'Wiedergabe', 'Страна или город': 'Land oder Stadt', 'Удержите Menu на месте — добавить в избранное или убрать.': 'Menu auf einem Ort gedrückt halten: zu den Favoriten hinzufügen oder entfernen.', 'Требует внимания: нет': 'Beachtung nötig: keine', 'Замечаний нет: диски, копии, сеть и VPN работают.': 'Keine Probleme: Laufwerke, Sicherungen, Netzwerk und VPN laufen.', 'Замечаний нет': 'Keine Probleme', 'Уведомления пока недоступны': 'Benachrichtigungen sind noch nicht verfügbar', 'Они настраиваются вместе с резервным копированием: сообщение приходит на телефон, когда копия не удалась или давно не делалась.': 'Sie werden zusammen mit der Sicherung eingerichtet: Eine Nachricht kommt aufs Handy, wenn eine Sicherung fehlschlug oder lange nicht lief.', 'Сообщения на телефон через приложение ntfy': 'Nachrichten aufs Handy über die App ntfy', 'Около минуты. Понадобится приложение ntfy на телефоне.': 'Etwa eine Minute. Sie brauchen die App ntfy auf dem Handy.', 'О чём сообщим': 'Worüber wir informieren', 'Сообщения идут через сервер ntfy.sh: в них только название диска и что случилось.': 'Nachrichten laufen über den Server ntfy.sh: Sie enthalten nur den Laufwerksnamen und was passiert ist.', 'Когда присылать': 'Wann senden', 'Хранилищ пока нет': 'Noch keine Speicher', 'Подключите облако, сервер или диск — и добавьте папку с фильмами в Фильмотеку.': 'Verbinden Sie eine Cloud, einen Server oder ein Laufwerk und fügen Sie der Filmothek einen Filmordner hinzu.', 'обычно хватает': 'reicht meist', 'меньше места': 'weniger Platz', 'больше места': 'mehr Platz' });
 
 // Голосовой помощник: поиск по настройкам, похожие настройки, питание телевизора, монитора и ресивера
 Object.assign(window.SlimhubI18n.dict.en, {
@@ -492,7 +492,6 @@ Object.assign(window.SlimhubI18n.dict.en, {
   'Выход': 'Output',
   'не выбран': 'not selected',
   'Включение и выключение голосом': 'Power by voice',
-  '«Выключи телевизор», «включи ресивер», «выключи всё». Сервер этими командами не выключается.': '“Turn off the TV”, “turn on the receiver”, “turn everything off”. These commands never shut down the server.',
   'Изменить громкость': 'Change the volume',
   'Управлять воспроизведением': 'Control playback',
   'Показать, что можно сказать': 'Show what you can say',
@@ -558,14 +557,6 @@ Object.assign(window.SlimhubI18n.dict.en, {
   'Гасить выход': 'Blank the output',
   'Своя команда': 'Own command',
   'Не управлять': 'Do not control',
-  'По HDMI через USB-адаптер Pulse-Eight; на устройстве должен быть включён HDMI-CEC.': 'Over HDMI through a Pulse-Eight USB adapter; HDMI-CEC must be enabled on the device.',
-  'Монитор засыпает по команде через кабель; DDC/CI в меню монитора должен быть включён.': 'The monitor goes to sleep on a command over the cable; DDC/CI must be enabled in its menu.',
-  'Сервер перестаёт подавать картинку: монитор засыпает, телевизор может только погаснуть. Включается любой кнопкой.': 'The server stops sending a picture: a monitor goes to sleep, a TV may only go black. Any button turns it back on.',
-  'На ресивере включите сетевое управление в режиме ожидания (Network Control).': 'On the receiver enable network control in standby (Network Control).',
-  'Ресивер с MusicCast в той же сети.': 'A MusicCast receiver on the same network.',
-  'На ресивере включите Network Standby.': 'Enable Network Standby on the receiver.',
-  'Команды из файла config.json, раздел devPower.': 'Commands from config.json, section devPower.',
-  'Голосовые команды для этого устройства не действуют.': 'Voice commands do not affect this device.'
 });
 Object.assign(window.SlimhubI18n.dict.de, {
   'адрес в сети': 'Netzwerkadresse',
@@ -573,7 +564,6 @@ Object.assign(window.SlimhubI18n.dict.de, {
   'Выход': 'Ausgang',
   'не выбран': 'nicht gewählt',
   'Включение и выключение голосом': 'Ein- und Ausschalten per Sprache',
-  '«Выключи телевизор», «включи ресивер», «выключи всё». Сервер этими командами не выключается.': '„Fernseher ausschalten“, „Receiver einschalten“, „alles ausschalten“. Der Server wird damit nicht heruntergefahren.',
   'Изменить громкость': 'Lautstärke ändern',
   'Управлять воспроизведением': 'Wiedergabe steuern',
   'Показать, что можно сказать': 'Zeigen, was man sagen kann',
@@ -639,23 +629,13 @@ Object.assign(window.SlimhubI18n.dict.de, {
   'Гасить выход': 'Ausgang abschalten',
   'Своя команда': 'Eigener Befehl',
   'Не управлять': 'Nicht steuern',
-  'По HDMI через USB-адаптер Pulse-Eight; на устройстве должен быть включён HDMI-CEC.': 'Über HDMI mit einem Pulse-Eight-USB-Adapter; HDMI-CEC muss am Gerät eingeschaltet sein.',
-  'Монитор засыпает по команде через кабель; DDC/CI в меню монитора должен быть включён.': 'Der Monitor schläft auf Befehl über das Kabel ein; DDC/CI muss im Monitormenü eingeschaltet sein.',
-  'Сервер перестаёт подавать картинку: монитор засыпает, телевизор может только погаснуть. Включается любой кнопкой.': 'Der Server sendet kein Bild mehr: Ein Monitor schläft ein, ein Fernseher wird eventuell nur dunkel. Jede Taste schaltet wieder ein.',
-  'На ресивере включите сетевое управление в режиме ожидания (Network Control).': 'Am Receiver die Netzwerksteuerung im Standby einschalten (Network Control).',
-  'Ресивер с MusicCast в той же сети.': 'Ein MusicCast-Receiver im selben Netzwerk.',
-  'На ресивере включите Network Standby.': 'Am Receiver „Network Standby“ einschalten.',
-  'Команды из файла config.json, раздел devPower.': 'Befehle aus config.json, Abschnitt devPower.',
-  'Голосовые команды для этого устройства не действуют.': 'Sprachbefehle wirken auf dieses Gerät nicht.'
 });
 
 // HDMI-CEC: кто кем управляет
 (() => {
   Object.assign(window.SlimhubI18n.dict.en, {
-    "Кто кем управляет по кабелю HDMI. Сигнал телевизора никогда не выключает и не усыпляет сервер.": "Who controls whom over HDMI. A signal from the TV never shuts down or suspends the server.",
     "Адаптер HDMI-CEC не найден: настройки подействуют после подключения.": "HDMI-CEC adapter not found: the settings take effect once it is connected.",
     "Пульт телевизора управляет сервером": "TV remote controls the server",
-    "Стрелки, OK, Back, пауза": "Arrows, OK, Back, pause",
     "Сервер управляет устройствами": "Server controls devices",
     "Включение и выключение телевизора и ресивера": "Turning the TV and receiver on and off",
     "Сервер не управляет телевизором и ресивером": "The server does not control the TV and receiver",
@@ -670,10 +650,8 @@ Object.assign(window.SlimhubI18n.dict.de, {
     "Выключено в настройках: HDMI-CEC → «Сервер управляет устройствами».": "Turned off in settings: HDMI-CEC → “Server controls devices”.",
   });
   Object.assign(window.SlimhubI18n.dict.de, {
-    "Кто кем управляет по кабелю HDMI. Сигнал телевизора никогда не выключает и не усыпляет сервер.": "Wer wen über HDMI steuert. Ein Signal des Fernsehers schaltet den Server nie aus und versetzt ihn nie in den Ruhezustand.",
     "Адаптер HDMI-CEC не найден: настройки подействуют после подключения.": "HDMI-CEC-Adapter nicht gefunden: Die Einstellungen gelten nach dem Anschließen.",
     "Пульт телевизора управляет сервером": "TV-Fernbedienung steuert den Server",
-    "Стрелки, OK, Back, пауза": "Pfeile, OK, Back, Pause",
     "Сервер управляет устройствами": "Server steuert Geräte",
     "Включение и выключение телевизора и ресивера": "Fernseher und Receiver ein- und ausschalten",
     "Сервер не управляет телевизором и ресивером": "Der Server steuert Fernseher und Receiver nicht",
@@ -688,3 +666,7 @@ Object.assign(window.SlimhubI18n.dict.de, {
     "Выключено в настройках: HDMI-CEC → «Сервер управляет устройствами».": "In den Einstellungen aus: HDMI-CEC → „Server steuert Geräte“.",
   });
 })();
+
+// Настройки: «Изображение и звук» и «Система»
+Object.assign(window.SlimhubI18n.dict.en, { "Расход электроэнергии": "Electricity use", "Экран при простое и затемнение": "Idle screen and dimming", "Стрелки, OK, Back, пауза. Телевизор не выключает и не усыпляет сервер.": "Arrows, OK, Back, pause. The TV never turns the server off or puts it to sleep." });
+Object.assign(window.SlimhubI18n.dict.de, { "Расход электроэнергии": "Stromverbrauch", "Экран при простое и затемнение": "Bildschirm im Leerlauf und Abdunkeln", "Стрелки, OK, Back, пауза. Телевизор не выключает и не усыпляет сервер.": "Pfeile, OK, Back, Pause. Der Fernseher schaltet den Server nie aus und versetzt ihn nicht in den Ruhezustand." });

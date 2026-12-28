@@ -73,7 +73,7 @@ class Parse(unittest.TestCase):
                            ("Energieeinstellungen", "de")):
             cmd = parse(text, lang)
             self.assertEqual(cmd["kind"], "suggest", text)
-            for i in ("system.energy", "av.screenOff", "av.dim", "av.power"):
+            for i in ("system.energy", "av.screenOff", "av.dim", "input.power"):
                 self.assertIn(i, cmd["ids"], text)
 
     def test_exact_setting_opens(self):

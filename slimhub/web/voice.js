@@ -562,7 +562,7 @@
     const p = vc.pw, bad = p.results.find(x => !x.ok) || { device: 'all', code: 'none' };
     const setup = () => openSetting(app, bad.code === 'disabled'
       ? { id: 'av.tvControl', tab: 'av', title: 'Сервер управляет устройствами', section: 'HDMI-CEC', kind: 'toggle' }
-      : { id: 'av.power', tab: 'av', title: 'Телевизор, монитор и ресивер', section: 'Включение и выключение голосом', kind: 'view' });
+      : { id: 'input.power', tab: 'input', title: 'Телевизор, монитор и ресивер', section: 'Включение и выключение голосом', kind: 'view' });
     return center(warn, YELLOW, T(p.on ? 'Не получилось включить: {x}' : 'Не получилось выключить: {x}', { x: T(DEV_NAME[bad.device] || bad.device) }),
       T(POWER_ERR[bad.code] || POWER_ERR.failed), [btn(T('Настроить'), () => { shut(app); setup(); }, true), btn(T('Закрыть'), () => close(app, false))],
       foot([['← →', T('выбор')], ['OK', T('нажать')], ['Back', T('назад')]]));
@@ -628,7 +628,6 @@
         <div data-nav-row style="display: flex; gap: 12px; margin-top: 4px">${btn(T('Закрыть'), () => close(app), true)}</div>
       </div>`, foot([['OK', T('нажать')], ['Back', T('назад')]]));
   }
-  const showHelp = app => app.setState({ vcOpen: true, vc: { step: 'help', mode: 'search', phrase: '', items: [], failed: [] } });
 
   // ---------- выходы звука и изображения ----------
   async function output(app, seq, cmd) {
@@ -921,8 +920,6 @@
     return html`<section class="grp"><span class="gh">${T('Голосовой поиск')}</span>
       ${toggleRow(T('Поиск голосом'), T('Кнопка микрофона на пульте. Речь распознаётся на сервере и никуда не отправляется.'), s.voice, flip('voice', T('Голосовой поиск выключен'), T('Голосовой поиск включён')))}
       ${toggleRow(T('Обновлять автоматически'), T('Новые версии ставятся ночью и проверяются.'), s.voiceUpdate, flip('voiceUpdate', T('Автообновление голосового поиска выключено'), T('Автообновление голосового поиска включено')))}
-      <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => showHelp(app)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-        <span>${T('Что можно сказать')}</span><span style="color: #8B98A7">›</span></button>
       <button class="btn" data-nav disabled=${!!r} onClick=${() => update(app)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
         <span style="white-space: nowrap">${T('Проверить обновления')}</span><span style=${'min-width: 0; text-align: right; color: ' + color}>● ${val} ›</span></button>
       ${Object.keys(parts).length ? html`<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px 18px; font-size: 13px">${Object.keys(PARTS).filter(n => parts[n]).map(n => html`<span style="color: #8B98A7">${T(PARTS[n])}</span><span style="overflow-wrap: anywhere">${n === 'model' ? 'Parakeet TDT 0.6B ' + parts[n].version + ' · NVIDIA, CC BY 4.0' : parts[n].version}</span>`)}</div>` : null}

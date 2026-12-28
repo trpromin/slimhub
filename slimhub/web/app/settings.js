@@ -20,18 +20,16 @@
       const choice = (key, title, items, opt = {}) => {
         this.chDefs[key] = { title, items, note: opt.note, width: opt.width, noCancel: opt.noCancel, cards: opt.cards, sub: opt.sub };
         const cur = items.find(x => /\bon\b/.test(x.cls));
-        return html`<button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ chOpen: key })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+        return html`<button class="btn" data-nav aria-haspopup="dialog" disabled=${!!opt.disabled} onClick=${() => this.setState({ chOpen: key })} style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px' + (opt.disabled ? '; opacity: .45' : '')}>
           <span>${title}</span><span style="color: #8B98A7">${opt.val != null ? opt.val : (cur ? cur.label : '')} ›</span>
         </button>`;
       };
-      // Стоимость электроэнергии (валюта и цена за кВт·ч) — во вкладке «Система»; расчёт показан в «Состоянии»
-      const energyCostSection = () => html`
-        <section class="grp"><span class="gh">${T('Стоимость электроэнергии')}</span>
+      // Валюта и цена за кВт·ч — строки карточки «Энергопотребление» внизу «Системы»
+      const energyCostRows = () => html`
           ${choice('cur', T('Валюта расчёта'), mk([['€', T('Евро · €')], ['₽', T('Рубль · ₽')], ['$', T('Доллар · $')], ['£', T('Фунт · £')]], s.energyCurrency, 'energyCurrency', x => T('Валюта: {x}', { x: x[0] })), { val: s.energyCurrency })}
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openEnPrice()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Цена за 1 кВт·ч')}</span><span style="color: #8B98A7">${en.priceLabel} ›</span>
-          </button>
-        </section>`;
+          </button>`;
       const hiddenRt = this.hiddenRuntipi();
       const curLangName = (window.SlimhubI18n.languages.find(l => l[0] === window.SlimhubI18n.lang) || ['', ''])[1];
       const stats = (k) => (s.stats && s.stats[k]) || {};
@@ -98,6 +96,7 @@
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openRaid()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span style="white-space: nowrap">${T('Диски и RAID')}</span><span style=${'color: ' + sys.diskColor + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis'}>● ${sys.diskText}${sys.diskFree ? html`, <span style=${'color: ' + BLUE}>${sys.diskFree}</span>` : ''} ›</span>
           </button>
+          ${window.SlimhubStorage.settingsRow(this, { GREEN, YELLOW, GREY })}
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => window.SlimhubBackup.open(this)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Резервные копии')}</span><span style=${'color: ' + (sys.bkHint.blocked || sys.bkHint.failed ? YELLOW : sys.bkHint.configured ? GREEN : GREY)}>● ${sys.bkHint.busy ? T('идёт операция') : sys.bkHint.blocked ? T('интернет заблокирован') : sys.bkHint.failed ? T('ошибка') : sys.bkHint.configured ? T('настроено') : T('не настроено')} ›</span>
           </button>
@@ -108,7 +107,6 @@
           ${(() => { const h = (s.stats && s.stats.shares) || {}; return html`<button class="btn" data-nav aria-haspopup="dialog" onClick=${() => window.SlimhubShares.open(this)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Сетевые папки')}</span><span style=${'color: ' + (h.on ? GREEN : GREY)}>● ${h.on ? T('открыто: {n}', { n: h.count }) : h.configured ? T('выключено') : T('не настроено')} ›</span>
           </button>`; })()}
-          ${window.SlimhubStorage.settingsRow(this, { GREEN, YELLOW, GREY })}
           ${window.SlimhubFiles.settingsRow(this)}
         </section>`, null);
       if (cur[0] === 'network') content = layout(html`
@@ -141,16 +139,14 @@
           </button>`}` : null}
         </section>`, null);
       if (cur[0] === 'av') content = layout(html`
-${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk })}`, html`
+${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk, scale: html`
         <section class="grp"><span class="gh">${T('Масштаб')}</span>
         ${choice('scale', T('Масштаб интерфейса'), mk([['adaptive', T('Адаптивно')], ['fit', T('Вписать')], ['fill', T('Заполнить')]], s.scaleMode, 'scaleMode', x => T('Масштаб интерфейса: {x}', { x: x[1].toLowerCase() })).map((o, i) => ({ ...o, desc: [T('Раскладка подстраивается под пропорции экрана, без полей.'), T('Полотно 16:9 целиком, при другом экране по краям поля.'), T('Полотно 16:9 на весь экран, края обрезаются.')][i] })))}
-        </section>
-<section class="grp"><span class="gh">${T('Затемнение')}</span>
+        </section>`, dimRows: html`
         ${choice('dim', T('Затемнять после простоя'), mk([[60, T('1 мин')], [300, T('5 мин')], [600, T('10 мин')], [1800, T('30 мин')], [0, T('Никогда')]], s.dimAfter, 'dimAfter', x => x[0] ? T('Затемнение через {x}', { x: x[1] }) : T('Затемнение выключено')))}
         ${choice('level', T('Сила затемнения'), mk([[40, '40 %'], [60, '60 %'], [75, '75 %'], [90, '90 %'], [100, '100 %']], s.dimLevel, 'dimLevel', x => T('Уровень затемнения: {x}', { x: x[1] })))}
         ${toggleRow(T('Часы на затемнённом экране'), T('Время и погода поверх затемнения.'), s.clockOnDim, flip('clockOnDim', T('Часы на затемнённом экране скрыты'), T('Часы на затемнённом экране показаны')))}
-        <button class="btn" onClick=${() => { clearTimeout(this.pv); this.setState({ dimmed: true, preview: true }); this.pv = setTimeout(() => this.setState({ dimmed: false, preview: false }), 4000); }} style="align-self: flex-start; display: flex; align-items: center; gap: 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>${T('Предпросмотр на 4 с')}</button>
-        </section>`);
+        <button class="btn" onClick=${() => { clearTimeout(this.pv); this.setState({ dimmed: true, preview: true }); this.pv = setTimeout(() => this.setState({ dimmed: false, preview: false }), 4000); }} style="align-self: flex-start; display: flex; align-items: center; gap: 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>${T('Предпросмотр на 4 с')}</button>` })}`, null);
       if (cur[0] === 'home') content = layout(html`
 <section class="grp"><span class="gh">${T('Оформление')}</span>
         ${choice('theme', T('Тема оформления'), themeOpts)}
@@ -200,12 +196,6 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk })}`, html`
         </div>
         </section>`, null);
       if (cur[0] === 'input') content = layout(html`
-        <section class="grp"><span class="gh">${T('Проверки')}</span>
-          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openKeyTest()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px"><span>${T('Проверить кнопки')}</span><span style="color: #8B98A7">›</span></button>
-          ${window.SlimhubVoice.checkRow(this)}
-        </section>
-        ${window.SlimhubVoice.settings(this, { toggleRow, flip })}
-
         <section class="grp"><span class="gh">${T('Клавиатуры')}</span>
 
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openHw()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
@@ -216,6 +206,8 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk })}`, html`
           </button>
           ${choice('osk', T('Поведение экранной клавиатуры'), mk([['auto', T('Автоматически')], ['always', T('Всегда')], ['off', T('Выключена')]], s.osk, 'osk', x => T('Экранная клавиатура: {x}', { x: x[1].toLowerCase() })).map((o, i) => ({ ...o, desc: [T('Появляется в полях ввода во всех программах. Если печатать на физической клавиатуре, скрывается.'), T('Появляется в полях ввода всегда, даже при подключённой клавиатуре.'), T('Не появляется. Ввод только с физической клавиатуры.')][i] })), { cards: true, width: 560, sub: T('Когда показывать клавиатуру в полях ввода.') })}
         </section>
+        ${window.SlimhubVoice.settings(this, { toggleRow, flip })}
+        ${this.renderDevPower(choice)}
         <section class="grp"><span class="gh">${T('Удержание кнопки')}</span>
           ${toggleRow(T('Повтор при удержании'), T('Листать карусель при удержании.'), s.keyRepeat, flip('keyRepeat', T('Повтор при удержании выключен'), T('Повтор при удержании включен')))}
           ${choice('rdel', T('Задержка перед повтором'), mk([[300, T('0,3 с')], [500, T('0,5 с')], [800, T('0,8 с')]], s.keyRepeatDelay, 'keyRepeatDelay', x => T('Задержка перед повтором: {x}', { x: x[1] })), { note: T('Сколько держать до повтора.') })}
@@ -252,7 +244,11 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk })}`, html`
           ${choice('pwr', T('При нажатии'), mk([['menu', T('Показывать меню питания')], ['off', T('Выключать сервер')], ['none', T('Ничего')]], s.powerKey, 'powerKey', x => ({ menu: T('Кнопка питания: меню'), off: T('Кнопка питания: выключение'), none: T('Кнопка питания отключена') })[x[0]]), { note: T('Выключение всегда просит подтверждение.') })}
           ${keyRow(K.POWER)}
         </section>
-        ${K.GROUPS.filter(g => g[0] === 'Мышь и правка').map(grpSection)}`;
+        ${K.GROUPS.filter(g => g[0] === 'Мышь и правка').map(grpSection)}
+        <section class="grp"><span class="gh">${T('Проверки')}</span>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openKeyTest()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px"><span>${T('Проверить кнопки')}</span><span style="color: #8B98A7">›</span></button>
+          ${window.SlimhubVoice.checkRow(this)}
+        </section>`;
         })()}
         <section class="grp">
           <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ confirm: 'keysReset' })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px"><span>${T('Вернуть кнопки по умолчанию')}</span><span style="color: #8B98A7">›</span></button>
@@ -265,41 +261,6 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk })}`, html`
             <span style="color: #8B98A7">Slimhub</span><span>${S.boot.version || '—'}</span>
             <span style="color: #8B98A7">Cockpit</span><span>${'https://' + ((s.stats ? s.stats.lan && s.stats.lan.ip : info.ip) || 'localhost') + ':9090'}</span>
           </div>
-          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ enInfo: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Энергопотребление')}</span><span style="color: #8B98A7">${en.ok ? en.short : '…'} ›</span>
-          </button>
-        </section>
-        <section class="grp"><span class="gh">${T('Язык и регион')}</span>
-          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ langOpen: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Язык интерфейса')}</span><span style="color: #8B98A7">${curLangName} ›</span>
-          </button>
-          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openCity()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Город')}</span><span style="color: #8B98A7">${s.city.trim() || '—'} ›</span>
-          </button>
-          ${choice('units', T('Единицы температуры'), mk([['C', T('Градусы Цельсия · °C')], ['F', T('Градусы Фаренгейта · °F')]], s.units, 'units', x => T('Единицы температуры: {x}', { x: x[0] === 'C' ? '°C' : '°F' })), { val: s.units === 'F' ? '°F' : '°C' })}
-        </section>
-        ${energyCostSection()}
-        ${(() => {
-          // Дата и время сервера: пояс, синхронизация по сети (timedatectl), ручная установка, формат часов
-          const c = s.clock, tz = this.clockTz(), w = wall(s.now, tz), p2 = x => String(x).padStart(2, '0');
-          const nowTxt = p2(w.d) + '.' + p2(w.mo) + '.' + w.y + ' ' + (s.h24 ? p2(w.h) : (w.h % 12 || 12)) + ':' + p2(w.mi) + (s.h24 ? '' : (w.h < 12 ? ' AM' : ' PM'));
-          const ntpSub = !c ? '…' : !c.canNtp ? T('Служба синхронизации времени не установлена: sudo ./install.sh')
-            : !c.ntp ? T('Выключена: время задаётся вручную.') : c.synced ? T('Время сверено с серверами точного времени.') : T('Ждёт первой сверки с сервером времени…');
-          const off = c && c.tz === tz && c.offset ? ' · UTC' + c.offset : '';
-          return html`
-        <section class="grp"><span class="gh">${T('Дата и время')}</span>
-          ${c && c.ok === false ? html`<span style="font-size: 13px; color: #FCA5A5; line-height: 1.5">${c.error}</span>` : null}
-          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openTz()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Часовой пояс')}</span><span style="color: #8B98A7; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${tz ? tzLabel(tz) + off : '—'} ›</span>
-          </button>
-          ${toggleRow(T('Синхронизация по сети'), ntpSub, !!(c && c.ntp), () => this.setNtp(!(c && c.ntp)))}
-          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openTime()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Дата и время')}</span><span style="color: #8B98A7">${nowTxt} ›</span>
-          </button>
-          <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('24-часовой формат')}</span><button class=${sw(s.h24)} aria-label=${T('24-часовой формат')} onClick=${flip('h24', T('Формат времени: 12 часов'), T('Формат времени: 24 часа'))}></button></div>
-        </section>`;
-        })()}`, html`
-        <section class="grp"><span class="gh">${T('Быстродействие')}</span>
           ${(() => {
             // Улучшение быстродействия (preload.py). Рекомендация — по объёму памяти сервера.
             const ram = s.stats && s.stats.ram && s.stats.ram.total;
@@ -322,7 +283,41 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk })}`, html`
             });
           })()}
         </section>
-`);
+        <section class="grp"><span class="gh">${T('Язык и регион')}</span>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ langOpen: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Язык интерфейса')}</span><span style="color: #8B98A7">${curLangName} ›</span>
+          </button>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openCity()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Город')}</span><span style="color: #8B98A7">${s.city.trim() || '—'} ›</span>
+          </button>
+          ${choice('units', T('Единицы температуры'), mk([['C', T('Градусы Цельсия · °C')], ['F', T('Градусы Фаренгейта · °F')]], s.units, 'units', x => T('Единицы температуры: {x}', { x: x[0] === 'C' ? '°C' : '°F' })), { val: s.units === 'F' ? '°F' : '°C' })}
+        </section>
+        ${(() => {
+          // Дата и время сервера: пояс, синхронизация по сети (timedatectl), ручная установка, формат часов
+          const c = s.clock, tz = this.clockTz(), w = wall(s.now, tz), p2 = x => String(x).padStart(2, '0');
+          const nowTxt = p2(w.d) + '.' + p2(w.mo) + '.' + w.y + ' ' + (s.h24 ? p2(w.h) : (w.h % 12 || 12)) + ':' + p2(w.mi) + (s.h24 ? '' : (w.h < 12 ? ' AM' : ' PM'));
+          const ntpSub = !c ? '…' : !c.canNtp ? T('Служба синхронизации времени не установлена: sudo ./install.sh')
+            : !c.ntp ? T('Выключена: время задаётся вручную.') : c.synced ? T('Время сверено с серверами точного времени.') : T('Ждёт первой сверки с сервером времени…');
+          const off = c && c.tz === tz && c.offset ? ' · UTC' + c.offset : '';
+          return html`
+        <section class="grp"><span class="gh">${T('Дата и время')}</span>
+          ${c && c.ok === false ? html`<span style="font-size: 13px; color: #FCA5A5; line-height: 1.5">${c.error}</span>` : null}
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openTz()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Часовой пояс')}</span><span style="color: #8B98A7; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${tz ? tzLabel(tz) + off : '—'} ›</span>
+          </button>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openTime()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Дата и время')}</span><span style="color: #8B98A7">${nowTxt} ›</span>
+          </button>
+          ${toggleRow(T('Синхронизация по сети'), ntpSub, !!(c && c.ntp), () => this.setNtp(!(c && c.ntp)))}
+          <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 600">${T('24-часовой формат')}</span><button class=${sw(s.h24)} aria-label=${T('24-часовой формат')} onClick=${flip('h24', T('Формат времени: 12 часов'), T('Формат времени: 24 часа'))}></button></div>
+        </section>`;
+        })()}
+        <section class="grp"><span class="gh">${T('Энергопотребление')}</span>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.setState({ enInfo: true })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Расход электроэнергии')}</span><span style="color: #8B98A7">${en.ok ? en.short : '…'} ›</span>
+          </button>
+          ${energyCostRows()}
+        </section>`, null);
       return html`
   <div data-modal="settings" role="dialog" aria-label=${T('Настройки')} class="sfull">
     <div class="snav">
