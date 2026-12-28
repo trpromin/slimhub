@@ -51,13 +51,24 @@ def job() -> dict | None:
 
 
 def hint() -> dict:
-    """Для строки состояния: настроено ли копирование, заблокирован ли интернет, есть ли ошибки."""
+    """Для строки состояния: настроено ли копирование, заблокирован ли интернет, есть ли ошибки и что прервано.
+
+    Пока помощник ждёт сеть или диск и повторяет попытки, о копии не сообщается: он продолжит сам."""
     pub = backupctl.read_json(backupctl.RUN / "public.json") or {}
     j = backupctl.read_json(backupctl.RUN / "job.json") or {}
+    problems = [{**{k: d.get(k) for k in ("id", "kind", "name", "state", "done", "total", "stops")},
+                 "code": (d.get("error") or {}).get("code"), "text": message(d.get("error"))}
+                for d in pub.get("dests") or [] if d.get("state") in ("user", "stuck", "absent", "paused")]
+    rest = pub.get("restore") or None
+    restore = {**rest, "code": (rest.get("error") or {}).get("code"), "text": message(rest.get("error"))} \
+        if rest and rest.get("state") in ("manual", "user", "stuck") else None
     return {"configured": bool(pub.get("configured")), "blocked": bool(pub.get("blocked")),
-            "failed": any(d.get("error") for d in pub.get("dests") or []), "deferred": pub.get("deferred"), "missed": pub.get("missed"),
-            "restoreBroken": j.get("kind") == "restore" and (j.get("error") or {}).get("error") == "interrupted",
-            "notify": pub.get("notify") or "none", "busy": j.get("kind") if j.get("state") == "running" else None}
+            # без "state" — сводка помощника прежней версии
+            "failed": any(d.get("state") in ("user", "stuck") or "state" not in d and d.get("error") for d in pub.get("dests") or []),
+            "problems": problems, "restore": restore, "deferred": pub.get("deferred"), "missed": pub.get("missed"),
+            "restoreBroken": not rest and j.get("kind") == "restore" and (j.get("error") or {}).get("error") == "interrupted",
+            "notify": pub.get("notify") or "none", "busy": j.get("kind") if j.get("state") == "running" else None,
+            "running": j.get("state") == "running" or bool(j.get("bgActive"))}
 
 
 # ---------- ввод с телефона и вход в облако ----------
@@ -107,5 +118,7 @@ def call(cfg: dict, action: str, data: dict | None = None, timeout: float = TIME
         for d in ((res.get("status") or {}).get("dests") or {}).values():
             if d.get("error"):
                 d["message"] = message(d["error"])
+        if res.get("restore"):
+            res["restore"]["message"] = message(res["restore"].get("error"))
         res["job"] = job()
     return res

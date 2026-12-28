@@ -41,6 +41,45 @@
   };
   const when = ts => (ts ? new Date(ts * 1000).toLocaleString(locale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '—');
 
+  // Назначение в уведомлении и строке состояния
+  const destName = d => (!d.name || d.name === kindName(d.kind) ? kindName(d.kind) : kindName(d.kind) + ' · ' + d.name);
+  const amount = (kind, done, total) => (total ? T(isCloud(kind) ? 'Выгружено {a} из {b}' : 'Скопировано {a} из {b}', { a: size(done), b: size(total) }) : '');
+  const loaded = r => (r.total ? T('Загружено {a} из {b}', { a: size(r.done), b: size(r.total) }) : '');
+  // Эти ошибки повтором не исправить: кнопка ведёт в окно, где есть вход и настройки
+  const FIX = ['cloud_login', 'cloud_hostkey', 'wrong_key', 'repo_other_key', 'repo_unsafe', 'repo_damaged', 'dest_storage'];
+  const sentence = list => list.filter(Boolean).map(x => x.replace(/\.$/, '') + '.').join(' ');
+
+  // «Требует внимания»: прерванные копии и восстановление, которые сами сейчас не продолжатся.
+  // Пока ждём сеть или диск и повторяем попытки, здесь пусто; продолжилось — пункт пропадает сам.
+  function attention(app, bh) {
+    if (bh.busy) return [];
+    const stopWarn = T('«Продолжить» остановит программы на несколько минут.');
+    const out = (bh.problems || []).filter(p => !(p.state === 'paused' && bh.running)).map(p => {
+      const x = destName(p), cont = p.state !== 'absent' && !(p.state === 'user' && FIX.includes(p.code));
+      const title = p.state === 'stuck' ? (isCloud(p.kind) ? T('Облако не отвечает: {x}', { x }) : T('Копия на диск не идёт: {x}', { x }))
+        : p.state === 'paused' ? T('Копия прервана: {x}', { x })
+        : p.state === 'absent' ? T('Диск для копии не подключён: {x}', { x }) : T('Копия не удалась: {x}', { x });
+      const why = p.state === 'stuck' ? T('Пробуем снова каждые полчаса.') : p.state === 'paused' ? T('Продолжится в ночное время расписания.')
+        : p.state === 'absent' ? T('Копия продолжится, когда вы подключите диск.') : p.text;
+      return { title, sub: sentence([amount(p.kind, p.done, p.total), why, cont && p.stops && stopWarn]), act: 'backup',
+        btn: cont ? T('Продолжить') : T('Резервные копии'), run: cont ? () => open(app, 'resume') : null };
+    });
+    const r = bh.restore;
+    if (r) {
+      const cloud = String(r.dest || '').startsWith('cloud-'), cont = !(r.state === 'user' && FIX.includes(r.code));
+      out.push({ title: r.state === 'stuck' && cloud ? T('Восстановление: облако не отвечает') : T('Восстановление прервалось'),
+        sub: sentence([loaded(r), r.state === 'stuck' ? T('Пробуем снова каждые полчаса.') : r.text, cont && r.stops && stopWarn]), act: 'backup',
+        btn: cont ? T('Продолжить') : T('Резервные копии'), run: cont ? () => open(app, 'restore') : null });
+    }
+    return out;
+  }
+
+  // Что происходит с незаконченной копией — одной строкой
+  const pendingWord = (p, message) => (p.state === 'user' || p.state === 'stuck' ? message || T('ошибка')
+    : p.state === 'retry' ? T('пробуем снова')
+    : p.state === 'wait' ? (p.code === 'dest_missing' ? T('диск не подключён') : p.code === 'no_network' ? T('ждём интернет') : message || T('отправка продолжится'))
+    : isCloud(p.kind) ? T('отправка продолжится') : T('копия продолжится'));
+
   const itemName = id => {
     if (id === 'slim') return 'Slimhub';
     if (id.startsWith('app:')) { const n = id.slice(4).split('/').pop(); return I.appTitle(n, n.charAt(0).toUpperCase() + n.slice(1)); }
@@ -67,10 +106,12 @@
   }
 
   // step 'noti' — окно уведомлений открывают прямо из «Настройки → Система → Уведомления»: «Назад» и «Готово» закрывают окно целиком
+  // first 'resume' / 'restore' — кнопка «Продолжить» из «Требует внимания»: окно открывается и сразу продолжает
   function open(app, first) {
     clearInterval(app.bkTimer);
     app.bkTicks = 0; app.bkScanning = false;
-    app.setState({ bkOpen: true, bkAsk: false, bk: first === 'noti' ? { step: 'noti', flow: '', direct: true } : { step: 'home', flow: '' } }, () => refresh(app));
+    const then = first === 'resume' || first === 'restore' ? first : null;
+    app.setState({ bkOpen: true, bkAsk: false, bk: first === 'noti' ? { step: 'noti', flow: '', direct: true } : { step: 'home', flow: '', then } }, () => refresh(app));
     app.bkTimer = setInterval(() => tick(app), 2000);
   }
 
@@ -147,8 +188,11 @@
       // операция уже идёт (по расписанию или окно открыли заново)
       if (r.job && r.job.state === 'running' && bk.step !== 'run') Object.assign(patch, { step: 'run', job: r.job, flow: r.job.kind === 'restore' ? 'restore' : 'now' });
       if (r.job) feed(app, r.job);
-      const first = !bk.info;
-      set(app, patch, first ? () => focusStep(app) : undefined);
+      const first = !bk.info, then = bk.then;
+      set(app, Object.assign(patch, { then: null }), () => {
+        if (first) focusStep(app);
+        if (then && !patch.step) resume(app, then === 'restore');
+      });
     });
   }
 
@@ -186,6 +230,18 @@
         if (!bad || !bad(r || {}, err)) set(app, { err });
       });
     }));
+  }
+
+  // «Продолжить»: начатое идёт сразу, не дожидаясь паузы после неудач и времени расписания
+  function resume(app, restore) {
+    const info = app.state.bk.info || {};
+    if (restore && info.playing) return app.notify(T('Сначала дождитесь окончания фильма'));
+    const later = !restore && !!info.playing && (info.pending || []).some(p => p.stops);
+    act(app, 'run', restore ? { resume: true, restore: true } : { resume: true, later }, r => {
+      if (later) app.notify(T('Копия начнётся, когда просмотр закончится'));
+      else if (r.started) return set(app, { step: 'run', job: null, flow: restore ? 'restore' : 'now' });
+      refresh(app);
+    });
   }
 
   // ---------- настройка ----------
@@ -420,13 +476,23 @@
     // ---------- главный экран ----------
     if (step === 'home') {
       const cfg = configured(info), set_ = cfg.length > 0, st = (info.status || {}).dests || {};
-      const failed = cfg.find(d => (st[d.id] || {}).error);
+      // незаконченное: по назначениям; пока идёт фоновая часть, это её обычный ход
+      const pend = bgActive(info.job) ? [] : (info.pending || []).map(p => Object.assign({ code: (((st[p.id] || {}).error) || {}).code }, p));
+      const failed = cfg.find(d => (st[d.id] || {}).error && !pend.some(p => p.id === d.id && p.state !== 'user' && p.state !== 'stuck'));
+      const later = pend.find(p => p.state !== 'user' && p.state !== 'stuck');
+      const contBtn = () => html`<button class="btn" data-autofocus=${info.blocked ? null : 'true'} disabled=${!!bk.busy} onClick=${() => resume(app, false)} style="flex: none; height: 40px; padding: 0 20px; font-size: 16px">${T('Продолжить')}</button>`;
+      const rest = info.restore;      // незаконченное восстановление занимает строку состояния: оно важнее остального
+      const small = (label, fn, af) => html`<button class="btn" data-autofocus=${af ? 'true' : null} disabled=${!!bk.busy} onClick=${fn} style="flex: none; height: 40px; padding: 0 20px; font-size: 16px">${label}</button>`;
       const external = cfg.some(d => d.kind !== 'raid');
       const ln = (c, t, a) => ({ c, t, a });
       const st0 = info.blocked ? ln(YELLOW, T('Интернет на сервере заблокирован: VPN не подключился после копии.'),
           btn(T('Подключить VPN'), 'btn', () => act(app, 'vpn-retry', {}, r => { if (!r.connected) app.notify(T('VPN всё ещё не подключается')); refresh(app); }), bk.busy, true))
+        : rest ? ln(YELLOW, sentence([T('Восстановление не закончено'), loaded(rest), rest.message || T('Оно продолжится само')]),
+          [small(T('Продолжить'), () => resume(app, true), true),
+            small(bk.drop ? T('Точно отменить?') : T('Отменить'), () => (bk.drop ? act(app, 'run', { cancel_restore: true }, () => { set(app, { drop: false }); refresh(app); }) : set(app, { drop: true })))])
         : !set_ ? ln(GREY, T('Копий пока нет. Настройки, программы и фото не защищены.'))
-        : failed ? ln(YELLOW, kindName(failed.kind) + ': ' + st[failed.id].message)
+        : failed ? ln(YELLOW, kindName(failed.kind) + ': ' + st[failed.id].message, pend.length ? contBtn() : null)
+        : later ? ln(YELLOW, destName(later) + ': ' + pendingWord(later, (st[later.id] || {}).message), contBtn())
         : (info.status || {}).deferred ? ln(YELLOW, T('Копия отложена: начнётся, когда закончится фильм или загрузка.'))
         : (info.status || {}).pending ? ln(YELLOW, T('Копия начнётся в ближайшие минуты.'))
         : info.job && info.job.kind === 'restore' && info.job.state === 'error' && (info.job.error || {}).error === 'interrupted'
@@ -444,20 +510,25 @@
         const what = GROUPS.filter(g => d.freq[g] && d.freq[g] !== 'off').map(groupName).join(', ');
         const last = Math.max(0, ...Object.values(s.last || {}));
         const relog = isCloud(d.kind) && (!here || (s.error && ['cloud_login', 'cloud_hostkey'].includes(s.error.code)));
-        const state = relog ? [YELLOW, s.message || T('нужен вход')] : s.error ? [YELLOW, s.message] : !here ? [YELLOW, T('диск не подключён')]
+        const p = pend.find(x => x.id === d.id);
+        const state = relog ? [YELLOW, s.message || T('нужен вход')] : p ? [YELLOW, pendingWord(p, s.message)]
+          : s.error ? [YELLOW, s.message] : !here ? [YELLOW, T('диск не подключён')]
           : s.resume ? [YELLOW, T('отправка продолжится')] : last ? [GREEN, T('в порядке')] : [GREY, T('ещё не копировалось')];
         return html`<div class="rtr" data-nav-row style="grid-template-columns: 200px minmax(0,1fr) 200px 250px 130px; min-height: 56px">
           <span style="font-weight: 600">${kindName(d.kind)}<br/><span style="font-weight: 400; font-size: 13px; color: #8B98A7">${d.name === kindName(d.kind) ? T('облако') : d.name}</span></span>
           <span>${what}</span><span>${when(last)}</span>
-          <span style="display: flex; align-items: center; gap: 8px"><span class="rled" style=${'background: ' + state[0]}></span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap" title=${state[1]}>${state[1]}</span></span>
+          <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0">
+            <span style="display: flex; align-items: center; gap: 8px"><span class="rled" style=${'background: ' + state[0]}></span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap" title=${state[1]}>${state[1]}</span></span>
+            ${p && p.total ? html`<span style="font-size: 13px; color: #8B98A7">${amount(d.kind, p.done, p.total)}</span>
+              <span class="rbar" style="display: block; height: 6px"><i style=${'width: ' + Math.floor(100 * Math.min(1, p.done / p.total)) + '%'}></i></span>` : null}</span>
           ${relog ? html`<button class="btn" onClick=${() => { set(app, { flow: 'relogin' }); startLogin(app, d.kind, d.id); }}>${T('Войти')}</button>`
             : html`<button class="btn" onClick=${() => go('edit', { flow: '', editId: d.id, freq: Object.assign({}, d.freq) })}>${T('Изменить')}</button>`}
         </div>`;
       };
       return wrap(html`
         ${bgLine}${missing}
-        ${strip(st0.c, html`${set_ && !info.blocked ? st0.t.replace(/\.$/, '') : st0.t}${set_ && !info.blocked ? html`<span style="color: #8B98A7"> · ${T('Следующая копия: {x}', { x: when(info.next) })}</span>` : null}`,
-          html`${st0.a || null}${set_ ? html`<button class="btn" onClick=${() => go('plan', { flow: '', plan: Object.assign({}, info.config.schedule) })} style="flex: none; height: 40px; padding: 0 20px; font-size: 16px">${T('Расписание')}</button>` : null}`)}
+        ${strip(st0.c, html`${set_ && !info.blocked && !rest ? st0.t.replace(/\.$/, '') : st0.t}${set_ && !info.blocked && !rest ? html`<span style="color: #8B98A7"> · ${T('Следующая копия: {x}', { x: when(info.next) })}</span>` : null}`,
+          html`${st0.a || null}${set_ && !rest ? html`<button class="btn" onClick=${() => go('plan', { flow: '', plan: Object.assign({}, info.config.schedule) })} style="flex: none; height: 40px; padding: 0 20px; font-size: 16px">${T('Расписание')}</button>` : null}`)}
         ${cards(!set_ ? [
           card({ title: T('Настроить копирование'), badge: true, af: !info.blocked, dis: !info.restic, text: T('Что, куда и как часто копировать'), note: raidDest(info) ? T('RAID найден.') : T('RAID не найден, этот шаг можно пропустить.'), fn: () => startSetup(app) }),
           card({ title: T('Восстановить из копии'), dis: !info.restic, text: T('Новая установка или замена системного диска'), note: T('Понадобятся диск с копией или вход в облако и ключ восстановления.'), fn: () => startRestore(app) })
@@ -779,8 +850,13 @@
     }
     if (step === 'fail') {
       const steps = (bk.job && bk.job.steps) || [], restore = bk.flow === 'restore';
-      return result(YELLOW, '✕', restore ? T('Восстановить не удалось') : T('Копия не удалась'), (bk.job && bk.job.message) || T('ошибка'),
-        btn(T('Закрыть'), 'btn', () => close(app), false, true),
+      const rest = restore && info && info.restore, pend = !restore && info ? info.pending || [] : [];
+      const goes = rest ? rest.state === 'wait' || rest.state === 'retry' : pend.some(p => p.state !== 'user' && p.state !== 'stuck');
+      const note = goes ? (restore ? T('Восстановление продолжится само, скачанное сохранено.') : T('Копия продолжится сама, отправленное сохранено.'))
+        : rest ? T('Скачанное сохранено.') : '';
+      return result(YELLOW, '✕', restore ? T('Восстановить не удалось') : T('Копия не удалась'), sentence([(bk.job && bk.job.message) || T('ошибка'), note]),
+        [btn(T('Закрыть'), 'btn', () => close(app), false, true),
+          rest || pend.length ? btn(T('Продолжить'), 'btn', () => resume(app, !!rest), bk.busy) : null],
         html`<div class="rpanel" style="gap: 0">${steps.map(x => stepRow(x, restore))}</div>`);
     }
 
@@ -969,5 +1045,5 @@
     return wrap(nav(null, btn(T('Закрыть'), 'btn', () => close(app), false, true)));
   }
 
-  window.SlimhubBackup = { open, close, back, stop, render };
+  window.SlimhubBackup = { open, close, back, stop, render, attention };
 })();

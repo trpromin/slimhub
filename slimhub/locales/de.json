@@ -263,6 +263,7 @@
   "backup.err.interrupted": "Der Vorgang wurde unterbrochen: Der Server wurde ausgeschaltet oder es gab einen Absturz",
   "backup.err.apps_not_started": "Nicht alle Programme sind wieder gestartet",
   "backup.err.internal": "Interner Sicherungsfehler: {output}",
+  "backup.err.no_network": "Keine Internetverbindung. Der Vorgang wird von selbst fortgesetzt, sobald sie wieder da ist.",
   "backup.err.cloud_offline": "Der Cloud-Dienst antwortet nicht. Prüfen Sie Internet und Adresse.",
   "backup.err.cloud_login": "Die Anmeldung am Cloud-Dienst ist ungültig. Bitte erneut anmelden.",
   "backup.err.cloud_failed": "Cloud-Fehler: {output}",

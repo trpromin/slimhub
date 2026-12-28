@@ -263,6 +263,7 @@
   "backup.err.interrupted": "Операция прервалась: сервер был выключен или произошёл сбой",
   "backup.err.apps_not_started": "Не все программы запустились снова",
   "backup.err.internal": "Внутренняя ошибка копирования: {output}",
+  "backup.err.no_network": "Нет связи с интернетом. Операция продолжится сама, когда связь вернётся.",
   "backup.err.cloud_offline": "Облако не отвечает. Проверьте интернет и адрес.",
   "backup.err.cloud_login": "Вход в облако не действует. Войдите снова.",
   "backup.err.cloud_failed": "Ошибка облака: {output}",

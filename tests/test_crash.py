@@ -511,8 +511,11 @@ class CloudCrash(clouds.TestWithWebdav):
             self.assertEqual(b.plan(cfg, st, now)[0], [(cid, "sys")])            # копия на диске свежая: только отправить
             st["dests"][USB] = {"last": {"sys": time.time()}}
             st["dests"][b.STAGE]["last"]["sys"] = time.time() - 30 * 3600
-            self.assertEqual(b.plan(cfg, st, now, {USB})[0], [])                 # USB-диска нет в настройках копий
-            self.assertEqual(b.plan(cfg, st, now)[0], [])
+            self.assertEqual(b.plan(cfg, st, now)[0], [(cid, "sys")])            # не отправленную копию шлём и старую
+            st["dests"][b.STAGE]["last"]["sys"] = 0                               # локальной копии нет: программы
+            self.assertEqual(b.plan(cfg, st, now)[0], [])                         # днём ради неё не останавливаются
+        with mock.patch.object(b, "boot_time", lambda: 0.0):
+            self.assertEqual(b.plan(cfg, st, now.replace(hour=3, minute=20))[0], [(cid, "sys")])
 
     def test_cloud_gets_every_app_even_after_a_broken_disk_copy(self):
         cid, _ = self.cloud_only({"sys": "daily"})

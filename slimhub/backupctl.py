@@ -24,9 +24,11 @@ from __future__ import annotations
 
 import argparse
 import base64
+import configparser
 import datetime as dt
 import errno
 import fcntl
+import ipaddress
 import json
 import os
 import pwd
@@ -40,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -101,13 +104,26 @@ FRESH_HOURS = 20                             # копия на диске не �
 DNS_APPS = re.compile(r"adguard|pi-?hole", re.I)
 # Большие группы копируются частями (Restic.in_parts): после обрыва пропадает не больше одной части
 PART_FIRST, PART_MIN, PART_MAX = 256 << 20, 64 << 20, 16 << 30
+RESTORE_BATCH = 200                          # столько файлов называет одна команда, продолжающая восстановление
 PART_SECONDS = 300                           # столько примерно идёт одна часть: объём подстраивается под скорость
 CHECK_DAYS, RECHECK_DAYS = 30, 7             # проверка целостности; повреждённую копию перепроверяем чаще
 CHECK_CLOUD = 512 << 20                      # столько данных читает из облака одна проверка (не меньше 1/256 копии)
 START_TRIES = 12                             # столько проверок расписания подряд запускаем программу, которая не запускается (час)
-# Ошибки, которые повтор не исправит: такая отправка ждёт своего срока, а не продолжается каждый час
-NEED_USER = ("no_space", "no_space_stage", "cloud_login", "cloud_hostkey", "wrong_key", "repo_other_key", "repo_unsafe", "media_offline",
-             "read_error", "repo_damaged", "dest_missing", "dest_storage", "dest_viewed", "dest_io")
+# Начатое копирование, отправка и восстановление продолжаются сами. Что мешает, решает, как быть:
+# WAIT_CODES — нет сети или диска: ждём молча и продолжаем, как только они вернутся, попытки не считаются;
+# NEED_USER — повтор не поможет: пользователю говорим сразу, такая копия ждёт своего срока или кнопки «Продолжить»;
+# остальное — сеть и диск на месте, но облако (диск) не отвечает: TRIES попыток через 5 минут, после этого
+# уведомление, а попытки идут дальше реже.
+WAIT_CODES = ("no_network", "dest_missing", "media_offline", "dest_viewed", "cloud_blocked", "interrupted")
+NEED_USER = ("no_space", "no_space_stage", "cloud_login", "cloud_hostkey", "wrong_key", "repo_other_key", "repo_unsafe",
+             "read_error", "repo_damaged", "dest_storage")
+TRIES = 3
+RETRY_GAP = 5 * 60 - 30                       # расписание проверяется раз в 5 минут, с точностью до 30 секунд
+SLOW_GAP = 30 * 60 - 30                       # после TRIES неудач
+STOP_GAP = 3600 - 30                          # повтор, ради которого останавливаются программы
+ABSENT_AFTER = 24 * 3600                      # диска копии нет дольше — напоминаем
+RESTORE_SYS_AUTO = 24 * 3600                  # настройки и программы сами заменяются не позже чем через столько после запуска
+NET_HOSTS = (("1.1.1.1", 443), ("9.9.9.9", 443), ("8.8.8.8", 443))
 APP_RE = re.compile(r"^app:(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}/)?[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 NTFY_RE = re.compile(r"^https://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9_-]{8,64}$")
 
@@ -262,10 +278,22 @@ def publish(cfg: dict | None, st: dict | None = None, now: dt.datetime | None = 
            "notify": notify_state(cfg),
            "deferred": st.get("deferred"), "pending": bool(st.get("pending")),
            "missed": missed_at(cfg, st, now) if cfg else None}
+    present = {d["id"] for d in (cfg or {}).get("dests", [])}
     for d in (cfg or {}).get("dests", []):
         s = st["dests"].get(d["id"], {})
+        groups = [g for g in s.get("going") or [] if d.get("freq", {}).get(g, "off") != "off"]
+        state = dest_state(s)
+        if state == "wait" and s["error"]["code"] == "dest_missing" and time.time() - s.get("since", time.time()) >= ABSENT_AFTER:
+            state = "absent"
+        # Без ошибки, но ждёт: настройки и программы прерваны, и ради повтора их пришлось бы остановить
+        if not state and "sys" in groups and needs_stop(cfg, st, (d["id"], "sys"), present):
+            state = "paused"
+        done, total = saved_amount(s, groups)
         pub["dests"].append({"id": d["id"], "name": d.get("name"), "kind": d.get("kind"), "freq": d.get("freq", {}),
-                             "last": s.get("last"), "error": s.get("error")})
+                             "last": s.get("last"), "error": s.get("error"), "state": state, "going": groups,
+                             "done": done, "total": total,
+                             "stops": any(needs_stop(cfg, st, (d["id"], g), present) for g in groups)})
+    pub["restore"] = restore_info()
     write_json(RUN / "public.json", pub, 0o644)
 
 
@@ -874,7 +902,7 @@ class Restic:
                 continue
         return todo, part["id"] if part else None, [p["id"] for p in parts]
 
-    def in_parts(self, item: str, cfg: dict, progress=None) -> tuple[str | None, list[str]]:
+    def in_parts(self, item: str, cfg: dict, progress=None, saved=None, total: int = 0) -> tuple[str | None, list[str]]:
         """Копирует новое частями, кроме последней: её вместе с готовой копией запишет backup().
 
         restic сохраняет сделанное, только когда копия закончена, или примерно раз в 10 минут. На медленном или рвущемся
@@ -884,6 +912,8 @@ class Restic:
         todo, base, old = self.left(item, cfg)
         paths, excl = item_paths(item, cfg)
         size = PART_FIRST
+        if saved:
+            saved(max(0, total - sum(n for _, n in todo)), total)
         while sum(n for _, n in todo) > size * 1.5:
             take = got = 0
             while take < len(todo) and got < size:
@@ -909,6 +939,8 @@ class Restic:
             if old:
                 self("forget", *old, check=False)
             base, old, todo = str(snap), [str(snap)], todo[take:]
+            if saved:
+                saved(max(0, total - sum(n for _, n in todo)), total)
             pace = got / max(1.0, time.monotonic() - began) * PART_SECONDS
             size = int(min(PART_MAX, size * 4, max(PART_MIN, pace)))
         return base, old
@@ -921,7 +953,7 @@ class Restic:
                 raise BackupError("repo_damaged", output=m.group(0)[:200])
             raise self.error(r)                      # нет связи, нет места для кэша — о самой копии это ничего не говорит
 
-    def backup(self, item: str, run: int, cfg: dict, progress=None) -> bool:
+    def backup(self, item: str, run: int, cfg: dict, progress=None, saved=None) -> bool:
         paths, excl = item_paths(item, cfg)
         have = [str(p) for p in paths if p.exists()]
         if not have:
@@ -934,7 +966,7 @@ class Restic:
                 self.deadline = time.monotonic() + CLOUD_HOURS * 3600
             if progress:
                 progress = steady(progress, size)
-            base, parts = self.in_parts(item, cfg, progress)
+            base, parts = self.in_parts(item, cfg, progress, saved, size)
         args = ["backup", "--json", "--host", RESTIC_HOST, "--tag", f"slimhub,item={item},run={run},size={size}"]
         for p in excl:
             args += ["--exclude", str(p)]
@@ -961,6 +993,34 @@ class Restic:
         if s.get("snapshot_id") and (not done or done < size * 0.9):
             self("forget", str(s["snapshot_id"]), check=False)
 
+    def restore_missing(self, snap: str, target: Path, total: int, meter: "Meter") -> None:
+        """Продолжает оборванное восстановление: готовые файлы (совпали размер и время) заново не скачиваются.
+        restic ставит время файла после содержимого, поэтому недописанный файл по времени не совпадёт."""
+        r = self("ls", "--json", "--no-lock", snap)
+        nodes = [x for x in _json_lines(r.stdout or "") if x.get("struct_type") == "node" and x.get("path")]
+        parents = {os.path.dirname(x["path"]) for x in nodes}
+        todo, sizes_ = [], {}
+        for x in nodes:
+            if x.get("type") == "dir" and x["path"] in parents:
+                continue                                 # непустую папку создадут её файлы
+            have = str(target) + x["path"]
+            if restored(have, x):
+                continue
+            if x.get("type") == "file" and os.path.isfile(have) and not os.path.islink(have):
+                os.unlink(have)
+            todo.append(x["path"])
+            sizes_[x["path"]] = int(x.get("size") or 0)
+        done = max(0, total - sum(sizes_.values()))      # уже скачанное
+        cb, end = meter.part(done)
+        cb(done)
+        end()
+        for i in range(0, len(todo), RESTORE_BATCH):
+            batch = todo[i:i + RESTORE_BATCH]
+            args = [a for path in batch for a in ("--include", re.sub(r"([\\*?\[])", r"\\\1", path))]
+            cb, end = meter.part(sum(sizes_[x] for x in batch))
+            self("restore", snap, "--target", str(target), *args, progress=cb)
+            end()
+
     def size_of(self, snap: dict) -> int:
         return snap["size"] if snap.get("size") is not None else self.restore_size([snap["id"]])
 
@@ -978,6 +1038,21 @@ class Restic:
 DAMAGED = re.compile(r"pack [0-9a-f]{8,}: (?:does not exist|unexpected file size)[^\n]*|Pack ID does not match[^\n]*|repository is damaged|"
                      r"[^\n]*ciphertext verification failed|[^\n]*(?:hash|ID) (?:mismatch|does not match)[^\n]*|"
                      r"[^\n]*not (?:found in|contained in) (?:the )?index[^\n]*", re.I)
+
+
+def restored(path: str, node: dict) -> bool:
+    """Уже восстановлено: то, что лежит по этому пути, совпадает с записью restic ls."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if node.get("type") != "file":
+        return True
+    m = re.match(r"(.*?T\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)$", str(node.get("mtime")))
+    if not m or not stat.S_ISREG(st.st_mode) or st.st_size != int(node.get("size") or 0):
+        return False
+    t = dt.datetime.fromisoformat(m[1] + (m[2] or "")[:7] + ("+00:00" if m[3] == "Z" else m[3])).timestamp()
+    return abs(st.st_mtime - t) < 0.001
 
 
 def without(paths: list[Path], later: set[str], excl: list[Path] = ()) -> list[str]:
@@ -1288,16 +1363,19 @@ TEXTS = {
            "vpn": "VPN не подключился после копии. Интернет на сервере заблокирован.",
            "missed": "Копия не сделана: сервер был выключен.",
            "restore": "Восстановление прервалось. Запустите его снова.",
+           "stuck": "Облако или диск копии не отвечает: {x}. Попытки продолжаются.",
            "stale": "Копии давно не было: {x}", "success": "Копия готова: {x}"},
     "de": {"error": "Sicherung fehlgeschlagen: {x}", "nospace": "Nicht genug Platz für die Sicherung: {x}",
            "vpn": "VPN wurde nach der Sicherung nicht verbunden. Das Internet des Servers ist gesperrt.",
            "missed": "Sicherung nicht erstellt: Der Server war ausgeschaltet.",
            "restore": "Die Wiederherstellung wurde unterbrochen. Starten Sie sie erneut.",
+           "stuck": "Cloud oder Sicherungsdatenträger antwortet nicht: {x}. Es wird weiter versucht.",
            "stale": "Seit längerem keine Sicherung: {x}", "success": "Sicherung fertig: {x}"},
     "en": {"error": "Backup failed: {x}", "nospace": "Not enough space for the backup: {x}",
            "vpn": "VPN did not reconnect after the backup. The server's internet access is blocked.",
            "missed": "Backup not made: the server was switched off.",
            "restore": "The restore was interrupted. Start it again.",
+           "stuck": "The backup cloud or drive is not responding: {x}. Retrying.",
            "stale": "No backup for a while: {x}", "success": "Backup finished: {x}"},
 }
 
@@ -1400,24 +1478,27 @@ def plan(cfg: dict, st: dict, now: dt.datetime, present: set[str] | None = None)
     Копия идёт, если к сроку сервер был включён, даже когда её отложил фильм. Если он был выключен, сам он копию не
     догоняет: программы не должны остановиться посреди дня. Лаунчер показывает предупреждение, следующая — в свой срок.
 
-    Начатое и не законченное (going: сбой питания, перезагрузка, пропал интернет) срока не ждёт: программы для этого не
-    останавливаются. Настройки и программы — только пока цела их недавняя копия на диске, из которой они отправляются
-    (present — какие диски сейчас подключены)."""
+    Начатое и не законченное (going: сбой питания, перезагрузка, пропал интернет или диск) срока не ждёт: программы
+    для этого не останавливаются. Настройки и программы в облако досылаются из копии на диске (present — какие диски
+    сейчас подключены). Если ради повтора программы пришлось бы остановить, он идёт только во время расписания."""
     due, missed = [], {}
     boot, t, sch = boot_time(), now.timestamp(), cfg["schedule"]
     today = last_slot("daily", now, sch).timestamp()
-    has_source = bool(fresh_source(cfg, st, {d["id"] for d in cfg["dests"]} if present is None else present))
+    present = {d["id"] for d in cfg["dests"]} if present is None else present
     for d in cfg["dests"]:
         s = st["dests"].get(d["id"], {})
         for g in GROUPS:
             freq = d.get("freq", {}).get(g, "off")
             if freq not in PERIOD_DAYS or (g == "raids" and not group_items(g, d["id"])):
                 continue
-            if g in (s.get("going") or []) and (s.get("error") or {}).get("code") not in NEED_USER and (g != "sys" or has_source):
-                due.append((d["id"], g))
+            if g in (s.get("going") or []) and (s.get("error") or {}).get("code") not in NEED_USER:
+                first = not (s.get("last") or {}).get(g) and not s.get("error")        # самая первая копия срока не ждёт
+                if first or night(now, sch) or not needs_stop(cfg, st, (d["id"], g), present):
+                    due.append((d["id"], g))
                 continue
             at = last_slot(freq, now, sch).timestamp()
-            last = max((s.get(k) or {}).get(g) or 0 for k in ("last", "empty"))       # empty — папок этой группы нет, копировать нечего
+            # empty — папок этой группы нет; sent — в облако дослана копия, сделанная раньше
+            last = max((s.get(k) or {}).get(g) or 0 for k in ("last", "empty", "sent"))
             if last and (last >= at or at <= st.get("since", 0)):
                 continue                                 # сделана, или срок относится к прежнему расписанию
             if s.get("error"):
@@ -1432,6 +1513,144 @@ def plan(cfg: dict, st: dict, now: dt.datetime, present: set[str] | None = None)
 
 def missed_at(cfg: dict, st: dict, now: dt.datetime | None = None) -> float | None:
     return max(plan(cfg, st, now or dt.datetime.now())[1].values(), default=None)
+
+
+# ---------------------------------------------------------------- сеть и продолжение
+
+def lan_cloud(did: str) -> bool:
+    """Хранилище в домашней сети (свой WebDAV, SFTP): для него интернет не нужен."""
+    try:
+        conf = cloud.read_sections(cloud_file(did, "conf").read_text(encoding="utf-8")).get("cloud") or {}
+        raw = conf.get("url") or conf.get("endpoint") or conf.get("host") or ""
+        host = urllib.parse.urlsplit(raw if "://" in raw else "//" + raw).hostname
+        if not host:
+            return False
+        ip = ipaddress.ip_address(socket.getaddrinfo(host, None)[0][4][0].split("%")[0])
+    except (OSError, ValueError, BackupError, configparser.Error):
+        return False
+    return ip.is_loopback or (ip.is_private and default_iface() is not None)
+
+
+def online(did: str) -> bool:
+    """Есть ли сеть до облака. Нет — это не «облако не отвечает»: ждём сеть, не считая попыток."""
+    if lan_cloud(did):
+        return True
+    for host in NET_HOSTS:
+        try:
+            with socket.create_connection(host, timeout=3):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def dest_state(d: dict) -> str | None:
+    """None — всё в порядке, «wait» — ждём сеть или диск, «retry» — пробуем снова, «stuck» — не отвечает после TRIES
+    попыток, «user» — без пользователя не исправить."""
+    code = (d.get("error") or {}).get("code")
+    if not code:
+        return None
+    if code in WAIT_CODES:
+        return "wait"
+    if code in NEED_USER:
+        return "user"
+    return "stuck" if d.get("tries", 0) >= TRIES else "retry"
+
+
+def note_failure(d: dict, e: BackupError, started: float) -> None:
+    """Неудача назначения (или восстановления) d. started — когда началась попытка: от него считается пауза."""
+    now = time.time()
+    if e.code in WAIT_CODES:
+        d.pop("tries", None)                     # считаем только попытки при работающей сети и подключённом диске
+    elif e.code not in NEED_USER:
+        d["tries"] = d.get("tries", 0) + 1
+    d["tried"] = started
+    d.setdefault("since", now)
+    d["error"] = {**e.detail, "code": e.code, "ts": now}
+
+
+def clear_failure(d: dict) -> None:
+    for k in ("error", "tries", "tried", "since", "told"):
+        d.pop(k, None)
+
+
+def tell(cfg: dict, d: dict, name: str, runner: Runner) -> None:
+    """ntfy о назначении, когда без пользователя уже не обойтись; об одном и том же — не чаще раза в сутки."""
+    state, now = dest_state(d), time.time()
+    absent = state == "wait" and d["error"]["code"] == "dest_missing" and now - d.get("since", now) >= ABSENT_AFTER
+    if state not in ("user", "stuck") and not absent:
+        return
+    code, told = d["error"]["code"], d.get("told") or {}
+    if isinstance(told, dict) and told.get("code") == code and now - told.get("ts", 0) < 86400:
+        return
+    d["told"] = {"code": code, "ts": now}
+    event = "nospace" if code == "no_space" else "error"
+    words = "stuck" if state == "stuck" else event
+    notify(cfg, event, text(cfg, words, name), runner)
+
+
+def may_retry(d: dict, stops: bool = False) -> bool:
+    """Прошла ли пауза после неудачи. После перезагрузки сервера пробуем сразу."""
+    err = d.get("error")
+    if not err:
+        return True
+    tried = d.get("tried") or err.get("ts", 0)
+    if tried < boot_time() and not stops:
+        return True
+    if stops:
+        gap = STOP_GAP
+    else:
+        gap = 0 if err.get("code") in WAIT_CODES else SLOW_GAP if d.get("tries", 0) >= TRIES else RETRY_GAP
+    return time.time() - tried >= gap
+
+
+def night(now: dt.datetime, sch: dict) -> bool:
+    """Время расписания, когда программы можно остановить ради повтора."""
+    today = last_slot("daily", now, sch).timestamp()
+    return boot_time() <= today + LATE_START and today <= now.timestamp() < today + RETRY_WINDOW
+
+
+def local_source(cfg: dict, st: dict, present: set[str]) -> tuple[str | None, float]:
+    """Самая новая копия программ на диске или в своём хранилище, любой давности."""
+    ids = [d["id"] for d in cfg["dests"] if not is_cloud(d["id"]) and d["id"] in present] + [STAGE]
+    ts = {did: ((st["dests"].get(did) or {}).get("last") or {}).get("sys") or 0 for did in ids}
+    best = max(ts, key=lambda k: ts[k])
+    return (best, ts[best]) if ts[best] else (None, 0)
+
+
+def owed_source(cfg: dict, st: dict, did: str, present: set[str]) -> str | None:
+    """Откуда дослать начатую отправку программ в облако: копия на диске новее той, что в облаке. Её отправка
+    ничего не останавливает, даже если самой копии уже несколько дней."""
+    d = st["dests"].get(did) or {}
+    if "sys" not in (d.get("going") or []):
+        return None
+    source, ts = local_source(cfg, st, present)
+    return source if ts > ((d.get("last") or {}).get("sys") or 0) else None
+
+
+def needs_stop(cfg: dict, st: dict, pair: tuple[str, str], present: set[str]) -> bool:
+    """Придётся ли ради этой пары останавливать программы."""
+    did, g = pair
+    if g != "sys":
+        return False
+    return not is_cloud(did) or not (fresh_source(cfg, st, present) or owed_source(cfg, st, did, present))
+
+
+def pending_pairs(cfg: dict, st: dict) -> list[tuple[str, str]]:
+    """Начатое и не законченное: это делает кнопка «Продолжить»."""
+    out = []
+    for did, g in all_pairs(cfg):
+        d = st["dests"].get(did) or {}
+        if g in (d.get("going") or []) or (d.get("error") and not d.get("going")):
+            out.append((did, g))
+    return out
+
+
+def saved_amount(d: dict, groups: list[str]) -> tuple[int, int]:
+    """(сколько уже в копии, из скольких) по незаконченным группам."""
+    rows = [(d.get("progress") or {}).get(g) for g in groups]
+    rows = [r for r in rows if r and r.get("total")]
+    return sum(min(r["done"], r["total"]) for r in rows), sum(r["total"] for r in rows)
 
 
 # ---------------------------------------------------------------- ход операции
@@ -1540,8 +1759,8 @@ class Job:
 class Meter:
     """Ход этапа из нескольких команд restic: сделанное прошлыми командами плюс текущая."""
 
-    def __init__(self, job: Job, sid: str, total: int = 0):
-        self.job, self.sid, self.base, self.total = job, sid, 0, total
+    def __init__(self, job: Job, sid: str, total: int = 0, seen=None):
+        self.job, self.sid, self.base, self.total, self.seen = job, sid, 0, total, seen
 
     def part(self, planned: int):
         """Обратный вызов для одной команды (planned — её объём) и функция «команда закончилась»."""
@@ -1551,6 +1770,8 @@ class Meter:
             if total:
                 seen[0] = total
             self.job.progress(self.sid, start + min(done, seen[0] or done), max(self.total, start + seen[0]))
+            if self.seen:
+                self.seen(self.job.find(self.sid)["done"])
 
         def end():
             self.base = start + seen[0]
@@ -1623,12 +1844,13 @@ def speed_of(did: str, limit: dict, way: str = "up") -> float:
     return (limit.get(way) or 0) * 10 ** 6 or SPEED_CLOUD
 
 
-def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: bool = False) -> dict:
+def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: bool = False, resume: bool = False) -> dict:
     """Копирует пары (назначение, группа). Ошибка одного назначения не отменяет остальные.
 
     В облако настройки и программы уходят не напрямую: пока программы остановлены, интернет может быть заблокирован,
     а отправка идёт часами. Поэтому сначала копия на диск (RAID, USB или своё хранилище), затем, при работающих
     программах, снимки отправляются в облако. reuse — взять готовую свежую копию с диска и программы не останавливать.
+    resume — продолжается начатое: годится копия на диске любой давности, если в облаке её ещё нет.
 
     Первая часть (job.steps) — пока программы остановлены. Всё остальное — фон (job.bg): отправка в облако,
     большие файлы и очистка старых версий; окно в это время можно закрыть."""
@@ -1637,7 +1859,12 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
     local_sys = [d for d, g in pairs if g == "sys" and not is_cloud(d)]
     cloud_sys = [d for d, g in pairs if g == "sys" and is_cloud(d)]
     big = sorted([(d, g) for d, g in pairs if g != "sys"], key=lambda p: is_cloud(p[0]))      # диски быстрее — сначала они
-    source = fresh_source(cfg, st, {c["id"] for c in cands}) if cloud_sys and reuse and not local_sys else None
+    present = {c["id"] for c in cands}
+    source = fresh_source(cfg, st, present) if cloud_sys and reuse and not local_sys else None
+    if resume and cloud_sys and not local_sys and not source:
+        source = next(filter(None, (owed_source(cfg, st, d, present) for d in cloud_sys)), None)
+    wanted_cloud_sys = list(cloud_sys)
+    started = time.time()
     will_block = bool(local_sys or (cloud_sys and not source)) and vpn_connected()
     offline = bool(_stopped().get("blocked"))            # интернет закрыт с прошлого раза, VPN так и не подключился
     name = {d["id"]: d.get("name") or d["id"] for d in cfg["dests"]}
@@ -1689,15 +1916,37 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
             d.setdefault("resume", "partial")
 
     def fail_dest(did: str, e: BackupError):
+        if e.code not in NEED_USER and e.code not in WAIT_CODES:
+            # не отвечает облако или просто нет сети; диск сломался или его вынули
+            if is_cloud(did):
+                if not online(did):
+                    e = BackupError("no_network")
+            elif did not in {c["id"] for c in candidates(lsblk_nodes(runner))}:
+                e = BackupError("dest_missing")
         errors[did] = e.code
         d = st["dests"].setdefault(did, {})
-        old, now = d.get("error") or {}, time.time()
-        told = old.get("told") if old.get("code") == e.code and now - (old.get("told") or 0) < 86400 else None
-        d["error"] = {"code": e.code, "ts": now, "told": told or now, **e.detail}
+        note_failure(d, e, started)
+        tell(cfg, d, name.get(did, did), runner)
         keep()
-        if not told:                                     # об одной и той же ошибке — не чаще раза в сутки
-            notify(cfg, "nospace" if e.code == "no_space" else "error",
-                   text(cfg, "nospace" if e.code == "no_space" else "error", name.get(did, did)), runner)
+
+    def responds(did: str):
+        """Назначение снова принимает копию: уведомление о нём пропадает сразу, не дожидаясь конца копии."""
+        d = st["dests"].setdefault(did, {})
+        if d.pop("error", None):
+            d.pop("since", None)
+            keep()
+
+    def saved(did: str, group: str, done: int, total: int):
+        """Сколько уже лежит в копии: это переживает обрыв и перезагрузку и видно в окне и в «Требует внимания»."""
+        d = st["dests"].setdefault(did, {})
+        rows = d.setdefault("progress", {})
+        if done > (rows.get(group) or {}).get("done", done):
+            d.pop("tries", None)                         # копия продвинулась: неудачи считаются заново
+        rows[group] = {"done": int(done), "total": int(total), "ts": time.time()}
+        keep()
+
+    def forget_saved(did: str, group: str):
+        (st["dests"].get(did) or {}).get("progress", {}).pop(group, None)
 
     def room(place: Place, need: int):
         free = place.free()
@@ -1710,8 +1959,12 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
         with Place(did, runner, cands) as place:
             restic = place.restic(limit=limit)
             restic.init()
+            if did != STAGE:
+                responds(did)
             last = st["dests"].setdefault(did, {}).setdefault("last", {})
             items = group_items(group, did)
+            whole = {i: tree_size(*item_paths(i, cfg)) for i in items} if did != STAGE else {}
+            before = 0                                   # объём уже скопированных элементов группы
             if not last.get(group):              # первая копия — полная: место проверяем заранее
                 # уже скопированные части места больше не требуют: иначе после обрыва оно «кончилось» бы на полпути
                 room(place, sum(tree_size(*item_paths(i, cfg)) for i in items) if group == "sys"
@@ -1719,8 +1972,15 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
             copied, bad = [], None
             for i in items:
                 cb, end = meter.part(sz.get(i) or 0) if meter else (None, None)
+                note = None
+                if did != STAGE:
+                    def note(done, total, base=before):
+                        saved(did, group, base + done, sum(whole.values()))
                 try:
-                    copied.append(restic.backup(i, run, cfg, progress=cb))
+                    copied.append(restic.backup(i, run, cfg, progress=cb, saved=note))
+                    if note:
+                        before += whole[i]
+                        note(0, 0, before)
                 except BackupError as e:
                     if e.code != "read_error":
                         raise
@@ -1735,6 +1995,7 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
                     done.append((did, group))
             else:
                 st["dests"][did].setdefault("empty", {})[group] = time.time()
+            forget_saved(did, group)
             going(did, group, False)
             keep()
 
@@ -1742,14 +2003,24 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
         with Place(did, runner) as place:
             restic = place.restic(limit=limit)
             restic.init()
+            responds(did)
             last = st["dests"].setdefault(did, {}).setdefault("last", {})
+            total, got = sum(x["size"] or 0 for x in snaps), 0
             if not last.get("sys"):
-                room(place, sum(x["size"] or 0 for x in snaps))
-            cb, end = meter.part(sum(x["size"] or 0 for x in snaps))
-            restic.copy_from(src.restic(), [x["id"] for x in snaps], progress=cb)
-            end()
-            last["sys"] = time.time()
+                room(place, total)
+            restic.deadline = time.monotonic() + CLOUD_HOURS * 3600
+            saved(did, "sys", 0, total)
+            for x in snaps:              # по одному: видно, сколько дошло; уже отправленные restic пропускает
+                cb, end = meter.part(x["size"] or 0)
+                restic.copy_from(src.restic(), [x["id"]], progress=cb)
+                end()
+                got += x["size"] or 0
+                saved(did, "sys", got, total)
+            made = ((st["dests"].get(src.id) or {}).get("last") or {}).get("sys") or time.time()
+            last["sys"] = made                  # в облаке копия того времени, когда она сделана, а не отправлена
+            st["dests"][did].setdefault("sent", {})["sys"] = time.time()
             done.append((did, "sys"))
+            forget_saved(did, "sys")
             going(did, "sys", False)
             keep()
 
@@ -1775,8 +2046,8 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
 
     vpn_down = False
     try:
-        # Начатое: если сервер выключится посреди работы, эти части продолжатся после включения, не дожидаясь срока
-        for did, g in big + ([(d, "sys") for d in cloud_sys] if source else []):
+        # Начатое: если сервер выключится посреди работы или пропадёт связь, эти части продолжатся сами
+        for did, g in pairs:
             going(did, g, True)
         keep()
         job.step("check")
@@ -1834,9 +2105,8 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
                 for did in dict.fromkeys(cloud_sys + [d for d, _ in big if is_cloud(d)]):
                     waiting.setdefault(did, "vpn")
         if source:
-            for did in cloud_sys:
-                if did not in errors:
-                    going(did, "sys", True)              # копия на диске есть, осталось отправить её
+            for did in wanted_cloud_sys:
+                going(did, "sys", True)                  # копия на диске есть, осталось отправить её (пусть и позже)
             keep()
         job.background(partial())                        # программы работают: дальше — в фоне
         if job.find("upload"):
@@ -1888,7 +2158,7 @@ def run_backup(cfg: dict, pairs: list[tuple[str, str]], runner: Runner, reuse: b
         for did in dict.fromkeys(d for d, _ in pairs):
             d = st["dests"].setdefault(did, {})
             if did not in errors:
-                d.pop("error", None)
+                clear_failure(d)
             if did in waiting:
                 d["resume"] = waiting[did]
             else:
@@ -2252,18 +2522,122 @@ def undo_restore() -> bool:
     return True
 
 
+def resume_file() -> Path:
+    return STATE / "resume.json"
+
+
+def resume_key() -> Path:
+    """Ключ копии, пока восстановление не закончено (только root): введённый вручную иначе пришлось бы спрашивать снова."""
+    return STATE / "resume.key"
+
+
+def save_resume(rec: dict) -> None:
+    write_json(resume_file(), rec)
+    publish(load_config())
+
+
+def drop_resume(rec: dict | None = None) -> None:
+    """Восстановление закончено или отменено: убрать скачанное, но не поставленное на место, и ключ."""
+    for base in [media_dir()] + [EXTRA_DIR / n for n in extra_raids()]:
+        shutil.rmtree(base / RESTORE_DIR, ignore_errors=True)
+    resume_key().unlink(missing_ok=True)
+    resume_file().unlink(missing_ok=True)
+
+
+def restore_info() -> dict | None:
+    """Незаконченное восстановление — для лаунчера, без ключа."""
+    rec = read_json(resume_file())
+    if not isinstance(rec, dict):
+        return None
+    p = rec.get("progress") or {}
+    return {"dest": rec["req"].get("dest"), "state": "manual" if rec.get("manual") else dest_state(rec) or "wait",
+            "error": rec.get("error"), "done": p.get("done") or 0, "total": p.get("total") or 0,
+            "stops": not rec.get("sys_done")}
+
+
+def note_restore(rec: dict, e: BackupError, cfg: dict, runner: Runner) -> BackupError:
+    """Восстановление не дошло до конца: продолжить позже или отменить совсем."""
+    if e.code in ("wrong_key", "nothing_selected", "raid_missing", "bad_request", "bad_item"):
+        drop_resume(rec)
+        publish(load_config())
+        return e
+    dest = rec["req"]["dest"]
+    if e.code not in NEED_USER and e.code not in WAIT_CODES:
+        if is_cloud(dest):
+            if not online(dest):
+                e = BackupError("no_network")
+        elif dest not in {c["id"] for c in candidates(lsblk_nodes(runner))}:
+            e = BackupError("dest_missing")
+    note_failure(rec, e, rec.get("tried") or time.time())
+    if dest_state(rec) in ("stuck", "user") and not rec.get("told"):
+        rec["told"] = True
+        notify(cfg, "error", text(cfg, "restore"), runner)
+    save_resume(rec)
+    return e
+
+
+def tick_restore(runner: Runner) -> dict | None:
+    """Продолжает оборванное восстановление. Не None — в этот раз копии по расписанию не делаются."""
+    rec = read_json(resume_file())
+    if not isinstance(rec, dict) or rec.get("manual"):
+        return None
+    age = time.time() - rec.get("started", 0)
+    if not rec.get("sys_done") and age > RESTORE_SYS_AUTO:       # спустя сутки программы без спроса не заменяются
+        rec["manual"] = True
+        save_resume(rec)
+        return None
+    hold = {"ok": True, "skipped": "restore"} if age < 86400 else None
+    dest = rec["req"]["dest"]
+    if not may_retry(rec):
+        return hold
+    gone = None
+    if is_cloud(dest):
+        if _stopped().get("blocked"):
+            return hold
+        if not online(dest):
+            gone = "no_network"
+    elif dest not in {c["id"] for c in candidates(lsblk_nodes(runner))}:
+        gone = "dest_missing"
+    if gone:
+        if (rec.get("error") or {}).get("code") != gone:
+            note_failure(rec, BackupError(gone), time.time())
+            save_resume(rec)
+        return hold
+    why = busy(runner)
+    if why:
+        return {"ok": True, "skipped": why}
+    try:
+        run_restore({**rec["req"], "resume": True}, runner)
+    except BackupError:
+        pass                                             # записано в журнал продолжения
+    return {"ok": True, "restore": True}
+
+
 def report_broken_restore(runner: Runner, show: bool = True) -> None:
-    """Восстановление, которое оборвали выключение или сбой: сообщить и убрать за ним. Само оно не продолжается —
-    ключ мог быть введён только на один раз."""
+    """Восстановление, которое оборвали выключение или сбой. Скачивание продолжится само (tick_restore); если
+    оборвалась замена настроек и программ — прежнее возвращено, и решает пользователь."""
     j = read_json(journal_file())
     if not isinstance(j, dict) or j.get("phase") == "swap":
         return
+    rec = read_json(resume_file())
+    if isinstance(rec, dict):
+        shutil.rmtree(TIPI / ".slimhub-restore", ignore_errors=True)
+        journal_file().unlink(missing_ok=True)
+        if j.get("phase") not in ("undone", "stuck"):
+            note_failure(rec, BackupError("interrupted"), 0)
+            save_resume(rec)
+            return
+        rec["manual"] = True
+        note_failure(rec, BackupError("interrupted"), 0)
+        save_resume(rec)
     if show:
         cfg, now = load_config(), time.time()
         write_json(RUN / "job.json", {"kind": "restore", "state": "error", "steps": [], "bg": [], "bgActive": False,
                                       "limit": load_limit(), "started": now, "finished": now, "result": None, "pid": None,
                                       "error": BackupError("interrupted").as_dict()}, 0o644)
         notify(cfg, "error", text(cfg, "restore"), runner)
+    if isinstance(rec, dict):
+        return
     shutil.rmtree(TIPI / ".slimhub-restore", ignore_errors=True)
     for base in [media_dir()] + [EXTRA_DIR / n for n in extra_raids()]:
         shutil.rmtree(base / RESTORE_DIR, ignore_errors=True)
@@ -2299,13 +2673,38 @@ def run_restore(req: dict, runner: Runner) -> dict:
     will_block = vpn_connected()
     from_cloud = is_cloud(req["dest"])
     limit = cfg["limit"]
+    rec = read_json(resume_file()) if req.get("resume") else None
+    if not isinstance(rec, dict):
+        drop_resume()                                    # новое восстановление заменяет незаконченное
+        saved_pw = key_file()
+        if pw != key_file() and pw.is_file():
+            saved_pw = resume_key()
+            write_secret(saved_pw, pw.read_text().strip())
+        rec = {"req": {**{k: req.get(k) for k in ("dest", "run", "mode", "items", "user_uid")}, "pw": str(saved_pw)},
+               "started": time.time(), "stamp": time.strftime("%Y%m%d-%H%M%S"), "done": [], "sizes": {}}
+    rec.pop("manual", None)
+    rec["tried"] = time.time()
+    save_resume(rec)
     job = Job("restore", ["check", {"id": "download", "unit": "B", "net": "down" if from_cloud else None}]
               + (["block"] if will_block else []) + ["stop", "replace", "start"] + (["vpn"] if will_block else []), limit=limit)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    stamp = rec["stamp"]
     staging = TIPI / ".slimhub-restore" / stamp
     previous = TIPI / ".slimhub-previous" / stamp
     media_stage = media_dir() / RESTORE_DIR
     stopped = killed = False
+    written = [0.0]
+
+    def keep_progress(item: str | None = None, done: int = 0, force: bool = True):
+        """Сколько уже скачано: в журнал не чаще раза в 10 секунд."""
+        if not force and time.monotonic() - written[0] < 10:
+            return
+        written[0] = time.monotonic()
+        total = sum(rec["sizes"].values())
+        got = sum(rec["sizes"].get(i, 0) for i in rec["done"]) + (min(done, rec["sizes"].get(item, 0)) if item else 0)
+        if got > (rec.get("progress") or {}).get("done", got):
+            rec.pop("tries", None)                       # продвинулось: неудачи считаются заново
+        rec["progress"] = {"done": got, "total": total}
+        save_resume(rec)
     umask = os.umask(0o022)          # восстановленные папки должны быть доступны программам
     try:
         write_json(journal_file(), {"phase": "start"})      # выключат сервер — после включения об этом узнает recover
@@ -2317,6 +2716,10 @@ def run_restore(req: dict, runner: Runner) -> dict:
             chosen = pick_snapshots(snaps, int(req["run"]), items)
             if not chosen:
                 raise BackupError("nothing_selected")
+            if rec.pop("error", None):                   # копия снова читается: уведомление пропадает
+                rec.pop("since", None)
+                save_resume(rec)
+            items = [i for i in items if i not in rec["done"]]
             sys_items = [i for i in items if i in chosen and item_group(i) == "sys"]
             media_items = [i for i in items if i in chosen and item_group(i) != "sys"]
             # Второго массива здесь нет (новый сервер): остальное восстанавливается, а выбранный отдельно — ошибка
@@ -2329,10 +2732,15 @@ def run_restore(req: dict, runner: Runner) -> dict:
             TIPI.mkdir(parents=True, exist_ok=True)
             media_dir().mkdir(parents=True, exist_ok=True)
             size = {i: restic.size_of(chosen[i]) for i in sys_items + media_items}
+            rec["sizes"].update(size)
+            keep_progress()
+            have = tree_size([media_stage_of(i, cfg) / stamp for i in media_items if i == rec.get("staging")])
             need_sys = sum(size[i] for i in sys_items)
             need_media = sum(extra_space(i, size[i], cfg) for i in media_items if item_group(i) != "raids")
+            need_media = max(0, need_media - have)       # уже скачанное место второй раз не требует
             for i in media_items:
-                if item_group(i) == "raids" and extra_space(i, size[i], cfg) > free_bytes(item_paths(i, cfg)[0][0]):
+                if (item_group(i) == "raids" and i != rec.get("staging")
+                        and extra_space(i, size[i], cfg) > free_bytes(item_paths(i, cfg)[0][0])):
                     raise BackupError("no_space", need=extra_space(i, size[i], cfg), free=free_bytes(item_paths(i, cfg)[0][0]))
             same_fs = os.stat(TIPI).st_dev == os.stat(media_dir()).st_dev
             for where, need in ((TIPI, need_sys + (need_media if same_fs else 0)),
@@ -2370,12 +2778,17 @@ def run_restore(req: dict, runner: Runner) -> dict:
             stores = read_json(Path(str(staging) + str(storage_list()))) if "slim" in sys_items else None
             swap_in(staging, previous, sys_items, cfg)
             import_storages(stores, req["dest"], runner)
+            rec["done"] += sys_items
+            rec["sys_done"] = True
+            keep_progress()
             job.step("start")
             failed = start_apps(runner)
             stopped = False
         else:
             failed = []
         adopt(req, pw)
+        rec["sys_done"] = True
+        save_resume(rec)
         result = {"items": items, "apps_failed": len(failed), **({"skipped": [i[5:] for i in lost]} if lost else {})}
         internet = True
         if will_block:
@@ -2406,21 +2819,40 @@ def run_restore(req: dict, runner: Runner) -> dict:
                     # Переносится переименованием, поэтому временная папка — на том же массиве, что и сами файлы
                     base = item_paths(i, cfg)[0][0] if item_group(i) == "raids" else media_dir()
                     media_stage = base / RESTORE_DIR
-                    shutil.rmtree(media_stage, ignore_errors=True)
-                    media_stage.mkdir(mode=0o700)
-                    cb, end = Meter(job, sid, size[i]).part(size[i])
-                    restic("restore", chosen[i]["id"], "--target", str(media_stage / stamp), progress=cb)
-                    end()
+                    target = media_stage / stamp
+                    again = rec.get("staging") == i and target.is_dir()      # часть уже скачана до обрыва
+                    if not again:
+                        shutil.rmtree(media_stage, ignore_errors=True)
+                        media_stage.mkdir(mode=0o700)
+                    rec["staging"] = i
+                    save_resume(rec)
+                    meter = Meter(job, sid, size[i], seen=lambda n, i=i: keep_progress(i, n, force=False))
+                    try:
+                        if again:
+                            restic.restore_missing(chosen[i]["id"], target, size[i], meter)
+                        else:
+                            cb, end = meter.part(size[i])
+                            restic("restore", chosen[i]["id"], "--target", str(target), progress=cb)
+                            end()
+                    finally:
+                        keep_progress(i, job.find(sid)["done"])
                     for p in item_paths(i, cfg)[0]:
-                        merge_into(Path(str(media_stage / stamp) + str(p)), p, base)
+                        merge_into(Path(str(target) + str(p)), p, base)
                     shutil.rmtree(media_stage, ignore_errors=True)
+                    rec.pop("staging", None)
+                    rec["done"].append(i)
+                    keep_progress()
+        drop_resume(rec)
+        publish(load_config())
         job.finish(result)
         return result
     except BackupError as e:
+        e = note_restore(rec, e, cfg, runner)
         job.fail(e)
-        raise
+        raise e
     except Exception as e:  # noqa: BLE001
-        job.fail(as_error(e) if isinstance(e, OSError) else BackupError("internal", output=str(e)[:200]))
+        err = as_error(e) if isinstance(e, OSError) else BackupError("internal", output=str(e)[:200])
+        job.fail(note_restore(rec, err, cfg, runner))
         raise
     except BaseException:                    # SIGTERM: сервер выключается — журнал остаётся для recover
         killed = True
@@ -2435,12 +2867,18 @@ def run_restore(req: dict, runner: Runner) -> dict:
         if _stopped().get("blocked") and vpn_connected():
             unblock_internet(runner)
         shutil.rmtree(staging.parent, ignore_errors=True)
-        shutil.rmtree(media_stage, ignore_errors=True)
+        if not resume_file().exists():                   # иначе скачанные файлы ждут продолжения
+            shutil.rmtree(media_stage, ignore_errors=True)
         if req.get("temp_pw"):
             try:
                 pw.unlink()
             except OSError:
                 pass
+
+
+def media_stage_of(item: str, cfg: dict) -> Path:
+    """Временная папка восстановления — на том же массиве, что и сами файлы."""
+    return (item_paths(item, cfg)[0][0] if item_group(item) == "raids" else media_dir()) / RESTORE_DIR
 
 
 def adopt(req: dict, pw: Path) -> None:
@@ -2486,7 +2924,7 @@ def relogged(st: dict) -> bool:
     for did, s in st["dests"].items():
         err = s.get("error") or {}
         if did in logins and err.get("code") in ("cloud_login", "cloud_hostkey") and logins[did] > err.get("ts", 0):
-            s.pop("error")
+            clear_failure(s)
             changed = True
     return changed
 
@@ -2515,7 +2953,22 @@ def cmd_scan(req: dict, runner: Runner) -> dict:
             "config": None if not cfg else {"dests": cfg["dests"], "keep": cfg["keep"], "notify": cfg["notify"], "limit": cfg["limit"], "schedule": cfg["schedule"],
                                             "show_key": cfg.get("show_key", True)},
             "next": next_slot(cfg) if cfg else None, "missed": missed_at(cfg, st) if cfg else None,
-            "status": st, "blocked": bool(_stopped().get("blocked")), "notify_log": notify_log()}
+            "status": st, "blocked": bool(_stopped().get("blocked")), "notify_log": notify_log(),
+            "restore": restore_info(), "pending": pending_info(cfg, st, {c["id"] for c in cands})}
+
+
+def pending_info(cfg: dict | None, st: dict, present: set[str]) -> list[dict]:
+    """Незаконченные копии для окна: по назначениям — состояние, сколько уже в копии и остановятся ли программы."""
+    out = []
+    for d in (cfg or {}).get("dests", []):
+        s = st["dests"].get(d["id"], {})
+        groups = [g for g in s.get("going") or [] if d.get("freq", {}).get(g, "off") != "off"]
+        if not groups and not s.get("error"):
+            continue
+        done, total = saved_amount(s, groups)
+        out.append({"id": d["id"], "kind": d.get("kind"), "name": d.get("name"), "groups": groups, "state": dest_state(s),
+                    "done": done, "total": total, "stops": any(needs_stop(cfg, st, (d["id"], g), present) for g in groups)})
+    return out
 
 
 def cmd_keygen(req: dict, runner: Runner) -> dict:
@@ -2599,6 +3052,12 @@ def cmd_remove(req: dict, runner: Runner) -> dict:
         raise BackupError("not_configured")
     cfg["dests"] = [d for d in cfg["dests"] if d["id"] != req.get("id")]
     save_config(cfg)                               # сами копии не удаляются, вход в облако остаётся в «Хранилищах»
+    st = load_status()
+    d = st["dests"].get(str(req.get("id"))) or {}
+    clear_failure(d)                               # начатое в убранное назначение больше не продолжается
+    for k in ("going", "resume", "progress"):
+        d.pop(k, None)
+    save_status(st)
     return {"ok": True}
 
 
@@ -2782,7 +3241,8 @@ def worker(command: str, params: dict, runner: Runner | None = None) -> None:
         if command == "_run":
             cfg = load_config()
             if cfg:
-                run_backup(cfg, [tuple(p) for p in params["pairs"]], runner)
+                run_backup(cfg, [tuple(p) for p in params["pairs"]], runner, reuse=bool(params.get("resume")),
+                           resume=bool(params.get("resume")))
         elif command == "_restore":
             run_restore(params, runner)
     finally:
@@ -2803,7 +3263,43 @@ def all_pairs(cfg: dict) -> list[tuple[str, str]]:
             if d.get("freq", {}).get(g, "off") != "off" and (g != "raids" or group_items(g, d["id"]))]
 
 
+def cmd_resume(req: dict, runner: Runner) -> dict:
+    """«Продолжить»: начатое идёт сразу, не дожидаясь паузы после неудач и времени расписания."""
+    if req.get("restore") or req.get("cancel_restore"):
+        rec = read_json(resume_file())
+        if not rec:
+            return {"ok": True, "started": False}
+        if req.get("cancel_restore"):
+            lock = Lock()
+            lock.acquire()
+            try:
+                drop_resume(rec)
+                publish(load_config())
+            finally:
+                lock.release()
+            return {"ok": True}
+        return _start_job("_restore", {**rec["req"], "resume": True}, "restore")
+    cfg = load_config()
+    if not cfg or not cfg["dests"]:
+        raise BackupError("not_configured")
+    st = load_status()
+    pairs = pending_pairs(cfg, st)
+    if not pairs:
+        return {"ok": True, "started": False}
+    for did in {d for d, _ in pairs}:
+        st["dests"].setdefault(did, {}).pop("tried", None)
+        st["dests"][did].pop("tries", None)
+    if req.get("later"):
+        st["pending"] = "resume"
+        save_status(st)
+        return {"ok": True, "later": True}
+    save_status(st)
+    return _start_job("_run", {"pairs": pairs, "resume": True}, "backup")
+
+
 def cmd_run(req: dict, runner: Runner) -> dict:
+    if req.get("resume") or req.get("cancel_restore"):      # то же действие sudo, что и «Сделать копию сейчас»
+        return cmd_resume(req, runner)
     cfg = load_config()
     if not cfg or not cfg["dests"]:
         raise BackupError("not_configured")
@@ -2866,20 +3362,24 @@ def cmd_tick(req: dict, runner: Runner, now: dt.datetime | None = None) -> dict:
                     x["status"] = "error"
             j.update(state="error", bgActive=False, error={"ok": False, "error": "interrupted"}, finished=time.time())
             write_json(RUN / "job.json", j, 0o644)
+        now = now or dt.datetime.now()
+        restoring = tick_restore(runner)
+        if restoring:
+            return restoring
         cfg = load_config()
         if not cfg or not cfg["dests"]:
             publish(cfg)
             return {"ok": True, "skipped": "not_configured"}
-        now = now or dt.datetime.now()
         st = load_status()
         if not st.get("since"):                          # первое расписание: прежние сроки не пропущены
             st["since"] = now.timestamp()
             save_status(st)
         if relogged(st):
             save_status(st)
-        manual = bool(st.get("pending"))
+        resume_asked = st.get("pending") == "resume"      # «Продолжить после фильма»
+        manual = bool(st.get("pending")) and not resume_asked
         due, missed = plan(cfg, st, now)
-        pairs = all_pairs(cfg) if manual else due
+        pairs = pending_pairs(cfg, st) if resume_asked else all_pairs(cfg) if manual else due
         if not manual and _stopped().get("blocked"):
             pairs = [p for p in pairs if not is_cloud(p[0])]          # интернет закрыт до подключения VPN
         _missed(cfg, st, missed, runner)
@@ -2887,32 +3387,59 @@ def cmd_tick(req: dict, runner: Runner, now: dt.datetime | None = None) -> dict:
         if not pairs:
             publish(cfg, st, now)
             return {"ok": True, "skipped": "not_due"}
+        present = {c["id"] for c in all_dests(runner)}
+        name = {d["id"]: d.get("name") or d["id"] for d in cfg["dests"]}
+        # Назначения нет: диск вынут — ждём его молча, облако убрано из «Хранилищ» — нужен вход
+        for did in {d for d, _ in pairs} - present:
+            d = st["dests"].setdefault(did, {})
+            code = "cloud_login" if is_cloud(did) else "dest_missing"
+            if (d.get("error") or {}).get("code") != code:
+                note_failure(d, BackupError(code), time.time())
+            d["going"] = list(dict.fromkeys((d.get("going") or []) + [g for x, g in pairs if x == did]))
+            tell(cfg, d, name.get(did, did), runner)
+        if not manual:                                   # диск с готовой копией вынут: без него пришлось бы остановить программы
+            now_due = pending_pairs(cfg, st) if resume_asked else plan(cfg, st, now, present)[0]
+            pairs = [p for p in pairs if p in now_due]
+        if not manual and not resume_asked:
+            pairs = [p for p in pairs if ready(cfg, st, p, present)]
+        pairs = [p for p in pairs if p[0] in present]
+        if not pairs:
+            save_status(st)
+            return {"ok": True, "skipped": "waiting"}
         why = busy(runner)
         if why:
             st["deferred"] = why
             save_status(st)
             return {"ok": True, "skipped": why}
-        # Отсутствующий USB-диск не повод останавливать программы каждые пять минут: повтор раз в 6 часов.
-        present = {c["id"] for c in all_dests(runner)}
-        if not manual:                                   # диск с готовой копией вынут: без него пришлось бы остановить программы
-            now_due = plan(cfg, st, now, present)[0]
-            pairs = [p for p in pairs if p in now_due]
-        for did in {d for d, _ in pairs} - present:
-            err = st["dests"].setdefault(did, {}).get("error") or {}
-            if time.time() - err.get("ts", 0) > (24 if is_cloud(did) else 6) * 3600:
-                st["dests"][did]["error"] = {"code": "cloud_login" if is_cloud(did) else "dest_missing", "ts": time.time()}
-                name = next(d.get("name") or d["id"] for d in cfg["dests"] if d["id"] == did)
-                notify(cfg, "error", text(cfg, "error", name), runner)
-        pairs = [(d, g) for d, g in pairs if d in present
-                 and time.time() - (st["dests"].get(d, {}).get("error") or {}).get("ts", 0) > 3600]
+        cloud_sys = [d for d, g in pairs if g == "sys" and is_cloud(d)]
+        local_sys = [d for d, g in pairs if g == "sys" and not is_cloud(d)]
+        # Досылаем прежнюю копию, программы не трогаем; во время расписания вместо неё делается свежая
+        resume = resume_asked or bool(not manual and cloud_sys and not local_sys and not night(now, cfg["schedule"])
+                                      and all(owed_source(cfg, st, d, present) for d in cloud_sys))
         st["pending"] = False
         save_status(st)
-        if not pairs:
-            return {"ok": True, "skipped": "no_destination"}
-        run_backup(cfg, pairs, runner, reuse=not manual)
+        run_backup(cfg, pairs, runner, reuse=not manual, resume=resume)
         return {"ok": True, "ran": [list(p) for p in pairs]}
     finally:
         lock.release()
+
+
+def ready(cfg: dict, st: dict, pair: tuple[str, str], present: set[str]) -> bool:
+    """Пора ли пробовать: прошла пауза, и то, чего ждали, появилось (без этого операция только мелькала бы на экране)."""
+    did, g = pair
+    d = st["dests"].get(did) or {}
+    if not may_retry(d, needs_stop(cfg, st, pair, present)):
+        return False
+    code = (d.get("error") or {}).get("code")
+    if code == "no_network":
+        return online(did)
+    if code == "media_offline":
+        try:
+            for i in group_items(g, did):
+                require_online(*item_paths(i, cfg))
+        except BackupError:
+            return False
+    return True
 
 
 def _missed(cfg: dict, st: dict, missed: dict, runner: Runner) -> None:

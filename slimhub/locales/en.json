@@ -263,6 +263,7 @@
   "backup.err.interrupted": "The operation was interrupted: the server was switched off or something crashed",
   "backup.err.apps_not_started": "Not all apps started again",
   "backup.err.internal": "Internal backup error: {output}",
+  "backup.err.no_network": "No internet connection. The operation continues by itself once it is back.",
   "backup.err.cloud_offline": "The cloud does not respond. Check the internet connection and the address.",
   "backup.err.cloud_login": "The cloud sign-in is no longer valid. Sign in again.",
   "backup.err.cloud_failed": "Cloud error: {output}",

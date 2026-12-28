@@ -1866,7 +1866,11 @@
         sub: rh.offline ? T('Фото и фильмы недоступны, новые файлы попадают на системный диск.') : T('Файлы на этом массиве недоступны.'), btn: T('Диски и RAID'), act: 'raid' });
       const bh = st.backup || {};
       if (bh.blocked && !bh.busy) attn.push({ title: T('Интернет заблокирован'), sub: T('VPN не подключился после копии.'), btn: T('Резервные копии'), act: 'backup' });
-      else if (bh.failed) attn.push({ title: T('Копия не удалась'), sub: T('Подробности в окне «Резервные копии».'), btn: T('Резервные копии'), act: 'backup' });
+      else {
+        const left = window.SlimhubBackup.attention(this, bh);      // прерванные копии и восстановление
+        attn.push(...left);
+        if (bh.failed && !left.length && !bh.busy) attn.push({ title: T('Копия не удалась'), sub: T('Подробности в окне «Резервные копии».'), btn: T('Резервные копии'), act: 'backup' });
+      }
       if (bh.restoreBroken) attn.push({ title: T('Восстановление прервалось'), sub: T('Сервер выключился или произошёл сбой. Запустите восстановление снова.'), btn: T('Резервные копии'), act: 'backup' });
       if (bh.missed && !bh.busy) attn.push({ title: T('Копия не сделана'), sub: T('Сервер был выключен в назначенное время: {x}.', { x: new Date(bh.missed * 1000).toLocaleString(locale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) }), btn: T('Резервные копии'), act: 'backup' });
       const sth = st.stores || {};
@@ -3973,7 +3977,7 @@ ${s.toasts.length > 0 ? html`
           ${sys.attn.map((a, i) => html`
             <div data-nav-row style=${'display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0;' + (i ? ' border-top: 1px solid rgba(255,255,255,.08)' : '')}>
               <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600; font-size: 15px">${a.title}</span><span style="font-size: 13px; color: #8B98A7">${a.sub}</span></div>
-              ${a.btn ? html`<button class="btn" onClick=${() => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'storage' ? window.SlimhubStorage.open(this) : a.act === 'conflicts' ? window.SlimhubConflicts.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : a.act === 'tipiip' ? this.fixTipiIp() : a.act === 'voice' ? this.openSettings('input') : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
+              ${a.btn ? html`<button class="btn" onClick=${() => a.run ? a.run() : a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'storage' ? window.SlimhubStorage.open(this) : a.act === 'conflicts' ? window.SlimhubConflicts.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : a.act === 'tipiip' ? this.fixTipiIp() : a.act === 'voice' ? this.openSettings('input') : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
             </div>`)}
         </section>` : html`
         <section class="attn ok" role="region" aria-label=${T('Требует внимания: нет')}>
@@ -4264,7 +4268,7 @@ ${this.renderOutputsTab({ sw, toggleRow, choice, mk })}`, html`
       const pc = p => (p >= 90 ? '#FFE600' : '#4ADE80');
       const gib = x => num(x / GiB, 1);
       const ram = st.ram ? st.ram.used / st.ram.total * 100 : 0, disk = st.sys ? st.sys.used / st.sys.total * 100 : 0;
-      const act = a => a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'storage' ? window.SlimhubStorage.open(this) : a.act === 'conflicts' ? window.SlimhubConflicts.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : a.act === 'tipiip' ? this.fixTipiIp() : a.act === 'voice' ? this.openSettings('input') : this.openVpnHelp();
+      const act = a => a.run ? a.run() : a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'storage' ? window.SlimhubStorage.open(this) : a.act === 'conflicts' ? window.SlimhubConflicts.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : a.act === 'tipiip' ? this.fixTipiIp() : a.act === 'voice' ? this.openSettings('input') : this.openVpnHelp();
       return html`
   <div onClick=${close} style=${'position: absolute; inset: 0; background: rgba(0,0,0,.22); animation: ' + (s.sideClosing ? 'fadeOut .3s ease both' : 'fade .25s both')}></div>
   <div data-modal="side" role="dialog" aria-label=${T('Быстрое меню')} class=${s.sideClosing ? 'sside out' : 'sside'}>
