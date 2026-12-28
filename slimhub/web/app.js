@@ -1281,7 +1281,7 @@ ${s.btReq ? this.renderBtReq() : null}
 ${s.osd ? html`
   <div role="status" class="osdbox" style="animation: down .25s both">
     ${s.osd.pct != null ? html`
-      <span class="osdic">${svg(html`<path d="M11 5L6 9H3v6h3l5 4V5z"/>${s.osd.pct === 0 ? html`<path d="M16 9l6 6M22 9l-6 6"/>` : html`<path d="M15.5 8.5a5 5 0 010 7"/>${s.osd.pct >= 50 ? html`<path d="M18.5 6a9 9 0 010 12"/>` : null}`}`)}</span>
+      <span class="osdic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/>${s.osd.pct === 0 ? html`<path d="M16 9l6 6M22 9l-6 6"/>` : html`<path d="M15.5 8.5a5 5 0 010 7"/>${s.osd.pct >= 50 ? html`<path d="M18.5 6a9 9 0 010 12"/>` : null}`}</svg></span>
       <div class="osdbar"><i style=${'width: ' + s.osd.pct + '%'}></i></div>
       <b class="osdpct">${s.osd.pct} %</b>`
       : html`<span style="font: 600 18px Inter, sans-serif; text-align: center">${s.osd.text}</span>`}
