@@ -474,7 +474,12 @@
     // Голосовой поиск в демо: «слышит» по очереди три фразы — YouTube, Фильмотека, настройки
     const vc = { n: 0, seq: 0, last: null, busy: null };
     const vcWall = i => 'wallpapers/' + ['cinema', 'wave', 'hex'][i % 3] + '.jpg';
-    const vcSay = [['покажи на YouTube смешные коты', 'youtube', 'смешные коты'], ['найди маяк', 'cinema', 'маяк'], ['открой настройки звука', 'go', 'settings:sound']];
+    const vcSay = [['покажи на YouTube смешные коты', 'youtube', 'смешные коты'], ['найди маяк', 'cinema', 'маяк'], ['открой настройки звука', 'go', 'settings:sound'],
+      ['настройки электропитания', 'suggest', ''], ['что ты умеешь', 'help', '']];
+    // Экран «похожее» в демо: три строки из каталога (на сервере их подбирает voice/control.py)
+    const vcNear = () => [['system.energy', 'system', 'Электроэнергия и тарифы', 'window'], ['av.screenOff', 'av', 'Гасить экран через', 'choice', 'screenOff'],
+      ['av.dim', 'av', 'Затемнять после простоя', 'choice', 'dimAfter']].map(r => ({ id: r[0], tab: r[1], title: r[2], kind: r[3], key: r[4], section: '',
+        path: [r[1] === 'av' ? 'Изображение и звук' : 'Система'], values: r[0] === 'av.screenOff' ? [[0, 'Никогда'], [1800, '30 мин']] : [[300, '5 мин']] }));
     const vcTube = () => Array.from({ length: 27 }, (_, i) => ({ id: 'demo' + i, type: 'Movie', name: T('Пример видео {n}', { n: i + 1 }), tagline: T('Канал'), seconds: 95 + i * 47, played: i % 4 === 2, progress: i % 4 !== 2 && i % 3 === 0 ? 12 + (i * 13) % 76 : 0, source: 'youtube', sourceName: 'YouTube', demo: vcWall(i) }));
     const vcFilms = () => [['Маяк', 2023], ['Маяк на краю света', 2019]].map((x, i) => ({ id: 'm' + i, type: 'Movie', name: T(x[0]), year: x[1], source: 'jf', sourceName: 'Jellyfin' }));
     const vcShow = (step, d) => emit('voice', Object.assign({ step, items: [], failed: [], phrase: '', query: '', kind: '', mode: 'search' }, vc.last, d));
@@ -493,6 +498,7 @@
         vc.last = { mode, phrase: T(p[0]), query: T(p[2]), kind: p[1] };
         if (mode === 'check') return vcShow('check', { device: 'G20S PRO', ms: 1200, peak: -22, understood: { kind: p[1], query: T(p[2]) } });
         if (p[1] === 'go') return emit('voice', { step: 'go', target: p[2] });
+        if (p[1] === 'suggest' || p[1] === 'help') return emit('voice', { step: 'device', phrase: T(p[0]), cmd: { kind: p[1], query: T(p[0]), items: p[1] === 'suggest' ? vcNear() : [] } });
         vcFind(p[1]);
       }); };
       vcLater(2500, vc.hear);
@@ -517,6 +523,7 @@
       else if (action === 'finish') { if (vc.hear) vc.hear(); }
       else if (action === 'close') vc.seq++;
       else if (action === 'retry') { vc.seq++; vcFind(vc.last.kind); }
+      else if (action === 'cinema') { vc.seq++; vc.last = { mode: 'search', phrase: d.q, query: d.q }; vcFind('cinema'); }
       else if (action === 'youtube') { vc.seq++; vcFind('youtube'); }
       // SlimTube (ярлык): без запроса — страница «Рекомендации» или «Недавние» (view), с запросом — поиск на YouTube
       else if (action === 'tube') {
@@ -623,9 +630,29 @@
         if (a.action === 'mute') st.muted = !st.muted;
         else if (a.action === 'up') { st.vol = Math.min(100, st.vol + 5); st.muted = false; }
         else if (a.action === 'down') { st.vol = Math.max(0, st.vol - 5); st.muted = false; }
+        else if (a.action === 'set') { st.vol = a.value; st.muted = false; }
+        else if (a.action === 'silence' || a.action === 'unsilence') st.muted = a.action === 'silence';
         return { ok: true, level: st.vol, muted: st.muted };
       },
       musicKey: () => ({ ok: true }),
+      // Телевизор, монитор, ресивер (devpower.py): в демо телевизор по CEC, монитор гасится, ресивер не настроен
+      devPowerStatus: () => {
+        let cfg = {};
+        try { cfg = JSON.parse(localStorage.getItem(storeKey) || '{}').devPower || {}; } catch (e) { cfg = {}; }
+        const all = { tv: ['cec', ['auto', 'cec', 'dpms', 'none']], monitor: ['dpms', ['auto', 'ddc', 'dpms', 'none']],
+          receiver: ['cec', ['auto', 'cec', 'denon', 'yamaha', 'onkyo', 'none']] };
+        const devices = {};
+        Object.keys(all).forEach(d => { const m = (cfg[d] || {}).method; devices[d] = { resolved: m && m !== 'auto' ? m : all[d][0], methods: all[d][1] }; });
+        return { ok: true, cec: true, ddc: false, outputs: [{ name: 'HDMI-A-1', label: 'HDMI 1 · LG TV' }], devices };
+      },
+      devPower: a => {
+        let off = false;   // «Сервер управляет устройствами» выключено — как в devpower.py
+        try { off = JSON.parse(localStorage.getItem(storeKey) || '{}').cecControl === false; } catch (e) { off = false; }
+        const results = a.devices.map(d => (off && d !== 'monitor' && d !== 'screen'
+          ? { ok: false, code: 'disabled', device: d === 'all' ? 'tv' : d }
+          : { ok: true, device: d === 'all' ? 'tv' : d, method: d === 'monitor' ? 'dpms' : 'cec', on: a.on }));
+        return { ok: results.every(r => r.ok), results };
+      },
       closeApps: () => ({ ok: true, closed: 0, left: 0 }),
       stopBackground: () => ({ ok: true }),
       resumeBackground: () => ({ ok: true }),

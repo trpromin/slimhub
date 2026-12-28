@@ -30,6 +30,7 @@ CINEMA=1
 MUSIC=1
 RUNTIPI=1
 CEC=1
+DDC=1
 WIFI=1
 BLUETOOTH=1
 FREE_DNS_PORT=auto   # auto — освободить порт 53, если ставится Runtipi (там AdGuard Home и Pi-hole)
@@ -63,6 +64,8 @@ usage() {
   --no-music          не ставить модуль «Музыки» (библиотека yandex-music в /opt/slimhub-music)
   --no-runtipi        не устанавливать Runtipi (магазин приложений: Jellyfin, Immich и др., порты 80/443)
   --no-cec            не настраивать HDMI-CEC (пульт телевизора через USB-адаптер Pulse-Eight)
+  --no-ddc            не ставить управление питанием монитора по DDC/CI (ddcutil; голосом «выключи монитор»
+                      тогда гасит выход видеокарты)
   --no-wifi           не ставить NetworkManager для Wi-Fi (подключение к Wi-Fi из лаунчера)
   --no-bluetooth      не ставить BlueZ (подключение пультов, клавиатур и наушников по Bluetooth из лаунчера)
   --no-raid           не ставить мастер RAID (создание массива и замена диска в настройках лаунчера, помощник slimhub-raid)
@@ -110,6 +113,7 @@ while [ $# -gt 0 ]; do
     # Jellyfin Server и Immich больше не разворачиваются отдельно — ставятся в Runtipi
     --no-immich|--no-jellyfin-server) echo "!! $1 больше не нужен: Jellyfin и Immich ставятся в Runtipi" >&2 ;;
     --no-cec) CEC=0 ;;
+    --no-ddc) DDC=0 ;;
     --no-wifi) WIFI=0 ;;
     --no-bluetooth) BLUETOOTH=0 ;;
     --free-dns-port) FREE_DNS_PORT=1 ;;
@@ -239,6 +243,8 @@ if [ "$APT" -eq 1 ]; then
   PKGS+=(gstreamer1.0-plugins-bad gstreamer1.0-libav)
   # HDMI-CEC: cec-ctl и cec-follower (v4l-utils), inputattach для Pulse-Eight, ir-keytable для раскладки пульта
   [ "$CEC" -eq 1 ] && PKGS+=(v4l-utils inputattach ir-keytable)
+  # Питание монитора голосом и из настроек по DDC/CI (slimhub/devpower.py)
+  [ "$DDC" -eq 1 ] && PKGS+=(ddcutil)
   # Раскладки физической клавиатуры (Настройки → Регион): список всех раскладок Ubuntu — xkb-data; часовые пояса — tzdata
   PKGS+=(xkb-data tzdata)
   # Синхронизация времени по сети (переключатель в «Дата и время»): нужна служба, которую видит timedatectl.
@@ -537,6 +543,8 @@ if [ "$CEC" -eq 1 ]; then
   install -Dm644 "$REPO/system/cec/70-slimhub-cec.rules" /etc/udev/rules.d/70-slimhub-cec.rules
   install -Dm644 "$REPO/system/cec/cec-keymap.toml" "$ETC/cec-keymap.toml"
   [ -f "$ETC/cec.conf" ] || install -Dm644 "$REPO/system/cec/cec.conf" "$ETC/cec.conf"
+  # Настройки CEC из интерфейса: пишет лаунчер, читает служба (slimhub/cecprefs.py)
+  install -d -m 755 -o "$USER_NAME" -g "$USER_GROUP" /var/lib/slimhub-cec
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
     udevadm control --reload 2>/dev/null || true
@@ -547,6 +555,32 @@ if [ "$CEC" -eq 1 ]; then
 else
   systemctl stop 'slimhub-cec@*.service' 2>/dev/null || true
   rm -f /usr/local/sbin/slimhub-cec /etc/systemd/system/slimhub-cec@.service /etc/udev/rules.d/70-slimhub-cec.rules "$ETC/cec-keymap.toml"
+  rm -rf /var/lib/slimhub-cec
+  udevadm control --reload 2>/dev/null || true
+fi
+
+# Включение и выключение телевизора, монитора и ресивера из лаунчера (slimhub/devpower.py). Лаунчер — служба
+# systemd --user вне активной сессии, поэтому доступ к /dev/cecN и /dev/i2c-N даёт группа, а не «uaccess».
+if [ "$CEC" -eq 1 ] && getent group video >/dev/null && ! id -nG "$USER_NAME" | tr ' ' '\n' | grep -qx video; then
+  say "Добавляю $USER_NAME в группу video (команды HDMI-CEC из лаунчера)"
+  usermod -aG video "$USER_NAME"
+fi
+if [ "$DDC" -eq 1 ]; then
+  say "DDC/CI: доступ к шинам монитора для группы i2c"
+  echo i2c-dev > /etc/modules-load.d/slimhub-ddc.conf
+  groupadd -f --system i2c
+  # только шины видеокарты: на остальных шинах i2c (SMBus) есть, например, память модулей ОЗУ
+  cat > /etc/udev/rules.d/70-slimhub-ddc.rules <<'EOF_DDC'
+SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", ATTRS{class}=="0x030000|0x038000", GROUP="i2c", MODE="0660"
+EOF_DDC
+  usermod -aG i2c "$USER_NAME"
+  if [ -d /run/systemd/system ]; then
+    modprobe i2c-dev 2>/dev/null || true
+    udevadm control --reload 2>/dev/null || true
+    udevadm trigger --action=add --subsystem-match=i2c-dev 2>/dev/null || true
+  fi
+else
+  rm -f /etc/modules-load.d/slimhub-ddc.conf /etc/udev/rules.d/70-slimhub-ddc.rules
   udevadm control --reload 2>/dev/null || true
 fi
 

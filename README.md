@@ -87,7 +87,7 @@ Full documentation (Russian): [docs/README.md](docs/README.md)
 | [Backups](docs/13-backup.md) | Scheduled copies to RAID, a USB drive or the cloud, recovery key, restore |
 | [Files and USB drives](docs/15-files.md) | Browse a USB drive on the TV, play and view files, copy them to the server |
 | [Network folders](docs/14-shares.md) | SMB shares set up from the TV: users and rights, recycle bin, connecting from computers and phones |
-| [Voice search](docs/18-voice.md) | The microphone button on the remote: movies, YouTube, settings; on-device speech recognition and its updates |
+| [Voice assistant](docs/18-voice.md) | The microphone button on the remote: movies, YouTube, settings search, volume, TV and receiver power; on-device speech recognition |
 | [Roadmap](docs/10-roadmap.md) | Planned work |
 
 ## License

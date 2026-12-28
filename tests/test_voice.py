@@ -1030,7 +1030,8 @@ class TestService(Env):
             time.sleep(0.02)
         self.fail(f"нет шага {step}: {self.steps()}")
 
-    def test_cinema(self):
+    def test_search(self):
+        self.text = "покажи на ютубе маяк"
         self.v.press("key")
         d = self.until("results")
         self.assertEqual(self.steps(), ["listen", "recog", "search", "results"])
@@ -1038,7 +1039,18 @@ class TestService(Env):
         time.sleep(0.3)
         self.assertIn(("voiceImg", {"a|1": "k"}), self.events)
 
+    def test_cinema_opens_app(self):
+        """«Найди маяк»: запрос передаётся «Фильмотеке»."""
+        with mock.patch.object(service.shutil, "which", lambda x: "/usr/bin/" + x), \
+                mock.patch.object(service.actions, "goto_workspace") as ws, mock.patch.object(service.actions, "spawn") as spawn:
+            self.v.press("key")
+            self.until("opened")
+            time.sleep(0.2)
+        ws.assert_called_with(service.CINEMA_WS)
+        self.assertEqual(spawn.call_args[0][0], ["slimhub-cinema", "--voice", '{"q": "маяк"}'])
+
     def test_nothing_and_no_source(self):
+        self.text = "покажи на ютубе маяк"
         self.lines = [{"source": "a", "name": "Дом", "items": []}, {"done": True, "sources": 1}]
         self.v.press("key")
         self.assertEqual(self.until("error")["code"], "nothing")
@@ -1060,6 +1072,7 @@ class TestService(Env):
         self.assertIsNone(self.v.session)
 
     def test_second_press_finishes(self):
+        self.text = "покажи на ютубе маяк"
         self.wait_finish = True
         self.v.press("remote")
         self.until("listen")
@@ -1078,6 +1091,7 @@ class TestService(Env):
         self.assertEqual(len(self.events), n)       # после закрытия экран сам не открывается
 
     def test_slow_search_times_out(self):
+        self.text = "покажи на ютубе маяк"
         self.v.search_argv = lambda s: ["sleep", "30"]
         with mock.patch.object(service, "SEARCH_S", 0.4):
             self.v.press("key")
@@ -1110,7 +1124,7 @@ class TestService(Env):
         src = (ROOT / "slimhub/voice/service.py").read_text(encoding="utf-8")
         codes = set(re.findall(r'self\.error\(s, "(\w+)"', src)) | {"no_mic", "silence", "no_parec", "stt_broken", "stt_timeout", "stt_not_installed"}
         codes |= {"yt_" + c for c, _ in youtube.ERRORS} | {"yt_timeout", "yt_youtube", "yt_not_installed", "yt_empty"}
-        for c in codes - {"stt_", "yt_"}:
+        for c in {c for c in codes if not c.endswith("_")}:      # «stt_» + код: приставки, а не коды
             self.assertRegex(block, rf"\b{c}: ", c)
 
 

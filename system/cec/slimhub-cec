@@ -14,13 +14,17 @@
 #      (стандартная раскладка ядра даёт KEY_OK и KEY_EXIT, которые sway и браузер не понимают)
 #   5. cec-follower отвечает на запросы ТВ (состояние меню, питание): без этого часть ТВ не шлёт кнопки
 #   6. следит за EDID: ТВ включили позже или переключили вход — физический адрес обновляется
-# Настройки: /etc/slimhub/cec.conf.
+# 7. применяет настройки из лаунчера (Настройки → Изображение и звук → HDMI-CEC): кто кем управляет
+# Настройки: /etc/slimhub/cec.conf и файл лаунчера /var/lib/slimhub-cec/prefs.
+# Сервер по сигналу телевизора не выключается и не засыпает ни при каких настройках (system/logind-slimhub.conf).
 set -uo pipefail
 
 TTY_NAME="${1:?usage: slimhub-cec ttyACM0}"
 TTY="/dev/$TTY_NAME"
 CONF=/etc/slimhub/cec.conf
 KEYMAP=/etc/slimhub/cec-keymap.toml
+PREFS=/var/lib/slimhub-cec/prefs
+RUNDIR=/run/slimhub-cec
 
 OSD_NAME=Slimhub
 CONNECTOR=auto
@@ -33,6 +37,29 @@ FOLLOWER=1
 
 log()  { echo "slimhub-cec: $*"; }
 warn() { echo "slimhub-cec: $*" >&2; }
+
+# >>> настройки лаунчера
+# Файл пишет пользователь лаунчера, а служба работает от root: он не выполняется (не «source»),
+# из него берутся только известные строки целиком. Нет файла — значения по умолчанию.
+read_prefs() {
+  REMOTE=1 CONTROL=1 INPUT=1 POWER=none
+  [ -f "$PREFS" ] || return 0
+  grep -qx 'REMOTE=0' "$PREFS" && REMOTE=0      # пульт телевизора управляет сервером
+  grep -qx 'CONTROL=0' "$PREFS" && CONTROL=0    # сервер управляет устройствами
+  grep -qx 'INPUT=0' "$PREFS" && INPUT=0        # переключать телевизор на вход сервера
+  grep -qx 'POWER=menu' "$PREFS" && POWER=menu  # кнопка питания на пульте телевизора
+  return 0
+}
+# Раскладка с учётом настройки кнопки питания: коды 0x40, 0x6b, 0x6c либо убраны, либо открывают меню
+# питания (KEY_PROG1 → XF86Launch1, sway.conf). KEY_POWER телевизору не достаётся никогда.
+build_keymap() {
+  local out="$1"
+  sed -E '/^[[:space:]]*0x(40|6b|6c)[[:space:]]*=/Id' "$KEYMAP" > "$out" || return 1
+  [ "$POWER" = "menu" ] || return 0
+  sed -i '/^\[protocols\.scancodes\]/a 0x40 = "KEY_PROG1"\n0x6b = "KEY_PROG1"\n0x6c = "KEY_PROG1"' "$out"
+}
+# <<< настройки лаунчера
+read_prefs
 
 for c in inputattach cec-ctl ir-keytable python3; do
   command -v "$c" >/dev/null 2>&1 || { warn "нет программы $c (sudo apt install v4l-utils inputattach ir-keytable)"; exit 1; }
@@ -115,8 +142,9 @@ log "регистрируюсь как проигрыватель «$OSD_NAME»,
 cec-ctl -d "$DEV" -s --playback -o "$OSD_NAME" -p "$PA" >/dev/null || { warn "cec-ctl: не удалось настроить $DEV"; exit 1; }
 
 announce() {
+  [ "$CONTROL" = "1" ] || return 0
   [ "$WAKE_TV" = "1" ] && cec-ctl -d "$DEV" -s -t 0 --image-view-on >/dev/null 2>&1
-  [ "$ACTIVE_SOURCE" = "1" ] && cec-ctl -d "$DEV" -s --active-source phys-addr="$1" >/dev/null 2>&1
+  [ "$ACTIVE_SOURCE" = "1" ] && [ "$INPUT" = "1" ] && cec-ctl -d "$DEV" -s --active-source phys-addr="$1" >/dev/null 2>&1
   return 0
 }
 announce "$PA"
@@ -135,11 +163,18 @@ rc_of_cec() {
   done
 }
 load_keymap() {
-  local rc
-  [ -r "$KEYMAP" ] || { warn "нет $KEYMAP — остаются коды ядра (KEY_OK, KEY_EXIT)"; return; }
+  local rc out="$RUNDIR/$TTY_NAME.toml"
   for _ in $(seq 1 20); do rc="$(rc_of_cec)"; [ -n "$rc" ] && break; sleep 0.5; done
   [ -n "$rc" ] || { warn "устройство ввода пульта не найдено (ir-keytable)"; return; }
-  ir-keytable -s "$rc" -c -w "$KEYMAP" >/dev/null 2>&1 && log "раскладка кнопок $KEYMAP → $rc" || warn "ir-keytable: раскладка не загружена"
+  # Любой отказ ниже — пустая таблица: в стандартной раскладке ядра есть кнопки питания и сна.
+  if [ "$REMOTE" != "1" ]; then
+    ir-keytable -s "$rc" -c >/dev/null 2>&1 && log "пульт телевизора отключён в настройках"
+  elif [ -r "$KEYMAP" ] && mkdir -p "$RUNDIR" && build_keymap "$out" && ir-keytable -s "$rc" -c -w "$out" >/dev/null 2>&1; then
+    log "раскладка кнопок $KEYMAP → $rc (кнопка питания: $POWER)"
+  else
+    ir-keytable -s "$rc" -c >/dev/null 2>&1
+    warn "раскладка $KEYMAP не загружена — кнопки пульта отключены"
+  fi
 }
 # Правило udev ir-keytable загружает стандартную раскладку при появлении устройства — дожидаемся его.
 udevadm settle -t 10 2>/dev/null
@@ -152,12 +187,19 @@ if [ "$FOLLOWER" = "1" ] && command -v cec-follower >/dev/null 2>&1; then
 fi
 
 # ---------- 6. слежение ----------
-# Каждые 10 с: живы ли процессы, не сменился ли физический адрес (ТВ включили, переставили кабель).
+# Каждые 2 с: живы ли процессы, не изменились ли настройки. Каждые 10 с — не сменился ли физический адрес
+# (ТВ включили, переставили кабель).
+tick=0
 while :; do
   for p in "${pids[@]}"; do
     kill -0 "$p" 2>/dev/null || { warn "процесс $p завершился (адаптер отключён?)"; exit 1; }
   done
-  sleep 10 & wait $!
+  sleep 2 & wait $!
+  OLD="$REMOTE $POWER"
+  read_prefs
+  [ "$REMOTE $POWER" = "$OLD" ] || load_keymap
+  tick=$((tick + 1))
+  [ $((tick % 5)) -eq 0 ] || continue
   NEW="$(current_pa)" || NEW=""
   if [ -n "$NEW" ] && [ "$NEW" != "$PA" ]; then
     log "физический адрес изменился: $PA → $NEW"

@@ -32,7 +32,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, config, docker, files, i18n, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
+from slimhub import actions, apps, backup, bluetooth, cecprefs, config, devpower, docker, files, i18n, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
 from slimhub.music import mediakeys as music_keys, now as music_now, remote as music_remote  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 from slimhub.voice import key as voicekey, service as voiceservice, setup_log as voice_setup_log  # noqa: E402
@@ -505,7 +505,8 @@ class SlimhubApp(Gtk.Application):
         # Кнопка пульта «Закрыть приложение» — привязка sway (quitkey.py); ошибку покажет интерфейс.
         # Удержание «Выкл. звук» — привязки sway на эти кнопки (outputs/menukey.py).
         return {"ok": True, "quit": quitkey.sync(a), "menu": menukey.sync(a), "pointers": pointers.sync(a), 
-                "voice": voicekey.sync(a if voiceservice.installed() else {"voice": False})}
+                "voice": voicekey.sync(a if voiceservice.installed() else {"voice": False}),
+                "cec": cecprefs.sync(a)}
 
     def quit_short(self) -> None:
         sym = quitkey.saved_keysym()
@@ -517,6 +518,15 @@ class SlimhubApp(Gtk.Application):
         return {"ok": True, "devices": pointers.devices()}
 
     # ---------- выходы (Настройки → Изображение и звук) ----------
+    def cmd_devPower(self, a):
+        """Включить или выключить телевизор, монитор, ресивер («screen» — гашение экранов, «all» — всё, чем есть как)."""
+        names = [str(x) for x in a.get("devices") or [] if isinstance(x, str)]
+        res = [devpower.switch(d, bool(a.get("on"))) for d in devpower.targets(names)]
+        return {"ok": bool(res) and all(r["ok"] for r in res), "results": res}
+
+    def cmd_devPowerStatus(self, a):
+        return devpower.status()
+
     def cmd_outputs(self, a):
         return {**outputs.snapshot(), "pending": self.out_rollback is not None}
 
@@ -936,6 +946,10 @@ def main(argv=None) -> int:
         quitkey.sync(config.load_settings())
     except Exception:  # noqa: BLE001
         log.exception("кнопка «Закрыть приложение»")
+    try:   # служба HDMI-CEC читает свой файл: после установки или обновления его ещё может не быть
+        cecprefs.sync(config.load_settings())
+    except Exception:  # noqa: BLE001
+        log.exception("настройки HDMI-CEC")
     try:   # то же для удержания «Выкл. звук»
         menukey.sync(config.load_settings())
     except Exception:  # noqa: BLE001
@@ -968,6 +982,10 @@ def main(argv=None) -> int:
     power_act = Gio.SimpleAction.new("power", None)
     power_act.connect("activate", lambda *_: app.push("power", {}))
     app.add_action(power_act)
+    # Кнопка питания на пульте телевизора (HDMI-CEC): только меню питания, не зависит от кнопки на корпусе
+    tv_act = Gio.SimpleAction.new("tvpower", None)
+    tv_act.connect("activate", lambda *_: app.push("tvPower", {}))
+    app.add_action(tv_act)
     # Экранная клавиатура (slimhub-osk) сообщает свою высоту: доля высоты экрана, 0 — клавиатура скрыта. Окна с полями
     # ввода поднимаются над ней и опускаются обратно (web/app.js, liftModals).
     # Удержание «Выкл. звук»: sway сообщает о нажатии и отпускании кнопки (outputs/menukey.py, ~/.config/slimhub/sway-menu.conf)
