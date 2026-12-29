@@ -123,8 +123,8 @@
     }
     S.i = S.zone === 'grid' ? Math.max(0, Math.min(S.i, L.length - 1)) : S.i;
     grid(L);
-    $('#foot').innerHTML = key('OK', 'Смотреть') + key(T('OK·удерж.'), 'Потоки') + key('1–9', 'Канал') + key(T('1–9·удерж.'), 'В избранное')
-      + key('Menu', 'Панель') + key('Home', 'Главный экран') + `<span class="fc">${esc(T('Найдено каналов: {n}', { n: L.length }))}</span>`;
+    $('#foot').innerHTML = key('← → ↑ ↓', 'выбор') + key('OK', 'смотреть') + key(T('OK·удерж.'), 'потоки') + key('1–9', 'канал') + key(T('1–9·удерж.'), 'в избранное')
+      + key('Menu', 'панель') + key('Home', 'главная') + `<span class="fc">${esc(T('Каналы: {n}', { n: L.length }))}</span>`;
     mark();
   }
 
@@ -168,7 +168,7 @@
     S.channels.forEach(digitOf);
     render(); toast(r.toast);
   }
-  const playerFoot = () => (S.player.state === 'dead' ? key('← →', 'выбор') + key('OK', 'нажать') + key('Back', 'К каналам') : key('Back', 'К каналам'));
+  const playerFoot = () => (S.player.state === 'dead' ? key('← →', 'выбор') + key('OK', 'нажать') + key('Back', 'к каналам') : key('Back', 'к каналам'));
   function renderPlayer() {
     const p = S.player, c = p.channel;
     $('#lib').classList.toggle('on', p.state === 'off'); $('#play').classList.toggle('on', p.state !== 'off');
@@ -404,7 +404,7 @@
   $('#dlgt').textContent = T('Своя ссылка на список');
   $('#dlgs').textContent = T('Адрес списка m3u или m3u8. Каналы будут автоматически распределены по странам.');
   $('#dcancel').textContent = T('Отмена'); $('#dsave').textContent = T('Сохранить'); $('#ddel').textContent = T('Удалить ссылку');
-  $('#dfoot').innerHTML = key('OK', 'Ввести адрес') + key('Back', 'Назад');
+  $('#dfoot').innerHTML = key('OK', 'ввести адрес') + key('Back', 'назад');
   setTimeout(() => loading(false), 600);
   load();
 })();

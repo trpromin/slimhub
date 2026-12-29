@@ -168,6 +168,7 @@ local ICON = {
     cc = 'm 3 5 l 21 5 l 21 19 l 3 19 m 5 7 l 5 17 l 19 17 l 19 7 m 7 10 l 11 10 l 11 12 l 7 12 m 13 10 l 17 10 l 17 12 l 13 12 m 7 14 l 9 14 l 9 15.5 l 7 15.5 m 11 14 l 17 14 l 17 15.5 l 11 15.5',
     gauge = 'm 3 18 b 3 8 21 8 21 18 l 19 18 b 19 10.5 5 10.5 5 18 m 11 17 l 15.5 10.5 l 17 11.5 l 13 18',
     back = 'm 15 4 l 17 6 l 11 12 l 17 18 l 15 20 l 7 12',
+    chevron = 'm 8 5.500 l 9.500 4 l 17.500 12 l 9.500 20 l 8 18.500 l 14.500 12',   -- стрелка вправо: свернуть панель
 }
 
 ------------------------------------------------------------------------
@@ -312,6 +313,9 @@ end
 ------------------------------------------------------------------------
 -- экран
 
+-- стрелка «свернуть» панели: правый верхний угол панели шириной 440 (отступ 32)
+PANEL_X_CLOSE = W - 32 - 44
+
 local function draw_panel()
     -- затемнение и панель справа
     rect(0, 0, W, H, C.black, 0.5)
@@ -327,6 +331,9 @@ local function draw_panel()
         text(tx + 14, 50, esc(tab[2]), 22, on and C.white or C.dim, true, 4)
         tx = tx + w + 10
     end
+    -- стрелка «свернуть» (для мыши и пальца; с пульта до неё не дойти — панель закрывает Back)
+    box(PANEL_X_CLOSE, 28, 44, 44, 12, C.card, 1)
+    icon(PANEL_X_CLOSE + 10, 38, 1, ICON.chevron, C.soft, 1)
     -- строки
     local rows = panel_rows()
     if state.pidx > #rows then state.pidx = #rows end
@@ -545,7 +552,19 @@ for _, k in ipairs({ 'LEFT', 'RIGHT', 'UP', 'DOWN' }) do bind(k, keys[k]) end
 bind('ENTER', keys.ENTER); bind('KP_ENTER', keys.ENTER)
 bind('MBTN_BACK', keys.BACK)   -- кнопка «назад» мыши; клавиатура и пульт — ниже, по настройкам лаунчера
 bind('SPACE', keys.SPACE); bind('PLAYPAUSE', keys.SPACE); bind('PLAY', keys.SPACE); bind('PAUSE', keys.SPACE)
-bind('MBTN_LEFT', keys.SPACE)
+-- щелчок по стрелке в панели звука и субтитров сворачивает её; в остальном щелчок — пауза
+local function click()
+    if state.panel then
+        local m, ow, oh = mp.get_mouse_pos(), mp.get_osd_size()
+        if m and ow and ow > 0 then
+            local x, y = m.x * W / ow, m.y * H / oh
+            if x >= PANEL_X_CLOSE and x <= PANEL_X_CLOSE + 44 and y >= 28 and y <= 72 then state.panel = nil end
+        end
+        return
+    end
+    keys.SPACE()
+end
+bind('MBTN_LEFT', click)
 bind('STOP', function() mp.commandv('quit') end)
 bind('q', function() mp.commandv('quit') end)
 bind('REWIND', function() mp.commandv('seek', -60, 'relative') end)

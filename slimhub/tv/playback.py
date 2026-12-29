@@ -1,4 +1,4 @@
-"""Что происходит во время просмотра: выбор потока, переход на следующий, цифры и ↑↓, меню. Плеер и окно — снаружи."""
+"""Что происходит во время просмотра: выбор потока, переход на другой канал (← →, список по ↑, цифры), меню. Плеер и окно — снаружи."""
 from __future__ import annotations
 
 import logging
@@ -6,9 +6,11 @@ import threading
 import time
 
 from slimhub import i18n
+from slimhub.tv import countries
 
 log = logging.getLogger(__name__)
 
+CATS = ("general", "news", "edu", "kids", "sport", "music")      # ключи tv.cat.* в locales
 STEADY = 30.0      # поток, проработавший дольше, после обрыва пробуем ещё раз: это сеть, а не мёртвый адрес
 
 
@@ -22,7 +24,8 @@ class Playback:
         self.state = "off"
         self.cc = self.cid = ""
         self.index = 0
-        self.ids: list[tuple[str, str]] = []      # по чему ходят ↑↓: список, открытый при запуске
+        self.ids: list[tuple[str, str]] = []      # по чему ходят ← →: список, открытый при запуске
+        self.listed: list[tuple[str, str]] = []   # что показано в боковом списке (↑): номер строки → канал
         self.tried: set[int] = set()
         self.fallback = False
         self.since = 0.0
@@ -59,15 +62,63 @@ class Playback:
             parts.append(i18n.t("tv.loading"))
         return " · ".join(p for p in parts if p)
 
+    def _lines(self, ch: dict) -> str:
+        """Вторая строка плашки: страна · категории · «прямой эфир»."""
+        cats = ", ".join(i18n.t("tv.cat." + c) for c in ch.get("cats", []) if c in CATS)
+        return " · ".join(p for p in (countries.name(self.cc, i18n.get_language() or "ru"), cats, i18n.t("tv.live")) if p)
+
     def _banner(self):
         ch = self.channel()
         if not ch:
             return
         digit = self.lib.store.digit_of(self.cid, self.cc)
         title = (digit + " · " if digit else "") + ch["name"]
-        hints = [("↑ ↓", i18n.t("tv.hint.switch")), ("1–9", i18n.t("tv.hint.digit")), ("Menu", i18n.t("tv.hint.streams")),
-                 ("Back", i18n.t("tv.hint.back")), ("Home", i18n.t("tv.hint.home"))]
-        self.player.banner(title, self.note or self._sub(ch), hints)
+        # OK меняет подпись на «Продолжить» в самом плеере (на паузе): здесь — подпись для эфира
+        hints = [["← →", i18n.t("tv.hint.channel")], ["↑", i18n.t("tv.hint.list")], ["↓", i18n.t("tv.hint.info")],
+                 ["OK", i18n.t("tv.hint.pause")], ["◀◀ ▶▶", i18n.t("tv.hint.seek")], ["Menu", i18n.t("tv.hint.streams")],
+                 ["Back", i18n.t("tv.hint.back")], ["Home", i18n.t("tv.hint.home")]]
+        self.player.banner({"title": title, "l1": self._lines(ch), "l2": self.note or self._sub(ch), "hints": hints,
+                            "L": self._osd_labels()})
+
+    @staticmethod
+    def _osd_labels() -> dict:
+        keys = ("resume", "pause", "no_rec", "now", "live", "to_live", "rec_from", "rec_of", "overwrite", "chip_pause",
+                "chip_behind")
+        return {k: i18n.t("tv.osd." + k) for k in keys}
+
+    def channel_list(self):
+        """↑ в плеере: список каналов, по которому ходят ← →, боковой панелью поверх видео."""
+        with self.lock:
+            items, self.listed, at = [], [], 1
+            for cc, cid in self.ids:
+                ch = self.lib.get(cc, cid)
+                if not ch or not ch["streams"]:
+                    continue
+                if (cc, cid) == (self.cc, self.cid):
+                    at = len(items) + 1
+                cats = ", ".join(i18n.t("tv.cat." + c) for c in ch.get("cats", []) if c in CATS)
+                best = max((s["q"] for s in ch["streams"] if s["q"]), default=0)
+                n = len(ch["streams"])
+                sub = " · ".join(p for p in (cats, f"{best}p" if best else "", i18n.t("tv.streams_n", n=n)) if p)
+                items.append({"n": ch["name"], "sub": sub, "fav": self.lib.store.digit_of(cid, cc) or "",
+                              "cur": (cc, cid) == (self.cc, self.cid)})
+                self.listed.append((cc, cid))
+            if items:
+                self.player.channels({"items": items, "at": at, "L": {
+                    "title": i18n.t("tv.panel.title"), "select": i18n.t("tv.panel.select"),
+                    "play": i18n.t("tv.panel.play"), "close": i18n.t("tv.panel.close")}})
+
+    def pick(self, index: str):
+        with self.lock:
+            try:
+                at = int(index)
+            except ValueError:
+                return
+            if not 0 <= at < len(self.listed):
+                return
+            cc, cid = self.listed[at]
+            if (cc, cid) != (self.cc, self.cid):
+                self.start(cc, cid, ask=False)
 
     def _load(self, ch: dict):
         s = ch["streams"][self.index]
@@ -173,6 +224,10 @@ class Playback:
                 self.player.stop()
                 self.state = "menu"
                 self._emit()
+            elif event == "channels":
+                self.channel_list()
+            elif event == "pick":
+                self.pick(arg)
             elif event == "info":
                 self._banner()
             elif event == "reload" and (ch := self.channel()):

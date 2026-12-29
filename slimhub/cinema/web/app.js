@@ -1597,7 +1597,6 @@
       else if (k === 'PageDown') this.move(10);
       else if (k === 'PageUp') this.move(-10);
       else if (k === 'Enter' || k === ' ') { if (scr && scr.error) { scr.kind === 'view' ? this.openView(scr.view.id) : this.goBack(); } else if (s.query && scr && !this.visible().length && !this.searching(scr)) this.editQuery(); else this.open(this.selected()); }
-      else if (k === 'ArrowLeft') this.setState({ zone: 'top', topIdx: this.searchIdx() });
       else if (k === 'ArrowRight') { const it = this.selected(); if (it) this.setState({ info: it }); }   // → : полное описание, OK — меню
       else if (isBack(e)) this.goBack();
     }
@@ -1760,7 +1759,7 @@
             ? html`<span><b>↑ ↓</b> ${T('выбор')}</span><span><b>← →</b> ${T('изменить')}</span><span><b>Back</b> ${T('закрыть')}</span>`
             : s.zone === 'top'
             ? html`<span><b>← →</b> ${T('выбрать')}</span><span><b>OK</b> ${T('открыть')}</span><span><b>↓</b> ${T('к списку')}</span><span><b>Home</b> ${T('главная')}</span>`
-            : html`<span><b>↑ ↓</b> ${T('выбрать')}</span><span><b>OK</b> ${scr && scr.kind === 'series' ? T('меню серии') : T('меню')}</span><span><b>←</b> ${T('поиск и медиатеки')}</span><span><b>→</b> ${T('описание')}</span><span><b>Back</b> ${s.query ? T('сбросить поиск') : s.stack.length > 1 ? T('назад') : T('в лаунчер')}</span><span><b>Home</b> ${T('главная')}</span>`}
+            : html`<span><b>↑ ↓</b> ${T('выбрать')}</span><span><b>OK</b> ${scr && scr.kind === 'series' ? T('меню серии') : T('меню')}</span><span><b>→</b> ${T('описание')}</span><span><b>Back</b> ${s.query ? T('сбросить поиск') : s.stack.length > 1 ? T('назад') : T('в лаунчер')}</span><span><b>Home</b> ${T('главная')}</span>`}
           ${n ? html`<span class="cnt" style="margin-left:auto"><b>${sel + 1}</b> ${T('из')} ${n}</span>` : null}
         </div>
         ${this.renderSheet()}

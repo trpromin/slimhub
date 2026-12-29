@@ -1,7 +1,7 @@
 """Один процесс mpv на всё время просмотра: каналы переключаются через его IPC (loadfile), окно не мигает.
 
 События наружу — on_event(имя, аргумент): playing · dead (поток не открылся или оборвался) · closed · кнопки пульта из
-slimhub-tv.lua (next, prev, digit, menu, back, info, reload).
+slimhub-tv.lua (next, prev, digit, menu, back, info, reload, channels — открыть список, pick — выбранный в нём канал).
 Сокет называется slimhub-cinema-mpv-tv-<pid>.sock: по этому имени плеер ставят на паузу slimhub-autopause (ушли на
 другой экран) и голосовой поиск (пока слушает).
 """
@@ -17,25 +17,35 @@ import threading
 import time
 from pathlib import Path
 
-from slimhub import keymap
+from slimhub import config, keymap
+from slimhub.cinema import themes
 
 log = logging.getLogger(__name__)
 
 LUA = Path(__file__).parent / "mpv" / "slimhub-tv.lua"
 OPEN_TIMEOUT = 20.0      # с: не показал ни кадра — поток не отвечает
-EVENTS = ("next", "prev", "digit", "menu", "back", "info", "reload")
+EVENTS = ("next", "prev", "digit", "menu", "back", "info", "reload", "channels", "pick")
+# Запись эфира с паузы (до 4 часов): кэш mpv на диске, пределы по размеру подбирает slimhub-tv.lua под битрейт канала
+TIMESHIFT = "tv-timeshift"
 
 
 def socket_path() -> str:
     return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"slimhub-cinema-mpv-tv-{os.getpid()}.sock")
 
 
-def build_argv(mpv: str, sock: str, settings: dict | None = None) -> list[str]:
+def timeshift_dir() -> Path:
+    return config.cache_dir() / TIMESHIFT
+
+
+def build_argv(mpv: str, sock: str, settings: dict | None = None, cache: Path | None = None) -> list[str]:
     argv = [mpv, "--idle=yes", "--fs", "--force-window=immediate", "--keep-open=no", "--no-terminal", "--osc=no",
             "--osd-bar=no", "--input-default-bindings=no", "--ytdl=no", "--load-unsafe-playlists=no",
-            "--hwdec=auto-safe", "--cache=yes", "--demuxer-max-bytes=128MiB", "--network-timeout=15",
+            "--hwdec=auto-safe", "--cache=yes", "--cache-on-disk=yes", "--demuxer-cache-dir=" + str(cache or timeshift_dir()),
+            "--demuxer-max-bytes=64MiB", "--demuxer-max-back-bytes=32MiB", "--network-timeout=15",
             "--save-position-on-quit=no", "--resume-playback=no", "--title=Slimhub TV",
             "--input-ipc-server=" + sock, "--script=" + str(LUA)]
+    th = themes.get((settings or {}).get("theme"))
+    argv += ["--script-opts-append=slimhub_tv-accent=" + th["acc"], "--script-opts-append=slimhub_tv-accent_light=" + th["text"]]
     keys = keymap.mpv_keys(settings, ("back", "menu", "play", "rewind", "forward"))
     for act, found in keys.items():
         if found:
@@ -45,10 +55,11 @@ def build_argv(mpv: str, sock: str, settings: dict | None = None) -> list[str]:
 
 class MpvPlayer:
     def __init__(self, on_event, settings=lambda: None, mpv: str | None = None, extra: list | None = None,
-                 sock: str | None = None, timeout: float = OPEN_TIMEOUT, before=None):
+                 sock: str | None = None, timeout: float = OPEN_TIMEOUT, before=None, cache_dir: Path | None = None):
         self.on_event, self.settings, self.before = on_event, settings, before
         self.mpv, self.extra, self.timeout = mpv, list(extra or []), timeout
         self.path = sock or socket_path()
+        self.cache_dir = cache_dir
         self.lock = threading.RLock()
         self.proc: subprocess.Popen | None = None
         self.conn: socket.socket | None = None
@@ -76,10 +87,17 @@ class MpvPlayer:
             self._send("set_property", "pause", False)
             self._send("loadfile", url, "replace")
 
-    def banner(self, title: str, sub: str, hints: list[tuple[str, str]]):
+    def banner(self, data: dict):
+        """Плашка сведений: {title, l1, l2, hints: [[клавиша, действие]], L: подписи шкалы записи}."""
         with self.lock:
             if self.running():
-                self._send("script-message", "slimhub-tv-banner", title, sub, *[x for pair in hints for x in pair])
+                self._send("script-message", "slimhub-tv-banner", json.dumps(data, ensure_ascii=False))
+
+    def channels(self, data: dict):
+        """Боковой список каналов поверх видео: {items: [{n, sub, fav, cur}], at, L}."""
+        with self.lock:
+            if self.running():
+                self._send("script-message", "slimhub-tv-channels", json.dumps(data, ensure_ascii=False))
 
     def resume(self):
         with self.lock:
@@ -111,6 +129,15 @@ class MpvPlayer:
         threading.Thread(target=reap, daemon=True).start()
 
     # ---------- процесс и IPC ----------
+    def _clear_cache(self, remove: bool = False):
+        """Запись эфира живёт, пока идёт просмотр: при запуске и закрытии плеера её файлы удаляются."""
+        try:
+            shutil.rmtree(self.cache_dir or timeshift_dir(), ignore_errors=True)
+            if not remove:
+                (self.cache_dir or timeshift_dir()).mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            log.warning("Кэш записи эфира не создан: %s", e)
+
     def _spawn(self):
         try:
             os.unlink(self.path)
@@ -118,7 +145,8 @@ class MpvPlayer:
             pass
         if self.before:
             self.before()
-        argv = build_argv(self.mpv or "mpv", self.path, self.settings()) + self.extra
+        self._clear_cache()
+        argv = build_argv(self.mpv or "mpv", self.path, self.settings(), self.cache_dir) + self.extra
         self.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, close_fds=True)
         self.conn, self.queue = None, []
@@ -200,6 +228,7 @@ class MpvPlayer:
                 return
             self.proc, self.conn = None, None
             self._disarm()
+        self._clear_cache(remove=True)
         self.on_event("closed", "")
 
     def _event(self, proc, msg: dict):

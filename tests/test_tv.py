@@ -141,6 +141,110 @@ class Voice(unittest.TestCase):
         self.check([("schalte den Fernseher ein", {"kind": "power"}), ("spiele den Film Der Kanal", {"kind": "cinema"})], "de")
 
 
+class FakePlayer:
+    def __init__(self):
+        self.calls = []
+
+    def play(self, *a, **k):
+        self.calls.append(("play", a))
+
+    def banner(self, data):
+        self.calls.append(("banner", data))
+
+    def channels(self, data):
+        self.calls.append(("channels", data))
+
+    def stop(self):
+        self.calls.append(("stop",))
+
+
+class Watching(unittest.TestCase):
+    """Пульт во время просмотра: ← → другой канал, ↑ список, выбор из списка, подсказки плашки."""
+
+    def setUp(self):
+        from slimhub.tv.playback import Playback
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        i18n.set_language("ru")
+        cat = mock.Mock()
+        cat.channels.return_value = cat.cached.return_value = channels()
+        self.lib = service.Library(store.Store(Path(tmp.name) / "tv.json"), cat)
+        self.lib.put_favorite("ru", "NTV.ru", "3")
+        self.player = FakePlayer()
+        self.pb = Playback(self.lib, self.player, lambda *a: None)
+        self.pb.start("ru", "Russia1.ru", ids=None, ask=False)
+        self.pb.on_player("playing")
+        self.player.calls.clear()
+
+    def last(self, name):
+        return [c[1] for c in self.player.calls if c[0] == name][-1]
+
+    def test_banner_carries_info_and_hints(self):
+        self.pb._banner()
+        b = self.last("banner")
+        self.assertEqual(b["title"], "Россия 1")
+        self.assertIn("Россия", b["l1"])
+        self.assertIn("прямой эфир", b["l1"])
+        self.assertIn("поток 1 из 2", b["l2"])
+        keys = [k for k, _t in b["hints"]]
+        self.assertEqual(keys, ["← →", "↑", "↓", "OK", "◀◀ ▶▶", "Menu", "Back", "Home"])
+        self.assertEqual(set(b["L"]), {"resume", "pause", "no_rec", "now", "live", "to_live", "rec_from", "rec_of",
+                                       "overwrite", "chip_pause", "chip_behind"})
+
+    def test_list_marks_current_and_favorites(self):
+        self.pb.on_player("channels")
+        data = self.last("channels")
+        names = [i["n"] for i in data["items"]]
+        self.assertIn("НТВ", names)
+        self.assertEqual(names[data["at"] - 1], "Россия 1")
+        self.assertEqual([i["cur"] for i in data["items"]].count(True), 1)
+        self.assertEqual(next(i for i in data["items"] if i["n"] == "НТВ")["fav"], "3")
+        self.assertEqual(data["L"]["title"], "Каналы")
+
+    def test_pick_switches_channel(self):
+        self.pb.on_player("channels")
+        at = next(i for i, n in enumerate(self.pb.listed) if n == ("ru", "NTV.ru"))
+        self.pb.on_player("pick", str(at))
+        self.assertEqual(self.pb.cid, "NTV.ru")
+        self.assertEqual(self.player.calls[-2][0], "play")
+
+    def test_pick_ignores_garbage(self):
+        self.pb.on_player("channels")
+        for bad in ("", "x", "-1", "999"):
+            self.pb.on_player("pick", bad)
+        self.assertEqual(self.pb.cid, "Russia1.ru")
+
+    def test_next_prev_keep_going_through_the_list(self):
+        self.pb.on_player("next")
+        first = self.pb.cid
+        self.assertNotEqual(first, "Russia1.ru")
+        self.pb.on_player("prev")
+        self.assertEqual(self.pb.cid, "Russia1.ru")
+
+
+class Player(unittest.TestCase):
+    def test_argv_records_to_disk_and_lua_gets_the_theme(self):
+        from slimhub.tv import player
+        argv = player.build_argv("mpv", "/tmp/s.sock", {"theme": "teal"}, Path("/tmp/ts"))
+        self.assertIn("--cache-on-disk=yes", argv)
+        self.assertIn("--demuxer-cache-dir=" + str(Path("/tmp/ts")), argv)
+        self.assertTrue(any(a.startswith("--script-opts-append=slimhub_tv-accent=#") for a in argv))
+        for event in ("channels", "pick", "next", "prev"):
+            self.assertIn(event, player.EVENTS)
+
+    def test_banner_goes_as_json(self):
+        from slimhub.tv import player
+        p = player.MpvPlayer(lambda *a: None)
+        sent = []
+        p.running = lambda: True
+        p._send = lambda *cmd: sent.append(cmd)
+        p.banner({"title": "НТВ", "hints": [["OK", "пауза"]]})
+        p.channels({"items": []})
+        self.assertEqual(sent[0][:2], ("script-message", "slimhub-tv-banner"))
+        self.assertIn("НТВ", sent[0][2])
+        self.assertEqual(sent[1][:2], ("script-message", "slimhub-tv-channels"))
+
+
 class Screen(unittest.TestCase):
     def test_every_text_is_translated(self):
         web = ROOT / "slimhub/tv/web"

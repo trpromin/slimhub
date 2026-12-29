@@ -38,6 +38,8 @@ import threading
 import time
 from pathlib import Path
 
+from slimhub import webkitenv
+
 log = logging.getLogger(__name__)
 
 STALL = 45.0          # с: главный цикл не отвечает — зависание (Wayland/диск под нагрузкой дают паузы до десятков секунд)
@@ -275,6 +277,7 @@ class Guard:
         rotate(path)
         with open(path, "a", encoding="utf-8") as f:
             f.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+            f.write("--- окружение WebKit: " + webkitenv.report() + "\n")
             f.write("--- потоки процесса (tid имя состояние такты)\n")
             for tid, (comm, st, ticks) in sorted(self.threads().items()):
                 f.write(f"{tid} {comm} {st} {ticks}\n")

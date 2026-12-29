@@ -28,6 +28,7 @@
       'Сохранить': 'Save', 'Удалить ссылку': 'Remove link', 'Нужен адрес http(s), который заканчивается на .m3u или .m3u8': 'An http(s) address ending in .m3u or .m3u8 is required',
       'Ссылка сохранена': 'Link saved', 'Ссылка удалена': 'Link removed', 'Ввести адрес': 'Enter address', 'Назад': 'Back', 'нажать': 'press', 'выбор': 'select',
       'Загрузка…': 'Loading…', 'Идёт просмотр': 'Now playing', 'Поток не отвечает': 'The stream does not respond', 'Выберите другой поток из списка.': 'Choose another stream from the list.',
+      'смотреть': 'watch', 'потоки': 'streams', 'канал': 'channel', 'в избранное': 'favourite', 'панель': 'top bar', 'главная': 'home', 'Каналы: {n}': 'Channels: {n}', 'к каналам': 'to channels', 'ввести адрес': 'enter address', 'назад': 'back',
       'Выбрать поток': 'Choose stream', 'К каналам': 'To channels', 'Поток {i} из {n}': 'Stream {i} of {n}', 'Что-то пошло не так.': 'Something went wrong.'
     },
     de: {
@@ -49,6 +50,7 @@
       'Сохранить': 'Speichern', 'Удалить ссылку': 'Link entfernen', 'Нужен адрес http(s), который заканчивается на .m3u или .m3u8': 'Benötigt wird eine http(s)-Adresse, die auf .m3u oder .m3u8 endet',
       'Ссылка сохранена': 'Link gespeichert', 'Ссылка удалена': 'Link entfernt', 'Ввести адрес': 'Adresse eingeben', 'Назад': 'Zurück', 'нажать': 'drücken', 'выбор': 'Auswahl',
       'Загрузка…': 'Wird geladen…', 'Идёт просмотр': 'Läuft', 'Поток не отвечает': 'Der Stream antwortet nicht', 'Выберите другой поток из списка.': 'Einen anderen Stream aus der Liste wählen.',
+      'смотреть': 'ansehen', 'потоки': 'Streams', 'канал': 'Sender', 'в избранное': 'Favorit', 'панель': 'Leiste', 'главная': 'Start', 'Каналы: {n}': 'Sender: {n}', 'к каналам': 'zu den Sendern', 'ввести адрес': 'Adresse eingeben', 'назад': 'zurück',
       'Выбрать поток': 'Stream wählen', 'К каналам': 'Zu den Sendern', 'Поток {i} из {n}': 'Stream {i} von {n}', 'Что-то пошло не так.': 'Etwas ist schiefgelaufen.'
     }
   };

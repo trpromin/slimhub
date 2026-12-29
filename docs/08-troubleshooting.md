@@ -25,7 +25,7 @@
 не отвечала. Запись с причиной и стеками потоков — в `~/.local/state/slimhub/watchdog.log`; в журнале программы
 (`cinema.log`, `photos.log`, `journalctl --user -u slimhub`) та же причина строкой `CRITICAL`. Откройте программу
 снова. Частые срабатывания — пришлите `watchdog.log`: зависания внутри WebKitGTK (`libjavascriptcoregtk`,
-`pas_lock_lock_slow`) лечатся только обновлением WebKitGTK (`apt list --upgradable | grep -i webkit`). Ложное
+`pas_lock_lock_slow`) лечатся только обновлением WebKitGTK (`apt list --upgradable | grep -i webkit`); от самого частого вида (поток `Collector Thread`) программы защищает `slimhub/webkitenv.py`, а в записи сторожка видно, какие переменные действовали. Ложное
 срабатывание при тяжёлой нагрузке — поднимите порог: `SLIMHUB_WATCHDOG_STALL=120` в окружении программы; отключить
 завершение — `SLIMHUB_WATCHDOG=0`.
 

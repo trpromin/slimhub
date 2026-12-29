@@ -22,10 +22,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-# Те же меры против замерзания окна WebKit, что в «Музыке» (music/app.py)
-os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
-os.environ.setdefault("GSK_RENDERER", "ngl")
-os.environ.setdefault("JSC_useConcurrentGC", "0")
+from slimhub import webkitenv  # noqa: E402
+
+# Те же меры против замерзания окна WebKit, что в «Музыке» (webkitenv.py)
+webkitenv.apply(render=True)
 
 import gi  # noqa: E402
 

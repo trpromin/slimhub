@@ -432,7 +432,7 @@
     const down = (vc.failed || []).length ? T('Не ответили: {x}', { x: vc.failed.map(f => f.name).join(', ') }) : '';
     const tube = vc.kind === 'youtube' || vc.items.some(it => it.source === 'youtube');
     return wrap(html`
-      ${vc.mode === 'tube' ? tubeTop(app, vc, busy && !loading ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : '') : html`<div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span>
+      ${vc.mode === 'tube' ? tubeTop(app, vc, busy && !loading ? where : opening ? T('Открываю видео…') : '') : html`<div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span>
         <span class="vstat"><span role="status" class="vstat">${busy && !loading ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : ''}</span>
           ${tube ? html`<button class="btn vgear" data-vg data-vtop tabindex="-1" aria-label=${T('Меню YouTube')} onClick=${() => openMenu(app)}>${ico(GEAR, 22)}</button>` : null}</span></div>`}
       ${!n && !busy && vc.mode === 'tube' && !(home && vc.recLoading) ? (home && vc.view !== 'recent' && vc.needLogin

@@ -32,6 +32,10 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+from slimhub import webkitenv  # noqa: E402
+
+webkitenv.apply()    # без параллельной сборки мусора JavaScriptCore: иначе окно WebKit встаёт намертво (webkitenv.py)
+
 import gi
 
 gi.require_version("Gtk", "4.0")

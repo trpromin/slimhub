@@ -22,6 +22,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import unquote, urlparse
 
+from slimhub import webkitenv  # noqa: E402
+
+webkitenv.apply()    # без параллельной сборки мусора JavaScriptCore: иначе окно WebKit встаёт намертво (webkitenv.py)
+
 import gi
 
 gi.require_version("Gtk", "4.0")

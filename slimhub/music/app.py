@@ -27,15 +27,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-# Отрисовка WebKit без DMA-BUF и GTK через OpenGL, а не Vulkan: на встроенной графике Intel под Wayland окно «Музыки»
-# время от времени замерзало. Задаётся до загрузки GTK; процессы WebKit наследуют окружение. Своё значение в окружении
-# (для проверки) имеет приоритет.
-os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
-os.environ.setdefault("GSK_RENDERER", "ngl")
-# Без параллельной сборки мусора JavaScriptCore: в WebKitGTK 2.52.6 главный поток окна вставал в JSC::Heap::acquireAccessSlow,
-# пока поток сборщика ждал блокировку аллокатора, — «Музыка» замерзала при запуске избранного (watchdog.log 27.12.2026),
-# так же раньше зависала Фильмотека (см. watchdog.py)
-os.environ.setdefault("JSC_useConcurrentGC", "0")
+from slimhub import webkitenv  # noqa: E402
+
+# Без DMA-BUF и Vulkan и без параллельной сборки мусора JavaScriptCore: окно «Музыки» замерзало (webkitenv.py)
+webkitenv.apply(render=True)
 
 import gi  # noqa: E402
 
