@@ -4,6 +4,10 @@
  * только после OK: до этого поле только для чтения, OK лишь «включает» его. Enter при отправке, Esc и уход фокуса снова
  * запирают поле. Нажатие мышью или пальцем включает поле сразу. Подключается во всех окнах slimhub (лаунчер, «Фильмотека»,
  * «Фото», «Музыка»).
+ *
+ * Одного readonly мало: WebKitGTK вызывает экранную клавиатуру и на поле только для чтения. Она перехватывала OK, поле не
+ * отпиралось, и значение нельзя было изменить. Поэтому запертое поле несёт метку для slimhub-osk (osk/im.py, FieldState.locked):
+ * autocapitalize="characters" вместе с выключенной проверкой орфографии. На такое поле клавиатура не реагирует.
  */
 (function () {
   'use strict';
@@ -13,22 +17,43 @@
   const gateable = el => !!el && el.nodeType === 1 && ((el.tagName === 'INPUT' && TYPES.test(el.getAttribute('type') || '')) || el.tagName === 'TEXTAREA');
   let armed = null, refocus = false;
 
-  function lock(el) { if (!el.readOnly) { el.setAttribute('readonly', ''); el.setAttribute('data-gated', ''); } }
-  function unlock(el) { if (el.hasAttribute('data-gated')) { el.removeAttribute('readonly'); el.removeAttribute('data-gated'); } }
-  // Поле стало редактируемым: программа ввода узнаёт об этом только при новом фокусе
+  const MARK = { autocapitalize: 'characters', spellcheck: 'false' };   // метка запертого поля для slimhub-osk
+  const saved = new WeakMap();   // прежние значения этих атрибутов
+  function lock(el) {
+    if (el.readOnly) return;
+    saved.set(el, Object.keys(MARK).map(a => [a, el.getAttribute(a)]));
+    Object.keys(MARK).forEach(a => el.setAttribute(a, MARK[a]));
+    el.setAttribute('readonly', ''); el.setAttribute('data-gated', '');
+  }
+  function unlock(el) {
+    if (!el.hasAttribute('data-gated')) return;
+    (saved.get(el) || []).forEach(([a, v]) => { if (v === null) el.removeAttribute(a); else el.setAttribute(a, v); });
+    el.removeAttribute('readonly'); el.removeAttribute('data-gated');
+  }
+  // Поле заперли или отперли: программа ввода узнаёт об этом только при новом фокусе
+  function announce(el) {
+    if (document.activeElement !== el) return;
+    refocus = true;
+    el.blur(); el.focus();
+    try { const n = (el.value || '').length; el.setSelectionRange(n, n); } catch (_) { /* number, email: без выделения */ }
+    refocus = false;
+  }
   function arm(el) {
     armed = el;
     unlock(el);
-    if (document.activeElement === el) {
-      refocus = true;
-      try { el.blur(); el.focus(); const n = (el.value || '').length; el.setSelectionRange(n, n); } catch (_) { /* number, email: без выделения */ }
-      refocus = false;
-    }
+    announce(el);
   }
   function disarm(el) {
     if (armed === el) armed = null;
-    if (el.isConnected && gateable(el) && document.activeElement === el) lock(el);
+    if (el.isConnected && gateable(el) && document.activeElement === el) { lock(el); announce(el); }
   }
+  // Фокус из кода (открытие окна) приходит раньше, чем MutationObserver запрёт новое поле: запираем прямо перед фокусом
+  [window.HTMLInputElement, window.HTMLTextAreaElement].forEach(type => {
+    type.prototype.focus = function (options) {
+      if (gateable(this) && this !== armed) lock(this);
+      return HTMLElement.prototype.focus.call(this, options);
+    };
+  });
 
   // Все поля запираются сразу, как появились в странице, и снова — когда фокус ушёл: поле, которое получает фокус
   // уже редактируемым, успевает показать экранную клавиатуру до того, как focusin его запрёт
@@ -55,7 +80,7 @@
     if (el.isConnected) lock(el);
   }, true);
   // Мышь и палец: поле включается сразу, до того как оно получит фокус
-  const touch = e => { const el = e.target; if (gateable(el)) { armed = el; unlock(el); } };
+  const touch = e => { const el = e.target; if (gateable(el) && (armed !== el || el.hasAttribute('data-gated'))) arm(el); };
   document.addEventListener('pointerdown', touch, true);
   document.addEventListener('mousedown', touch, true);
 

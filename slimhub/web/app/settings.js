@@ -5,6 +5,37 @@
 
   (window.SlimhubAppParts = window.SlimhubAppParts || []).push({
 
+    // Поиск по настройкам: каталог тот же, что у голосового помощника (voice/catalog.py)
+    setSettingsQuery(q) {
+      this.setState({ setQ: q });
+      if (q && !this.state.setCat && !this.catAsked) {
+        this.catAsked = true;
+        S.call('settingsCatalog', {}).then(r => { this.catAsked = false; this.setState({ setCat: (r && r.items) || [] }); });
+      }
+    },
+    // Все слова запроса должны встретиться в названии, разделе или синонимах; совпадения в названии — первыми
+    findSettings(query, tabs) {
+      const norm = x => String(x).toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      const words = norm(query).split(' ').filter(Boolean);
+      if (!words.length) return [];
+      const hit = text => words.every(w => (' ' + text).includes(' ' + w));   // с начала слова: «тема» не находит «система»
+      const tabName = id => (tabs.find(t => t[0] === id) || [id, ''])[1];
+      return (this.state.setCat || []).map(it => {
+        const title = norm(T(it.title));
+        const all = title + ' ' + norm([it.section ? T(it.section) : '', tabName(it.tab)].concat(it.words || []).join(' '));
+        return { it, rank: hit(title) ? 0 : hit(all) ? 1 : 2 };
+      }).filter(x => x.rank < 2).sort((a, b) => a.rank - b.rank).map(x => x.it);
+    },
+    openFound(item) {
+      this.setState({ setQ: '', tab: item.tab }, () => this.focusSetting(item));
+    },
+    // Сказанное в микрофон рядом с полем поиска (voice.js)
+    dictated(field, text) {
+      const q = String(text).slice(0, 40);
+      if (field === 'settings') this.setSettingsQuery(q);
+      else this.setState({ [{ vpn: 'vpnQ', tz: 'tzQ', hw: 'hwQ' }[field]]: q });
+    },
+
     renderSettings(o) {
       const { s, sys, sw, mk, pills, toggleRow, flip, list, icon, themeOpts, bgOpts, isPhoto, info, askRelaunch, askReboot, askOff } = o;
       const close = () => this.closeSettings();
@@ -318,12 +349,18 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk, scale: html`
           </button>
           ${energyCostRows()}
         </section>`, null);
+      const q = s.setQ.trim(), found = q ? this.findSettings(q, list8) : [];
       return html`
   <div data-modal="settings" role="dialog" aria-label=${T('Настройки')} class="sfull">
     <div class="snav">
       <div style="display: flex; justify-content: flex-start; gap: 14px; align-items: center; padding: 0 6px 12px">
         <button class="ib" data-nonav tabindex="-1" aria-label=${T('Назад')} onClick=${() => { if (this.fromSide) { delete this.focusMem.side; this.setState({ settings: false, side: true }); } else close(); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span style="font-family: Manrope, sans-serif; font-weight: 800; font-size: 28px">${T('Настройки')}</span>
 
+      </div>
+      <div data-nav-row class="srow ssearch">
+        <label class="vsearch"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4"/></svg>
+          <input data-ssearch type="search" autocomplete="off" spellcheck="false" maxlength="40" aria-label=${T('Поиск по настройкам')} placeholder=${T('Поиск по настройкам')} value=${s.setQ} onInput=${e => this.setSettingsQuery(e.target.value)}/></label>
+        ${window.SlimhubVoice.micButton(this, 'settings')}
       </div>
       <div role="tablist" aria-orientation="vertical" data-col="nav" style="display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0">
         ${list8.map(t => html`<button role="tab" aria-selected=${s.tab === t[0] ? 'true' : 'false'} data-autofocus=${s.tab === t[0] ? 'true' : null} data-nav-active=${s.tab === t[0] ? 'true' : null} class=${s.tab === t[0] ? 'sitem on' : 'sitem'} onFocus=${() => { if (s.tab !== t[0]) this.setState({ tab: t[0] }); }} onClick=${() => { if (s.tab !== t[0]) this.setState({ tab: t[0] }); else this.enterSection(); }}>
@@ -333,8 +370,15 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk, scale: html`
       </div>
     </div>
     <div class="spane">
-      <h2>${cur[1]}</h2>
-      <div class=${'sbody big'} key=${cur[0]}>${content}</div>
+      <h2>${q ? T('Поиск по настройкам') : cur[1]}</h2>
+      <div class=${'sbody big'} key=${q ? 'search' : cur[0]}>${q ? layout(html`
+        <section class="grp">
+          ${!s.setCat ? html`<span style="font-size: 14px; color: #8B98A7">${T('Загрузка…')}</span>` : null}
+          ${s.setCat && !found.length ? html`<span style="font-size: 14px; color: #8B98A7">${T('Ничего не найдено.')}</span>` : null}
+          ${found.map(it => html`<button key=${it.id} class="btn" data-nav data-found=${it.id} onClick=${() => this.openFound(it)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T(it.title)}</span><span style="color: #8B98A7">${(it.path || []).map(x => T(x)).join(' · ')} ›</span>
+          </button>`)}
+        </section>`, null) : content}</div>
     </div>
   </div>`;
     },

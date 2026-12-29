@@ -94,7 +94,7 @@
     <div role="dialog" aria-label=${T('Часовой пояс')} onClick=${e => e.stopPropagation()} style="width: 440px; max-height: 680px; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Часовой пояс')}</span>
       <div data-nav-row style="display: flex"><button class="btn" data-autofocus onClick=${close} style="flex: 1">${T('Готово')}</button></div>
-      <input class="in" aria-label=${T('Поиск: город или регион латиницей')} placeholder=${ph} maxlength="40" value=${s.tzQ} onInput=${e => this.setState({ tzQ: e.target.value })}/>
+      <div data-nav-row class="srow"><input class="in" aria-label=${T('Поиск: город или регион латиницей')} placeholder=${ph} maxlength="40" value=${s.tzQ} onInput=${e => this.setState({ tzQ: e.target.value })}/>${window.SlimhubVoice.micButton(this, 'tz')}</div>
       ${!s.tzZones ? html`<span style="font-size: 14px; color: #8B98A7">${T('Загрузка…')}</span>` : null}
       ${s.tzErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.tzErr}</span>` : null}
       ${s.tzZones && !list.length && !s.tzErr ? html`<span style="font-size: 14px; color: #8B98A7">${T('Ничего не найдено.')}</span>` : null}
@@ -239,7 +239,7 @@
         const list = q ? all.filter(l => l.name.toLowerCase().includes(q) || l.en.toLowerCase().includes(q) || l.id.toLowerCase() === q
           || l.variants.some(v => v.name.toLowerCase().includes(q) || v.en.toLowerCase().includes(q))) : all;
         body = html`
-      <input class="in" data-autofocus aria-label=${T('Поиск: язык или страна')} placeholder=${T('Поиск: язык или страна')} maxlength="40" value=${s.hwQ} onInput=${e => this.setState({ hwQ: e.target.value })}/>
+      <div data-nav-row class="srow"><input class="in" data-autofocus aria-label=${T('Поиск: язык или страна')} placeholder=${T('Поиск: язык или страна')} maxlength="40" value=${s.hwQ} onInput=${e => this.setState({ hwQ: e.target.value })}/>${window.SlimhubVoice.micButton(this, 'hw')}</div>
       ${!cat && !err ? html`<span style="font-size: 14px; color: #8B98A7">${T('Загрузка…')}</span>` : null}
       ${errEl}
       ${cat && !list.length ? html`<span style="font-size: 14px; color: #8B98A7">${T('Ничего не найдено.')}</span>` : null}

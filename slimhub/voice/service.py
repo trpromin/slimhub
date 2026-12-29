@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from slimhub import actions, config, files, i18n, keymap, vpn
+from slimhub import actions, config, files, i18n, keymap, vpn, weather
 from slimhub.cinema.player import Player
 from slimhub.cinema.providers import ProviderError, youtube
 from slimhub.music import remote as music_remote
@@ -114,6 +114,9 @@ def rec_refresh(stop=None) -> list[dict] | None:
 def tube_items(videos: list[dict]) -> list[dict]:
     """Видео из кэша или списка недавних в виде результатов поиска."""
     return [dict(x, source="youtube", sourceName="YouTube") for x in youtube.watch_mark(videos)]
+
+
+DICTATE_FIELDS = ("settings", "vpn", "tz", "hw", "tube")     # поля поиска лаунчера с кнопкой микрофона
 
 
 class Session:
@@ -226,11 +229,12 @@ class Voice:
             return
         self.begin("search", src)
 
-    def begin(self, mode: str, src: str = "ui"):
+    def begin(self, mode: str, src: str = "ui", extra: dict | None = None):
         with self.lock:
             self.cancel()
             s = self.session = Session(mode, src)
             s.step = "listen"
+            s.extra = dict(extra or {})
         log.info("сеанс начат: режим %s, источник %s", mode, src)
         threading.Thread(target=self._guard, args=(s, self._listen), daemon=True, name="voice").start()
 
@@ -391,7 +395,22 @@ class Voice:
             self.show(s, "check", device=(info or {}).get("name") or source, ms=r.get("ms"), peak=meta["peak"],
                       seconds=meta["seconds"], understood=self.describe(s.phrase))
             return
+        if s.mode == "dictate":
+            return self._dictated(s)
         self._act(s)
+
+    def _dictated(self, s: Session):
+        """Микрофон рядом с полем поиска (mode="dictate"): сказанное уходит в это поле (s.extra["field"]), команды не разбираются."""
+        text = " ".join(s.phrase.split())[:200]
+        if not text:
+            return self.error(s, "empty")
+        if s.extra.get("field") == "tz":        # пояса названы латиницей: «Москва» → Europe/Moscow по названию города
+            text = weather.timezone(text) or text
+        self.show(s, "dictated", text=text)
+        with self.lock:
+            if self.session is s:
+                self.session = None
+        self.prev_ws = None
 
     def describe(self, phrase: str) -> dict:
         ph = photosindex.get() if self._photos_words(phrase) else photosindex.cached()
@@ -665,7 +684,13 @@ class Voice:
         if action not in ("tiles", "status", "loginPoll", "account"):
             log.info("команда экрана: %s (шаг %s)", action, s.step if s else None)
         if action == "start":
-            self.begin("check" if d.get("mode") == "check" else "search")
+            mode = d.get("mode")
+            if mode == "dictate":
+                if d.get("field") not in DICTATE_FIELDS:
+                    return {"ok": False, "code": "bad_args"}
+                self.begin("dictate", extra={"field": d["field"]})
+            else:
+                self.begin("check" if mode == "check" else "search")
         elif action == "finish":
             if s:
                 s.finish.set()
@@ -675,7 +700,7 @@ class Voice:
             if s and s.query:
                 self._again(s, s.kind)
             else:
-                self.begin(s.mode if s else "search")
+                self.begin(s.mode if s else "search", extra=s.extra if s and s.mode == "dictate" else None)
         elif action == "youtube":
             q = d.get("q")
             if isinstance(q, str) and q.strip():

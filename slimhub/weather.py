@@ -56,6 +56,16 @@ def geocode(city: str) -> tuple[float, float, str] | None:
     return val
 
 
+def timezone(city: str) -> str:
+    """Часовой пояс города («Москва» → «Europe/Moscow»); "" — город не найден или нет сети."""
+    q = urllib.parse.urlencode({"name": city.strip(), "count": 1, "language": i18n.get_language(), "format": "json"})
+    try:
+        res = (_get("https://geocoding-api.open-meteo.com/v1/search?" + q).get("results") or [None])[0]
+    except Exception:  # noqa: BLE001 — без сети в поле останется сказанное
+        return ""
+    return str((res or {}).get("timezone") or "")
+
+
 def current(city: str, units: str = "C") -> dict:
     try:
         geo = geocode(city)

@@ -519,7 +519,11 @@
     }, d.action === 'get' ? 300 : 1200));
 
     const voice = (action, d) => {
-      if (action === 'start') vcListen(d.mode === 'check' ? 'check' : 'search');
+      if (action === 'start' && d.mode === 'dictate') {       // микрофон рядом с полем поиска: через 1,5 с «услышано»
+        vc.seq++; vc.last = { mode: 'dictate', field: d.field };
+        vcShow('listen');
+        vcLater(1500, () => vcShow('dictated', { text: { settings: T('тема'), vpn: T('Германия'), tz: 'Berlin', hw: 'Deutsch', tube: T('смешные коты') }[d.field] }));
+      } else if (action === 'start') vcListen(d.mode === 'check' ? 'check' : 'search');
       else if (action === 'finish') { if (vc.hear) vc.hear(); }
       else if (action === 'close') vc.seq++;
       else if (action === 'retry') { vc.seq++; vcFind(vc.last.kind); }
@@ -626,6 +630,10 @@
       tipiIpFix: () => new Promise(res => setTimeout(() => { if (st.fault === 'tipiip') st.fault = 'none'; emit('stats', stats()); res({ ok: true, new: '192.168.1.20' }); }, 1500)),
       // Громкость в демо: шаг 5 %, «без звука» запоминается (на сервере — wpctl, actions.volume)
       voice: a => voice(a.action, a.data || {}),
+      settingsCatalog: () => ({ ok: true, items: [
+        ['system.tz', 'system', 'Часовой пояс', 'Часы и язык', 'window', ['timezone', 'zeitzone']], ['av.dim', 'av', 'Затемнять после простоя', 'Экран', 'choice', ['гасить экран', 'dimming']],
+        ['home.theme', 'home', 'Тема оформления', 'Оформление', 'choice', ['цвет', 'theme']], ['network.wifi', 'network', 'Wi-Fi', 'Настройки', 'window', ['вайфай', 'wlan']]
+      ].map(r => ({ id: r[0], tab: r[1], title: r[2], section: r[3], kind: r[4], words: r[5], path: [] })) }),
       volume: a => {
         if (a.action === 'mute') st.muted = !st.muted;
         else if (a.action === 'up') { st.vol = Math.min(100, st.vol + 5); st.muted = false; }

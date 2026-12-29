@@ -274,6 +274,12 @@ _topic("security", ["безопасность", "защита данных", "п
        ["storage.backup", "network.vpn", "storage.shares"])
 
 
+def searchable() -> list[dict]:
+    """Для поиска по настройкам в окне «Настройки»: всё, что лежит в разделах, вместе с синонимами на всех языках."""
+    return [dict(public(i), words=[w for words in it["words"].values() for w in words])
+            for i, it in ITEMS.items() if it["tab"]]
+
+
 def public(id_: str) -> dict:
     """Что нужно экрану: без синонимов."""
     it = ITEMS[id_]

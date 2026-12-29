@@ -80,6 +80,17 @@ if "$PY" -c 'import gi; gi.require_version("WebKit", "6.0")' 2>/dev/null; then
   expect_shown "появилась в поле WebKit"
   keys enter enter
   expect_text "q" "$WORK/w.log"
+  kill "$E"; sleep 0.5
+
+  echo "== запертое поле (inputgate.js): клавиатура только после OK"
+  "$PY" "$H" gate > "$WORK/g.log" 2>/dev/null & E=$!; PIDS+=($E)
+  sleep 6
+  keys tab
+  expect_hidden "при фокусе не появляется"
+  keys enter
+  expect_shown "появилась после OK"
+  keys enter enter                              # OK → клавиши, ещё OK → «q» в конец значения
+  expect_text "abq" "$WORK/g.log"
 else
   echo "== WebKitGTK не установлен — проверка поля лаунчера пропущена"
 fi

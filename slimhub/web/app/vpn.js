@@ -211,8 +211,8 @@
         </span>
       </div>
       <div data-nav-row style="display: flex"><button class="btn" data-autofocus onClick=${close} style="flex: 1">${T('Отмена')}</button></div>
-      <label class="vsearch"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4"/></svg>
-        <input aria-label=${T('Поиск: страна или город')} placeholder=${T('Страна или город')} maxlength="40" value=${s.vpnQ} onInput=${e => this.setState({ vpnQ: e.target.value })}/></label>
+      <div data-nav-row class="srow"><label class="vsearch"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4"/></svg>
+        <input aria-label=${T('Поиск: страна или город')} placeholder=${T('Страна или город')} maxlength="40" value=${s.vpnQ} onInput=${e => this.setState({ vpnQ: e.target.value })}/></label>${window.SlimhubVoice.micButton(this, 'vpn')}</div>
       ${!s.vpnLocs ? html`<span style="font-size: 14px; color: #8B98A7">${T('Получаю список серверов и пинг…')}</span>` : null}
       ${s.vpnLocsErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.vpnLocsErr}</span>` : null}
       ${s.vpnLocs && q && !favRows.length && !rest.length ? html`<span style="font-size: 14px; color: #8B98A7">${T('Ничего не найдено.')}</span>` : null}
