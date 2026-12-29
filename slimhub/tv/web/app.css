@@ -1,0 +1,55 @@
+/* «ТВ»: только то, чего нет в стилях «Музыки» (music/web/app.css). Макет — в прототипе лаунчера. */
+.cats{position:absolute;left:48px;right:48px;top:90px;display:flex;gap:6px;overflow:hidden}
+.cats .pill{height:38px;font-size:15px;background:none}
+.cats .pill.on{background:rgba(255,255,255,.12)}
+.cats .pill.f,#lib .top .pill.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+#grid{position:absolute;left:36px;right:36px;top:142px;bottom:52px;overflow:hidden;padding:12px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:16px}
+/* галочки соседних страниц — как .vpg в SlimTube */
+.pg{position:absolute;top:50%;width:40px;height:120px;margin-top:-20px;display:flex;align-items:center;justify-content:center;color:#9FB0C2}
+.pg.l{left:2px}.pg.r{right:2px}
+.pg .svg-ico{width:28px;height:28px}
+#grid .card{position:relative;width:auto;display:flex;flex-direction:column}
+#grid .cov{flex:1;min-height:0;margin-bottom:10px;font:800 24px var(--head);background:#262932}
+#grid .empty{position:static;grid-column:1/-1}
+.sheet #opts.list2{display:flex;flex-direction:column;gap:8px;max-height:370px;overflow-y:auto;scrollbar-width:none}
+.row2{flex:none;width:100%;min-height:52px;padding:0 18px;border-radius:14px;border:1px solid transparent;background:#181A20;display:flex;align-items:center;gap:14px;font-size:16px}
+.row2 small{color:var(--muted);font-size:14px;margin-left:auto}
+.row2.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.dot{width:14px;height:14px;flex:none;border-radius:50%;border:2px solid #6B7785}
+.dot.on{border-color:#4ADE80;background:#4ADE80}
+.warn{color:#FFE600}
+#play{background:#000}
+.pinfo{position:absolute;left:48px;top:32px;display:flex;flex-direction:column;gap:6px}
+.pinfo b{font:700 28px var(--head)}
+.pinfo span{color:var(--muted)}
+.pmid{position:absolute;inset:120px 48px 80px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;color:#6B7785;font-size:18px}
+.pmid .warn{font:700 26px var(--head)}
+.pmid .btns{display:flex;gap:14px}
+.pmid .btn{background:#181A20}
+.pmid .btn.f{box-shadow:inset 0 0 0 2px var(--acc)}
+.sheet .opt .dot{margin-left:auto}
+.opt.f{box-shadow:inset 0 0 0 2px var(--acc)}
+.shade{position:absolute;inset:0;z-index:40;background:rgba(4,6,10,.7)}
+.shade[hidden]{display:none}
+.dlg2{position:absolute;left:50%;top:96px;transform:translateX(-50%);width:760px;padding:28px 32px;border-radius:24px;background:#262932;display:flex;flex-direction:column;gap:14px}
+.dlg2>b{font:700 24px var(--head)}
+.dlg2>span{font-size:15px;color:var(--muted)}
+.dlg2>span.warn{color:#FFE600}
+.dlg2 input{height:54px;padding:0 16px;border-radius:12px;border:1px solid transparent;outline:0;background:#181A20;color:var(--ink);font:400 17px var(--body);user-select:text}
+.dlg2 .btns{display:flex;gap:12px}
+.dlg2 .btn{background:#181A20}
+.dlg2 :is(input,.btn).f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.shade .foot{left:0;right:0;padding:0 48px;background:#262932}
+/* сцена не прокручивается, даже когда scrollIntoView зовут на ещё выезжающей шторке */
+#stage{overflow:clip}
+/* выбор страны: 4 столбца, кружки выбора */
+.sheet #opts.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;max-height:380px}
+.grid4 .row2{white-space:nowrap;min-width:0}
+/* цифра канала в избранном */
+#grid .num{position:absolute;top:16px;left:18px;min-width:26px;height:26px;border-radius:7px;background:#181A20;font:700 15px/26px var(--head);text-align:center}
+
+/* логотип поверх букв названия: не загрузился — остаются буквы; подложка светлая, тёмные логотипы на ней видны */
+#grid .cov img{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);object-fit:contain;padding:6px;border-radius:8px;background:#E6EDF3}
+#grid .spin{grid-column:1/-1}
+#grid .empty{display:flex;flex-direction:column;gap:12px;align-items:flex-start;padding:24px 12px}
+#grid .empty .btn{background:#181A20}

@@ -42,6 +42,14 @@ def playing() -> list[str]:
     return [p for p in sockets() if (r := _send(p, ["get_property", "pause"])) and r.get("data") is False]
 
 
+def stop(what: str = "all") -> list[str]:
+    """Закончить просмотр: mpv выходит сам, место в фильме запоминается. what "tv" — только эфир «ТВ»."""
+    found = [p for p in sockets() if what != "tv" or os.path.basename(p).startswith("slimhub-cinema-mpv-tv-")]
+    for p in found:
+        _send(p, ["quit"])
+    return found
+
+
 def set_pause(paths: list[str], pause: bool) -> None:
     for p in paths:
         _send(p, ["set_property", "pause", pause])

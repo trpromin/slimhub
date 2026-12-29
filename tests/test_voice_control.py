@@ -131,6 +131,30 @@ class Parse(unittest.TestCase):
                      "громкое дело", "энергия", "выключатель"):
             self.assertEqual(parse(text)["kind"], "cinema", text)
 
+    def test_stop(self):
+        """«Выключи …» заканчивает воспроизведение; «пауза» и «стоп» по-прежнему ставят на паузу."""
+        for lang, what, phrases in (
+                ("ru", "all", ("выключи", "выключи это", "выключи пожалуйста", "выруби это", "отключи плеер")),
+                ("ru", "music", ("выключи музыку", "выключи песню", "отключи музыку")),
+                ("ru", "video", ("выключи фильм", "выключи кино", "выключи сериал", "выключи видео", "выключи ютуб")),
+                ("ru", "tv", ("выключи тв", "выключи телевидение", "выключи канал", "выключи трансляцию",
+                              "выключи прямой эфир", "выключи Россию один", "выключи НТВ")),
+                ("en", "all", ("turn it off", "turn this off", "turn off", "switch it off")),
+                ("en", "music", ("turn off the music", "turn the music off")),
+                ("en", "video", ("turn off the video", "turn off the movie")),
+                ("de", "all", ("mach aus", "mach das aus", "schalte es aus")),
+                ("de", "music", ("schalte die Musik aus", "Musik aus")),
+                ("de", "video", ("mach den Film aus",))):
+            for text in phrases:
+                self.assertEqual(intent.parse(text, lang, [], [], [], channels=["Россия 1", "НТВ"]),
+                                 {"kind": "media", "action": "stop", "what": what}, text)
+        for text in ("стоп", "пауза", "останови фильм"):
+            self.assertEqual(parse(text), {"kind": "media", "action": "pause"}, text)
+        for text in ("выключи телевизор", "выключи телек", "выключи тв и ресивер", "выключи всё", "выключи экран"):
+            self.assertEqual(parse(text)["kind"], "power", text)
+        self.assertEqual(parse("turn off the TV", "en")["kind"], "power")
+        self.assertEqual(parse("выключи звук")["action"], "mute")
+
     @unittest.skipUnless(shutil.which("node"), "нет node")
     def test_help_examples_are_understood(self):
         """Примеры на экране «Что можно сказать» помощник понимает на всех трёх языках одинаково."""
@@ -314,6 +338,18 @@ class Quick(Sandbox):
         self.run_cmd({"kind": "media", "action": "pause"})
         self.pause.assert_called_once_with(["p"], True)
         self.music.assert_called_once_with("pause")
+
+    def test_stop_ends_playback(self):
+        tv = "/run/slimhub-cinema-mpv-tv-7.sock"
+        for what, quit_, resumed, music in (("all", ["p", tv], [], True), ("video", ["p", tv], [], False),
+                                            ("tv", [tv], ["p"], False), ("music", [], ["p", tv], True)):
+            for m in (self.pause, self.music):
+                m.reset_mock()
+            with mock.patch.object(players, "sockets", return_value=["p", tv]), mock.patch.object(players, "_send") as send:
+                self.run_cmd({"kind": "media", "action": "stop", "what": what}, playing=("p", tv))
+            self.assertEqual([c.args for c in send.call_args_list], [(path, ["quit"]) for path in quit_], what)
+            self.pause.assert_called_once_with(resumed, False)
+            self.assertEqual(self.music.call_args_list, [mock.call("yield")] if music else [], what)
 
     def test_film_resumes_only_after_power_on(self):
         for resume, calls in ((True, 1), (False, 0)):

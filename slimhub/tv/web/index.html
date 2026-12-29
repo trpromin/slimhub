@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ТВ</title>
+<!-- Общие файлы лаунчера — из slimhub/web, общий стиль — «Музыки»; в окне это slimhub-tv://app/web/… и …/music/web/… -->
+<link rel="stylesheet" href="../../web/fonts/fonts.css">
+<link rel="stylesheet" href="../../music/web/app.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="stage">
+
+  <!-- каналы -->
+  <div class="screen on" id="lib">
+    <div class="top">
+      <button class="pill on" id="tabA"></button>
+      <button class="pill" id="tabF"></button>
+      <div class="find" id="find"><span id="findico"></span><input id="q" type="text" autocomplete="off" spellcheck="false" maxlength="100"></div>
+      <button class="tb" id="mic" hidden></button>
+      <span class="sp"></span>
+      <button class="pill" id="country"></button>
+      <button class="tb" id="gear"></button>
+    </div>
+    <div class="cats" id="cats"></div>
+    <div id="grid"></div>
+    <button class="pg l" id="pgl" tabindex="-1" hidden></button>
+    <button class="pg r" id="pgr" tabindex="-1" hidden></button>
+    <div class="foot" id="foot"></div>
+  </div>
+
+  <!-- под окном плеера: загрузка, «поток не отвечает», выбор потока по Menu -->
+  <div class="screen" id="play">
+    <div class="pinfo"><b id="pn"></b><span id="ps"></span></div>
+    <div class="pmid" id="pmid"></div>
+    <div class="foot" id="pfoot"></div>
+  </div>
+
+  <!-- шторка снизу: потоки, страны, настройки -->
+  <button class="scrim" id="scrim" tabindex="-1"></button>
+  <div class="sheet" id="sheet" role="dialog">
+    <div class="grab"></div>
+    <div class="shead"><b id="shname"></b><span id="shsub"></span></div>
+    <button class="shx" id="shx" tabindex="-1"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
+    <div class="opts" id="opts"></div>
+  </div>
+
+  <!-- своя ссылка на список -->
+  <div class="shade" id="shade" hidden>
+    <div class="dlg2" role="dialog" aria-labelledby="dlgt">
+      <b id="dlgt"></b>
+      <span id="dlgs"></span>
+      <input id="url" type="url" placeholder="https://…/playlist.m3u" autocomplete="off" spellcheck="false" maxlength="2000">
+      <span class="warn" id="urlerr" hidden></span>
+      <div class="btns"><button class="btn" id="dcancel"></button><button class="btn" id="dsave"></button><button class="btn" id="ddel" hidden></button></div>
+    </div>
+    <div class="foot" id="dfoot"></div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<!-- Загрузка: знак и название Slimhub, как в заставке лаунчера. Видна с первого кадра, прячется из app.js. -->
+<div id="cload" class="on" role="status" aria-label="Slimhub">
+  <div class="cl-in">
+    <svg class="cl-mark" viewBox="0 0 120 120" aria-hidden="true">
+      <circle class="cl-trk" cx="60" cy="60" r="52"/>
+      <circle class="cl-arc" cx="60" cy="60" r="52"/>
+      <rect class="cl-gl" x="35" y="38" width="50" height="32" rx="6"/>
+      <path class="cl-gl" d="M60 70v8M47 80h26"/>
+      <circle class="cl-dot" cx="60" cy="54" r="3.4"/>
+    </svg>
+    <div class="cl-word"><span>slim</span><i>hub</i></div>
+  </div>
+</div>
+<script src="../../web/stage.js"></script>
+<script src="i18n.js"></script>
+<script src="bridge.js"></script>
+<script src="theme.js"></script>
+<script src="app.js"></script>
+<script src="../../web/inputgate.js"></script>
+<script src="../../web/backarrow.js"></script>
+</body>
+</html>

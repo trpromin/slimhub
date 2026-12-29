@@ -762,7 +762,7 @@ def find_target(text: str, lang: str, tiles: list[dict] | None = None) -> tuple[
 
 
 def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: list[dict] | None = None,
-          albums: list[dict] | None = None, context: str | None = None) -> dict:
+          albums: list[dict] | None = None, context: str | None = None, channels: list[str] | None = None) -> dict:
     phrase = clean(text, lang)
     if not phrase:
         return {"kind": "none"}
@@ -772,10 +772,18 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
     vpn = parse_vpn(phrase, lang)
     if vpn:
         return vpn
-    from slimhub.voice import control      # control сам пользуется сравнением слов из этого модуля
+    from slimhub.voice import control, tvintent      # оба сами пользуются сравнением слов из этого модуля
+    tv = tvintent.command(phrase, lang, context, channels)      # «включи телевидение», «канал …»
+    if tv:
+        return tv
+    # «включи НТВ»: точное название канала; раньше выходов («switch to …») и неточного ярлыка («НТВ» ≈ «ТВ»)
+    if (tv := tvintent.by_name(phrase, lang, channels)) and find_target(tv["channel"], lang, tiles)[1] < 0.99:
+        return tv
     cmd = control.command(phrase)
     if cmd:
         return cmd
+    if off := tvintent.off_by_name(phrase, channels):       # после устройств и настроек: «выключи Россию один»
+        return off
     dev = parse_weather(phrase) or parse_devices(phrase, lang)
     if dev:
         return dev
@@ -830,6 +838,8 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
             return {"kind": "suggest", "query": m.group(1), "ids": control.similar_ids(m.group(1))}
     if bare_photos:
         return bare_photos
+    if context == "tv" and not in_cinema and (tv := tvintent.anything(phrase)):     # в «ТВ»: это название канала
+        return tv
     q, found = _strip_lead(phrase, FIND, lang)
     if not found:
         q, _ = _strip_lead(phrase, OPEN, lang)
@@ -849,7 +859,7 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
 
 
 # ---------- подсказки модели ----------
-def hotwords(lang: str, titles: list[str] | None = None, limit: int = 300) -> list[str]:
+def hotwords(lang: str, titles: list[str] | None = None, limit: int = 300, channels: list[str] | None = None) -> list[str]:
     """Слова, которые модель слышит охотнее: команды на языке интерфейса и названия из Фильмотеки.
     Сама модель язык определяет по звуку и отдельного параметра «язык» не имеет — подсказки его заменяют."""
     code = lang if lang in LANGS else "en"
@@ -863,9 +873,16 @@ def hotwords(lang: str, titles: list[str] | None = None, limit: int = 300) -> li
     cmds += {"ru": ["телевизор", "монитор", "ресивер", "усилитель", "громче", "тише", "пауза", "настройки"],
              "en": ["television", "monitor", "receiver", "amplifier", "louder", "quieter", "pause", "settings"],
              "de": ["Fernseher", "Monitor", "Receiver", "Verstärker", "lauter", "leiser", "Pause", "Einstellungen"]}[code]
+    cmds += {"ru": ["телевидение", "телеканал", "включи канал", "в избранное", "следующий канал"],
+             "en": ["live TV", "TV channel", "favorites", "next channel"],
+             "de": ["Fernsehen", "Sender", "Favoriten", "nächster Sender"]}[code]
     out = [w + " :3.0" for w in dict.fromkeys(cmds) if len(w) > 3 or w in ("VPN", "ВПН")]
     for t in (titles or [])[:limit]:
         t = " ".join(re.sub(r"[^\w\s'-]", " ", str(t)).split())
         if 4 <= len(t) <= 60:
             out.append(t + " :2.5")
+    for c in (channels or [])[:120]:        # названия каналов «ТВ»
+        c = " ".join(re.sub(r"[^\w\s'-]", " ", str(c)).split())
+        if 3 <= len(c) <= 40:
+            out.append(c + " :2.5")
     return out

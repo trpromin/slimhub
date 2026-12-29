@@ -3,6 +3,7 @@
   const D = window.SlimhubI18n.dict;
 
   Object.assign(D.en, {
+      'ТВ': 'TV', 'Телеканалы': 'TV channels',
       // Здоровье дисков (SMART)
       'Здоровье дисков': 'Disk health', 'нет свежих данных': 'no recent data', 'опасно': 'at risk', 'внимание': 'attention', 'Диск может выйти из строя': 'A disk may fail', 'Диск требует внимания': 'A disk needs attention', 'Подробнее': 'Details', 'Диски': 'Disks', 'системный диск': 'system disk', 'диск RAID': 'RAID disk', 'другой диск': 'other disk', 'самопроверка SMART не пройдена': 'SMART self-assessment failed', 'атрибут SMART ниже порога': 'a SMART attribute is below its threshold', 'нечитаемые секторы: {n}': 'unreadable sectors: {n}', 'неисправимые секторы: {n}': 'uncorrectable sectors: {n}', 'переназначенные секторы: {n}': 'reallocated sectors: {n}', 'неисправленные ошибки чтения: {n}': 'uncorrectable read errors: {n}', 'растут ошибки передачи (проверьте кабель)': 'transfer errors are growing (check the cable)', 'критическое предупреждение NVMe': 'NVMe critical warning', 'заканчиваются резервные блоки': 'spare blocks are running out', 'ошибки носителя: {n}': 'media errors: {n}', 'износ: {n} %': 'wear: {n}%', 'температура {n} °C': 'temperature {n} °C', 'перегрев: {n} °C': 'overheating: {n} °C', 'наработка: {n} ч': 'powered on: {n} h', 'спит': 'asleep', 'Проверено {n} мин назад': 'Checked {n} min ago', 'Закрыть': 'Close', 'ГБ': 'GB', 'Сбой диска': 'Disk failure',
       // Настройки → Выходы
@@ -71,6 +72,7 @@
       'Готово (в демо-режиме ничего не выполняется)': 'Done (nothing is executed in demo mode)'
   });
   Object.assign(D.de, {
+      'ТВ': 'TV', 'Телеканалы': 'TV-Sender',
       // Здоровье дисков (SMART)
       'Здоровье дисков': 'Laufwerkszustand', 'нет свежих данных': 'keine aktuellen Daten', 'опасно': 'kritisch', 'внимание': 'Achtung', 'Диск может выйти из строя': 'Ein Laufwerk könnte ausfallen', 'Диск требует внимания': 'Ein Laufwerk braucht Aufmerksamkeit', 'Подробнее': 'Details', 'системный диск': 'Systemlaufwerk', 'диск RAID': 'RAID-Laufwerk', 'другой диск': 'anderes Laufwerk', 'самопроверка SMART не пройдена': 'SMART-Selbstbewertung nicht bestanden', 'атрибут SMART ниже порога': 'ein SMART-Attribut liegt unter dem Grenzwert', 'нечитаемые секторы: {n}': 'nicht lesbare Sektoren: {n}', 'неисправимые секторы: {n}': 'nicht korrigierbare Sektoren: {n}', 'переназначенные секторы: {n}': 'neu zugewiesene Sektoren: {n}', 'неисправленные ошибки чтения: {n}': 'nicht korrigierbare Lesefehler: {n}', 'растут ошибки передачи (проверьте кабель)': 'Übertragungsfehler nehmen zu (Kabel prüfen)', 'критическое предупреждение NVMe': 'kritische NVMe-Warnung', 'заканчиваются резервные блоки': 'Reserveblöcke gehen zur Neige', 'ошибки носителя: {n}': 'Medienfehler: {n}', 'износ: {n} %': 'Verschleiß: {n} %', 'температура {n} °C': 'Temperatur {n} °C', 'перегрев: {n} °C': 'Überhitzung: {n} °C', 'наработка: {n} ч': 'Betriebsstunden: {n}', 'спит': 'im Standby', 'Проверено {n} мин назад': 'Vor {n} Min. geprüft', 'Сбой диска': 'Laufwerksfehler',
       // Настройки → Выходы

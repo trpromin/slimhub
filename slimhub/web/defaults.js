@@ -105,6 +105,8 @@ window.SLIMHUB_DEFAULTS = {
     { id: 'mu', name: 'Музыка', sub: 'Яндекс Музыка', kind: 'app', icon: 'music', ws: 11, visible: true, target: 'slimhub-music' },
     // «SlimTube» (web/voice.js, режим tube): YouTube в самом лаунчере — недавние видео и поиск; своего окна и стола нет
     { id: 'yt', name: 'SlimTube', sub: 'YouTube', kind: 'app', icon: 'play', ws: 1, visible: true, target: 'slimtube' },
+    // «ТВ» (slimhub/tv): эфирные телеканалы из списков iptv-org и своей ссылки
+    { id: 'tv', name: 'ТВ', sub: 'Телеканалы', kind: 'app', icon: 'tv', ws: 12, visible: true, target: 'slimhub-tv' },
     { id: 'ph-jellyfin', ph: 'jellyfin', name: 'Медиасервер', sub: 'Jellyfin Server', kind: 'url', mode: 'app', icon: 'mediaserver', ws: 7, visible: true, target: 'http://localhost/app-store/migrated/jellyfin' },
     { id: 'ph-immich', ph: 'immich', name: 'Фото и видео', sub: 'Immich', kind: 'url', mode: 'app', icon: 'photo', ws: 8, visible: true, target: 'http://localhost/app-store/migrated/immich' },
     { id: 'ph-navidrome', ph: 'navidrome', name: 'Музыка', sub: 'Navidrome', kind: 'url', mode: 'app', icon: 'music', ws: 9, visible: true, target: 'http://localhost/app-store/migrated/navidrome' },
@@ -124,5 +126,7 @@ window.SLIMHUB_DEFAULTS = {
   // Пример AdGuard Home добавлен позже: прежним установкам — один раз.
   agSeeded: true,
   // Ярлык «SlimTube» добавлен позже: прежним установкам — один раз (после «Фотографий»).
-  ytSeeded: true
+  ytSeeded: true,
+  // Ярлык «ТВ» — то же (после «SlimTube»).
+  tvSeeded: true
 };

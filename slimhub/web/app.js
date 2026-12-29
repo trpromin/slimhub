@@ -4,7 +4,7 @@
  */
 (function () {
   'use strict';
-  const { html, render, Component, I, S, T, DEFAULTS, PERSIST, clone, K, stage, STAGE, THEMES, BUILTIN_BG, NOTE, GREEN, YELLOW, GREY, locale, vpnName, KB_LANGS, wall, tempText, FOCUSABLE, MODIFIER_KEYS, visibleFocusables, moveLinear, center, nearestTo, moveInModal, focusEl, qrBlock, MODALS, scaleMode: startScaleMode } = window.SlimhubUI;
+  const { html, render, Component, I, S, T, DEFAULTS, PERSIST, clone, K, stage, STAGE, THEMES, BUILTIN_BG, NOTE, GREEN, YELLOW, GREY, locale, vpnName, KB_LANGS, wall, tempText, FOCUSABLE, MODIFIER_KEYS, isOwnApp, visibleFocusables, moveLinear, center, nearestTo, moveInModal, focusEl, qrBlock, MODALS, scaleMode: startScaleMode } = window.SlimhubUI;
   // Режим масштаба меняется из настроек «Экран»
   let scaleMode = startScaleMode;
 
@@ -84,6 +84,22 @@
           base.tiles.splice(at < 0 ? 0 : at + 1, 0, yt);
         }
         base.ytSeeded = true;
+      }
+      // Ярлык «ТВ» (slimhub-tv) — так же, один раз, после «SlimTube»; стол — следующий свободный.
+      if (Array.isArray(saved.tiles) && saved.tvSeeded === undefined) {
+        if (!base.tiles.some(t => t.id === 'tv' || t.target === 'slimhub-tv')) {
+          const tv = { ...clone(DEFAULTS.tiles.find(t => t.id === 'tv')), ws: Math.max(11, ...base.tiles.map(t => t.ws || 0)) + 1 };
+          const at = Math.max(base.tiles.findIndex(t => t.id === 'yt'), base.tiles.findIndex(t => t.id === 'mu'), base.tiles.findIndex(t => t.id === 'jf'));
+          base.tiles.splice(at < 0 ? 0 : at + 1, 0, tv);
+        }
+        base.tvSeeded = true;
+      }
+      // Части Slimhub удалить нельзя, только отключить. Удалённые прежними версиями возвращаются отключёнными:
+      // включить — «Настройки → Ярлыки».
+      for (const own of DEFAULTS.tiles.filter(isOwnApp)) {
+        if (base.tiles.some(t => t.id === own.id || (t.kind === 'app' && t.target === own.target))) continue;
+        const ws = base.tiles.some(t => t.ws === own.ws && own.ws > 1) ? Math.max(...base.tiles.map(t => t.ws || 0)) + 1 : own.ws;
+        base.tiles = [...base.tiles, { ...clone(own), ws, visible: false }];
       }
       this.state = {
         ...base,

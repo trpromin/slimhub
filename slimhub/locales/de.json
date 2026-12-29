@@ -469,5 +469,24 @@
   "vpnd.exclusions_invalid": "Erwartet wird eine Liste von Websites (Domains oder IP-Adressen, bis zu 20) oder der Modus general / selective",
   "phone.yt.ok_title": "Angemeldet",
   "phone.yt.ok": "YouTube auf dem Fernseher nutzt jetzt das Konto {name}. Sie können die Seite schließen.",
-  "phone.yt.ok_noname": "YouTube auf dem Fernseher nutzt jetzt Ihr Konto. Sie können die Seite schließen."
+  "phone.yt.ok_noname": "YouTube auf dem Fernseher nutzt jetzt Ihr Konto. Sie können die Seite schließen.",
+
+  "tv.loading": "wird geladen…",
+  "tv.stream_of": "Stream {i} von {n}",
+  "tv.switched_stream": "Der Stream antwortete nicht, gewechselt zu: {src}",
+  "tv.no_streams": "Dieser Sender hat keine Streams",
+  "tv.digit_free": "Ziffer {digit} ist nicht belegt",
+  "tv.fav_added": "Ziffer {digit}: {name}",
+  "tv.fav_moved": "Ziffer {digit}: {name} (vorher {was})",
+  "tv.fav_removed": "{name}: aus den Favoriten entfernt",
+  "tv.hint.switch": "Anderer Sender",
+  "tv.hint.digit": "Sender per Ziffer",
+  "tv.hint.streams": "Streams",
+  "tv.hint.back": "Zu den Sendern",
+  "tv.hint.home": "Startbildschirm",
+  "tv.voice.not_found": "Sender „{name}“ nicht gefunden",
+  "tv.voice.which": "Welcher Sender? Bitte nennen Sie den Namen",
+  "tv.voice.already": "{name} liegt bereits auf Ziffer {digit}",
+  "tv.voice.not_favorite": "{name} ist kein Favorit",
+  "tv.voice.full": "Die Ziffern 1–9 sind belegt: nennen Sie eine"
 }
