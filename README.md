@@ -1,11 +1,34 @@
 # Slimhub
 
-A lightweight TV launcher for a home media server running Ubuntu.
-Boots straight into a full-screen remote-friendly home screen on the TV: clock and weather,
-large shortcuts for apps and web UIs (Jellyfin, Immich, Runtipi, Cockpit, …), live server health
-(CPU, RAM, disks, RAID, network, VPN, Docker containers) and power controls — without a full desktop environment.
+**The living-room interface for your home server.**
+
+Slimhub turns an Ubuntu machine connected to a TV into a coherent home hub: media, photos, storage and system care
+share one calm, remote-first interface. It boots straight to the big screen, needs no desktop environment, and keeps
+the complexity of a server quietly in the background, visible when it matters and out of the way when it does not.
 
 ![Slimhub home screen](docs/img/carousel.jpg)
+
+## Screenshots
+
+| Grid layout | List layout |
+|---|---|
+| ![Home screen, grid layout](docs/img/grid.jpg) | ![Home screen, list layout](docs/img/list.jpg) |
+| **Server status** | **Personalisation** |
+| ![Settings, server status](docs/img/system.jpg) | ![Settings, home screen appearance](docs/img/screen.jpg) |
+
+### Storage and RAID
+
+| Array health | Choosing a RAID level |
+|---|---|
+| ![Disks and RAID overview](docs/img/raid.jpg) | ![RAID level selection](docs/img/raid-create.jpg) |
+
+### Backups
+
+| What to protect, and how often | Backup in progress |
+|---|---|
+| ![Backup data and schedule](docs/img/backup-setup.jpg) | ![Backup progress](docs/img/backup-progress.jpg) |
+
+<sub>Captured in the built-in demo mode with sample data.</sub>
 
 ## Features
 
