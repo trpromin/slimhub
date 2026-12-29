@@ -111,10 +111,9 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .sp-mark{position:relative;width:180px;height:180px}
 .sp-mark svg{width:100%;height:100%;overflow:visible}
 .sp-trk{fill:none;stroke:rgba(255,255,255,.1);stroke-width:3.2}
-.sp-arc{fill:none;stroke:var(--sp-acc);stroke-width:3.2;stroke-linecap:round;transform:rotate(-90deg);transform-origin:60px 60px;stroke-dasharray:326.73;stroke-dashoffset:326.73}
+.sp-arc{fill:none;stroke:var(--sp-acc);stroke-width:3.2;stroke-linecap:round;stroke-dasharray:90 236.73}
 #splash.off .sp-arc{stroke:#C9D4DF}
 .sp-gl{fill:none;stroke:#E6EDF3;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
-@keyframes spPulse{50%{transform:scale(1.5);opacity:.7}}
 .sp-word{margin-top:33px;font:800 69px/1 Manrope,sans-serif;letter-spacing:-.03em}
 .sp-word i{font-style:normal;color:var(--sp-text)}
 #splash.off .sp-word i{color:#8B98A7}
@@ -124,7 +123,7 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .sp-chips{margin-top:18px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 15px;max-width:900px}
 .sp-chips span{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;color:#5F6B79;transition:color .3s}
 .sp-chips span::before{content:"";width:10px;height:10px;border-radius:50%;border:1px solid currentColor;transition:background .3s,border-color .3s}
-.sp-chips span.cur{color:#E6EDF3}.sp-chips span.cur::before{border-color:var(--sp-text);animation:spPulse 1.2s ease-in-out infinite}
+.sp-chips span.cur{color:#E6EDF3}.sp-chips span.cur::before{border-color:var(--sp-text)}
 .sp-chips span.done{color:#9AA7B5}.sp-chips span.done::before{background:#4ADE80;border-color:#4ADE80}
 #splash.off .sp-chips span.cur::before{border-color:#C9D4DF}
 .sp-meta{position:absolute;left:0;right:0;bottom:31px;font-size:13px;color:#5F6B79;letter-spacing:.04em}
@@ -132,7 +131,7 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 #splash.bo #spBlack{opacity:1;visibility:visible;transition:opacity .9s ease,visibility 0s}
 #stage.rv>*{animation:spFade .8s ease both}
 @keyframes spFade{from{opacity:0}}
-@media (prefers-reduced-motion:reduce){.sp-chips span.cur::before{animation:none!important}#stage.rv>*{animation:none}}
+@media (prefers-reduced-motion:reduce){#stage.rv>*{animation:none}}
 /* Строка ярлыка в настройках: название открывает окно «Ярлык» */
 .rowbtn{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:6px 10px;margin:-6px -10px;border:1px solid transparent;border-radius:10px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;transition:background .2s,border-color .2s}
 /* Выбор значка в окне «Ярлык» */
@@ -197,7 +196,6 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .gridtrack{transition:transform .5s cubic-bezier(.2,.8,.2,1)}
 .gpg{position:absolute;top:172px;width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.32);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#E6EDF3;cursor:pointer;transition:background .2s;animation:fade .4s both}
 
-@keyframes spin{to{transform:rotate(360deg)}}
 /* Фокус кнопок, карточек и строк — одинаковый: рамка цвета темы 3px (1 + 2 внутри), без заливки. У выбранной
    кнопки-варианта под рамкой остаётся её приглушённый цвет. !important: у части кнопок свои цвета в style=. */
 :is(.btn,.ib,.rowbtn,.ddi,.wrow,.pill,.rcard):focus-visible{border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc)!important;outline:none}
@@ -214,7 +212,6 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .vbars i{width:18px;height:180px;border-radius:9px;background:currentColor;animation:vlvl .9s ease-in-out infinite}
 @keyframes vlvl{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
 .vcap{font:700 34px Manrope,sans-serif;color:#fff}
-.vspin{flex:none;display:inline-block;width:18px;height:18px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(255,255,255,.2);border-top-color:#C9D4DF;animation:spin .9s linear infinite}
 .vhead{flex:none;height:78px;padding:18px 48px 0;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:24px}
 .vphrase{min-width:0;font:800 26px Manrope,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vstat{flex:none;display:flex;align-items:center;gap:10px;font-size:16px;color:#C9D4DF}
@@ -241,11 +238,10 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .vl b{font-size:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vl small{font-size:14px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* видео и найденное: два ряда по три высоких карточки; в фокусе карточка чуть больше */
+.vload{position:absolute;left:68px;top:60px;color:#C9D4DF}
 .vgrid{position:relative;flex:none;height:548px;padding:10px 48px 0;box-sizing:border-box;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,258px);gap:18px}
 .rcard.vcard{padding:0;gap:0;border-radius:16px;overflow:hidden;height:258px;transition:transform .18s,border-color .18s}
 .vcard:focus-visible{transform:scale(1.04);z-index:3}
-.vempty{border:1px solid rgba(255,255,255,.07);animation:vpulse 1.6s ease-in-out infinite}
-@keyframes vpulse{50%{opacity:.5}}
 .vpic{flex:none;display:block;height:194px;background:#181A20;overflow:hidden}
 .vpic img{display:block;width:100%;height:100%;object-fit:cover}
 .vpic{position:relative}
@@ -262,7 +258,6 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 .vcard::after{content:"";position:absolute;inset:0;border-radius:15px;pointer-events:none}
 .vcard:focus-visible::after{box-shadow:inset 0 0 0 2px var(--acc)}   /* рамка фокуса поверх картинки */
 .vopen{position:absolute;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
-.vopen .vspin{width:38px;height:38px;border-width:3px}
 .vnote{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;font-size:16px;color:#C9D4DF}
 .vrow{flex:none;min-height:60px;box-sizing:border-box;padding:14px 22px;border:1px solid rgba(255,255,255,.1);border-radius:16px;background:#111318;display:flex;align-items:center;justify-content:space-between;gap:20px;font-size:17px}
 .vlevel{display:flex;gap:5px}.vlevel i{width:14px;height:24px;border-radius:3px;background:rgba(255,255,255,.14)}.vlevel i.on{background:#4ADE80}

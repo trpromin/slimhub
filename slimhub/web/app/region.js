@@ -95,7 +95,7 @@
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Часовой пояс')}</span>
       <div data-nav-row style="display: flex"><button class="btn" data-autofocus onClick=${close} style="flex: 1">${T('Готово')}</button></div>
       <div data-nav-row class="srow"><input class="in" aria-label=${T('Поиск: город или регион латиницей')} placeholder=${ph} maxlength="40" value=${s.tzQ} onInput=${e => this.setState({ tzQ: e.target.value })}/>${window.SlimhubVoice.micButton(this, 'tz')}</div>
-      ${!s.tzZones ? html`<span style="font-size: 14px; color: #8B98A7">${T('Загрузка…')}</span>` : null}
+      ${!s.tzZones ? html`<span class="load" style="font-size: 14px; color: #8B98A7"><span class="spin" aria-hidden="true"></span>${T('Загрузка…')}</span>` : null}
       ${s.tzErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.tzErr}</span>` : null}
       ${s.tzZones && !list.length && !s.tzErr ? html`<span style="font-size: 14px; color: #8B98A7">${T('Ничего не найдено.')}</span>` : null}
       ${list.length ? html`
@@ -240,7 +240,7 @@
           || l.variants.some(v => v.name.toLowerCase().includes(q) || v.en.toLowerCase().includes(q))) : all;
         body = html`
       <div data-nav-row class="srow"><input class="in" data-autofocus aria-label=${T('Поиск: язык или страна')} placeholder=${T('Поиск: язык или страна')} maxlength="40" value=${s.hwQ} onInput=${e => this.setState({ hwQ: e.target.value })}/>${window.SlimhubVoice.micButton(this, 'hw')}</div>
-      ${!cat && !err ? html`<span style="font-size: 14px; color: #8B98A7">${T('Загрузка…')}</span>` : null}
+      ${!cat && !err ? html`<span class="load" style="font-size: 14px; color: #8B98A7"><span class="spin" aria-hidden="true"></span>${T('Загрузка…')}</span>` : null}
       ${errEl}
       ${cat && !list.length ? html`<span style="font-size: 14px; color: #8B98A7">${T('Ничего не найдено.')}</span>` : null}
       ${list.length ? listBox(list.map(l => html`
@@ -282,7 +282,7 @@
         const swName = h && cat ? this.hwSwitchNames(h.switch) : '';
         body = html`
       ${errEl}
-      ${!h && !err ? html`<span style="font-size: 14px; color: #8B98A7">${T('Загрузка…')}</span>` : null}
+      ${!h && !err ? html`<span class="load" style="font-size: 14px; color: #8B98A7"><span class="spin" aria-hidden="true"></span>${T('Загрузка…')}</span>` : null}
       ${h ? html`
       <div style="display: flex; flex-direction: column; gap: 8px">
         ${lays.map((x, i) => html`

@@ -171,7 +171,7 @@
       const s = this.state, step = s.btStep, d = s.btSel, on = s.btPower;
       const close = () => this.closeBt(), back = () => this.btBack();
       const row = 'display: flex; gap: 10px; justify-content: flex-end';
-      const spin = px => html`<span aria-hidden="true" style=${'flex: none; width: ' + px + 'px; height: ' + px + 'px; box-sizing: border-box; border-radius: 50%; border: ' + (px > 18 ? 3 : 2) + 'px solid rgba(255,255,255,.2); border-top-color: var(--acc); animation: spin .8s linear infinite'}></span>`;
+      const spin = html`<span class="spin" aria-hidden="true"></span>`;
       const statsB = (s.stats && s.stats.bt) || {};
       const nConn = !on ? 0 : (s.btDevs ? s.btDevs.filter(x => x.connected).length : (statsB.connected || []).length);
       let body;
@@ -182,13 +182,13 @@
         <span style="font: 700 18px Manrope, sans-serif; overflow-wrap: anywhere">${d.name}</span>
         <span style="font-size: 14px; color: #B4C0CC">${s.btConfirm ? T('Проверьте, что на устройстве тот же код, и подтвердите') : T('Наберите этот код на клавиатуре и нажмите Enter')}</span>
         <span role="status" aria-label=${T('Код сопряжения: {x}', { x: s.btPass || '' })} style="font: 700 52px Manrope, sans-serif; letter-spacing: .14em; padding: 12px 28px; border-radius: 14px; border: 1px solid var(--on-bd); background: rgba(255,255,255,.05)">${code}</span>
-        <span style="display: flex; align-items: center; gap: 10px; font-size: 14px; color: #8B98A7">${spin(16)}${s.btConfirm ? T('Жду подтверждения…') : T('Жду ввода кода…')}</span>
+        <span style="display: flex; align-items: center; gap: 10px; font-size: 14px; color: #8B98A7">${spin}${s.btConfirm ? T('Жду подтверждения…') : T('Жду ввода кода…')}</span>
       </div>
       <div data-nav-row style=${row}><button class="btn" data-autofocus onClick=${back}>${T('Отмена')}</button></div>`;
       } else if (step === 'connecting' && d) {
         body = html`
       <div style="height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center">
-        ${spin(26)}<span style="font-size: 16px; overflow-wrap: anywhere">${T('Подключаюсь к «{x}»…', { x: d.name })}</span>
+        ${spin}<span style="font-size: 16px; overflow-wrap: anywhere">${T('Подключаюсь к «{x}»…', { x: d.name })}</span>
       </div>
       <div data-nav-row style=${row}><button class="btn" data-autofocus onClick=${back}>${T('Отмена')}</button></div>`;
       } else if (step === 'err' && d) {
@@ -234,7 +234,7 @@
         };
         const mine = devs.filter(x => x.paired), near = devs.filter(x => !x.paired);
         body = html`
-      ${s.btScan ? html`<div style="display: flex; align-items: center; gap: 10px; font-size: 14px; color: #8B98A7">${spin(16)}${T('Поиск устройств…')}</div>` : null}
+      ${s.btScan ? html`<div style="display: flex; align-items: center; gap: 10px; font-size: 14px; color: #8B98A7">${spin}${T('Поиск устройств…')}</div>` : null}
       ${s.btListErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.btListErr}</span>` : null}
       ${s.btDevs && !devs.length && !s.btScan && !s.btListErr ? html`<span style="font-size: 14px; color: #8B98A7">${T('Устройств не найдено.')}</span>` : null}
       ${devs.length ? html`

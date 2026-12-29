@@ -435,7 +435,7 @@
             ${btn(T('Действия'), () => set(app, { menu: { names: sel, at: sel[0] } }, null), { dis: !sel.length })}${btn(T('Снять выбор'), () => set(app, { sel: null }, fl.cur))}</div>` : null}
           <div style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px">
             ${fl.path.length ? html`<button class="wrow" data-autofocus=${empty && fl.path.length ? '' : null} onClick=${() => up(app)} style="flex: none; min-height: 48px; justify-content: flex-start; gap: 14px"><span style="width: 24px; text-align: center; font-size: 20px">←</span><span style="font-size: 17px">${T('Назад')}</span></button>` : null}
-            ${fl.items === null ? grey(usb && !fl.path.length ? T('Открываю диск…') : T('Загрузка…'))
+            ${fl.items === null ? grey(html`<span class="load"><span class="spin" aria-hidden="true"></span>${usb && !fl.path.length ? T('Открываю диск…') : T('Загрузка…')}</span>`)
               : fl.error ? html`<span style=${'font-size: 16px; line-height: 1.5; color: ' + YELLOW}>${fl.error}</span>`
               : !items.length ? html`<div style=${'flex: 1; min-height: 240px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: ' + GREY}>
                   <span style="display: flex; opacity: .55">${icon('dir', 88)}</span><span style="font: 600 20px Manrope, sans-serif">${T('Папка пуста.')}</span></div>`

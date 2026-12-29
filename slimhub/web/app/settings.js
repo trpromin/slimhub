@@ -251,7 +251,8 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk, scale: html`
             const list = known.concat(s.pointerOff.filter(id => !ids.has(id)).map(id => ({ id, name: id.split(':').slice(2).join(':').replace(/_/g, ' ') || id, absent: true })));
             return list.length
               ? list.map(d => toggleRow(d.name, s.pointerOff.includes(d.id) ? T('Курсор отключён') : d.absent ? T('Не подключено') : T('Курсор работает'), !s.pointerOff.includes(d.id), () => this.ptrToggle(d, s.pointerOff.includes(d.id)), d.name))
-              : html`<span style="font-size: 13px; color: #8B98A7">${s.ptrs ? T('Мышей и аэромышей не найдено.') : T('Загрузка…')}</span>`;
+              : s.ptrs ? html`<span style="font-size: 13px; color: #8B98A7">${T('Мышей и аэромышей не найдено.')}</span>`
+              : html`<span class="load" style="font-size: 13px; color: #8B98A7"><span class="spin" aria-hidden="true"></span>${T('Загрузка…')}</span>`;
           })()}
           <span style="font-size: 13px; color: #8B98A7">${T('Выключите указатель пульта, если курсор мешает. Кнопки пульта продолжат работать.')}</span>
         </section>

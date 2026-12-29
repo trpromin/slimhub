@@ -119,7 +119,7 @@
       const s = this.state, step = s.wifiStep, n = s.wifiSel;
       const close = () => this.closeWifi(), back = () => this.wifiBack();
       const row = 'display: flex; gap: 10px; justify-content: flex-end';
-      const spin = px => html`<span aria-hidden="true" style=${'flex: none; width: ' + px + 'px; height: ' + px + 'px; box-sizing: border-box; border-radius: 50%; border: ' + (px > 18 ? 3 : 2) + 'px solid rgba(255,255,255,.2); border-top-color: var(--acc); animation: spin .8s linear infinite'}></span>`;
+      const spin = html`<span class="spin" aria-hidden="true"></span>`;
       const meta = x => [x.security || T('открытая сеть'), bandText(x.band)].filter(Boolean);
       const statsW = (s.stats && s.stats.wifi) || {};
       // пока список не получен, сеть берём из общей статистики (радио — тоже оттуда, при открытии окна)
@@ -138,7 +138,7 @@
       } else if (step === 'connecting' && n) {
         body = html`
       <div style="height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center">
-        ${spin(26)}<span style="font-size: 16px; overflow-wrap: anywhere">${T('Подключаюсь к «{x}»…', { x: n.ssid })}</span>
+        ${spin}<span style="font-size: 16px; overflow-wrap: anywhere">${T('Подключаюсь к «{x}»…', { x: n.ssid })}</span>
       </div>
       <div data-nav-row style=${row}><button class="btn" onClick=${back}>${T('Отмена')}</button></div>`;
       } else if (step === 'err' && n) {
@@ -157,7 +157,7 @@
       } else {
         const nets = s.wifiNets || [];
         body = html`
-      ${s.wifiScan ? html`<div style="display: flex; align-items: center; gap: 10px; font-size: 14px; color: #8B98A7">${spin(16)}${T('Поиск сетей…')}</div>` : null}
+      ${s.wifiScan ? html`<div style="display: flex; align-items: center; gap: 10px; font-size: 14px; color: #8B98A7">${spin}${T('Поиск сетей…')}</div>` : null}
       ${s.wifiListErr ? html`<span style="font-size: 14px; color: #FCA5A5; line-height: 1.5">${s.wifiListErr}</span>` : null}
       ${s.wifiNets && !nets.length && !s.wifiScan && !s.wifiListErr ? html`<span style="font-size: 14px; color: #8B98A7">${T('Сетей не найдено.')}</span>` : null}
       ${nets.length ? html`

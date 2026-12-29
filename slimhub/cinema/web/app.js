@@ -1514,7 +1514,7 @@
           : tst.state === 'auth' ? T('Сервер доступен, но требуется повторный вход.')
           : tst.text || T('Что-то пошло не так.');
         msg = html`<div class=${'tmsg' + (ok || tst.state === 'login' ? ' ok' : tst.state === 'checking' ? '' : ' err')}>
-          ${tst.state === 'checking' ? html`<span class="spin" style="width:18px;height:18px"></span>` : ok || tst.state === 'login' ? I.check(20) : I.warn(20)}
+          ${tst.state === 'checking' ? html`<span class="spin"></span>` : ok || tst.state === 'login' ? I.check(20) : I.warn(20)}
           <span>${txt}${tst.detail ? html` <span style="color:var(--muted)">${tst.detail}</span>` : null}</span></div>`;
       }
       const saveLabel = !p.sourceId && t.login ? T('Сохранить и войти') : T('Сохранить');

@@ -368,7 +368,7 @@
       ${sub ? html`<span style="font-size: 18px; line-height: 1.5; color: #C9D4DF; max-width: 820px">${sub}</span>` : null}
       <div data-nav-row style="display: flex; gap: 12px; margin-top: 10px">${btns}</div></div>`, f);
   const warn = html`<svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke=${YELLOW} stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5L2.5 20h19zM12 10v4.5M12 17.4v.1"/></svg>`;
-  const spinner = html`<span class="vspin" aria-hidden="true"></span>`;
+  const spinner = html`<span class="spin" aria-hidden="true"></span>`;
 
   function sub(it) {
     if (it.source === 'youtube') {
@@ -410,12 +410,12 @@
     const where = vc.kind === 'youtube' ? T('Ищу на YouTube…') : T('Ищу в Фильмотеке…');
     // SlimTube без запроса: страница «Рекомендации» или «Недавние» (vc.view)
     const home = vc.mode === 'tube' && vc.home && vc.step !== 'search';
+    // пока показать нечего — кружок, как в Фильмотеке; рекомендации ещё грузятся без подписи
+    const loading = !n && (busy || (home && vc.recLoading));
     const cells = [];
     for (let i = 0; i < PAGE; i++) {
       const at = page * PAGE + i, it = vc.items[at];
-      // рекомендации ещё грузятся — заглушки
-      const waitRec = home && vc.recLoading && !n;
-      if (!it) { if (busy || waitRec) cells.push(html`<div key=${'s' + i} class="vcard vempty"></div>`); continue; }
+      if (!it) continue;
       const src = picture(vc, it);
       const mk = vmark(it);
       cells.push(html`<button key=${it.source + it.id} class=${'rcard vcard' + (mk ? ' v' + mk : '')} data-vi=${at} data-autofocus=${at === vc.sel ? 'true' : null} tabindex=${at === vc.sel ? 0 : -1}
@@ -432,14 +432,14 @@
     const down = (vc.failed || []).length ? T('Не ответили: {x}', { x: vc.failed.map(f => f.name).join(', ') }) : '';
     const tube = vc.kind === 'youtube' || vc.items.some(it => it.source === 'youtube');
     return wrap(html`
-      ${vc.mode === 'tube' ? tubeTop(app, vc, busy ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : '') : html`<div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span>
-        <span class="vstat"><span role="status" class="vstat">${busy ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : ''}</span>
+      ${vc.mode === 'tube' ? tubeTop(app, vc, busy && !loading ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : '') : html`<div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span>
+        <span class="vstat"><span role="status" class="vstat">${busy && !loading ? html`${spinner}${where}` : opening ? html`${spinner}${T('Открываю видео…')}` : ''}</span>
           ${tube ? html`<button class="btn vgear" data-vg data-vtop tabindex="-1" aria-label=${T('Меню YouTube')} onClick=${() => openMenu(app)}>${ico(GEAR, 22)}</button>` : null}</span></div>`}
       ${!n && !busy && vc.mode === 'tube' && !(home && vc.recLoading) ? (home && vc.view !== 'recent' && vc.needLogin
         ? emptyBox('spark', T('Рекомендации появятся после входа'), T('Войдите в Google, чтобы здесь были ваши рекомендации YouTube.'), btn(T('Войти в Google'), () => startLogin(app), true, 'login'), true)
         : home && vc.view !== 'recent' ? emptyBox('retry', T('Рекомендации не загрузились'), T('Проверьте интернет и VPN или повторите.'), btn(T('Повторить'), () => tube(), true, 'retry'), true)
         : emptyBox('clock', T('Недавних видео нет'), html`${T('Здесь будут видео, которые вы открывали.')}<br/>${T('Найдите видео: поле поиска вверху или кнопка микрофона на пульте.')}`, null, false))
-        : html`<div class="vgrid">${cells}${side(-1)}${side(1)}</div>`}
+        : html`<div class="vgrid">${loading ? html`<div class="load vload" role="status">${spinner}${busy ? where : null}</div>` : cells}${side(-1)}${side(1)}</div>`}
       ${app.state.vcMenu ? renderMenu(app) : null}
       <div class="vnote">${(busy || opening) && vc.slow ? (vc.kind === 'youtube' ? T('Ещё работаю… YouTube отвечает дольше обычного') : T('Ещё работаю… Источники отвечают дольше обычного')) : down ? html`<span style=${'color: ' + YELLOW}>${down}</span>` : ''}</div>`,
     foot([['← → ↑ ↓', T('выбор')], ['OK', T('открыть')], ['Back', T('назад')], [MIC[0](), MIC[1]()]],
@@ -491,7 +491,7 @@
     if (vc.noModel && !r && !(st && st.ready)) return center(warn, YELLOW, T('Модель распознавания не выбрана'), T('Выберите модель в настройках: она скачается и установится сама.'), [btn(T('Закрыть'), () => close(app)), btn(T('Выбрать модель'), () => chooseModel(app), true)], f);
     const errs = (st && st.errors) || {}, bad = !r && st && (errs.model || errs.stt);
     if (bad) return center(warn, YELLOW, T('Голосовой поиск не готов'), T(SETUP_ERR[bad] || SETUP_ERR.install), [btn(T('Закрыть'), () => close(app)), btn(T('Попробовать снова'), () => update(app), true)], f);
-    return center(html`<span class="vspin" style="width: 44px; height: 44px; border-width: 4px" aria-hidden="true"></span>`, '#E6EDF3', T('Готовлю голосовой поиск'),
+    return center(html`<span class="spin" aria-hidden="true"></span>`, '#E6EDF3', T('Готовлю голосовой поиск'),
       html`${T('Один раз загружается языковая модель. Окно можно закрыть: загрузка продолжится.')}<br/><span style=${'color: ' + GREY}>${r ? running(r) : ''}</span>`, btn(T('Закрыть'), () => close(app), true), f);
   }
 
