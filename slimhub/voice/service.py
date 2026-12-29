@@ -470,6 +470,13 @@ class Voice:
             else:
                 res = actions.volume({"mute": "silence", "unmute": "unsilence"}.get(act, act), cmd.get("value"))
             Osd.show(res)
+        elif act == "stop":         # «выключи», «выключи музыку / фильм / тв»
+            what = cmd.get("what") or "all"
+            if what != "music":
+                stopped = players.stop(what)
+                film = [p for p in film if p not in stopped]
+            if what in ("all", "music"):
+                music_remote.send("yield")      # «Музыка» замолкает и уходит из «что играет»
         elif act == "pause":
             players.set_pause(film or players.sockets(), True)
             music_remote.send("pause")

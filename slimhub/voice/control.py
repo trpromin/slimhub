@@ -5,6 +5,7 @@ command() — точные команды: фраза целиком совпа�
   {"kind": "power", "devices": ["tv" | "monitor" | "receiver" | "screen" | "all"], "on": b}
   {"kind": "volume", "action": "up" | "down" | "mute" | "unmute" | "set", "value": n, "step": n}
   {"kind": "media", "action": "pause" | "play" | "next" | "prev"}
+  {"kind": "media", "action": "stop", "what": "all" | "music" | "video" | "tv"}      «выключи», «выключи тв»
   {"kind": "dim"} · {"kind": "help"}
   {"kind": "set", "id": настройка, "value": …}       переключить или выбрать значение
   {"kind": "setting", "id": настройка}               открыть настройку на этом элементе
@@ -130,15 +131,47 @@ def volume(phrase: str) -> dict | None:
 # ---------- воспроизведение ----------
 MEDIA = {
     "pause": (r"пауза|(?:поставь\s+)?на паузу|стоп|(?:останови|остановить)(?:\s+(?:видео|фильм|музыку|песню|воспроизведение))?|"
-              r"(?:выключи|отключи)\s+(?:музыку|видео|фильм|песню)|pause(?:\s+(?:the\s+)?(?:video|movie|music|song))?|"
-              r"stop(?:\s+(?:the\s+)?(?:video|movie|music|playback|song))?|turn off the music|"
-              r"(?:pausiere|stopp|anhalten)(?:\s+(?:das\s+|die\s+|den\s+)?(?:video|musik|lied|film))?|musik aus"),
+              r"pause(?:\s+(?:the\s+)?(?:video|movie|music|song))?|"
+              r"stop(?:\s+(?:the\s+)?(?:video|movie|music|playback|song))?|"
+              r"(?:pausiere|stopp|anhalten)(?:\s+(?:das\s+|die\s+|den\s+)?(?:video|musik|lied|film))?"),
     "play": (r"(?:продолжи|продолжай|продолжить)(?:\s+(?:видео|фильм|музыку|песню|воспроизведение))?|играй дальше|сними с паузы|"
              r"resume(?:\s+(?:playing|the movie|the video|the music))?|continue(?: playing)?|unpause|weiter(?:spielen)?|fortsetzen"),
     "next": (r"следующ\w+\s+(?:трек|песн\w+|композиц\w+)|переключи (?:трек|песню)|next (?:track|song)|"
              r"nächste[rns]?\s+(?:lied|titel|song|stück)"),
     "prev": (r"предыдущ\w+\s+(?:трек|песн\w+|композиц\w+)|previous (?:track|song)|vorherige[rns]?\s+(?:lied|titel|song|stück)"),
 }
+# ---------- выключить то, что играет ----------
+# «Выключи», «выключи это / музыку / фильм / тв» — воспроизведение или трансляция заканчиваются (не пауза).
+# Сам телевизор гасят «выключи телевизор» и «выключи телек», сервер — окно «Питание».
+STOP_WHAT = {
+    "music": r"музыку|песню|трек|радио|(?:the )?(?:music|song)|(?:die )?musik|(?:das )?lied",
+    "video": (r"фильм|кино|видео|сериал|серию|мультик|мультфильм|ролик|ютуб|youtube|(?:the )?(?:video|movie|film)|"
+              r"(?:den )?film|(?:das )?video|(?:die )?serie"),
+    "tv": r"телевидение|телеканалы?|канал|трансляцию|(?:прямой )?эфир|(?:теле)?передачу|(?:the )?(?:channel|broadcast)",
+    "all": (r"это|эту|этот|его|ее|её|воспроизведение|плеер|it|this|that|(?:the )?(?:playback|player|stream)|"
+            r"das|es|(?:die )?wiedergabe"),
+}
+_WHAT = "|".join(STOP_WHAT.values())
+STOP_FORMS = (
+    rf"(?:выключи|выключить|выключай|отключи|отключить|выруби)(?:\s+(?:{_WHAT}|тв|tv))?",     # «tv» — только по-русски:
+    rf"(?:turn|switch|shut) off(?:\s+({_WHAT}))?",                                          # «turn off the TV» — прибор
+    rf"(?:turn|switch|shut)\s+({_WHAT})\s+off",
+    rf"(?:schalte?|mach)(?:\s+({_WHAT}))?\s+aus",
+    rf"(?:({_WHAT})\s+)?(?:ausmachen|abschalten)",     # одно «ausschalten» — окно «Питание»
+    rf"({_WHAT})\s+(?:aus|ausschalten)",
+)
+
+
+def stop(phrase: str) -> dict | None:
+    for pattern in STOP_FORMS:
+        if not (m := _full(pattern, phrase)):
+            continue
+        noun = m.group(1) if m.re.groups else phrase.partition(" ")[2]
+        what = next((k for k, p in STOP_WHAT.items() if _full(p, noun or "")), "tv" if noun in ("тв", "tv") else "all")
+        return {"kind": "media", "action": "stop", "what": what}
+    return None
+
+
 DIM = r"(?:затемни|приглуши)\s+экран|dim (?:the\s+)?screen|bildschirm abdunkeln|(?:verdunkle|dimme) den bildschirm"
 HELP = (r"что (?:ты )?(?:умеешь|можешь|знаешь)(?: делать)?|что (?:мне )?можно (?:сказать|говорить|спросить)|список команд|голосовые команды|"
         r"какие есть команды|какие (?:у тебя )?(?:команды|возможности)|чем (?:ты )?(?:можешь|умеешь) (?:мне )?помочь|с чем (?:ты )?(?:можешь )?помо\w+|"
@@ -274,6 +307,8 @@ def change(phrase: str) -> dict | None:
 
 def command(phrase: str) -> dict | None:
     """Точная команда управления или None. phrase — уже очищенная фраза (intent.clean)."""
+    if found := stop(phrase):       # раньше YouTube и устройств: «выключи ютуб», «выключи тв»
+        return found
     if intent.YT_RE.search(phrase):
         return None
     if _full(HELP, phrase):

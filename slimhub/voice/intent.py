@@ -782,6 +782,8 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
     cmd = control.command(phrase)
     if cmd:
         return cmd
+    if off := tvintent.off_by_name(phrase, channels):       # после устройств и настроек: «выключи Россию один»
+        return off
     dev = parse_weather(phrase) or parse_devices(phrase, lang)
     if dev:
         return dev

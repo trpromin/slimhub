@@ -1,4 +1,5 @@
 """Что сказали про «ТВ»: включить телевидение или канал, переключить, выключить, показать список, избранное.
+«Выключить» — то же действие «стоп», что у фильма и музыки: {"kind": "media", "action": "stop", "what": "tv"}.
 
 command() разбирает фразы, где телевидение названо («включи телевидение», «канал Россия один», «live TV»,
 «schalte den Sender um»), — до команд устройствам: «включи телевизор» остаётся питанием телевизора по HDMI-CEC.
@@ -57,6 +58,9 @@ BUTTON = (rf"(?:на|под) (?:кнопк[уе]|цифр[уе]|клавиш[у�
           rf"(?:auf )?(?:die )?(?:taste|knopf|nummer) {_NUM % 'e'}")
 
 
+STOP = {"kind": "media", "action": "stop", "what": "tv"}
+
+
 def _has(pattern: str, text: str) -> bool:
     return bool(re.search(rf"(?<!\w)(?:{pattern})(?!\w)", text))
 
@@ -97,7 +101,8 @@ def command(phrase: str, lang: str = "ru", context: str | None = None, channels:
     phrase = COMPOUND.sub(r"\1 \2", phrase)        # «Sportsender» → «sport sender»
     if intent.YT_RE.search(phrase) or _has(NOT_TV, phrase) or intent.WIFI_RE.search(phrase) or intent.BT_RE.search(phrase):
         return None
-    # «включи тв» — это телеканалы; «включи телевизор», «выключи тв», «turn on the TV» — питание телевизора
+    # «включи тв» — это телеканалы, «выключи тв» заканчивает трансляцию (control.stop);
+    # «включи телевизор», «выключи телевизор», «turn on the TV» — питание телевизора
     power = control.power(phrase)
     if power:
         if power["devices"] == ["tv"] and power["on"] and _has(r"тв|tv", phrase) and _has(r"включи\w*|запусти\w*", phrase):
@@ -137,7 +142,7 @@ def command(phrase: str, lang: str = "ru", context: str | None = None, channels:
             return _tv("next")
     if (marked and (_has(OFF, text) or re.search(r"(?:schalt|mach)\w* .*\baus$", text))) or (inside and not name and _has(OFF, text)
                                                                                             and not _has(r"стоп|stop", text)):
-        return _tv("stop")
+        return dict(STOP)
     if fav and not name:
         return _tv("show", tab="fav") if marked or inside else None
     if not marked:
@@ -172,6 +177,13 @@ def by_name(phrase: str, lang: str = "ru", channels: list[str] | None = None) ->
         return None
     name = m.group(1)
     return _tv("open", channel=name, play=True) if _exact(name, channels) else None
+
+
+def off_by_name(phrase: str, channels: list[str] | None = None) -> dict | None:
+    """«выключи Россию один», «schalte ZDF aus» — канал назван без слова о телевидении: трансляция заканчивается."""
+    m = (re.match(r"(?:выключи|выключить|отключи|выруби|turn off|switch off)\s+(.+)$", phrase)
+         or re.match(r"(?:schalte?|mach)\s+(.+?)\s+aus$", phrase))
+    return dict(STOP) if m and _exact(m.group(1), channels) else None
 
 
 def anything(phrase: str) -> dict | None:

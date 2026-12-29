@@ -111,7 +111,7 @@ class Voice(unittest.TestCase):
                     ("включи канал на кнопке три", {"kind": "tv", "digit": "3"}),
                     ("следующий канал", {"kind": "tv", "action": "next"}),
                     ("переключи канал", {"kind": "tv", "action": "next"}),
-                    ("выключи телевидение", {"kind": "tv", "action": "stop"}),
+                    ("выключи телевидение", {"kind": "media", "action": "stop", "what": "tv"}),
                     ("покажи спортивные каналы", {"kind": "tv", "action": "show", "category": "sport"})])
         self.check([("switch to ZDF", {"kind": "tv", "channel": "zdf"})], "en")
         self.check([("mach ZDF an", {"kind": "tv", "channel": "zdf"}), ("nächster Sender", {"kind": "tv", "action": "next"}),
@@ -126,13 +126,13 @@ class Voice(unittest.TestCase):
 
     def test_inside_tv(self):
         self.check([("следующий", {"kind": "tv", "action": "next"}), ("добавь в избранное", {"kind": "tv", "action": "fav"}),
-                    ("россию один", {"kind": "tv", "channel": "россию один"}), ("выключи", {"kind": "tv", "action": "stop"}),
+                    ("россию один", {"kind": "tv", "channel": "россию один"}), ("выключи", {"kind": "media", "action": "stop", "what": "tv"}),
                     ("избранное", {"action": "show", "tab": "fav"}), ("громче", {"kind": "volume"}), ("пауза", {"kind": "media"}),
                     ("открой браузер", {"kind": "go"}), ("покажи погоду", {"kind": "weather"})], context="tv")
 
     def test_other_commands_are_not_taken(self):
         """Питание телевизора, фильмы, музыка и YouTube остаются своими."""
-        self.check([("включи телевизор", {"kind": "power"}), ("выключи тв", {"kind": "power"}),
+        self.check([("включи телевизор", {"kind": "power"}), ("выключи телевизор", {"kind": "power"}),
                     ("включи телевизор и ресивер", {"kind": "power"}), ("найди фильм про телевидение", {"kind": "cinema"}),
                     ("включи фильм Прямой эфир", {"kind": "cinema"}), ("открой канал на ютубе", {"kind": "youtube"}),
                     ("найди Звезду", {"kind": "cinema"}), ("включи маяк", {"kind": "cinema"}), ("включи музыку", {"kind": "music"}),
