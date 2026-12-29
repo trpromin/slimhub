@@ -1,9 +1,9 @@
-"""Знак Slimhub на экранах загрузки: один размер и один рисунок в лаунчере, Фильмотеке и Фотографиях."""
+"""Загрузка и подгрузка: один знак, одна дуга и один кружок в лаунчере, Фильмотеке, Музыке и Фотографиях."""
 import re
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / "slimhub"
-PAGES = [WEB / "cinema/web/index.html", WEB / "photos/web/index.html"]
+PAGES = [WEB / f"{a}/web/index.html" for a in ("cinema", "music", "photos")]
 
 
 def read(p):
@@ -27,3 +27,13 @@ def test_apps_use_shared_loader():
 def test_no_dot_in_monitor():
     for p in [WEB / "web/index.html", *PAGES]:
         assert not re.search(r'<circle[^>]*cy="54"', read(p))
+
+
+def test_one_spinner_everywhere():
+    assert 'href="loader.css"' in read(WEB / "web/index.html")
+    assert re.search(r'class="cl-spin"><svg[^>]*><circle class="sp-arc"', read(WEB / "web/index.html"))
+    css = [p for p in WEB.glob("**/web/*.css") if p.name != "loader.css"]
+    for p in css:
+        assert not re.search(r"^\.(v)?spin\{", read(p), re.M), p
+    for p in [*WEB.glob("web/*.js"), *WEB.glob("web/app/*.js")]:
+        assert not re.search(r"vspin|animation: spin", read(p)), p

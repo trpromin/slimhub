@@ -172,7 +172,7 @@
       };
       return html`
         <section class="grp"><span class="gh">${T('Включение и выключение голосом')}</span>
-          ${st ? [block('tv', 'Телевизор'), block('monitor', 'Монитор'), block('receiver', 'Ресивер')] : html`<span style="font-size: 13px; color: #8B98A7">${T('Загрузка…')}</span>`}
+          ${st ? [block('tv', 'Телевизор'), block('monitor', 'Монитор'), block('receiver', 'Ресивер')] : html`<span class="load" style="font-size: 13px; color: #8B98A7"><span class="spin" aria-hidden="true"></span>${T('Загрузка…')}</span>`}
         </section>`;
     },
 

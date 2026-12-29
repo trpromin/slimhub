@@ -1,5 +1,8 @@
-/* Экран загрузки Slimhub (#cload) — общий для Фильмотеки и Фотографий: знак и название, как в заставке лаунчера
- * (#splash в app.css), дуга крутится по кругу, подписей нет.
+/* Загрузка и подгрузка — общие для лаунчера, SlimTube, Фильмотеки, Музыки и Фотографий.
+ *
+ * Экран загрузки (#cload, в лаунчере #splash): знак и название, как в заставке лаунчера
+ * (#splash в app.css), дуга крутится по кругу, на #cload подписей нет.
+ * Подгрузка внутри экрана: кружок .spin, с подписью — строка .load.
  *
  * Размер. Все величины — в «точках сцены» × --u, где --u — длина одной точки на экране. Знак поэтому занимает на
  * экране столько же, сколько в лаунчере, при любом разрешении. Точное значение --u ставит stage.js; до запуска
@@ -22,5 +25,8 @@
 .cl-gl{fill:none;stroke:#E6EDF3;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
 .cl-word{margin-top:calc(33 * var(--u));font:800 calc(69 * var(--u))/1 Manrope,sans-serif;letter-spacing:-.03em}
 .cl-word i{font-style:normal;color:var(--acc2)}
+.spin{flex:none;display:inline-block;width:22px;height:22px;box-sizing:border-box;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:var(--acc);animation:spin 1s linear infinite}
+.load{display:flex;align-items:center;gap:14px}
+@keyframes spin{to{transform:rotate(360deg)}}
 @keyframes clSpin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.cl-spin{animation:clSpin 3s linear infinite!important}}

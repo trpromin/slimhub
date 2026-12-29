@@ -34,7 +34,7 @@
 .qrl-res .qrl-st{font-size:18px}
 .qrl-res.error .qrl-st{color:#FCA5A5}
 .qrl-res .qrl-st,.qrl-res .qrl-note{max-width:720px}
-.qrl-spin{flex:none;width:16px;height:16px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(255,255,255,.2);border-top-color:var(--acc);animation:qrlSpin .8s linear infinite}
+.qrl-spin{flex:none;width:22px;height:22px;box-sizing:border-box;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:var(--acc);animation:qrlSpin 1s linear infinite}
 .qrl-spin.big{width:44px;height:44px;border-width:4px}
 @keyframes qrlSpin{to{transform:rotate(360deg)}}
 /* Главная кнопка в окнах подтверждения с телефоном (цвет ntfy). Фокус — обычная рамка цвета темы. */

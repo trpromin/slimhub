@@ -7,7 +7,8 @@
  * Правила обоих экранов:
  *   · на виду не меньше MIN мс, даже если всё готово сразу;
  *   · не дольше, чем нужно: если этапы идут дольше, экран ждёт их (приветствие — не дольше MAX_WELCOME);
- *   · кольцо показывает меньшее из двух: долю готовых этапов и долю прошедших MIN мс;
+ *   · дуга крутится по кругу, как на экране загрузки приложений (loader.css); ход виден по этапам под знаком:
+ *     этап отмечается готовым не раньше своей доли MIN;
  *   · для завершения команда питания уходит только после минимума и подготовки.
  *
  * API:  SlimhubSplash.step('cfg')          — этап приветствия готов (cfg вызывает app.js, остальные приходят из Python)
@@ -19,10 +20,10 @@
   if (!root) return;
   const S = window.Slimhub || { native: false, boot: {}, on() {} };
   const T = window.SlimhubI18n ? window.SlimhubI18n.T : (x, p) => (p ? x.replace(/\{(\w+)\}/g, (m, k) => p[k]) : x);   // тексты хранятся по-русски, T() переводит при показе
-  const MIN = 2000, HOLD = 350, MAX_WELCOME = 9000, TASK_LIMIT = 9000, C = 326.73;
+  const MIN = 2000, HOLD = 350, MAX_WELCOME = 9000, TASK_LIMIT = 9000;
   const THEMES = { red: ['#C91D28', '#FF6B73', '201,29,40'], teal: ['#5EEAD4', '#5EEAD4', '94,234,212'], blue: ['#2F6FEB', '#7DB0FF', '47,111,235'] };
   const $ = id => document.getElementById(id);
-  const arc = $('spArc'), stat = $('spStat'), chipsEl = $('spChips');
+  const stat = $('spStat'), chipsEl = $('spChips');
   const boot = S.boot || {}, saved = boot.settings || {};
 
   const WELCOME = [
@@ -82,7 +83,6 @@
     const vis = r.steps.map((s, i) => s.done && r.disp >= (i + 1) / N - 0.002);
     const cur = vis.indexOf(false);
     [...chipsEl.children].forEach((c, i) => { c.className = vis[i] ? 'done' : i === cur ? 'cur' : ''; });
-    arc.style.strokeDashoffset = r.kind === 'welcome' ? C * (1 - r.disp) : C * r.disp;
     if (r.phase === 'work' || r.phase === 'final') {
       const n = vis.filter(Boolean).length;
       stat.innerHTML = '<b>' + T(r.steps[Math.max(0, cur)].label) + '…</b> · ' + T('{a} из {b}', { a: n, b: N });
