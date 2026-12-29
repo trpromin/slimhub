@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 # Окна, которым эти кнопки нужны самим: лаунчер и «Музыка» управляют музыкой без sway, в плеере mpv — фильм,
 # в «Фотографиях» — слайдшоу и соседний альбом.
-OWN = {APP_ID, remote.MUSIC_ID, APP_ID + ".photos", "mpv"}
+OWN = {APP_ID, remote.MUSIC_ID, APP_ID + ".photos", APP_ID + ".tv", "mpv"}
 ACTS = {"play": "toggle", "rewind": "prev", "forward": "next"}
 
 

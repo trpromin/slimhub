@@ -110,8 +110,10 @@
   // ---------- клавиатурная навигация ----------
   const FOCUSABLE = 'button:not([disabled]),input,[tabindex="0"]';
   const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
-  // Ярлыки собственных приложений Slimhub («Кинотека», «Фотографии»): отключать можно, удалять нельзя.
-  const isOwnApp = t => !!t && t.kind === 'app' && /^slimhub-/.test(t.target || '');
+  // Ярлыки частей Slimhub («Фильмотека», «Фотографии», «Музыка», «SlimTube», «ТВ»): отключать можно, удалять нельзя.
+  const isOwnApp = t => !!t && t.kind === 'app' && /^(slimhub-|slimtube$)/.test(t.target || '');
+  // Лишнюю копию такого ярлыка (добавили второй через «+ Программа») удалить можно: последний должен остаться.
+  const isLastOwn = (t, tiles) => isOwnApp(t) && !tiles.some(x => x.id !== t.id && isOwnApp(x) && x.target === t.target);
   function visibleFocusables(root) {
     return Array.from(root.querySelectorAll(FOCUSABLE)).filter(el => {
       const r = el.getBoundingClientRect();
@@ -265,6 +267,6 @@
   const isBackKey = e => BACK_KEYS.includes(e.key) || BACK_CODES.includes(e.keyCode);
 
   window.SlimhubUI = {
-    html, render, Component, I, S, T, DEFAULTS, PERSIST, DOWN_GRACE, clone, K, GiB, stage, scaleMode, STAGE, THEMES, BUILTIN_BG, NOTE, GREEN, YELLOW, GREY, BLUE, locale, countryRu, titleCase, pingColor, vpnKey, vpnSame, vpnPlain, vpnMatch, vpnName, VPN_HOLD_MS, VPN_TXT, VPN_COL, num, parsePrice, KB_LANGS, wall, tzLabel, gb, usedOf, pct, speedText, tempText, FOCUSABLE, MODIFIER_KEYS, isOwnApp, visibleFocusables, moveLinear, center, nearestTo, moveInModal, focusEl, qrBlock, sigBars, sigWord, bandText, BT_KIND, btIcon, MODALS, autoTile, placeTile
+    html, render, Component, I, S, T, DEFAULTS, PERSIST, DOWN_GRACE, clone, K, GiB, stage, scaleMode, STAGE, THEMES, BUILTIN_BG, NOTE, GREEN, YELLOW, GREY, BLUE, locale, countryRu, titleCase, pingColor, vpnKey, vpnSame, vpnPlain, vpnMatch, vpnName, VPN_HOLD_MS, VPN_TXT, VPN_COL, num, parsePrice, KB_LANGS, wall, tzLabel, gb, usedOf, pct, speedText, tempText, FOCUSABLE, MODIFIER_KEYS, isOwnApp, isLastOwn, visibleFocusables, moveLinear, center, nearestTo, moveInModal, focusEl, qrBlock, sigBars, sigWord, bandText, BT_KIND, btIcon, MODALS, autoTile, placeTile
   };
 })();

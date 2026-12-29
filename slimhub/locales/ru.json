@@ -469,5 +469,24 @@
   "vpnd.exclusions_invalid": "Нужен список сайтов (домены или IP-адреса, до 20) или режим general / selective",
   "phone.yt.ok_title": "Вход выполнен",
   "phone.yt.ok": "YouTube на телевизоре открывается от имени аккаунта {name}. Страницу можно закрыть.",
-  "phone.yt.ok_noname": "YouTube на телевизоре открывается от имени вашего аккаунта. Страницу можно закрыть."
+  "phone.yt.ok_noname": "YouTube на телевизоре открывается от имени вашего аккаунта. Страницу можно закрыть.",
+
+  "tv.loading": "загрузка…",
+  "tv.stream_of": "поток {i} из {n}",
+  "tv.switched_stream": "Поток не отвечал, включён другой: {src}",
+  "tv.no_streams": "У канала нет потоков",
+  "tv.digit_free": "Цифра {digit} не назначена",
+  "tv.fav_added": "Цифра {digit}: {name}",
+  "tv.fav_moved": "Цифра {digit}: {name} (раньше — {was})",
+  "tv.fav_removed": "{name}: убрано из избранного",
+  "tv.hint.switch": "Другой канал",
+  "tv.hint.digit": "Канал по цифре",
+  "tv.hint.streams": "Потоки",
+  "tv.hint.back": "К каналам",
+  "tv.hint.home": "Главный экран",
+  "tv.voice.not_found": "Канал «{name}» не найден",
+  "tv.voice.which": "Не понял, какой канал добавить: назовите его",
+  "tv.voice.already": "{name} уже на цифре {digit}",
+  "tv.voice.not_favorite": "{name} нет в избранном",
+  "tv.voice.full": "Все цифры 1–9 заняты: назовите, на какую поставить"
 }

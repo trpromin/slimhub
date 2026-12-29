@@ -44,7 +44,7 @@ LEVELS = ("off", "low", "medium", "high", "max")
 # Сколько приложений держать в скрытых окнах; None — все подходящие ярлыки.
 WINDOWS = {"off": 0, "low": 0, "medium": 3, "high": 5, "max": None}
 # Родные приложения Slimhub, которые умеют скрытый старт: команда ярлыка → вид.
-NATIVE = {"slimhub-cinema": "cinema", "slimhub-photos": "photos", "slimhub-music": "music"}
+NATIVE = {"slimhub-cinema": "cinema", "slimhub-photos": "photos", "slimhub-music": "music", "slimhub-tv": "tv"}
 
 GiB = 2 ** 30
 START_DELAY = 20.0       # с после старта лаунчера: сначала главный экран
@@ -75,7 +75,7 @@ def pid_path(key: str) -> Path:
 
 
 def tile_kind(tile: dict) -> str | None:
-    """kiosk | cinema | photos | music — ярлык можно готовить в скрытом окне; None — нельзя."""
+    """kiosk | cinema | photos | music | tv — ярлык можно готовить в скрытом окне; None — нельзя."""
     if not isinstance(tile, dict) or tile.get("visible") is False or not tile.get("id"):
         return None
     target = (tile.get("target") or "").strip()

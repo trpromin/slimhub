@@ -1,7 +1,7 @@
 /* Slimhub — лаунчер. Ярлыки: приложения Runtipi, добавление, изменение, удаление. Методы компонента App (см. app.js). */
 (function () {
   'use strict';
-  const { html, I, S, T, isOwnApp, focusEl, autoTile, placeTile } = window.SlimhubUI;
+  const { html, I, S, T, isLastOwn, focusEl, autoTile, placeTile } = window.SlimhubUI;
 
   (window.SlimhubAppParts = window.SlimhubAppParts || []).push({
     // Ярлыки приложений Runtipi: появились в Docker — добавить, пропали больше чем на минуту — убрать
@@ -163,7 +163,7 @@
     askDeleteTile() {
       const s = this.state, id = s.tileEdit || (!this.topModal() ? this.curTileId : null);
       if (!id) return this.notify(T('Нечего удалять: выберите ярлык'));
-      if (isOwnApp(s.tiles.find(x => x.id === id))) return this.notify(T('Ярлык приложения Slimhub удалить нельзя'));
+      if (isLastOwn(s.tiles.find(x => x.id === id), s.tiles)) return this.notify(T('Ярлык приложения Slimhub удалить нельзя'));
       this.setState({ confirm: 'delete', confirmArg: id, confirmBack: null });
     },
     // Del на главном экране ярлык не удаляет, а отключает (скрывает): вернуть можно в «Настройки → Ярлыки».
@@ -180,6 +180,7 @@
     },
     deleteTile(id) {
       const s = this.state, t = s.tiles.find(x => x.id === id);
+      if (isLastOwn(t, s.tiles)) return this.setState({ confirm: null, confirmArg: null, confirmBack: null });
       this.setState({ tiles: s.tiles.filter(x => x.id !== id), confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, ci: 0, ...(t && t.rt ? { rtHidden: [...s.rtHidden, t.id] } : {}) });
       if (t) this.notify(T('Ярлык «{name}» удалён', { name: T(t.name) }));
     },
@@ -220,7 +221,7 @@
       ${note ? html`<span style="font-size: 13px; color: #8B98A7; line-height: 1.5; word-break: break-word">${note}</span>` : null}
       ${s.eErr ? html`<span style="font-size: 13px; color: #FCA5A5">${s.eErr}</span>` : null}
       <div data-nav-row style="display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 4px">
-        ${isOwnApp(t) ? html`<span style="margin-right: auto"></span>` : html`<button class="btn" onClick=${() => this.askDeleteTile()} style="margin-right: auto">${T('Удалить')}</button>`}
+        ${isLastOwn(t, s.tiles) ? html`<span style="margin-right: auto"></span>` : html`<button class="btn" onClick=${() => this.askDeleteTile()} style="margin-right: auto">${T('Удалить')}</button>`}
         <button class="btn" onClick=${close}>${T('Отмена')}</button>
         <button class="btn" onClick=${save}>${T('Сохранить')}</button>
       </div>

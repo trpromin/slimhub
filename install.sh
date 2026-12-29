@@ -239,6 +239,8 @@ if [ "$APT" -eq 1 ]; then
   [ "$CINEMA" -eq 1 ] && PKGS+=(mpv fonts-inter)
   # «Музыка»: тот же mpv (без окна) и pip — им ставится библиотека сервиса, в Ubuntu её нет
   [ "$MUSIC" -eq 1 ] && PKGS+=(mpv python3-pip)
+  # «ТВ»: эфирные каналы тоже играет mpv
+  PKGS+=(mpv)
   # Звук и видео в окне-киоске (WebKitGTK играет через GStreamer): потоковые AAC/MP3/H.264 музыкальных и видеосайтов
   PKGS+=(gstreamer1.0-plugins-bad gstreamer1.0-libav)
   # HDMI-CEC: cec-ctl и cec-follower (v4l-utils), inputattach для Pulse-Eight, ir-keytable для раскладки пульта
@@ -437,6 +439,12 @@ cat > "$BIN/slimhub-music" <<EOF
 export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -P -m slimhub.music "\$@"
 EOF
+cat > "$BIN/slimhub-tv" <<EOF
+#!/bin/sh
+# Slimhub: «ТВ», эфирные телеканалы (ярлык «ТВ»)
+export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
+exec /usr/bin/python3 -P -m slimhub.tv "\$@"
+EOF
 cat > "$BIN/slimhub-outputs" <<EOF
 #!/bin/sh
 # Slimhub: выходы изображения и звука (slimhub-outputs status | reset | picture | audio | idle-off | idle-on)
@@ -449,7 +457,7 @@ cat > "$BIN/slimhub-voice" <<EOF
 export PYTHONPATH="$PREFIX\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -P -m slimhub.voice.update "\$@"
 EOF
-chmod 755 "$BIN/slimhub-voice" "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema" "$BIN/slimhub-photos" "$BIN/slimhub-music" "$BIN/slimhub-remote" "$BIN/slimhub-outputs"
+chmod 755 "$BIN/slimhub-voice" "$BIN/slimhub" "$BIN/slimhub-webapp" "$BIN/slimhub-osk" "$BIN/slimhub-cinema" "$BIN/slimhub-photos" "$BIN/slimhub-music" "$BIN/slimhub-tv" "$BIN/slimhub-remote" "$BIN/slimhub-outputs"
 # Радиопульты: общие привязки кнопок (hwdb). Свои привязки лежат в 71-slimhub-remotes-user.hwdb и при обновлении не трогаются.
 install -Dm644 "$REPO/system/remotes/70-slimhub-remotes.hwdb" /etc/udev/hwdb.d/70-slimhub-remotes.hwdb
 systemd-hwdb update 2>/dev/null || true
@@ -462,6 +470,8 @@ rm -f "$BIN/slimhub-pip"   # прежняя «картинка в картинк
 pkill -TERM -f '^/usr/bin/python3 -P -m slimhub\.photos' 2>/dev/null || true
 # «Музыка» — тоже; её mpv закрывается вместе с ней (ниже по mpv определяется, что идёт фильм)
 pkill -TERM -f '^/usr/bin/python3 -P -m slimhub\.music' 2>/dev/null && sleep 1 || true
+# «ТВ» — тоже: эфир прерывать не жалко, и по его mpv ниже не должно казаться, что идёт фильм
+pkill -TERM -f '^/usr/bin/python3 -P -m slimhub\.tv' 2>/dev/null && sleep 1 || true
 
 # «Кинотеатр» работает в одном экземпляре и после выхода в лаунчер остаётся в фоне со старым кодом: вход из
 # лаунчера лишь показывает его. Закрываем, чтобы следующий запуск взял обновлённые файлы. Пока играет mpv — не трогаем.

@@ -22,6 +22,7 @@ from slimhub import actions, config, files, i18n, keymap, vpn
 from slimhub.cinema.player import Player
 from slimhub.cinema.providers import ProviderError, youtube
 from slimhub.music import remote as music_remote
+from slimhub.tv import service as tvlist
 from slimhub.outputs.volume import Osd
 
 from . import capture, catalog, engine, intent, photosindex, players, search, update, vpnvoice, ytlogin
@@ -37,7 +38,9 @@ REC_FIRST_S = 90                # первая загрузка после ст�
 SCREEN_KINDS = ("weather", "output", "bt", "wifi", "power", "dim", "help", "set", "setting", "suggest")
 CINEMA_WS = 3
 MUSIC_WS, PHOTOS_WS = 11, 4             # столы «Музыки» и «Фотографий», если в ярлыках другого нет
-APP_CONTEXT = {"io.github.trpromin.slimhub.music": "music", "io.github.trpromin.slimhub.photos": "photos"}
+TV_WS = 12                              # и «ТВ»
+TV_APP_ID = "io.github.trpromin.slimhub.tv"
+APP_CONTEXT = {"io.github.trpromin.slimhub.music": "music", "io.github.trpromin.slimhub.photos": "photos", TV_APP_ID: "tv"}
 TIMER_UNIT = Path("/etc/systemd/user/slimhub-voice-update.timer")
 
 
@@ -327,9 +330,11 @@ class Voice:
 
     @staticmethod
     def _focused_app() -> str:
-        """app_id окна в фокусе (дерево sway)."""
+        """app_id окна в фокусе (дерево sway). Окно эфира — плеер mpv, по заголовку это «ТВ»."""
         def walk(n):
             if n.get("focused"):
+                if n.get("app_id") == "mpv" and str(n.get("name") or "").startswith("Slimhub TV"):
+                    return TV_APP_ID
                 return n.get("app_id") or ""
             for c in (n.get("nodes") or []) + (n.get("floating_nodes") or []):
                 r = walk(c)
@@ -382,7 +387,7 @@ class Voice:
         self.show(s, "recog")
         lang = i18n.get_language()
         try:
-            r = self.engine.recognize(pcm, intent.hotwords(lang, search.titles() + photosindex.names()), s.stop)
+            r = self.engine.recognize(pcm, intent.hotwords(lang, search.titles() + photosindex.names(), channels=tvlist.known_names()), s.stop)
         except engine.EngineError as e:
             return None if e.code == "stopped" else self.error(s, "stt_" + e.code)
         s.phrase = r["text"].strip().rstrip(".!?…")
@@ -395,7 +400,8 @@ class Voice:
 
     def describe(self, phrase: str) -> dict:
         ph = photosindex.get() if self._photos_words(phrase) else photosindex.cached()
-        cmd = intent.parse(phrase, i18n.get_language(), self.tiles, ph["people"], ph["albums"], self.context)
+        cmd = intent.parse(phrase, i18n.get_language(), self.tiles, ph["people"], ph["albums"], self.context,
+                           channels=tvlist.known_names())
         # настройки из каталога — с тем, что нужно экрану: названием, местом и значениями
         if cmd["kind"] in ("set", "setting"):
             cmd = dict(cmd, item=catalog.public(cmd["id"]))
@@ -421,6 +427,8 @@ class Voice:
             return self._music(s, cmd)
         if cmd["kind"] == "photos":
             return self._photos(s, cmd)
+        if cmd["kind"] == "tv":
+            return self._tv(s, cmd)
         if cmd["kind"] == "vpn":
             return self._vpn(s, cmd)
         if cmd["kind"] in ("volume", "media"):
@@ -535,6 +543,15 @@ class Voice:
         log.info("музыка: %s", "включить" if cmd["play"] else "найти")
         self._launch(s, "slimhub-music", self._tile_ws("slimhub-music", MUSIC_WS),
                      ["--voice", json.dumps({"q": cmd["query"], "play": bool(cmd["play"])}, ensure_ascii=False)])
+
+    def _tv(self, s: Session, cmd: dict):
+        """«Включи телевидение», «канал …», «добавь в избранное»: команду выполняет само «ТВ»."""
+        if not shutil.which("slimhub-tv"):
+            return self.error(s, "tv_missing")
+        s.kind, s.query = "tv", cmd.get("channel") or ""
+        log.info("ТВ: %s", cmd["action"])
+        data = {k: cmd[k] for k in ("action", "channel", "digit", "tab", "category", "play") if k in cmd}
+        self._launch(s, "slimhub-tv", self._tile_ws("slimhub-tv", TV_WS), ["--voice", json.dumps(data, ensure_ascii=False)])
 
     def _cinema(self, s: Session, cmd: dict):
         """«Найди фильм …»: Фильмотека открывается сразу, запрос стоит в её строке поиска (как в «Музыке»)."""
