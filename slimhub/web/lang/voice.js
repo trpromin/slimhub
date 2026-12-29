@@ -678,3 +678,47 @@ Object.assign(window.SlimhubI18n.dict.de, { "Что именно изменит�
 // Поиск по настройкам
 Object.assign(window.SlimhubI18n.dict.en || {}, { 'Поиск по настройкам': 'Search settings' });
 Object.assign(window.SlimhubI18n.dict.de || {}, { 'Поиск по настройкам': 'Einstellungen durchsuchen' });
+
+// Выбор модели распознавания и обновление системы
+Object.assign(window.SlimhubI18n.dict.en || {}, {
+  'Модель распознавания': 'Recognition model',
+  'Обновление системы': 'System update',
+  'Обновлять YouTube автоматически': 'Update YouTube automatically',
+  'Автообновление YouTube выключено': 'Automatic YouTube updates are off',
+  'Автообновление YouTube включено': 'Automatic YouTube updates are on',
+  'YouTube не обновлён': 'YouTube was not updated',
+  'Проверяю обновления': 'Checking for updates',
+  'Проверяю модель': 'Checking the model',
+  'Скачиваю и проверяю модель': 'Downloading and checking the model',
+  'Идёт установка, попробуйте позже': 'An installation is running, try again later',
+  'Модель удалена: {x}': 'Model removed: {x}',
+  'выбрана': 'selected',
+  'скачана': 'downloaded',
+  'скачать {n} МБ': 'download {n} MB',
+  'русский': 'Russian',
+  'немецкий': 'German',
+  'английский': 'English',
+  'Не установлено: {x}': 'Not installed: {x}',
+  'Модель одного языка быстрее, но чужие слова и названия фильмов искажает.': 'A single-language model is faster but garbles foreign words and film titles.'
+});
+Object.assign(window.SlimhubI18n.dict.de || {}, {
+  'Модель распознавания': 'Erkennungsmodell',
+  'Обновление системы': 'Systemaktualisierung',
+  'Обновлять YouTube автоматически': 'YouTube automatisch aktualisieren',
+  'Автообновление YouTube выключено': 'Automatische YouTube-Updates sind aus',
+  'Автообновление YouTube включено': 'Automatische YouTube-Updates sind an',
+  'YouTube не обновлён': 'YouTube wurde nicht aktualisiert',
+  'Проверяю обновления': 'Suche nach Updates',
+  'Проверяю модель': 'Modell wird geprüft',
+  'Скачиваю и проверяю модель': 'Modell wird geladen und geprüft',
+  'Идёт установка, попробуйте позже': 'Eine Installation läuft, bitte später erneut versuchen',
+  'Модель удалена: {x}': 'Modell gelöscht: {x}',
+  'выбрана': 'ausgewählt',
+  'скачана': 'heruntergeladen',
+  'скачать {n} МБ': '{n} MB laden',
+  'русский': 'Russisch',
+  'немецкий': 'Deutsch',
+  'английский': 'Englisch',
+  'Не установлено: {x}': 'Nicht installiert: {x}',
+  'Модель одного языка быстрее, но чужие слова и названия фильмов искажает.': 'Ein einsprachiges Modell ist schneller, verfälscht aber fremde Wörter und Filmtitel.'
+});

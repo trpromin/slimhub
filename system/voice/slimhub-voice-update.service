@@ -1,10 +1,10 @@
 [Unit]
-Description=Slimhub voice search: update the speech model, recognition and YouTube search
+Description=Slimhub: update YouTube search and install missing voice search components
 Documentation=https://github.com/trpromin/slimhub
 
 [Service]
 Type=oneshot
-# Ждёт, пока не идёт просмотр или резервное копирование (до 3 часов); выключатель — Настройки → Кнопки → «Голосовой поиск».
+# Ждёт, пока не идёт просмотр или резервное копирование (до 3 часов); выключатель для YouTube — Настройки → Система → «Обновление системы».
 ExecStart=/usr/local/bin/slimhub-voice update --timer
 Nice=10
 IOSchedulingClass=idle

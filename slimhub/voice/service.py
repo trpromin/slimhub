@@ -753,7 +753,19 @@ class Voice:
             if not installed():
                 return {"ok": False, "code": "not_installed"}
             if not update.running():
-                update.start_background(install=not update.summary()["ready"])
+                update.start_background()
+        elif action in ("model", "modelRemove"):
+            if not installed():
+                return {"ok": False, "code": "not_installed"}
+            mid = d.get("id")
+            if mid not in update.MODELS:
+                return {"ok": False, "code": "bad_args"}
+            if update.running():
+                return {"ok": False, "code": "busy"}
+            if action == "model":
+                update.start_background(model=mid)
+            elif not update.remove_model(mid):
+                return {"ok": False, "code": "busy"}
         else:
             return {"ok": False, "code": "bad_args"}
         return {"ok": True}

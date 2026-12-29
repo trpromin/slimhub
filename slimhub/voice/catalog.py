@@ -157,9 +157,9 @@ _item("input.mic", "Проверка микрофона", "Проверки", ["
 _item("input.voice", "Поиск голосом", "Голосовой поиск",
       ["поиск голосом", "голосовой помощник", "голосовое управление", "голосовой ассистент"],
       ["voice search", "voice assistant", "voice control"], ["sprachsuche", "sprachassistent", "sprachsteuerung"])
-_toggle("input.voiceUpdate", "voiceUpdate", "Обновлять автоматически", "Голосовой поиск",
-        ["автообновление голосового поиска", "обновление распознавания речи", "обновлять автоматически"],
-        ["voice auto update", "update automatically"], ["automatisch aktualisieren", "sprachsuche aktualisieren"])
+_item("input.voiceModel", "Модель распознавания", "Модель распознавания",
+      ["модель распознавания", "модель голосового поиска", "сменить модель", "языковая модель"],
+      ["speech model", "recognition model", "voice model"], ["erkennungsmodell", "sprachmodell"])
 _item("input.hwkb", "Физическая клавиатура", "Клавиатуры", ["физическая клавиатура", "раскладка клавиатуры", "язык клавиатуры"],
       ["physical keyboard", "keyboard layout"], ["physische tastatur", "tastaturbelegung"], "window")
 _item("input.oskLang", "Экранная клавиатура", "Клавиатуры",
@@ -194,6 +194,10 @@ _item("input.keys", "Навигация", "Навигация",
       ["key mapping", "remap buttons", "button assignment"], ["tastenbelegung", "tasten zuweisen"])
 
 # ---------- Система ----------
+_toggle("system.ytUpdate", "youtubeUpdate", "Обновлять YouTube автоматически", "Обновление системы",
+        ["обновление системы", "обновление youtube", "автообновление ютуба", "обновлять автоматически"],
+        ["system update", "youtube update"], ["systemaktualisierung", "youtube aktualisieren"])
+
 _item("system.server", "Сервер", "Сервер", ["информация о сервере", "адрес сервера", "версия slimhub", "версия системы", "cockpit"],
       ["server info", "server address", "slimhub version"], ["serverinformationen", "serveradresse", "slimhub version"])
 _item("system.energy", "Расход электроэнергии", "Энергопотребление",
@@ -269,7 +273,7 @@ _topic("keys", ["кнопки", "пульт", "клавиатура", "упра�
        ["buttons", "remote", "keyboard", "controls", "mouse"], ["tasten", "fernbedienung", "tastatur", "bedienung", "maus"],
        ["input.keys", "input.keyTest", "input.oskLang", "input.hwkb", "input.repeat", "input.airmouse", "input.pwrKey"])
 _topic("voice", ["голос", "микрофон", "распознавание речи"], ["voice", "microphone", "speech"],
-       ["stimme", "mikrofon", "spracherkennung"], ["input.mic", "input.voice", "input.voiceUpdate"])
+       ["stimme", "mikrofon", "spracherkennung"], ["input.mic", "input.voice", "input.voiceModel"])
 _topic("security", ["безопасность", "защита данных", "приватность"], ["security", "privacy"], ["sicherheit", "datenschutz"],
        ["storage.backup", "network.vpn", "storage.shares"])
 

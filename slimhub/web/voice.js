@@ -151,18 +151,37 @@
   // ---------- установка компонентов ----------
   function poll(app) {
     clearInterval(app.vcPoll);
+    let idle = 0;
     const ask = () => call('status').then(r => {
       if (!r.ok) return;
       app.setState({ vcStatus: r });
-      if (app.state.vc && app.state.vc.step === 'setup' && r.ready) { clearInterval(app.vcPoll); set(app, { done: true }); }
+      const setup = app.state.vc && app.state.vc.step === 'setup';
+      if (setup && r.ready) { clearInterval(app.vcPoll); return set(app, { done: true }); }
+      idle = r.running ? 0 : idle + 1;
+      if (idle > 3 && !setup) clearInterval(app.vcPoll);       // установка закончилась (или не началась)
     });
     ask();
     app.vcPoll = setInterval(ask, 1500);
   }
   function update(app) {
     call('update').then(r => {
-      app.notify(r.ok ? T('Проверяю обновления голосового поиска') : T('Голосовой поиск не установлен'));
+      app.notify(r.ok ? T('Проверяю обновления') : T('Голосовой поиск не установлен'));
       if (r.ok) poll(app);
+    });
+  }
+  function pickModel(app, m) {
+    if (app.state.vcStatus.running) return app.notify(T('Идёт установка, попробуйте позже'));
+    if (m.active && app.state.vcStatus.ready) return;
+    call('model', { id: m.id }).then(r => {
+      app.notify(r.ok ? (m.installed ? T('Проверяю модель') : T('Скачиваю и проверяю модель'))
+        : r.code === 'busy' ? T('Идёт установка, попробуйте позже') : T('Голосовой поиск не установлен'));
+      if (r.ok) poll(app);
+    });
+  }
+  function removeModel(app, m) {
+    call('modelRemove', { id: m.id }).then(r => {
+      app.notify(r.ok ? T('Модель удалена: {x}', { x: m.name }) : T('Идёт установка, попробуйте позже'));
+      if (r.ok) load(app).then(() => setTimeout(() => { const el = document.querySelector('[data-model="' + m.id + '"]'); if (el) el.focus(); }, 60));
     });
   }
   const running = r => T('{part}: {step}', { part: T(PARTS[r.name] || ''), step: T(STEPS[r.step] || r.step) }) + (r.pct != null ? ' · ' + r.pct + ' %' : '');
@@ -951,28 +970,62 @@
     if (!(s.stats && s.stats.voice) || !s.voice) return null;
     return html`<button class="btn" data-nav onClick=${() => check(app)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px"><span>${T('Проверка микрофона')}</span><span style="color: #8B98A7">${(st && st.device) || ''} ›</span></button>`;
   }
+  const LANGS = { ru: 'русский', de: 'немецкий', en: 'английский' };
+  function modelRow(app, m, r) {
+    const busy = r && r.id === m.id, langs = m.langs.map(x => T(LANGS[x])).join(', ');
+    const state = busy ? T(STEPS[r.step] || r.step) + (r.pct != null ? ' · ' + r.pct + ' %' : '')
+      : m.active ? T('выбрана') : m.installed ? T('скачана') : T('скачать {n} МБ', { n: m.size });
+    return html`<div key=${m.id} data-nav-row style="display: flex; gap: 8px">
+      <button class="btn" data-nav data-model=${m.id} role="radio" aria-checked=${m.active ? 'true' : 'false'} aria-disabled=${r ? 'true' : 'false'} onClick=${() => pickModel(app, m)} style="flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left">
+        <span style="min-width: 0"><span style="display: block; font-weight: 600">${m.name}</span><span style="display: block; font-size: 13px; color: #8B98A7">${langs} · ${m.license}</span></span>
+        <span style=${'flex: none; font-size: 13px; color: ' + (m.active && !busy ? GREEN : GREY)}>${m.active && !busy ? '● ' : ''}${state}</span>
+      </button>
+      ${m.installed && !m.active && !r ? html`<button class="btn" data-nav aria-label=${T('Удалить') + ': ' + m.name} onClick=${() => removeModel(app, m)}>${T('Удалить')}</button>` : null}
+    </div>`;
+  }
+  const NOT_INSTALLED = 'Не установлен. Запустите на сервере установку без параметра --no-voice: sudo ./install.sh';
   function settings(app, { toggleRow, flip }) {
-    const s = app.state, h = s.stats && s.stats.voice, st = s.vcStatus, errs = (h && h.errors) || {}, r = h && h.running;
-    if (!h) return html`<section class="grp"><span class="gh">${T('Голосовой поиск')}</span><span style="font-size: 13px; color: #8B98A7">${T('Не установлен. Запустите на сервере установку без параметра --no-voice: sudo ./install.sh')}</span></section>`;
-    const bad = Object.keys(errs), parts = (st && st.components) || {};
-    const val = r ? running(r) : bad.length ? T('Не обновлено: {x}', { x: bad.map(n => T(PARTS[n] || n)).join(', ') }) : h.ready ? T('Готов') : T('Не установлен');
-    const color = r ? GREY : bad.length || !h.ready ? YELLOW : GREEN;
+    const s = app.state, h = s.stats && s.stats.voice, st = s.vcStatus, errs = (h && h.errors) || {}, r = h && ((st && st.running) || h.running);
+    if (!h) return html`<section class="grp"><span class="gh">${T('Голосовой поиск')}</span><span style="font-size: 13px; color: #8B98A7">${T(NOT_INSTALLED)}</span></section>`;
+    const parts = (st && st.components) || {}, models = (st && st.models) || [], bad = st && st.modelError;
+    const val = r ? running(r) : errs.stt ? T('Не обновлено: {x}', { x: T(PARTS.stt) }) : h.ready ? T('Готов') : T('Не установлен');
+    const color = r ? GREY : errs.stt || !h.ready ? YELLOW : GREEN;
+    const badModel = bad && models.find(m => m.id === bad.id);
     return html`<section class="grp"><span class="gh">${T('Голосовой поиск')}</span>
       ${toggleRow(T('Поиск голосом'), T('Кнопка микрофона на пульте. Речь распознаётся на сервере и никуда не отправляется.'), s.voice, flip('voice', T('Голосовой поиск выключен'), T('Голосовой поиск включён')))}
-      ${toggleRow(T('Обновлять автоматически'), T('Новые версии ставятся ночью и проверяются.'), s.voiceUpdate, flip('voiceUpdate', T('Автообновление голосового поиска выключено'), T('Автообновление голосового поиска включено')))}
+      <span role="status" style=${'font-size: 13px; color: ' + color}>● ${val}${parts.stt ? ' · sherpa-onnx ' + parts.stt.version : ''}</span>
+    </section>
+    <section class="grp"><span class="gh">${T('Модель распознавания')}</span>
+      <div role="radiogroup" aria-label=${T('Модель распознавания')} style="display: flex; flex-direction: column; gap: 8px">${models.map(m => modelRow(app, m, r))}</div>
+      ${badModel && !r ? html`<span role="status" style=${'font-size: 13px; line-height: 1.5; color: ' + YELLOW}>${T('Не установлено: {x}', { x: badModel.name })}. ${T(SETUP_ERR[bad.code] || SETUP_ERR.install)}</span>` : null}
+      <span style="font-size: 13px; color: #8B98A7; line-height: 1.5">${T('Модель одного языка быстрее, но чужие слова и названия фильмов искажает.')}</span>
+    </section>`;
+  }
+  // Настройки → Система → «Обновление системы»: пока здесь YouTube, позже — и сам лаунчер
+  function systemUpdate(app, { toggleRow, flip }) {
+    const s = app.state, h = s.stats && s.stats.voice, st = s.vcStatus, r = h && ((st && st.running) || h.running);
+    const head = html`<span class="gh">${T('Обновление системы')}</span>`;
+    if (!h) return html`<section class="grp">${head}<span style="font-size: 13px; color: #8B98A7">${T(NOT_INSTALLED)}</span></section>`;
+    const yt = st && st.components && st.components.youtube, err = (h.errors || {}).youtube;
+    const val = r && r.name === 'youtube' ? running(r) : err ? T('Не обновлено: {x}', { x: 'YouTube' }) : yt ? yt.version : '…';
+    return html`<section class="grp">${head}
+      ${toggleRow(T('Обновлять YouTube автоматически'), T('Новые версии ставятся ночью и проверяются.'), s.youtubeUpdate, flip('youtubeUpdate', T('Автообновление YouTube выключено'), T('Автообновление YouTube включено')))}
       <button class="btn" data-nav disabled=${!!r} onClick=${() => update(app)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-        <span style="white-space: nowrap">${T('Проверить обновления')}</span><span style=${'min-width: 0; text-align: right; color: ' + color}>● ${val} ›</span></button>
-      ${Object.keys(parts).length ? html`<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px 18px; font-size: 13px">${Object.keys(PARTS).filter(n => parts[n]).map(n => html`<span style="color: #8B98A7">${T(PARTS[n])}</span><span style="overflow-wrap: anywhere">${n === 'model' ? 'Parakeet TDT 0.6B ' + parts[n].version + ' · NVIDIA, CC BY 4.0' : parts[n].version}</span>`)}</div>` : null}
+        <span style="white-space: nowrap">${T('Проверить обновления')}</span><span style=${'min-width: 0; text-align: right; overflow-wrap: anywhere; color: ' + (err ? YELLOW : GREY)}>${val} ›</span></button>
     </section>`;
   }
   const load = app => call('status').then(r => { if (r.ok) app.setState({ vcStatus: r }); });
   // Предупреждение для «Требует внимания»: нет сети — не повод, ночью попробует ещё раз
   function attention(app) {
-    const h = app.state.stats && app.state.stats.voice, bad = h && app.state.voice ? Object.keys(h.errors).filter(n => h.errors[n] !== 'network') : [];
-    if (!bad.length || h.running) return null;
-    const e = h.errors[bad[0]];
-    return { title: T('Голосовой поиск не обновлён: {x}', { x: bad.map(n => T(PARTS[n] || n)).join(', ') }), sub: T(SETUP_ERR[e] || SETUP_ERR.install) + (h.ready ? ' ' + T('Работает прежняя версия.') : ''), btn: T('Открыть'), act: 'voice' };
+    const h = app.state.stats && app.state.stats.voice;
+    if (!h || h.running) return null;
+    // Неудачный выбор другой модели виден в списке моделей; здесь — только когда голосовой поиск без неё не работает
+    const bad = Object.keys(h.errors).filter(n => h.errors[n] !== 'network' && (n === 'youtube' || (app.state.voice && !(n === 'model' && h.ready))));
+    if (!bad.length) return null;
+    const e = h.errors[bad[0]], yt = bad[0] === 'youtube';
+    return { title: yt ? T('YouTube не обновлён') : T('Голосовой поиск не обновлён: {x}', { x: bad.map(n => T(PARTS[n] || n)).join(', ') }),
+      sub: T(SETUP_ERR[e] || SETUP_ERR.install) + (h.ready || yt ? ' ' + T('Работает прежняя версия.') : ''), btn: T('Открыть'), act: yt ? 'ytupdate' : 'voice' };
   }
 
-  window.SlimhubVoice = { micButton, checkRow, event, level, images, played, back, close, press, menu, sync, render, settings, load, attention, step, tube, powerText, HELP };
+  window.SlimhubVoice = { systemUpdate, micButton, checkRow, event, level, images, played, back, close, press, menu, sync, render, settings, load, attention, step, tube, powerText, HELP };
 })();

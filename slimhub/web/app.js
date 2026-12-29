@@ -462,6 +462,7 @@
       if (s.raidOpen && prevState.raidOpen && s.raidStep !== prevState.raidStep) this.raidFocus();
       // Настройки → Пульт и ввод: список указателей для «Аэромышь» (при каждом открытии вкладки)
       if (s.settings && s.tab === 'input' && !(prevState.settings && prevState.tab === 'input')) { this.ptrLoad(); window.SlimhubVoice.load(this); }
+      if (s.settings && s.tab === 'system' && !(prevState.settings && prevState.tab === 'system')) window.SlimhubVoice.load(this);
       // Настройки → Система: часы сервера; Пульт и ввод: выбранные раскладки физической клавиатуры
       if (s.settings && s.tab === 'system' && !(prevState.settings && prevState.tab === 'system')) this.clockLoad();
       if (s.settings && s.tab === 'input' && !(prevState.settings && prevState.tab === 'input')) { this.hwLoad(); this.pwLoad(); }
@@ -852,8 +853,8 @@
       };
       const step = () => {
         if (!this.state.settings || this.state.tab !== item.tab) return;      // человек уже ушёл из раздела
-        const root = this.modalRoot('settings'), col = root && root.querySelector('[data-col="c0"]');
-        const hit = col && find(col);
+        const root = this.modalRoot('settings'), cols = root ? Array.from(root.querySelectorAll('[data-col^="c"]')) : [], col = cols[0];
+        const hit = cols.reduce((found, c) => found || find(c), null);
         const el = hit || (tries >= 15 && col && visibleFocusables(col)[0]);
         if (el) {
           focusEl(el);
