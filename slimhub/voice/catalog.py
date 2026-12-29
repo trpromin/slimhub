@@ -212,7 +212,7 @@ _choice("system.currency", "energyCurrency", "Валюта расчёта", "Э�
         ["currency"], ["währung"])
 _item("system.price", "Цена за 1 кВт·ч", "Энергопотребление",
       ["цена электроэнергии", "тариф на электричество", "стоимость киловатт часа", "стоимость электроэнергии"],
-      ["electricity price", "price per kilowatt hour"], ["strompreis", "preis pro kilowattstunde"], "window")
+      ["electricity price", "price per kilowatt hour"], ["strompreis", "preis pro kilowattstunde"], "view")  # блок «Энергопотребление» показываем на месте, окно цены и валюты не открываем
 _item("system.tz", "Часовой пояс", "Дата и время", ["часовой пояс", "временная зона"], ["time zone"], ["zeitzone"], "window")
 _item("system.ntp", "Синхронизация по сети", "Дата и время", ["синхронизация времени", "точное время"],
       ["time sync", "network time"], ["zeitsynchronisation", "netzwerkzeit"])
