@@ -1,6 +1,8 @@
 """Компоненты голосового поиска: установка, ежедневное обновление, проверка и откат.
 
     slimhub-voice install          поставить недостающее (вызывает install.sh)
+    slimhub-voice install --no-model       то же без модели распознавания (install.sh --no-voice)
+    slimhub-voice install --default-model  вернуть модель по умолчанию, если ставили без неё (install.sh)
     slimhub-voice update           проверить обновления YouTube и поставить недостающее
     slimhub-voice update --timer   то же по расписанию: ночью, не во время просмотра и копирования
     slimhub-voice model <имя>      выбрать модель распознавания (при необходимости скачать)
@@ -115,8 +117,11 @@ def state() -> dict:
     if c:                                   # установка до выбора моделей: это модель по умолчанию
         c.setdefault("id", DEFAULT_MODEL)
         d["models"].setdefault(c["id"], {k: c.get(k) for k in ("path", "version", "ts")})
+    d["noModel"] = bool(d.get("noModel")) and not c      # ставили без модели и ещё не выбрали
     if d.get("active") not in MODELS:
         d["active"] = c["id"] if c else DEFAULT_MODEL
+    if d["noModel"]:
+        d["active"] = None
     return d
 
 
@@ -168,7 +173,7 @@ def summary() -> dict:
     return {"ready": "stt" in comp and "model" in comp, "youtube": "youtube" in comp, "components": comp, "models": models,
             "errors": {n: e.get("code") for n, e in st["errors"].items()},
             "modelError": {"id": bad.get("id") or st["active"], "code": bad.get("code")} if bad else None,
-            "checked": st.get("checked"), "running": running()}
+            "noModel": st["noModel"], "checked": st.get("checked"), "running": running()}
 
 
 # ---------- сеть ----------
@@ -417,7 +422,7 @@ class Updater:
         """Выбранная модель (если её нет) и закреплённая версия sherpa-onnx; вместе проверяются, потому что могут не
         подойти друг другу. Уже стоящее не обновляется: only_missing здесь ничего не меняет."""
         mid = self.st["active"]
-        got = {"model": self.install_model(mid, True)}
+        got = {"model": self.install_model(mid, True) if mid else None}     # без модели — только библиотека
         got["stt"] = self.prepare(
             "stt", lambda: {"version": STT_VERSION},
             lambda dest, new, tell: (tell("install"), make_venv(dest, [f"sherpa-onnx=={new['version']}", "numpy"])),
@@ -447,12 +452,22 @@ class Updater:
                 else:               # вторая половина ещё не установлена: эта подождёт следующего запуска
                     self.activate(n, got[n])
 
+    def use_default(self, with_model: bool):
+        """install.sh: --no-voice (with_model=False) не качает модель по умолчанию; уже скачанную не трогает."""
+        if with_model:
+            if self.st.get("noModel"):
+                self.st.update(noModel=False, active=DEFAULT_MODEL)
+        elif not self.current("model"):
+            self.st.update(noModel=True, active=None)
+            self.st["components"].pop("model", None)
+            self.st["errors"].pop("model", None)
+
     def switch(self, mid: str):
         """Выбрать модель: скачать, если нет, проверить и только потом сделать рабочей."""
         self.st["errors"].pop("model", None)
         stt = self.current("stt")
         if not stt:                 # библиотеки ещё нет: ставим всё вместе
-            self.st["active"] = mid
+            self.st.update(noModel=False, active=mid)
             self.st["components"].pop("model", None)
             have = self.st["models"].get(mid) or {}
             if os.path.isdir(have.get("path") or ""):
@@ -483,7 +498,7 @@ class Updater:
             self.fail("model", e)
             self.st["errors"]["model"]["id"] = mid
             return
-        self.st["active"] = mid
+        self.st.update(noModel=False, active=mid)
         if version:
             self.activate("model", version)
         else:
@@ -543,7 +558,7 @@ class Updater:
         if not only_missing:
             self.st["checked"] = int(time.time())
         self.save()
-        return not any(n in self.st["errors"] for n in ("stt", "youtube")) and (bool(self.current("model")))
+        return not any(n in self.st["errors"] for n in ("stt", "youtube")) and bool(self.current("model") or self.st.get("noModel"))
 
 
 def media_busy() -> bool:
@@ -560,7 +575,7 @@ def media_busy() -> bool:
         return False
 
 
-def locked_run(only_missing: bool, timer: bool = False, model: str | None = None) -> int:
+def locked_run(only_missing: bool, timer: bool = False, model: str | None = None, with_model: bool | None = None) -> int:
     root().mkdir(parents=True, exist_ok=True)
     if timer:
         only_missing = (config.load_settings() or {}).get("youtubeUpdate") is False
@@ -588,7 +603,10 @@ def locked_run(only_missing: bool, timer: bool = False, model: str | None = None
                 u.save()
                 ok = u.st["active"] == model and "model" not in u.st["errors"]
             else:
-                ok = Updater().run(only_missing)
+                u = Updater()
+                if with_model is not None:
+                    u.use_default(with_model)
+                ok = u.run(only_missing)
         finally:
             (root() / "run.json").unlink(missing_ok=True)
     return 0 if ok else 1
@@ -624,6 +642,9 @@ def main(argv=None) -> int:
     p.add_argument("action", choices=["install", "update", "model", "status", "check"])
     p.add_argument("name", nargs="?", choices=list(MODELS), help="модель для action=model")
     p.add_argument("--timer", action="store_true", help="запуск по расписанию")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--no-model", dest="with_model", action="store_false", default=None, help="не ставить модель распознавания")
+    g.add_argument("--default-model", dest="with_model", action="store_true", help="поставить модель по умолчанию")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.ERROR)
     if a.action == "status":
@@ -645,7 +666,7 @@ def main(argv=None) -> int:
         if not a.name:
             p.error("укажите модель: " + ", ".join(MODELS))
         return locked_run(False, model=a.name)
-    return locked_run(a.action == "install", a.timer)
+    return locked_run(a.action == "install", a.timer, with_model=a.with_model)
 
 
 if __name__ == "__main__":

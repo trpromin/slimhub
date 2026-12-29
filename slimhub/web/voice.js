@@ -475,14 +475,21 @@
       </div>`, foot([['← →', T('выбор')], ['OK', T('нажать')], ['Back', T('назад')]]));
   }
 
+  function chooseModel(app) {
+    close(app, true);
+    app.openSettings('input');
+    app.focusSetting({ tab: 'input', title: 'Модель распознавания', kind: 'view' });
+  }
   function renderSetup(app, vc) {
     const st = app.state.vcStatus, r = st && st.running, f = foot([['OK', T('нажать')], ['Back', T('назад')]]);
-    if (vc.installed === false) return center(warn, YELLOW, T('Голосовой поиск не установлен'), T('Запустите на сервере установку без параметра --no-voice: sudo ./install.sh'), btn(T('Закрыть'), () => close(app), true), f);
+    if (vc.installed === false) return center(warn, YELLOW, T('Голосовой поиск не установлен'), T('Запустите на сервере установку: sudo ./install.sh'), btn(T('Закрыть'), () => close(app), true), f);
     if (vc.done) return center(null, '#E6EDF3', T('Голосовой поиск готов'), T('Нажмите кнопку микрофона на пульте или проверьте микрофон.'), btn(T('Проверка микрофона'), () => check(app), true), f);
+    // Модели нет (install.sh --no-voice): сама не качается, ведём к списку моделей
+    if (vc.noModel && !r && !(st && st.ready)) return center(warn, YELLOW, T('Модель распознавания не выбрана'), T('Выберите модель в настройках: она скачается и установится сама.'), [btn(T('Закрыть'), () => close(app)), btn(T('Выбрать модель'), () => chooseModel(app), true)], f);
     const errs = (st && st.errors) || {}, bad = !r && st && (errs.model || errs.stt);
     if (bad) return center(warn, YELLOW, T('Голосовой поиск не готов'), T(SETUP_ERR[bad] || SETUP_ERR.install), [btn(T('Закрыть'), () => close(app)), btn(T('Попробовать снова'), () => update(app), true)], f);
     return center(html`<span class="vspin" style="width: 44px; height: 44px; border-width: 4px" aria-hidden="true"></span>`, '#E6EDF3', T('Готовлю голосовой поиск'),
-      html`${T('Один раз загружается языковая модель, около 500 МБ. Окно можно закрыть: загрузка продолжится.')}<br/><span style=${'color: ' + GREY}>${r ? running(r) : ''}</span>`, btn(T('Закрыть'), () => close(app), true), f);
+      html`${T('Один раз загружается языковая модель. Окно можно закрыть: загрузка продолжится.')}<br/><span style=${'color: ' + GREY}>${r ? running(r) : ''}</span>`, btn(T('Закрыть'), () => close(app), true), f);
   }
 
   // «Ничего не найдено» — не ошибка: спокойный вид, без жёлтого. SlimTube остаётся со своей верхней панелью, голос — с фразой
@@ -983,12 +990,12 @@
       ${m.installed && !m.active && !r ? html`<button class="btn" data-nav aria-label=${T('Удалить') + ': ' + m.name} onClick=${() => removeModel(app, m)}>${T('Удалить')}</button>` : null}
     </div>`;
   }
-  const NOT_INSTALLED = 'Не установлен. Запустите на сервере установку без параметра --no-voice: sudo ./install.sh';
+  const NOT_INSTALLED = 'Не установлен. Запустите на сервере установку: sudo ./install.sh';
   function settings(app, { toggleRow, flip }) {
     const s = app.state, h = s.stats && s.stats.voice, st = s.vcStatus, errs = (h && h.errors) || {}, r = h && ((st && st.running) || h.running);
     if (!h) return html`<section class="grp"><span class="gh">${T('Голосовой поиск')}</span><span style="font-size: 13px; color: #8B98A7">${T(NOT_INSTALLED)}</span></section>`;
     const parts = (st && st.components) || {}, models = (st && st.models) || [], bad = st && st.modelError;
-    const val = r ? running(r) : errs.stt ? T('Не обновлено: {x}', { x: T(PARTS.stt) }) : h.ready ? T('Готов') : T('Не установлен');
+    const val = r ? running(r) : errs.stt ? T('Не обновлено: {x}', { x: T(PARTS.stt) }) : h.ready ? T('Готов') : h.noModel ? T('Модель не выбрана') : T('Не установлен');
     const color = r ? GREY : errs.stt || !h.ready ? YELLOW : GREEN;
     const badModel = bad && models.find(m => m.id === bad.id);
     return html`<section class="grp"><span class="gh">${T('Голосовой поиск')}</span>

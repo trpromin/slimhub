@@ -65,7 +65,7 @@ MEDIA_GDK = {"AudioPlay": "MediaPlayPause", "AudioPause": "MediaPause", "AudioSt
 MEDIA_GDK.update({"XF86" + k: v for k, v in list(MEDIA_GDK.items())})
 
 MUSIC_ID = remote.MUSIC_ID
-# Голосовой поиск лаунчера поставлен (install.sh без --no-voice) — тогда в «Музыке» есть кнопка микрофона
+# Голосовой поиск лаунчера поставлен — тогда в «Музыке» есть кнопка микрофона
 VOICE_UNIT = Path("/etc/systemd/user/slimhub-voice-update.timer")
 SCHEME = "slimhub-music"
 WEB_DIR = config.PKG_DIR / "music" / "web"

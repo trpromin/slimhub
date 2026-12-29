@@ -959,6 +959,34 @@ class TestUpdate(Env):
         self.assertTrue(update.remove_model("gigaam3"))
         self.assertEqual(list(update.state()["models"]), ["parakeet3"])
 
+    def test_install_without_model(self):
+        u = self.up()
+        u.use_default(False)
+        self.speech(u, {"model": "1", "stt": "1"})
+        s = update.summary()
+        self.assertEqual((s["noModel"], s["ready"], list(self.versions())), (True, False, ["stt"]))
+        self.assertFalse(any(m["active"] or m["installed"] for m in s["models"]))
+        self.speech(self.up(), {"model": "1", "stt": "1"})          # ночной запуск модель не качает
+        self.assertEqual(list(self.versions()), ["stt"])
+
+        def bad(python, model, mid):
+            raise update.UpdateError("check", "bad")
+        self.switch("gigaam3", bad)
+        self.assertEqual((update.state()["noModel"], update.state()["active"]), (True, None))
+        self.switch("gigaam3")
+        self.assertEqual((update.state()["noModel"], update.state()["active"]), (False, "gigaam3"))
+        u = self.up()
+        u.use_default(False)                    # повторный install.sh --no-voice выбранную не трогает
+        self.assertEqual(u.st["active"], "gigaam3")
+
+    def test_default_model_after_no_voice(self):
+        u = self.up()
+        u.use_default(False)
+        u.use_default(True)
+        self.speech(u, {"model": "1", "stt": "1"})
+        self.assertEqual(update.state()["active"], "parakeet3")
+        self.assertTrue(update.summary()["ready"])
+
     def test_old_state_is_default_model(self):
         u = self.up()
         u.st["components"] = {"model": self.mk("model", "v3-1")}
