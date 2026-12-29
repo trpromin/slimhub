@@ -74,7 +74,7 @@ usage() {
   --no-files          не ставить окно «Файлы» и просмотр USB-дисков (помощник slimhub-files)
   --no-storage        не ставить «Хранилища» (облака и диски для Фильмотеки и копий, помощник slimhub-storage)
   --no-osk           не ставить экранную клавиатуру slimhub-osk (поля ввода во всех программах)
-  --no-voice          не ставить голосовой поиск (распознавание речи на сервере, поиск на YouTube, микрофон пульта; около 1,2 ГБ)
+  --no-voice          не скачивать модель распознавания речи (около 500 МБ); остальное ставится, модель можно выбрать в настройках
   --no-dmi            не ставить помощника slimhub-dmi (число планок памяти для энергопотребления: без него считается 2)
   --no-rapl           не открывать пользователю датчик энергии процессора (RAPL): потребление процессора будет оценкой
   --free-dns-port     освободить порт 53 (отключить заглушку systemd-resolved) и без Runtipi
@@ -257,7 +257,7 @@ if [ "$APT" -eq 1 ]; then
   # Экранная клавиатура: окно на GTK3 с gtk-layer-shell (gtk4-layer-shell в Ubuntu 24.04 нет)
   [ "$OSK" -eq 1 ] && PKGS+=(gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 python3-gi-cairo)
   # Голосовой поиск: окружения Python для распознавания и yt-dlp, запись с микрофона (parec), плеер для YouTube
-  [ "$VOICE" -eq 1 ] && PKGS+=(python3-venv pulseaudio-utils mpv fonts-inter)
+  PKGS+=(python3-venv pulseaudio-utils mpv fonts-inter)
   # Выходы (Настройки → Выходы): окно «Звук» по удержанию «Выкл. звук» — GTK3 с gtk-layer-shell и значками SVG,
   # второй выход с картинкой — копия через wl-mirror
   PKGS+=(gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 librsvg2-common wtype)
@@ -497,12 +497,7 @@ fi
 systemctl --user -M "$USER_NAME@" stop slimhub-voice-remote.service >/dev/null 2>&1 || true
 rm -f /etc/systemd/user/slimhub-voice-remote.service
 VOICE_UNITS=(slimhub-voice-update.service slimhub-voice-update.timer)
-if [ "$VOICE" -eq 1 ]; then
-  for u in "${VOICE_UNITS[@]}"; do install -Dm644 "$REPO/system/voice/$u" "/etc/systemd/user/$u"; done
-else
-  for u in "${VOICE_UNITS[@]}"; do rm -f "/etc/systemd/user/$u"; done
-  rm -f "$BIN/slimhub-voice"
-fi
+for u in "${VOICE_UNITS[@]}"; do install -Dm644 "$REPO/system/voice/$u" "/etc/systemd/user/$u"; done
 install -Dm644 "$REPO/system/sway.conf" "$ETC/sway.conf"
 
 # Кнопка питания: logind её не обрабатывает (иначе сервер выключался бы сразу), решает лаунчер (окно «Питание»).
@@ -1165,20 +1160,20 @@ if [ ! -e "$VOICE_CONF" ]; then
 fi
 
 # ---------- голосовой поиск ----------
-# Модель распознавания, sherpa-onnx и yt-dlp: последние версии разработчиков, с проверкой.
-# Всё ставится от имени $USER_NAME в его домашнюю папку (права root не нужны), дальше обновляется само по ночам.
-if [ "$VOICE" -eq 1 ]; then
-  RUN_DIR="/run/user/$(id -u "$USER_NAME")"
-  if [ -d "$RUN_DIR" ]; then systemctl --user -M "$USER_NAME@" daemon-reload >/dev/null 2>&1 || true; fi
-  if [ "$APT" -eq 1 ]; then
-    say "Голосовой поиск: загружаю и проверяю компоненты (около 600 МБ, несколько минут)"
-    [ -d "$RUN_DIR" ] || RUN_DIR=""
-    ( cd / && runuser -u "$USER_NAME" -- env HOME="$USER_HOME" XDG_RUNTIME_DIR="$RUN_DIR" "$BIN/slimhub-voice" install ) \
-      || warn "не все компоненты голосового поиска готовы — следующая попытка ночью или в лаунчере: Настройки → Кнопки → «Голосовой поиск»"
-  fi
-  if [ -d "/run/user/$(id -u "$USER_NAME")" ]; then
-    systemctl --user -M "$USER_NAME@" start slimhub-voice-update.timer >/dev/null 2>&1 || true
-  fi
+# sherpa-onnx закреплённой версии, последний yt-dlp и модель распознавания, с проверкой. С --no-voice модель по умолчанию не
+# качается (уже выбранная остаётся). Всё ставится от имени $USER_NAME в его домашнюю папку; по ночам обновляется YouTube.
+VOICE_ARGS=(--default-model)
+[ "$VOICE" -eq 1 ] || VOICE_ARGS=(--no-model)
+RUN_DIR="/run/user/$(id -u "$USER_NAME")"
+if [ -d "$RUN_DIR" ]; then systemctl --user -M "$USER_NAME@" daemon-reload >/dev/null 2>&1 || true; fi
+if [ "$APT" -eq 1 ]; then
+  say "Голосовой поиск и YouTube: загружаю и проверяю компоненты (несколько минут)"
+  [ -d "$RUN_DIR" ] || RUN_DIR=""
+  ( cd / && runuser -u "$USER_NAME" -- env HOME="$USER_HOME" XDG_RUNTIME_DIR="$RUN_DIR" "$BIN/slimhub-voice" install "${VOICE_ARGS[@]}" ) \
+    || warn "не все компоненты голосового поиска готовы — следующая попытка ночью или в лаунчере: Настройки → Пульт и ввод → «Голосовой поиск»"
+fi
+if [ -d "/run/user/$(id -u "$USER_NAME")" ]; then
+  systemctl --user -M "$USER_NAME@" start slimhub-voice-update.timer >/dev/null 2>&1 || true
 fi
 
 say "Готово."
@@ -1190,7 +1185,7 @@ else
 fi
 echo "  Настройки:    $USER_HOME/.config/slimhub/config.json (создаётся при первом запуске)"
 echo "  Журнал:       journalctl --user -u slimhub -f   (от имени $USER_NAME)"
-[ "$VOICE" -eq 1 ] && echo "  Голос:        slimhub-voice status (от имени $USER_NAME); без него — ./install.sh --no-voice"
+echo "  Голос:        slimhub-voice status (от имени $USER_NAME); без модели распознавания — ./install.sh --no-voice"
 [ "$OSK" -eq 1 ] && echo "  Клавиатура:   экранная клавиатура запускается вместе с sway (journalctl --user -u slimhub-osk)"
 echo "  Выходы:       slimhub-outputs status; потеряли картинку — slimhub-outputs reset (по SSH)"
 echo "  Удаление:     sudo ./uninstall.sh"

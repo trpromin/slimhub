@@ -45,7 +45,7 @@ TIMER_UNIT = Path("/etc/systemd/user/slimhub-voice-update.timer")
 
 
 def installed() -> bool:
-    """Голосовой поиск поставлен install.sh (без --no-voice). При запуске из репозитория — есть компоненты."""
+    """Голосовой поиск поставлен install.sh. При запуске из репозитория — есть компоненты."""
     return TIMER_UNIT.exists() or (not config.PKG_DIR.is_relative_to("/opt/slimhub") and (update.root() / "state.json").exists())
 
 
@@ -58,7 +58,7 @@ def hint() -> dict | None:
     if not installed():
         return None
     s = update.summary()
-    return {"ready": s["ready"], "running": s["running"], "errors": s["errors"]}
+    return {"ready": s["ready"], "running": s["running"], "errors": s["errors"], "noModel": bool(s.get("noModel"))}
 
 
 class VoicePlayer(Player):
@@ -355,9 +355,10 @@ class Voice:
         self._focus_launcher()
         st = update.summary()
         if not st["ready"]:
-            if installed() and not st["running"]:
+            no_model = bool(st.get("noModel"))         # ставили с --no-voice: модель выбирает пользователь
+            if installed() and not st["running"] and not (no_model and "stt" in st.get("components", {})):
                 update.start_background(install=True)
-            self.show(s, "setup", installed=installed(), errors=st["errors"])
+            self.show(s, "setup", installed=installed(), errors=st["errors"], noModel=no_model)
             return
         self.show(s, "listen")
         threading.Thread(target=self.engine.warm, daemon=True, name="voice-warm").start()
@@ -777,7 +778,19 @@ class Voice:
             if not installed():
                 return {"ok": False, "code": "not_installed"}
             if not update.running():
-                update.start_background(install=not update.summary()["ready"])
+                update.start_background()
+        elif action in ("model", "modelRemove"):
+            if not installed():
+                return {"ok": False, "code": "not_installed"}
+            mid = d.get("id")
+            if mid not in update.MODELS:
+                return {"ok": False, "code": "bad_args"}
+            if update.running():
+                return {"ok": False, "code": "busy"}
+            if action == "model":
+                update.start_background(model=mid)
+            elif not update.remove_model(mid):
+                return {"ok": False, "code": "busy"}
         else:
             return {"ok": False, "code": "bad_args"}
         return {"ok": True}

@@ -881,11 +881,12 @@ class TestUpdate(Env):
     def patched(self, versions, check=None):
         def install(dest, *a):
             dest.mkdir(parents=True)
-        return [mock.patch.object(update, "model_latest", lambda: {"version": versions["model"], "tag": "t"}),
-                mock.patch.object(update, "pypi", lambda n: versions["stt"]),
+        return [mock.patch.object(update, "model_latest", lambda mid: {"version": f"{mid}-{versions['model']}", "tag": "t", "id": mid}),
+                mock.patch.object(update, "STT_VERSION", versions["stt"]),
                 mock.patch.object(update, "model_install", install), mock.patch.object(update, "make_venv", install),
-                mock.patch.object(update, "stt_check", check or (lambda p, m: {})),
+                mock.patch.object(update, "stt_check", check or (lambda p, m, mid: {})),
                 mock.patch.dict(update.NEED_FREE, {k: 0 for k in update.NAMES}),
+                mock.patch.dict(update.MODELS, {k: dict(m, need=0) for k, m in update.MODELS.items()}),
                 mock.patch("builtins.print")]
 
     def speech(self, u, versions, check=None, missing=False):
@@ -903,29 +904,96 @@ class TestUpdate(Env):
     def versions(self):
         return {n: c["version"] for n, c in update.state()["components"].items()}
 
-    def test_install_update_rollback(self):
+    def switch(self, mid, check=None):
+        ps = self.patched({"model": "1", "stt": "1"}, check)
+        for p in ps:
+            p.start()
+        try:
+            u = self.up()
+            u.switch(mid)
+        finally:
+            for p in ps:
+                p.stop()
+        u.clean()
+        u.save()
+
+    def test_model_is_not_updated_and_library_is_pinned(self):
         self.speech(self.up(), {"model": "1", "stt": "1"})
-        self.assertEqual(self.versions(), {"model": "1", "stt": "1"})
+        self.assertTrue(update.summary()["ready"])
+        self.speech(self.up(), {"model": "2", "stt": "1"})
+        self.assertEqual(self.versions(), {"model": "parakeet3-1", "stt": "1"})
+
+        def bad(python, model, mid):        # новая версия библиотеки из Slimhub не проходит проверку
+            if "stt-2" in python:
+                raise update.UpdateError("check", "bad")
+        self.speech(self.up(), {"model": "1", "stt": "2"}, bad)
+        self.assertEqual(self.versions()["stt"], "1")
+        self.assertEqual(update.state()["errors"]["stt"]["code"], "check")
+        self.speech(self.up(), {"model": "1", "stt": "3"}, bad)
+        self.assertEqual(self.versions()["stt"], "3")
+        self.assertEqual(update.state()["errors"], {})
+
+    def test_switch_models(self):
+        self.speech(self.up(), {"model": "1", "stt": "1"})
+        self.switch("gigaam3")
+        st = update.state()
+        self.assertEqual((st["active"], st["components"]["model"]["id"]), ("gigaam3", "gigaam3"))
+        self.assertEqual(sorted(st["models"]), ["gigaam3", "parakeet3"])     # прежняя остаётся скачанной
+        self.assertTrue(all(Path(m["path"]).is_dir() for m in st["models"].values()))
+
+        def bad(python, model, mid):
+            raise update.UpdateError("check", "bad")
+        self.switch("parakeet2", bad)       # не прошла проверку: рабочей остаётся прежняя, лишнее удалено
+        st = update.state()
+        self.assertEqual(st["active"], "gigaam3")
+        self.assertEqual(update.summary()["modelError"], {"id": "parakeet2", "code": "check"})
+        self.assertNotIn("parakeet2", st["models"])
+        self.assertFalse((update.root() / "versions" / "model-parakeet2-1").exists())
+
+        with mock.patch.object(update, "model_install") as again:       # скачанную повторно не качаем
+            self.switch("parakeet3")
+            again.assert_not_called()
+        self.assertEqual(update.state()["active"], "parakeet3")
+        self.assertIsNone(update.summary()["modelError"])
+        self.assertFalse(update.remove_model("parakeet3"))              # выбранную удалить нельзя
+        self.assertTrue(update.remove_model("gigaam3"))
+        self.assertEqual(list(update.state()["models"]), ["parakeet3"])
+
+    def test_install_without_model(self):
+        u = self.up()
+        u.use_default(False)
+        self.speech(u, {"model": "1", "stt": "1"})
+        s = update.summary()
+        self.assertEqual((s["noModel"], s["ready"], list(self.versions())), (True, False, ["stt"]))
+        self.assertFalse(any(m["active"] or m["installed"] for m in s["models"]))
+        self.speech(self.up(), {"model": "1", "stt": "1"})          # ночной запуск модель не качает
+        self.assertEqual(list(self.versions()), ["stt"])
+
+        def bad(python, model, mid):
+            raise update.UpdateError("check", "bad")
+        self.switch("gigaam3", bad)
+        self.assertEqual((update.state()["noModel"], update.state()["active"]), (True, None))
+        self.switch("gigaam3")
+        self.assertEqual((update.state()["noModel"], update.state()["active"]), (False, "gigaam3"))
+        u = self.up()
+        u.use_default(False)                    # повторный install.sh --no-voice выбранную не трогает
+        self.assertEqual(u.st["active"], "gigaam3")
+
+    def test_default_model_after_no_voice(self):
+        u = self.up()
+        u.use_default(False)
+        u.use_default(True)
+        self.speech(u, {"model": "1", "stt": "1"})
+        self.assertEqual(update.state()["active"], "parakeet3")
         self.assertTrue(update.summary()["ready"])
 
-        def bad(python, model):         # новая модель не проходит проверку ни с одной версией библиотеки
-            if "model-2" in model:
-                raise update.UpdateError("check", "bad")
-        self.speech(self.up(), {"model": "2", "stt": "2"}, bad)
-        self.assertEqual(self.versions(), {"model": "1", "stt": "2"})
+    def test_old_state_is_default_model(self):
+        u = self.up()
+        u.st["components"] = {"model": self.mk("model", "v3-1")}
+        u.save()
         st = update.state()
-        self.assertEqual(st["errors"]["model"]["code"], "check")
-        self.assertFalse((update.root() / "versions" / "model-2").exists())
-        self.assertTrue(Path(st["components"]["stt"]["prev"]).name.endswith("stt-1"))
-        # ту же неудачную версию повторно не качаем, следующую — да
-        with mock.patch.object(update, "model_install") as again:
-            u = self.up()
-            with mock.patch.object(update, "model_latest", lambda: {"version": "2", "tag": "t"}):
-                self.assertIsNone(u.prepare("model", update.model_latest, update.model_install, False))
-            again.assert_not_called()
-        self.speech(self.up(), {"model": "3", "stt": "2"}, bad)
-        self.assertEqual(self.versions()["model"], "3")
-        self.assertEqual(update.state()["errors"], {})
+        self.assertEqual((st["active"], st["components"]["model"]["id"]), ("parakeet3", "parakeet3"))
+        self.assertIn("parakeet3", st["models"])
 
     def test_missing_only_and_python_change(self):
         u = self.up()
@@ -935,6 +1003,14 @@ class TestUpdate(Env):
         self.speech(self.up(), {"model": "2", "stt": "1"}, missing=True)
         self.assertEqual(self.versions(), {"model": "1", "stt": "1"})
         self.assertTrue(update.summary()["ready"])
+
+    def test_timer_respects_youtube_switch(self):
+        for value, only_missing in ((False, True), (True, False)):
+            with mock.patch.object(update.config, "load_settings", lambda: {"youtubeUpdate": value}), \
+                    mock.patch.object(update, "media_busy", lambda: False), mock.patch.object(update.os, "nice"), \
+                    mock.patch.object(update.Updater, "run", return_value=True) as run:
+                update.locked_run(False, timer=True)
+                run.assert_called_once_with(only_missing)
 
     def test_offline_is_not_an_error(self):
         u = self.up()
@@ -971,7 +1047,7 @@ class TestUpdate(Env):
         def fake(url, part, tag, tell):
             part.write_bytes(arc.getvalue())
         with mock.patch.object(update, "download", fake):
-            update.model_install(dest, {"tag": "t"}, lambda *a: None)
+            update.model_install(dest, {"tag": "t", "id": "parakeet3"}, lambda *a: None)
         self.assertEqual(sorted(p.name for p in dest.iterdir()), ["encoder.int8.onnx", "encoder.int8.weights", "evil.onnx", "tokens.txt"])
         self.assertEqual([p.name for p in Path(self.tmp.name).rglob("evil.onnx")], ["evil.onnx"])   # только внутри папки модели
 

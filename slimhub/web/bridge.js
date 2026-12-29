@@ -472,7 +472,7 @@
       return { ok: true, started: true, job: fl.job.id };
     };
     // Голосовой поиск в демо: «слышит» по очереди три фразы — YouTube, Фильмотека, настройки
-    const vc = { n: 0, seq: 0, last: null, busy: null };
+    const vc = { n: 0, seq: 0, last: null, busy: null, models: { active: 'parakeet3', have: new Set(['parakeet3']) } };
     const vcWall = i => 'wallpapers/' + ['cinema', 'wave', 'hex'][i % 3] + '.jpg';
     const vcSay = [['покажи на YouTube смешные коты', 'youtube', 'смешные коты'], ['найди маяк', 'cinema', 'маяк'], ['открой настройки звука', 'go', 'settings:sound'],
       ['настройки электропитания', 'suggest', ''], ['что ты умеешь', 'help', '']];
@@ -544,8 +544,16 @@
       else if (action === 'open') { vc.tubeSeen = true; vcShow('opening', { at: d.i }); vcLater(1800, () => { vcShow('results', { at: d.i }); emit('notify', T('В демо-режиме воспроизведение недоступно')); }); }
       else if (action === 'stopOpening') { vc.seq++; vcShow('results', { at: d.at }); }
       else if (action === 'update') { vc.busy = { name: 'youtube', step: 'check', pct: null }; emit('stats', stats()); setTimeout(() => { vc.busy = null; emit('stats', stats()); }, 3000); }
-      else if (action === 'status') return { ok: true, installed: true, ready: true, youtube: true, device: 'G20S PRO', errors: {}, running: vc.busy,
-        components: { model: { version: 'v3-2026-12-25' }, stt: { version: '2.0.4' }, youtube: { version: '2026.12.12' } } };
+      else if (action === 'model') {      // демо: «загрузка» модели за несколько секунд
+        const step = pct => { vc.busy = pct > 100 ? null : { name: 'model', id: d.id, step: 'download', pct }; if (pct > 100) { vc.models.active = d.id; vc.models.have.add(d.id); } else vcLater(700, () => step(pct + 20)); emit('stats', stats()); };
+        vc.seq++; step(0);
+      }
+      else if (action === 'modelRemove') vc.models.have.delete(d.id);
+      else if (action === 'status') return { ok: true, installed: true, ready: true, youtube: true, device: 'G20S PRO', errors: {}, running: vc.busy, modelError: null,
+        models: [['parakeet3', 'Parakeet TDT 0.6B v3', ['ru', 'de', 'en'], 488, 'NVIDIA, CC BY 4.0'], ['gigaam3', 'GigaAM v3', ['ru'], 170, 'Sber, MIT'],
+          ['fastconformer-de', 'FastConformer German', ['de'], 108, 'NVIDIA, CC BY 4.0'], ['parakeet2', 'Parakeet TDT 0.6B v2', ['en'], 482, 'NVIDIA, CC BY 4.0']]
+          .map(m => ({ id: m[0], name: m[1], langs: m[2], size: m[3], license: m[4], active: vc.models.active === m[0], installed: vc.models.have.has(m[0]) })),
+        components: { model: { version: 'parakeet3-2026-12-25' }, stt: { version: '2.0.4' }, youtube: { version: '2026.12.12' } } };
       // Аккаунт Google для YouTube (voice/ytlogin.py): через 6 с «вход выполнен» (на сервере — окно входа Google)
       else if (action === 'account') return { ok: true, signedIn: !!vc.yt, name: vc.yt || '' };
       else if (action === 'loginStart') { vc.ytAt = Date.now(); return { ok: true }; }

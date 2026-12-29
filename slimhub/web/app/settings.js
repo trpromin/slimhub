@@ -94,7 +94,7 @@
           ${sys.attn.map((a, i) => html`
             <div data-nav-row style=${'display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0;' + (i ? ' border-top: 1px solid rgba(255,255,255,.08)' : '')}>
               <div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600; font-size: 15px">${a.title}</span><span style="font-size: 13px; color: #8B98A7">${a.sub}</span></div>
-              ${a.btn ? html`<button class="btn" onClick=${() => a.run ? a.run() : a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'storage' ? window.SlimhubStorage.open(this) : a.act === 'conflicts' ? window.SlimhubConflicts.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : a.act === 'tipiip' ? this.fixTipiIp() : a.act === 'voice' ? this.openSettings('input') : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
+              ${a.btn ? html`<button class="btn" onClick=${() => a.run ? a.run() : a.act === 'raid' ? this.openRaid() : a.act === 'smart' ? this.openSmart() : a.act === 'backup' ? window.SlimhubBackup.open(this) : a.act === 'storage' ? window.SlimhubStorage.open(this) : a.act === 'conflicts' ? window.SlimhubConflicts.open(this) : a.act === 'ct' ? this.toggleCt() : a.act === 'reboot' ? askReboot() : a.act === 'tipiip' ? this.fixTipiIp() : a.act === 'voice' ? this.openSettings('input') : a.act === 'ytupdate' ? this.openSettings('system') : this.openVpnHelp()} style="white-space: nowrap">${a.btn}</button>` : null}
             </div>`)}
         </section>` : html`
         <section class="attn ok" role="region" aria-label=${T('Требует внимания: нет')}>
@@ -348,7 +348,8 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk, scale: html`
             <span>${T('Расход электроэнергии')}</span><span style="color: #8B98A7">${en.ok ? en.short : '…'} ›</span>
           </button>
           ${energyCostRows()}
-        </section>`, null);
+        </section>
+        ${window.SlimhubVoice.systemUpdate(this, { toggleRow, flip })}`, null);
       const q = s.setQ.trim(), found = q ? this.findSettings(q, list8) : [];
       return html`
   <div data-modal="settings" role="dialog" aria-label=${T('Настройки')} class="sfull">

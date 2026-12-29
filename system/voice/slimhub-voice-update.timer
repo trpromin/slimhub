@@ -1,5 +1,5 @@
 [Unit]
-Description=Slimhub voice search: nightly component update
+Description=Slimhub: nightly YouTube update
 Documentation=https://github.com/trpromin/slimhub
 
 [Timer]

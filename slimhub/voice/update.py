@@ -1,21 +1,25 @@
 """Компоненты голосового поиска: установка, ежедневное обновление, проверка и откат.
 
     slimhub-voice install          поставить недостающее (вызывает install.sh)
-    slimhub-voice update           проверить новые версии и обновить
+    slimhub-voice install --no-model       то же без модели распознавания (install.sh --no-voice)
+    slimhub-voice install --default-model  вернуть модель по умолчанию, если ставили без неё (install.sh)
+    slimhub-voice update           проверить обновления YouTube и поставить недостающее
     slimhub-voice update --timer   то же по расписанию: ночью, не во время просмотра и копирования
+    slimhub-voice model <имя>      выбрать модель распознавания (при необходимости скачать)
     slimhub-voice status           что установлено
     slimhub-voice check            проверить распознавание на тестовых записях
 
-Всегда берётся последняя версия от разработчика. Новая ставится рядом со старой, проходит проверку и только потом
-становится рабочей; не прошла — остаётся прежняя, а в «Требует внимания» появляется сообщение. Всё лежит в домашней папке
-пользователя экрана (права root не нужны):
+Обновляется только YouTube (yt-dlp и Deno): берётся последняя версия от разработчика. Библиотека распознавания закреплена
+(STT_VERSION) и меняется только вместе со Slimhub; модели скачиваются по выбору пользователя и сами не обновляются. Всё новое
+ставится рядом со старым, проходит проверку и только потом становится рабочим; не прошло — остаётся прежнее. Всё лежит в
+домашней папке пользователя экрана (права root не нужны):
 
   ~/.local/share/slimhub/voice/
-    state.json              рабочие версии, прежние (для отката), ошибки
+    state.json              рабочие версии, скачанные модели, выбранная модель, ошибки
     run.json                ход идущей установки
     versions/<компонент>-<версия>/
 
-Компоненты: stt — sherpa-onnx (PyPI); model — Parakeet TDT v3 int8 (сборка k2-fsa); youtube — yt-dlp и Deno (PyPI).
+Компоненты: stt — sherpa-onnx (PyPI); model — выбранная модель из MODELS (сборки k2-fsa); youtube — yt-dlp и Deno (PyPI).
 Микрофон пульта отдельной программы не требует (remote.py); прежний компонент remote (демон ATVVoice) убирается сам.
 """
 from __future__ import annotations
@@ -44,10 +48,29 @@ from . import SAMPLES, root
 log = logging.getLogger("slimhub.voice.update")
 
 NAMES = ("model", "stt", "youtube")
-MODEL_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
-             "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2")
+# Версия sherpa-onnx, проверенная со всеми моделями MODELS. Менять только после такой проверки.
+STT_VERSION = "2.0.4"
+MODEL_BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+# size — загрузка, МБ; need — сколько свободного места нужно на время установки; langs — какие тестовые записи проходить
+MODELS = {
+    "parakeet3": {"name": "Parakeet TDT 0.6B v3", "file": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+                  "langs": ("ru", "de", "en"), "size": 488, "need": 2.5e9, "license": "NVIDIA, CC BY 4.0"},
+    "gigaam3": {"name": "GigaAM v3", "file": "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16",
+                "langs": ("ru",), "size": 170, "need": 0.8e9, "license": "Sber, MIT"},
+    "fastconformer-de": {"name": "FastConformer German", "file": "sherpa-onnx-nemo-transducer-stt_de_fastconformer_hybrid_large_pc-int8",
+                         "langs": ("de",), "size": 108, "need": 0.5e9, "license": "NVIDIA, CC BY 4.0"},
+    "parakeet2": {"name": "Parakeet TDT 0.6B v2", "file": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
+                  "langs": ("en",), "size": 482, "need": 2.5e9, "license": "NVIDIA, CC BY 4.0"},
+}
+DEFAULT_MODEL = "parakeet3"
+
+
+def model_url(mid: str) -> str:
+    return MODEL_BASE + MODELS[mid]["file"] + ".tar.bz2"
+
+
 MODEL_KEEP = re.compile(r"\.(onnx|weights|data|config|vocab)$|^tokens\.txt$|^README\.md$")
-NEED_FREE = {"model": 2.5e9, "stt": 0.6e9, "youtube": 0.6e9}
+NEED_FREE = {"model": 2.5e9, "stt": 0.6e9, "youtube": 0.6e9}      # для модели точнее — MODELS[..]["need"]
 RETRY_BAD_S = 7 * 86400         # не прошедшую проверку версию повторно не скачиваем неделю
 WAIT_BUSY_S = 3 * 3600
 UA = {"User-Agent": "slimhub-voice"}
@@ -84,11 +107,21 @@ def _write(p: Path, d: dict) -> None:
 
 def state() -> dict:
     d = _read(root() / "state.json")
-    for k in ("components", "errors", "bad"):
+    for k in ("components", "errors", "bad", "models"):
         if not isinstance(d.get(k), dict):
             d[k] = {}
     for k in ("components", "errors"):      # прежние компоненты (remote — демон ATVVoice) забываем, clean() удалит файлы
         d[k] = {n: v for n, v in d[k].items() if n in NAMES}
+    d["models"] = {n: v for n, v in d["models"].items() if n in MODELS}
+    c = d["components"].get("model")
+    if c:                                   # установка до выбора моделей: это модель по умолчанию
+        c.setdefault("id", DEFAULT_MODEL)
+        d["models"].setdefault(c["id"], {k: c.get(k) for k in ("path", "version", "ts")})
+    d["noModel"] = bool(d.get("noModel")) and not c      # ставили без модели и ещё не выбрали
+    if d.get("active") not in MODELS:
+        d["active"] = c["id"] if c else DEFAULT_MODEL
+    if d["noModel"]:
+        d["active"] = None
     return d
 
 
@@ -129,12 +162,18 @@ def tools() -> dict:
 
 
 def summary() -> dict:
-    """Для интерфейса: {ready, running, components: {имя: {version, updated}}, errors: {имя: код}, checked}."""
+    """Для интерфейса: {ready, youtube, running, components: {имя: {version, updated}}, models: [...], errors: {имя: код},
+    modelError: {id, code} | None, checked}."""
     st = state()
     comp = {n: {"version": c.get("version"), "updated": c.get("ts")} for n, c in st["components"].items() if _ok(n, c)}
-    return {"ready": "stt" in comp and "model" in comp, "youtube": "youtube" in comp, "components": comp,
-            "errors": {n: e.get("code") for n, e in st["errors"].items()}, "checked": st.get("checked"),
-            "running": running()}
+    models = [{"id": mid, "name": m["name"], "langs": list(m["langs"]), "size": m["size"], "license": m["license"],
+               "installed": os.path.isdir((st["models"].get(mid) or {}).get("path") or ""),
+               "active": mid == st["active"]} for mid, m in MODELS.items()]
+    bad = st["errors"].get("model") or {}
+    return {"ready": "stt" in comp and "model" in comp, "youtube": "youtube" in comp, "components": comp, "models": models,
+            "errors": {n: e.get("code") for n, e in st["errors"].items()},
+            "modelError": {"id": bad.get("id") or st["active"], "code": bad.get("code")} if bad else None,
+            "noModel": st["noModel"], "checked": st.get("checked"), "running": running()}
 
 
 # ---------- сеть ----------
@@ -163,13 +202,14 @@ def pypi(name: str) -> str:
 class Progress:
     def __init__(self):
         self.at = 0.0
+        self.model = None       # какая модель ставится: интерфейс показывает ход в её строке
 
     def __call__(self, name: str, step: str, pct: int | None = None):
         now = time.monotonic()
         if pct is not None and pct < 100 and now - self.at < 0.7:
             return
         self.at = now
-        _write(root() / "run.json", {"name": name, "step": step, "pct": pct, "pid": os.getpid()})
+        _write(root() / "run.json", {"name": name, "step": step, "pct": pct, "pid": os.getpid(), "id": self.model})
         if pct is None or sys.stdout.isatty():
             print(f"  {name}: {step}" + (f" {pct} %" if pct is not None else ""), flush=True)
 
@@ -228,8 +268,8 @@ def make_venv(dest: Path, pkgs: list[str]) -> None:
             raise UpdateError("network" if re.search(r"connection|timed out|resolve", text, re.I) else "install", text[-400:])
 
 
-def model_latest() -> dict:
-    with _open(MODEL_URL) as r:             # тело не читаем: нужны только заголовки
+def model_latest(mid: str) -> dict:
+    with _open(model_url(mid)) as r:             # тело не читаем: нужны только заголовки
         tag = (r.headers.get("ETag") or "").strip('"')
         date = r.headers.get("Last-Modified") or ""
         size = r.headers.get("Content-Length") or ""
@@ -240,12 +280,12 @@ def model_latest() -> dict:
     except ValueError:
         day = ""
     fp = hashlib.sha1(f"{tag}|{date}|{size}".encode()).hexdigest()[:8]
-    return {"version": f"v3-{day or 'x'}-{fp}", "tag": fp}
+    return {"version": f"{mid}-{day or 'x'}-{fp}", "tag": fp, "id": mid}
 
 
 def model_install(dest: Path, new: dict, tell) -> None:
-    part = root() / "download-model.tar.bz2"
-    download(MODEL_URL, part, new["tag"], lambda p: tell("download", p))
+    part = root() / f"download-model-{new['id']}.tar.bz2"
+    download(model_url(new["id"]), part, new["tag"], lambda p: tell("download", p))
     tell("unpack", None)
     dest.mkdir(parents=True, exist_ok=True)
     try:
@@ -264,13 +304,15 @@ def model_install(dest: Path, new: dict, tell) -> None:
         raise UpdateError("unpack", "tokens.txt")
 
 
-def stt_check(python: str, model: str) -> dict:
-    """Распознать тестовые записи на трёх языках. Возвращает {файл: текст}; не совпало — UpdateError(check)."""
+def stt_check(python: str, model: str, mid: str = DEFAULT_MODEL) -> dict:
+    """Распознать тестовые записи на языках модели. Возвращает {файл: текст}; не совпало — UpdateError(check)."""
     from . import engine, intent
     w = engine.Worker(python, model)
     out = {}
     try:
         for name, (lang, want) in CHECKS.items():
+            if lang not in MODELS[mid]["langs"]:
+                continue
             with wave.open(str(SAMPLES / name)) as f:
                 pcm = f.readframes(f.getnframes())
             r = w.recognize(pcm, intent.hotwords(lang))
@@ -321,7 +363,7 @@ class Updater:
             self.st["bad"][name] = {"version": version, "ts": int(time.time())}
         self.save()
 
-    def prepare(self, name: str, latest, install, only_missing: bool) -> str | None:
+    def prepare(self, name: str, latest, install, only_missing: bool, need: float | None = None) -> str | None:
         """Поставить новую версию рядом со старой. Возвращает её номер или None, если ставить нечего."""
         cur = self.current(name)
         if cur and only_missing:
@@ -342,8 +384,9 @@ class Updater:
         dest = root() / "versions" / f"{name}-{v}"
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
-            if shutil.disk_usage(root()).free < NEED_FREE[name]:
-                raise UpdateError("space", f"нужно {NEED_FREE[name] / 1e9:.1f} ГБ")
+            need = NEED_FREE[name] if need is None else need
+            if shutil.disk_usage(root()).free < need:
+                raise UpdateError("space", f"нужно {need / 1e9:.1f} ГБ")
             shutil.rmtree(dest, ignore_errors=True)
             install(dest, new, lambda step, pct=None: self.tell(name, step, pct))
         except (UpdateError, OSError) as e:
@@ -358,6 +401,10 @@ class Updater:
         dest = self.fresh.pop(name)
         self.st["components"][name] = {"version": version, "path": str(dest), "py": PY, "ts": int(time.time()),
                                        "prev": old.get("path") if _ok(name, old) else None}
+        if name == "model":         # скачанные модели хранятся все (до удаления), прежняя версия отдельно не нужна
+            mid = self.st["active"]
+            self.st["components"][name].update(id=mid, prev=None)
+            self.st["models"][mid] = {"path": str(dest), "version": version, "ts": int(time.time())}
         self.st["errors"].pop(name, None)
         self.st["bad"].pop(name, None)
         self.save()
@@ -368,13 +415,18 @@ class Updater:
         if d:
             shutil.rmtree(d, ignore_errors=True)
 
-    def speech(self, only_missing: bool):
-        """Модель и sherpa-onnx проверяются вместе: новая модель может не работать со старой библиотекой и наоборот."""
-        got = {"model": self.prepare("model", model_latest, model_install, only_missing)}
+    def install_model(self, mid: str, only_missing: bool) -> str | None:
+        return self.prepare("model", lambda: model_latest(mid), model_install, only_missing, MODELS[mid]["need"])
+
+    def speech(self, only_missing: bool = True):
+        """Выбранная модель (если её нет) и закреплённая версия sherpa-onnx; вместе проверяются, потому что могут не
+        подойти друг другу. Уже стоящее не обновляется: only_missing здесь ничего не меняет."""
+        mid = self.st["active"]
+        got = {"model": self.install_model(mid, True) if mid else None}     # без модели — только библиотека
         got["stt"] = self.prepare(
-            "stt", lambda: {"version": pypi("sherpa-onnx")},
+            "stt", lambda: {"version": STT_VERSION},
             lambda dest, new, tell: (tell("install"), make_venv(dest, [f"sherpa-onnx=={new['version']}", "numpy"])),
-            only_missing)
+            False)
         fresh = [n for n in ("model", "stt") if got[n]]
         if not fresh:
             return
@@ -385,7 +437,7 @@ class Updater:
             if not all(pair.values()):
                 continue
             try:
-                stt_check(str(pair["stt"] / "bin" / "python"), str(pair["model"]))
+                stt_check(str(pair["stt"] / "bin" / "python"), str(pair["model"]), mid)
             except UpdateError as e:
                 err = err or e
                 continue
@@ -399,6 +451,58 @@ class Updater:
                     self.drop(n)
                 else:               # вторая половина ещё не установлена: эта подождёт следующего запуска
                     self.activate(n, got[n])
+
+    def use_default(self, with_model: bool):
+        """install.sh: --no-voice (with_model=False) не качает модель по умолчанию; уже скачанную не трогает."""
+        if with_model:
+            if self.st.get("noModel"):
+                self.st.update(noModel=False, active=DEFAULT_MODEL)
+        elif not self.current("model"):
+            self.st.update(noModel=True, active=None)
+            self.st["components"].pop("model", None)
+            self.st["errors"].pop("model", None)
+
+    def switch(self, mid: str):
+        """Выбрать модель: скачать, если нет, проверить и только потом сделать рабочей."""
+        self.st["errors"].pop("model", None)
+        stt = self.current("stt")
+        if not stt:                 # библиотеки ещё нет: ставим всё вместе
+            self.st.update(noModel=False, active=mid)
+            self.st["components"].pop("model", None)
+            have = self.st["models"].get(mid) or {}
+            if os.path.isdir(have.get("path") or ""):
+                self.st["components"]["model"] = dict(have, id=mid)
+            self.speech()
+            return
+        python = str(stt / "bin" / "python")
+        have = self.st["models"].get(mid) or {}
+        old = self.st["active"]
+        version = None
+        if not os.path.isdir(have.get("path") or ""):
+            self.st["models"].pop(mid, None)
+            self.st["bad"].pop("model", None)       # пользователь выбрал сам: пробуем, даже если недавно не вышло
+            self.st["active"] = mid
+            version = self.install_model(mid, False)
+            self.st["active"] = old
+            if not version:
+                if "model" in self.st["errors"]:
+                    self.st["errors"]["model"]["id"] = mid
+                    self.st["bad"].pop("model", None)
+                return
+        dest = self.fresh["model"] if version else Path(have["path"])
+        self.tell("model", "check")
+        try:
+            stt_check(python, str(dest), mid)
+        except UpdateError as e:
+            self.drop("model")
+            self.fail("model", e)
+            self.st["errors"]["model"]["id"] = mid
+            return
+        self.st.update(noModel=False, active=mid)
+        if version:
+            self.activate("model", version)
+        else:
+            self.st["components"]["model"] = dict(have, id=mid, prev=None)
 
     def youtube(self, only_missing: bool):
         v = self.prepare("youtube", youtube_latest,
@@ -435,23 +539,26 @@ class Updater:
     def clean(self):
         """Оставить рабочую и прежнюю версии."""
         keep = {p for c in self.st["components"].values() for p in (c.get("path"), c.get("prev")) if p}
+        keep |= {m.get("path") for m in self.st["models"].values()}
         for d in (root() / "versions").glob("*"):
             if str(d) not in keep:
                 shutil.rmtree(d, ignore_errors=True)
         (root() / "atvvoice").unlink(missing_ok=True)       # ссылка прежнего демона микрофона
 
     def run(self, only_missing: bool = False) -> bool:
+        """only_missing — не трогать то, что уже стоит (install; ночью при выключенном автообновлении YouTube)."""
         for step in (self.speech, self.youtube):
             try:
                 step(only_missing)
             except Exception as e:  # noqa: BLE001 — сбой одного компонента не мешает остальным
                 log.exception("обновление")
-                self.st["errors"][step.__name__] = {"code": "install", "detail": str(e)[:400], "ts": int(time.time())}
+                name = "stt" if step.__name__ == "speech" else step.__name__
+                self.st["errors"][name] = {"code": "install", "detail": str(e)[:400], "ts": int(time.time())}
         self.clean()
         if not only_missing:
             self.st["checked"] = int(time.time())
         self.save()
-        return not self.st["errors"]
+        return not any(n in self.st["errors"] for n in ("stt", "youtube")) and bool(self.current("model") or self.st.get("noModel"))
 
 
 def media_busy() -> bool:
@@ -468,12 +575,10 @@ def media_busy() -> bool:
         return False
 
 
-def locked_run(only_missing: bool, timer: bool = False) -> int:
+def locked_run(only_missing: bool, timer: bool = False, model: str | None = None, with_model: bool | None = None) -> int:
     root().mkdir(parents=True, exist_ok=True)
     if timer:
-        if (config.load_settings() or {}).get("voiceUpdate") is False:
-            print("автоматическое обновление выключено")
-            return 0
+        only_missing = (config.load_settings() or {}).get("youtubeUpdate") is False
         end = time.monotonic() + WAIT_BUSY_S
         while media_busy():
             if time.monotonic() > end:
@@ -488,22 +593,58 @@ def locked_run(only_missing: bool, timer: bool = False) -> int:
             return 0
         try:
             os.nice(10)
-            ok = Updater().run(only_missing)
+            if model:
+                progress = Progress()
+                progress.model = model
+                progress("model", "download", 0)
+                u = Updater(progress)
+                u.switch(model)
+                u.clean()
+                u.save()
+                ok = u.st["active"] == model and "model" not in u.st["errors"]
+            else:
+                u = Updater()
+                if with_model is not None:
+                    u.use_default(with_model)
+                ok = u.run(only_missing)
         finally:
             (root() / "run.json").unlink(missing_ok=True)
     return 0 if ok else 1
 
 
-def start_background(install: bool = False) -> None:
+def remove_model(mid: str) -> bool:
+    """Удалить скачанную модель (не выбранную). False — нельзя или идёт установка."""
+    root().mkdir(parents=True, exist_ok=True)
+    with open(root() / ".lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        st = state()
+        if mid == st["active"] or mid not in st["models"]:
+            return False
+        p = Path(st["models"].pop(mid).get("path") or "")
+        if p.parent == root() / "versions":
+            shutil.rmtree(p, ignore_errors=True)
+        _write(root() / "state.json", st)
+    return True
+
+
+def start_background(install: bool = False, model: str | None = None) -> None:
     """Запуск из лаунчера: отдельным процессом, перезапуск лаунчера его не прерывает."""
     from slimhub import actions
-    actions.spawn([sys.executable, "-P", "-m", "slimhub.voice.update", "install" if install else "update"])
+    args = ["model", model] if model else ["install" if install else "update"]
+    actions.spawn([sys.executable, "-P", "-m", "slimhub.voice.update", *args])
 
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="slimhub-voice", description="Компоненты голосового поиска Slimhub")
-    p.add_argument("action", choices=["install", "update", "status", "check"])
+    p.add_argument("action", choices=["install", "update", "model", "status", "check"])
+    p.add_argument("name", nargs="?", choices=list(MODELS), help="модель для action=model")
     p.add_argument("--timer", action="store_true", help="запуск по расписанию")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--no-model", dest="with_model", action="store_false", default=None, help="не ставить модель распознавания")
+    g.add_argument("--default-model", dest="with_model", action="store_true", help="поставить модель по умолчанию")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.ERROR)
     if a.action == "status":
@@ -515,13 +656,17 @@ def main(argv=None) -> int:
             print("распознавание не установлено: slimhub-voice install", file=sys.stderr)
             return 1
         try:
-            for name, text in stt_check(t["python"], t["model"]).items():
+            for name, text in stt_check(t["python"], t["model"], state()["active"]).items():
                 print(f"{name}: {text}")
         except UpdateError as e:
             print(e, file=sys.stderr)
             return 1
         return 0
-    return locked_run(a.action == "install", a.timer)
+    if a.action == "model":
+        if not a.name:
+            p.error("укажите модель: " + ", ".join(MODELS))
+        return locked_run(False, model=a.name)
+    return locked_run(a.action == "install", a.timer, with_model=a.with_model)
 
 
 if __name__ == "__main__":
