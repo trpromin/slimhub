@@ -64,6 +64,11 @@
     app.wake();
     if (d.step === 'go') { shut(app); return go(app, d.target); }
     if (d.step === 'opened') return shut(app);
+    if (d.step === 'dictated') {                         // микрофон рядом с полем поиска: сказанное — в это поле
+      if (d.field === 'tube') return call('tube', { q: d.text });
+      shut(app);
+      return app.dictated(d.field, d.text);
+    }
     if (d.step === 'device') return device(app, d);      // погода, выходы, Bluetooth, Wi-Fi — дальше экран сам
     app.vcDev = (app.vcDev || 0) + 1;                    // другой шаг голосового поиска: поиск устройств больше не нужен
     if (d.step === 'vpn' && d.vpn && !d.vpn.busy) {      // «переключи VPN»: готово — экран закрывается, итог в уведомлении
@@ -102,11 +107,18 @@
     if (app.state.vcLogin) return closeLogin(app);
     if (app.state.vcMenu) return closeMenu(app);
     const vc = app.state.vc;
-    if (vc && vc.mode === 'tube' && vc.step === 'error') return tube();
+    if (vc && vc.step === 'error' && (vc.mode === 'tube' || (vc.mode === 'dictate' && vc.field === 'tube'))) return tube();
     if (vc && vc.step === 'opening') return call('stopOpening', { at: vc.at });
     close(app, !!(vc && vc.mode === 'check'));
   }
   const check = app => call('start', { mode: 'check' });
+  // Кнопка микрофона рядом с полем поиска (правило проекта: у каждого поля поиска). Нет голосового поиска — нет и кнопки.
+  const MIC_PATH = 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3';
+  const hasMic = app => app.state.voice !== false && !!(app.state.stats && app.state.stats.voice);
+  const dictate = field => call('start', { mode: 'dictate', field });
+  const micButton = (app, field, cls) => (hasMic(app)
+    ? html`<button class=${cls || 'micbtn'} data-mic=${field} data-vtop=${field === 'tube' ? true : null} aria-label=${T('Голосовой поиск')} onClick=${() => dictate(field)}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${MIC_PATH}/></svg></button>`
+    : null);
   function press(app, key) {      // кнопка «Голосовой поиск»: из sway (voiceKey) или нажатая в самом лаунчере
     if (app.state.keyTest) return app.keyTestSeen(key || 'Microphone');
     if (app.state.learn && key) return app.assignKey(app.state.learn, key);
@@ -368,7 +380,7 @@
   function tubeTop(app, vc, status) {
     const acc = app.state.vcAcc || {};
     const tab = (id, text) => html`<button class=${'vtab' + (vc.home && vc.view === id ? ' on' : '')} role="tab" data-vtab=${id} data-vtop aria-selected=${vc.home && vc.view === id ? 'true' : 'false'} onClick=${() => tube(id)}>${ico(TAB_ICO[id], 22)}${text}</button>`;
-    return html`<div class="vbar">${tab('recs', T('Рекомендации'))}${tab('recent', T('Недавние'))}${searchField(app, vc)}
+    return html`<div class="vbar">${tab('recs', T('Рекомендации'))}${tab('recent', T('Недавние'))}${searchField(app, vc)}${micButton(app, 'tube', 'vset')}
       <span class="vstat" role="status">${status}</span>${acc.signedIn && acc.name ? html`<span class="vwho">${acc.name}</span>` : null}
       <button class="vset" data-vg data-vtop aria-label=${T('Меню YouTube')} onClick=${() => openMenu(app)}>${ico(GEAR, 22)}</button></div>`;
   }
@@ -463,7 +475,7 @@
       <div class="vnone"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.500" cy="10.500" r="7"/><path d="M15.700 15.700L21 21M8 8l5 5M13 8l-5 5"/></svg>
         <b role="status">${T('Ничего не найдено')}</b>
         <span>${yt ? T('По запросу «{q}» на YouTube ничего нет.', { q }) : T('В Фильмотеке нет ничего похожего на «{q}».', { q })}<br/>${yt ? (own ? T('Проверьте запрос или попробуйте короче.') : T('Попробуйте сказать иначе или короче.')) : T('Можно поискать на YouTube или сказать иначе.')}</span>
-        <div data-nav-row data-vnone>${own ? btn(T('Изменить запрос'), editQuery, true, 'search') : yt ? null : btn(T('Искать на YouTube'), () => call('youtube'), true, 'youtube')}${btn(T('Сказать заново'), () => call('start', { mode: vc.mode }), !own && yt, 'mic')}</div></div>`,
+        <div data-nav-row data-vnone>${own ? btn(T('Изменить запрос'), editQuery, true, 'search') : yt ? null : btn(T('Искать на YouTube'), () => call('youtube'), true, 'youtube')}${btn(T('Сказать заново'), () => call('start', { mode: vc.mode, field: vc.field }), !own && yt, 'mic')}</div></div>`,
     hints(['← → ↑ ↓', T('выбор')], ['OK', T('нажать')]));
   }
 
@@ -475,7 +487,7 @@
     return center(warn, YELLOW, T(e[0]), said || e[1] ? text : null, [
       vc.code === 'yt_bot' ? btn(T('Войти в Google'), () => startLogin(app), true) : null,
       tube ? btn(T('Искать на YouTube'), () => call('youtube'), true) : null,
-      vc.query && !again ? btn(T('Сказать заново'), () => call('start', { mode: vc.mode })) : btn(T('Повторить'), () => (again ? call('retry') : call('start', { mode: vc.mode })), !tube)
+      vc.query && !again ? btn(T('Сказать заново'), () => call('start', { mode: vc.mode, field: vc.field })) : btn(T('Повторить'), () => (again ? call('retry') : call('start', { mode: vc.mode, field: vc.field })), !tube)
     ], hints(['OK', T('нажать')]));
   }
 
@@ -962,5 +974,5 @@
     return { title: T('Голосовой поиск не обновлён: {x}', { x: bad.map(n => T(PARTS[n] || n)).join(', ') }), sub: T(SETUP_ERR[e] || SETUP_ERR.install) + (h.ready ? ' ' + T('Работает прежняя версия.') : ''), btn: T('Открыть'), act: 'voice' };
   }
 
-  window.SlimhubVoice = { checkRow, event, level, images, played, back, close, press, menu, sync, render, settings, load, attention, step, tube, powerText, HELP };
+  window.SlimhubVoice = { micButton, checkRow, event, level, images, played, back, close, press, menu, sync, render, settings, load, attention, step, tube, powerText, HELP };
 })();

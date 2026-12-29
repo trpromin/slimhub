@@ -481,3 +481,14 @@ body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparen
 .osdpct{flex:none;min-width:54px;text-align:right;font:600 17px Inter,sans-serif;color:#E6EDF3}
 /* кнопки «Настройки» и «Питание» вверху главного экрана: в фокусе темнеют и получают рамку, как выбранный ярлык */
 #stage#stage .tb:focus-visible{background:rgba(0,0,0,.72)!important;border-color:var(--acc)!important;box-shadow:inset 0 0 0 2px var(--acc)}
+
+/* поле поиска и микрофон в одной строке: настройки и окна со списками; фокус — только рамка */
+.srow{display:flex;gap:8px;align-items:center;flex:none;min-width:0}
+.srow>:is(.vsearch,.in){flex:1;min-width:0}
+.micbtn{flex:none;width:52px;height:52px;display:flex;align-items:center;justify-content:center;border-radius:14px;border:1px solid transparent;background:#181A20;color:#C9D4DF;cursor:pointer}
+.micbtn:focus-visible{outline:none;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.snav .ssearch{padding:0 0 8px;gap:6px}
+.snav .ssearch .vsearch{height:40px;gap:8px;padding:0 10px;border-radius:12px;background:#262932}
+.snav .ssearch .vsearch input{font-size:15px}
+.snav .ssearch .vsearch input::-webkit-search-cancel-button{display:none}
+.snav .ssearch .micbtn{width:40px;height:40px;border-radius:12px;background:#262932}

@@ -1,6 +1,7 @@
 """Голосовое управление и поиск по настройкам, питание устройств. Без микрофона, модели и настоящих устройств."""
 import json
 import os
+import threading
 import re
 import shutil
 import socket
@@ -44,6 +45,11 @@ class Catalog(unittest.TestCase):
             for text in (item["title"], item.get("section")):
                 if text:
                     self.assertTrue(f"'{text}'" in ALL_JS or f">{text}<" in ALL_JS, f"{key}: {text}")
+
+    def test_settings_search_catalog(self):
+        items = catalog.searchable()
+        self.assertTrue(items)
+        self.assertTrue(all(i["tab"] in catalog.TABS and i["words"] for i in items))
 
     def test_keys_and_topics(self):
         for key, item in catalog.ITEMS.items():
@@ -336,3 +342,30 @@ class Volume(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Dictate(unittest.TestCase):
+    """Микрофон рядом с полем поиска: сказанное уходит в поле, а не разбирается как команда."""
+
+    def run_dictate(self, field, phrase):
+        from slimhub.voice import service
+        shown = []
+        v = service.Voice.__new__(service.Voice)
+        v.lock, v.session, v.prev_ws = threading.RLock(), None, None
+        v.show = lambda s, step, **kw: shown.append((step, kw, s.extra))
+        v.error = lambda s, code: shown.append((code, {}, s.extra))
+        s = service.Session("dictate", "ui")
+        s.extra, s.phrase = {"field": field}, phrase
+        v.session = s
+        v._dictated(s)
+        return shown
+
+    def test_text_goes_to_the_field(self):
+        self.assertEqual(self.run_dictate("vpn", "  Германия "), [("dictated", {"text": "Германия"}, {"field": "vpn"})])
+
+    def test_timezone_by_city(self):
+        with mock.patch("slimhub.weather.timezone", return_value="Europe/Moscow"):
+            self.assertEqual(self.run_dictate("tz", "Москва")[0][1], {"text": "Europe/Moscow"})
+
+    def test_nothing_heard(self):
+        self.assertEqual(self.run_dictate("hw", " ")[0][0], "empty")

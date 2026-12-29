@@ -98,7 +98,7 @@
         stageW: STAGE.w, stageH: STAGE.h, barTight: false,
         // окно «Новый ярлык»: вид (app — программа, url — веб-адрес, rt — скрытые приложения Runtipi) и поля
         addOpen: false, aKind: 'app', aSel: null, aName: '', aSub: '', aIcon: 'apps', aUrl: '', aMode: 'app', aErr: '', aDrop: false,
-        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, vexOpen: false, vex: null, enOpen: false, enInfo: false, smartOpen: false, keyTest: null, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, vpnQ: '', ctOpen: false, setClosing: false, ctClosing: false,
+        confirm: null, confirmArg: null, confirmBack: null, toasts: [], vpnHelp: false, vpnPick: false, vexOpen: false, vex: null, enOpen: false, enInfo: false, smartOpen: false, keyTest: null, raidOpen: false, raidStep: 'home', raidInfo: null, raidSel: [], raidPlan: null, raidLevel: null, raidErr: '', raidTarget: null, raidForce: false, raidJob: null, raidRec: null, vpnLocs: null, vpnLocsErr: '', vpnPremium: 0, vpnLogin: null, vpnQ: '', setQ: '', setCat: null, ctOpen: false, setClosing: false, ctClosing: false,
         // окно «Сети Wi-Fi»: шаг list | pass | connecting | err, список сетей (null — ещё не получен), выбранная сеть и пароль
         wifiOpen: false, wifiStep: 'list', wifiNets: null, wifiScan: false, wifiRadio: true, wifiCur: null, wifiListErr: '', wifiSel: null, wifiPass: '', wifiErr: '', wifiCode: '',
         // окно «Bluetooth»: шаг list | code | connecting | err, устройства (null — ещё не получены), выбранное, код сопряжения
@@ -207,6 +207,7 @@
       delete this.focusMem.main;   // не возвращаться на кнопку вверху/внизу, с которой открывали окно
       this.setState({
         openId: null,   // демо: заглушка приложения
+        setQ: '',
         learn: null, powerRemote: false,
         confirm: null, confirmArg: null, confirmBack: null, tileEdit: null, addOpen: false, aDrop: false,
         vcOpen: false, vc: null, vpnHelp: false, vpnLogin: null, vpnPick: false, vexOpen: false, vex: null, enOpen: false, enInfo: false, enPriceText: null, smartOpen: false, raidOpen: false, bkOpen: false, bkAsk: false, stOpen: false, stAsk: false, shOpen: false, usbAsk: null, flAsk: false, flOpen: false, fl: null, cfOpen: false, cf: null, langOpen: false, kbOpen: false, chOpen: null, cityOpen: false, powerOpen: false,
@@ -261,6 +262,10 @@
       if (s.ctOpen) { this.toggleCt(); return true; }
       if (s.side) { this.closeSide(); return true; }
       if (s.settings) {
+        if (s.setQ) {   // сначала убрать поиск по настройкам
+          this.setState({ setQ: '' }, () => { const el = document.querySelector('[data-ssearch]'); if (el) focusEl(el); });
+          return true;
+        }
         // Из настроек вкладки «Назад» сначала возвращает к её названию в ряду вкладок, оттуда — закрывает меню
         const dlg = document.querySelector('[data-modal="settings"]'), ae = document.activeElement;
         const tab = dlg && dlg.querySelector('[role="tab"].on');
@@ -494,7 +499,7 @@
       const fromSide = this.state.side || (this.state.settings && this.fromSide);
       this.fromSide = !!fromSide;
       delete this.focusMem.settings;
-      this.setState({ side: false, sideClosing: false, settings: true, tab, ctOpen: false, ctClosing: false });
+      this.setState({ setQ: '', side: false, sideClosing: false, settings: true, tab, ctOpen: false, ctClosing: false });
     }
     closeSide() {
       if (!this.state.side || this.state.sideClosing) return;
@@ -514,7 +519,7 @@
     closeSettings() {
       this.closeSide();
       if (!this.state.settings || this.state.setClosing) return;
-      this.setState({ setClosing: true });
+      this.setState({ setClosing: true, setQ: '' });
       setTimeout(() => {
         delete this.focusMem.main;   // не возвращаться на кнопку настроек: фокус — на ярлыки
         this.setState({ settings: false, setClosing: false }, () => this.focusTiles());

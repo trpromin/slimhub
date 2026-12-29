@@ -35,7 +35,7 @@ from slimhub.imgcache import ImageCache  # noqa: E402
 from slimhub import actions, apps, backup, bluetooth, cecprefs, config, devpower, docker, files, i18n, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
 from slimhub.music import mediakeys as music_keys, now as music_now, remote as music_remote  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
-from slimhub.voice import key as voicekey, service as voiceservice, setup_log as voice_setup_log  # noqa: E402
+from slimhub.voice import catalog as voice_catalog, key as voicekey, service as voiceservice, setup_log as voice_setup_log  # noqa: E402
 
 log = logging.getLogger("slimhub")
 
@@ -880,6 +880,9 @@ class SlimhubApp(Gtk.Application):
         if not isinstance(action, str) or (data is not None and not isinstance(data, dict)):
             return {"ok": False, "error": i18n.t("error.bad_args")}
         return self.voice.call(action, data or {})
+
+    def cmd_settingsCatalog(self, a):
+        return {"ok": True, "items": voice_catalog.searchable()}
 
     def voice_web_key(self) -> str:
         """Имя привязанной кнопки «Голосовой поиск» для окон «Проверка кнопок» и назначения."""

@@ -674,3 +674,7 @@ Object.assign(window.SlimhubI18n.dict.en, { "Расход электроэнер
 Object.assign(window.SlimhubI18n.dict.de, { "Расход электроэнергии": "Stromverbrauch", "Экран при простое и затемнение": "Bildschirm im Leerlauf und Abdunkeln", "Стрелки, OK, Back, пауза. Телевизор не выключает и не усыпляет сервер.": "Pfeile, OK, Back, Pause. Der Fernseher schaltet den Server nie aus und versetzt ihn nicht in den Ruhezustand." });
 Object.assign(window.SlimhubI18n.dict.en, { "Что именно изменить?": "What exactly should I change?", "Назовите настройку, например «тема синяя», или выберите раздел.": "Name a setting, for example “blue theme”, or pick a section.", "Не понял, какую настройку менять. Выберите раздел настроек или поищите эту фразу на YouTube.": "I did not understand which setting to change. Pick a settings section or search this phrase on YouTube." });
 Object.assign(window.SlimhubI18n.dict.de, { "Что именно изменить?": "Was genau soll ich ändern?", "Назовите настройку, например «тема синяя», или выберите раздел.": "Nennen Sie eine Einstellung, zum Beispiel „Thema blau“, oder wählen Sie einen Bereich.", "Не понял, какую настройку менять. Выберите раздел настроек или поищите эту фразу на YouTube.": "Ich habe nicht verstanden, welche Einstellung ich ändern soll. Wählen Sie einen Bereich oder suchen Sie die Wendung auf YouTube." });
+
+// Поиск по настройкам
+Object.assign(window.SlimhubI18n.dict.en || {}, { 'Поиск по настройкам': 'Search settings' });
+Object.assign(window.SlimhubI18n.dict.de || {}, { 'Поиск по настройкам': 'Einstellungen durchsuchen' });
