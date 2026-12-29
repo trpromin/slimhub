@@ -74,9 +74,7 @@ body:has([data-zone]:focus) .lbar{opacity:0}   /* фокус на верхней
 /* выбранная — приглушённый цвет темы; рамка навигации поверх остаётся яркой */
 .pill{transition:background .2s,border-color .2s}.pill.on{background:var(--on-bg);border-color:var(--on-bd);color:var(--on-ink)}
 /* «Новый ярлык» и «Сайты без VPN»: выбранное — светло-серая заливка, как у вкладок «Файлов»; цвета темы здесь не нужны */
-[data-modal="addOpen"],[data-modal="vexOpen"]{--on-bg:rgba(255,255,255,.14);--on-bd:transparent;--on-ink:#FFFFFF}
-/* «Энергопотребление»: карточка цвета карточек проекта (#181A20), а не чёрная, без серой обводки */
-[data-modal="enInfo"] .grp{background:#181A20;border-color:transparent}
+[data-modal="addOpen"],[data-modal="tileEdit"],[data-modal="vexOpen"]{--on-bg:rgba(255,255,255,.14);--on-bd:transparent;--on-ink:#FFFFFF}
 /* Переключатель: включён — зелёный во всех темах; фокус — широкое кольцо цвета темы с зазором. Без transition: мерцал */
 .sw{flex:none;width:52px;height:30px;border-radius:15px;border:none;background:#000;box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);position:relative;cursor:pointer}
 .sw::after{content:"";position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:#C9D4DF}

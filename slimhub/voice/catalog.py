@@ -69,10 +69,10 @@ _item("av.outputs", "Найденные выходы", "Найденные вы�
       ["выход звука", "выход изображения", "выходы", "разрешение экрана", "частота обновления", "второй монитор"],
       ["audio output", "video output", "screen resolution", "refresh rate", "second monitor"],
       ["tonausgang", "bildausgang", "auflösung", "bildwiederholrate", "zweiter monitor"])
-_toggle("av.keepAwake", "outKeepAwake", "Не гасить выходы без картинки", "Экран при простое",
+_toggle("av.keepAwake", "outKeepAwake", "Не гасить выходы без картинки", "Экран при простое и затемнение",
         ["не гасить выходы без картинки", "ресивер засыпает", "звук пропадает при простое"],
         ["keep audio outputs awake", "receiver falls asleep"], ["ausgänge wach halten", "receiver schläft ein"])
-_choice("av.screenOff", "screenOff", "Гасить экран через", "Экран при простое",
+_choice("av.screenOff", "screenOff", "Гасить экран через", "Экран при простое и затемнение",
         [(0, "Никогда"), (900, "15 мин"), (1800, "30 мин"), (3600, "1 ч")],
         ["гасить экран", "выключение экрана", "отключение экрана", "таймер выключения экрана", "экран гаснет"],
         ["screen off timer", "turn screen off after", "display sleep"],
@@ -80,11 +80,6 @@ _choice("av.screenOff", "screenOff", "Гасить экран через", "Эк
 _toggle("av.longMute", "outLongMenu", "Удержание «Выкл. звук»", "Быстрое переключение звука",
         ["удержание выключения звука", "быстрое переключение звука", "выбор выхода долгим нажатием"],
         ["hold mute", "quick audio switching"], ["stumm gedrückt halten", "schneller tonwechsel"])
-_item("av.power", "Телевизор, монитор и ресивер", "Включение и выключение голосом",
-      ["ресивер", "усилитель", "включение телевизора", "выключение телевизора", "управление телевизором", "управление ресивером",
-       "управление усилителем", "управление монитором"],
-      ["tv power", "receiver power", "monitor power", "tv control"],
-      ["fernseher steuern", "receiver steuern", "verstärker steuern", "monitor steuern"])
 _toggle("av.tvRemote", "cecRemote", "Пульт телевизора управляет сервером", "HDMI-CEC",
         ["пульт телевизора", "управление с пульта телевизора", "пульт тв", "hdmi cec", "cec"],
         ["tv remote", "tv remote control", "hdmi cec", "cec"], ["fernseher fernbedienung", "tv fernbedienung", "hdmi cec", "cec"])
@@ -102,15 +97,15 @@ _choice("av.scale", "scaleMode", "Масштаб интерфейса", "Мас�
         [("adaptive", "Адаптивно"), ("fit", "Вписать"), ("fill", "Заполнить")],
         ["масштаб интерфейса", "масштаб", "размер интерфейса", "размер элементов"],
         ["interface scale", "scaling", "interface size"], ["skalierung", "oberflächengröße"])
-_choice("av.dim", "dimAfter", "Затемнять после простоя", "Затемнение",
+_choice("av.dim", "dimAfter", "Затемнять после простоя", "Экран при простое и затемнение",
         [(60, "1 мин"), (300, "5 мин"), (600, "10 мин"), (1800, "30 мин"), (0, "Никогда")],
         ["затемнение экрана", "затемнять после простоя", "затемнение", "скринсейвер", "заставка при простое"],
         ["screen dimming", "dim after idle", "screensaver"], ["abdunkeln", "bildschirm abdunkeln", "bildschirmschoner"])
-_choice("av.dimLevel", "dimLevel", "Сила затемнения", "Затемнение",
+_choice("av.dimLevel", "dimLevel", "Сила затемнения", "Экран при простое и затемнение",
         [(40, "40 %"), (60, "60 %"), (75, "75 %"), (90, "90 %"), (100, "100 %")],
         ["сила затемнения", "уровень затемнения", "яркость затемнения"], ["dim level", "dimming strength"],
         ["abdunkelstärke", "stärke der abdunkelung"])
-_toggle("av.clockOnDim", "clockOnDim", "Часы на затемнённом экране", "Затемнение",
+_toggle("av.clockOnDim", "clockOnDim", "Часы на затемнённом экране", "Экран при простое и затемнение",
         ["часы на затемненном экране", "часы при затемнении", "часы на заставке"],
         ["clock on dimmed screen", "screensaver clock"], ["uhr beim abdunkeln", "uhr auf abgedunkeltem bildschirm"])
 
@@ -174,6 +169,11 @@ _choice("input.osk", "osk", "Поведение экранной клавиат�
         [("auto", "Автоматически"), ("always", "Всегда"), ("off", "Выключена")],
         ["поведение экранной клавиатуры", "когда показывать клавиатуру"], ["keyboard behavior", "when to show keyboard"],
         ["verhalten der bildschirmtastatur", "wann tastatur anzeigen"])
+_item("input.power", "Телевизор, монитор и ресивер", "Включение и выключение голосом",
+      ["ресивер", "усилитель", "включение телевизора", "выключение телевизора", "управление телевизором", "управление ресивером",
+       "управление усилителем", "управление монитором"],
+      ["tv power", "receiver power", "monitor power", "tv control"],
+      ["fernseher steuern", "receiver steuern", "verstärker steuern", "monitor steuern"])
 _toggle("input.repeat", "keyRepeat", "Повтор при удержании", "Удержание кнопки",
         ["повтор при удержании", "повтор кнопок", "автоповтор"], ["key repeat", "repeat on hold"],
         ["tastenwiederholung", "wiederholung beim halten"])
@@ -196,7 +196,7 @@ _item("input.keys", "Навигация", "Навигация",
 # ---------- Система ----------
 _item("system.server", "Сервер", "Сервер", ["информация о сервере", "адрес сервера", "версия slimhub", "версия системы", "cockpit"],
       ["server info", "server address", "slimhub version"], ["serverinformationen", "serveradresse", "slimhub version"])
-_item("system.energy", "Энергопотребление", "Сервер",
+_item("system.energy", "Расход электроэнергии", "Энергопотребление",
       ["энергопотребление", "расход электроэнергии", "сколько потребляет сервер", "мощность сервера"],
       ["power consumption", "energy usage", "how much power"], ["stromverbrauch", "energieverbrauch", "leistungsaufnahme"],
       "window")
@@ -207,10 +207,10 @@ _item("system.city", "Город", "Язык и регион", ["город дл
 _choice("system.units", "units", "Единицы температуры", "Язык и регион",
         [("C", "Градусы Цельсия · °C"), ("F", "Градусы Фаренгейта · °F")], ["единицы температуры", "фаренгейты или цельсии"],
         ["temperature units"], ["temperatureinheit"])
-_choice("system.currency", "energyCurrency", "Валюта расчёта", "Стоимость электроэнергии",
+_choice("system.currency", "energyCurrency", "Валюта расчёта", "Энергопотребление",
         [("€", "Евро · €"), ("₽", "Рубль · ₽"), ("$", "Доллар · $"), ("£", "Фунт · £")], ["валюта расчета", "валюта"],
         ["currency"], ["währung"])
-_item("system.price", "Цена за 1 кВт·ч", "Стоимость электроэнергии",
+_item("system.price", "Цена за 1 кВт·ч", "Энергопотребление",
       ["цена электроэнергии", "тариф на электричество", "стоимость киловатт часа", "стоимость электроэнергии"],
       ["electricity price", "price per kilowatt hour"], ["strompreis", "preis pro kilowattstunde"], "window")
 _item("system.tz", "Часовой пояс", "Дата и время", ["часовой пояс", "временная зона"], ["time zone"], ["zeitzone"], "window")
@@ -221,7 +221,7 @@ _item("system.time", "Дата и время", "Дата и время", ["да�
 _toggle("system.h24", "h24", "24-часовой формат", "Дата и время",
         ["24 часовой формат", "формат времени", "круглосуточный формат часов"], ["24 hour clock", "time format"],
         ["24 stunden format", "zeitformat"])
-_choice("system.preload", "preload", "Ускорение запуска", "Быстродействие",
+_choice("system.preload", "preload", "Ускорение запуска", "Сервер",
         [("off", "Отключено"), ("low", "Низкое"), ("medium", "Среднее"), ("high", "Высокое"), ("max", "Максимальное")],
         ["ускорение запуска", "быстродействие", "предзагрузка приложений", "сделать быстрее"],
         ["startup speed", "performance", "preload apps"], ["startbeschleunigung", "leistung", "apps vorladen"])
@@ -247,13 +247,13 @@ _topic("power",
         "расход энергии", "сон", "спящий режим", "режим сна", "таймер сна", "режим ожидания", "питание"],
        ["power saving", "energy saving", "energy", "electricity", "sleep", "sleep mode", "sleep timer", "standby"],
        ["energiesparen", "stromsparen", "energie", "strom", "ruhezustand", "standby", "schlafmodus"],
-       ["system.energy", "av.screenOff", "av.dim", "av.keepAwake", "av.power", "av.tvPower", "system.price", "input.pwrKey", "win.power"])
+       ["system.energy", "av.screenOff", "av.dim", "av.keepAwake", "input.power", "av.tvPower", "system.price", "input.pwrKey", "win.power"])
 _topic("sound", ["звук", "громкость", "аудио", "колонки", "динамики", "наушники"],
        ["sound", "volume", "audio", "speakers", "headphones"], ["ton", "lautstärke", "audio", "lautsprecher", "kopfhörer"],
-       ["av.outputs", "network.bt", "av.longMute", "av.keepAwake", "av.power"])
+       ["av.outputs", "network.bt", "av.longMute", "av.keepAwake", "input.power"])
 _topic("picture", ["изображение", "картинка", "экран", "дисплей", "телевизор", "монитор", "яркость"],
        ["picture", "image", "screen", "display", "brightness"], ["bild", "bildschirm", "anzeige", "helligkeit"],
-       ["av.outputs", "av.scale", "av.screenOff", "av.dim", "av.dimLevel", "av.power", "av.tvRemote", "av.tvInput"])
+       ["av.outputs", "av.scale", "av.screenOff", "av.dim", "av.dimLevel", "input.power", "av.tvRemote", "av.tvInput"])
 _topic("network", ["сеть", "интернет", "подключение", "соединение"], ["network", "internet", "connection"],
        ["netzwerk", "internet", "verbindung"],
        ["network.wifi", "network.bt", "network.vpn", "network.vpnex", "status.net", "storage.shares"])

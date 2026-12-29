@@ -459,7 +459,7 @@
       if (s.settings && s.tab === 'input' && !(prevState.settings && prevState.tab === 'input')) { this.ptrLoad(); window.SlimhubVoice.load(this); }
       // Настройки → Система: часы сервера; Пульт и ввод: выбранные раскладки физической клавиатуры
       if (s.settings && s.tab === 'system' && !(prevState.settings && prevState.tab === 'system')) this.clockLoad();
-      if (s.settings && s.tab === 'input' && !(prevState.settings && prevState.tab === 'input')) this.hwLoad();
+      if (s.settings && s.tab === 'input' && !(prevState.settings && prevState.tab === 'input')) { this.hwLoad(); this.pwLoad(); }
       // Настройки → Изображение и звук: список выходов, пока вкладка открыта — раз в 4 с (Bluetooth подключили, выход звука сменился)
       const outOn = !!(s.settings && s.tab === 'av');
       if (outOn && !this.outTimer) { this.outLoad(); this.pwLoad(); this.outTimer = setInterval(() => this.outLoad(), 4000); }
@@ -891,8 +891,8 @@
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${def.title}</span>
       <div role="radiogroup" aria-label=${def.title} style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
         ${def.items.map(o => { const on = /\bon\b/.test(o.cls); return html`
-          <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} data-autofocus=${on ? 'true' : null} onClick=${() => { o.pick(); this.setState({ chOpen: null }); }}
-            style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px;' + (o.desc ? ' padding-top: 10px; padding-bottom: 10px;' : '')}>
+          <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} data-autofocus=${on && !o.disabled ? 'true' : null} disabled=${!!o.disabled} onClick=${() => { o.pick(); this.setState({ chOpen: null }); }}
+            style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px;' + (o.desc ? ' padding-top: 10px; padding-bottom: 10px;' : '') + (o.disabled ? ' opacity: .45;' : '')}>
             <span style="display: flex; flex-direction: column; gap: 3px; text-align: left">
               <span style="display: flex; align-items: center; gap: 10px">${o.swatch ? html`<span class="dot" style=${'background: ' + o.swatch}></span>` : null}${o.label}</span>
               ${o.desc ? html`<span style="font-size: 13px; font-weight: 400; color: #8B98A7">${o.desc}</span>` : null}

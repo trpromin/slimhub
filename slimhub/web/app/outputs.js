@@ -63,6 +63,13 @@
     renderOutputsTab(o) {
       const { sw, toggleRow, flip, choice, mk } = o, s = this.state, d = s.outData;
       const rows = (d && d.rows) || [];
+      // без адаптера HDMI-CEC настройки блока неактивны
+      const cecOff = !!(s.pwStatus && !s.pwStatus.cec);
+      const cecRow = (title, sub, on, act) => html`
+        <div style=${'display: flex; justify-content: space-between; align-items: center; gap: 16px' + (cecOff ? '; opacity: .45' : '')}>
+          <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">${title}</span><span style="font-size: 13px; color: #8B98A7">${sub}</span></div>
+          <button class=${sw(on)} role="switch" aria-checked=${on ? 'true' : 'false'} aria-label=${title} disabled=${cecOff} onClick=${act}></button>
+        </div>`;
       const svg = (p, size = 22) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
       const ICO = {
         hdmi: html`<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>`,
@@ -100,25 +107,12 @@
           ${guard ? html`<span role="status" style="font-size: 13px; line-height: 1.5; color: var(--acc-text)">${T('Последний выход с картинкой. Сначала включите картинку на другом выходе.')}</span>` : null}
           <span style="font-size: 12.5px; line-height: 1.5; color: #8B98A7">${T('Без картинки выход остаётся включённым: иначе пропадёт звук.')}</span>
         </section>
-        <section class="grp"><span class="gh">${T('Экран при простое')}</span>
-          ${toggleRow(T('Не гасить выходы без картинки'), T('Звук не прервётся при гашении экрана'), s.outKeepAwake, () => { this.setState({ outKeepAwake: !s.outKeepAwake }); this.notify(s.outKeepAwake ? T('Гаснут все выходы') : T('Выходы без картинки не гаснут')); })}
-          ${choice('off', T('Гасить экран через'), mk([[0, T('Никогда')], [900, T('15 мин')], [1800, T('30 мин')], [3600, T('1 ч')]], s.screenOff, 'screenOff', x => x[0] ? T('Экран выключится через {x}', { x: x[1] }) : T('Автовыключение экрана отключено')), { note: T('Во время видео экран не гаснет. Включить — любой клавишей.') })}
-        </section>
         <section class="grp"><span class="gh">${T('Быстрое переключение звука')}</span>
           ${toggleRow(T('Удержание «Выкл. звук»'), T('Работает в любом приложении'), s.outLongMenu, () => { this.setState({ outLongMenu: !s.outLongMenu }); this.notify(s.outLongMenu ? T('Удержание «Выкл. звук» выключено') : T('Удержание «Выкл. звук» включено')); })}
           <button class="btn" data-nav aria-haspopup="dialog" disabled=${!sel.length} onClick=${() => this.setState({ cycleOpen: sel.filter(r => !Array.isArray(cyc) || !cyc.length || cyc.includes(r.id)).map(r => r.id) })} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <span>${T('Выходы для переключения')}</span><span style="color: #8B98A7">${T('{n} из {m}', { n: inCycle, m: sel.length })} ›</span>
           </button>
         </section>
-        <section class="grp"><span class="gh">HDMI-CEC</span>
-          <span style="font-size: 13px; color: #8B98A7; line-height: 1.45">${T('Кто кем управляет по кабелю HDMI. Сигнал телевизора никогда не выключает и не усыпляет сервер.')}</span>
-          ${s.pwStatus && !s.pwStatus.cec ? html`<span style="font-size: 13px; color: #FFE600; line-height: 1.45">${T('Адаптер HDMI-CEC не найден: настройки подействуют после подключения.')}</span>` : null}
-          ${toggleRow(T('Пульт телевизора управляет сервером'), T('Стрелки, OK, Back, пауза'), s.cecRemote, () => { if (s.cecRemote) this.setState({ confirm: 'cecRemoteOff' }); else { this.setState({ cecRemote: true }); this.notify(T('Пульт телевизора управляет сервером')); } })}
-          ${toggleRow(T('Сервер управляет устройствами'), T('Включение и выключение телевизора и ресивера'), s.cecControl, flip('cecControl', T('Сервер не управляет телевизором и ресивером'), T('Сервер управляет устройствами')))}
-          ${choice('cecpw', T('Кнопка питания на пульте ТВ'), mk([['none', T('Ничего')], ['menu', T('Меню питания')]], s.cecPower, 'cecPower', x => T('Кнопка питания на пульте ТВ') + ': ' + x[1]))}
-          ${s.cecControl ? toggleRow(T('Переключать ТВ на сервер'), T('При подключении и включении; может перебить другой вход'), s.cecInput, flip('cecInput', T('Вход телевизора не переключается'), T('Переключать ТВ на сервер'))) : null}
-        </section>
-        ${this.renderDevPower(choice)}
         ${(() => {
           const on = s.outNames || {}, bn = s.btNames || {}, sn = s.setNames || {}, keys = Object.keys(on).concat(Object.keys(bn), Object.keys(sn));
           if (!keys.length) return null;
@@ -135,49 +129,49 @@
               <span style="min-width: 0"><b>«${k}»</b><span style="color: #8B98A7"> → ${T(sn[k].title)}</span></span>
               <button class="btn" data-nav onClick=${() => forget('setNames', k)}>${T('Забыть')}</button></div>`)}
           </section>`;
-        })()}`;
+        })()}
+        ${o.scale}
+        <section class="grp"><span class="gh">${T('Экран при простое и затемнение')}</span>
+          ${toggleRow(T('Не гасить выходы без картинки'), T('Звук не прервётся при гашении экрана'), s.outKeepAwake, () => { this.setState({ outKeepAwake: !s.outKeepAwake }); this.notify(s.outKeepAwake ? T('Гаснут все выходы') : T('Выходы без картинки не гаснут')); })}
+          ${choice('off', T('Гасить экран через'), mk([[0, T('Никогда')], [900, T('15 мин')], [1800, T('30 мин')], [3600, T('1 ч')]], s.screenOff, 'screenOff', x => x[0] ? T('Экран выключится через {x}', { x: x[1] }) : T('Автовыключение экрана отключено')), { note: T('Во время видео экран не гаснет. Включить — любой клавишей.') })}
+          ${o.dimRows}
+        </section>
+        <section class="grp"><span class="gh">HDMI-CEC</span>
+          ${cecOff ? html`<span role="status" style="font-size: 13px; color: #E6EDF3; line-height: 1.45">${T('Адаптер HDMI-CEC не найден: настройки подействуют после подключения.')}</span>` : null}
+          ${cecRow(T('Пульт телевизора управляет сервером'), T('Стрелки, OK, Back, пауза. Телевизор не выключает и не усыпляет сервер.'), s.cecRemote, () => { if (s.cecRemote) this.setState({ confirm: 'cecRemoteOff' }); else { this.setState({ cecRemote: true }); this.notify(T('Пульт телевизора управляет сервером')); } })}
+          ${cecRow(T('Сервер управляет устройствами'), T('Включение и выключение телевизора и ресивера'), s.cecControl, flip('cecControl', T('Сервер не управляет телевизором и ресивером'), T('Сервер управляет устройствами')))}
+          ${s.cecControl ? cecRow(T('Переключать ТВ на сервер'), T('При подключении и включении; может перебить другой вход'), s.cecInput, flip('cecInput', T('Вход телевизора не переключается'), T('Переключать ТВ на сервер'))) : null}
+          ${choice('cecpw', T('Кнопка питания на пульте ТВ'), mk([['none', T('Ничего')], ['menu', T('Меню питания')]], s.cecPower, 'cecPower', x => T('Кнопка питания на пульте ТВ') + ': ' + x[1]), { disabled: cecOff })}
+          <button class="btn" data-nav onClick=${() => this.setState({ tab: 'input' }, () => this.focusSetting({ tab: 'input', title: 'Включение и выключение голосом' }))} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Включение и выключение голосом')}</span><span style="color: #8B98A7">${T('Пульт и ввод')} ›</span>
+          </button>
+        </section>`;
     },
 
-    // Настройки → Изображение и звук: чем включаются и выключаются телевизор, монитор и ресивер (devpower.py)
+    // Настройки → Пульт и ввод: чем включаются и выключаются телевизор, монитор и ресивер (devpower.py)
     pwLoad() { S.call('devPowerStatus', {}).then(r => { if (r && r.ok) this.setState({ pwStatus: r }); }); },
     setDevPower(device, patch, done) {
       this.setState(s => ({ devPower: Object.assign({}, s.devPower, { [device]: Object.assign({}, (s.devPower || {})[device], patch) }) }),
         () => this.flushSettings().then(() => { this.pwLoad(); if (done) done(); }));
     },
-    devPowerTest(device, on) {
-      this.flushSettings().then(() => S.call('devPower', { devices: [device], on })).then(r => this.notify(window.SlimhubVoice.powerText(r && r.results, on)));
-    },
     renderDevPower(choice) {
       const s = this.state, st = s.pwStatus;
       const METHOD = { auto: 'Автоматически', cec: 'HDMI-CEC', ddc: 'DDC/CI', dpms: 'Гасить выход', denon: 'Denon, Marantz', yamaha: 'Yamaha', onkyo: 'Onkyo, Pioneer', command: 'Своя команда', none: 'Не управлять' };
-      const HINT = {
-        cec: 'По HDMI через USB-адаптер Pulse-Eight; на устройстве должен быть включён HDMI-CEC.',
-        ddc: 'Монитор засыпает по команде через кабель; DDC/CI в меню монитора должен быть включён.',
-        dpms: 'Сервер перестаёт подавать картинку: монитор засыпает, телевизор может только погаснуть. Включается любой кнопкой.',
-        denon: 'На ресивере включите сетевое управление в режиме ожидания (Network Control).',
-        yamaha: 'Ресивер с MusicCast в той же сети.', onkyo: 'На ресивере включите Network Standby.',
-        command: 'Команды из файла config.json, раздел devPower.', none: 'Голосовые команды для этого устройства не действуют.'
-      };
       const block = (d, name) => {
         const info = (st && st.devices && st.devices[d]) || { resolved: 'none', methods: ['auto', 'none'] };
         const cfg = (s.devPower || {})[d] || {}, cur = cfg.method || 'auto', how = info.resolved;
-        const items = info.methods.map(m => ({ label: T(METHOD[m]), cls: m === cur ? 'pill on' : 'pill', pick: () => this.setDevPower(d, { method: m }) }));
+        const items = info.methods.map(m => ({ label: T(METHOD[m]), cls: m === cur ? 'pill on' : 'pill', disabled: m === 'cec' && !!st && !st.cec, pick: () => this.setDevPower(d, { method: m }) }));
         const outs = (st && st.outputs) || [];
         const outItems = outs.map(o => ({ label: o.label, cls: cfg.output === o.name ? 'pill on' : 'pill', pick: () => this.setDevPower(d, { output: o.name }) }));
         return html`
           <div style="display: flex; flex-direction: column; gap: 10px">
             ${choice('pw_' + d, T(name), items, { val: cur === 'auto' ? T('Автоматически') + ' · ' + T(METHOD[how]) : T(METHOD[cur]) })}
-            ${HINT[how] ? html`<span style="font-size: 13px; color: #8B98A7; line-height: 1.45">${T(HINT[how])}</span>` : null}
             ${['denon', 'yamaha', 'onkyo'].includes(how) ? html`<input class="in" data-nav aria-label=${T(name) + ': ' + T('адрес в сети')} placeholder=${T('Адрес в сети, например 192.168.1.40')} maxlength="100" value=${cfg.host || ''} onInput=${e => this.setState({ devPower: Object.assign({}, this.state.devPower, { [d]: Object.assign({}, cfg, { host: e.target.value.trim() }) }) })}/>` : null}
             ${d !== 'receiver' && outs.length > 1 && (how === 'dpms' || how === 'ddc') ? choice('pwo_' + d, T('Выход') + ' · ' + T(name), outItems, { val: (outs.find(o => o.name === cfg.output) || {}).label || T('не выбран') }) : null}
-            ${how !== 'none' && (d === 'monitor' || s.cecControl) ? html`<div data-nav-row style="display: flex; gap: 10px">
-              <button class="btn" data-nav aria-label=${T(name) + ': ' + T('Включить')} onClick=${() => this.devPowerTest(d, true)}>${T('Включить')}</button>
-              <button class="btn" data-nav aria-label=${T(name) + ': ' + T('Выключить')} onClick=${() => this.devPowerTest(d, false)}>${T('Выключить')}</button></div>` : null}
           </div>`;
       };
       return html`
         <section class="grp"><span class="gh">${T('Включение и выключение голосом')}</span>
-          <span style="font-size: 13px; color: #8B98A7; line-height: 1.45">${T('«Выключи телевизор», «включи ресивер», «выключи всё». Сервер этими командами не выключается.')}</span>
           ${st ? [block('tv', 'Телевизор'), block('monitor', 'Монитор'), block('receiver', 'Ресивер')] : html`<span style="font-size: 13px; color: #8B98A7">${T('Загрузка…')}</span>`}
         </section>`;
     },

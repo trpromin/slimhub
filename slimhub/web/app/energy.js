@@ -64,7 +64,7 @@
 
     energyBlock(en) {
       return html`
-        <section class="grp"><span class="gh">${T('Энергопотребление')}</span>
+          <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${T('Расход электроэнергии')}</span>
           <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px">
             <div style="display: flex; flex-direction: column; gap: 4px">
               <div style="display: flex; align-items: baseline; gap: 6px; font-family: Manrope, sans-serif; font-weight: 700"><span style="font-size: 40px; line-height: 1">${en.wText}</span><span style="font-size: 18px; color: #B4C0CC">${T('Вт')}</span></div>
@@ -93,16 +93,15 @@
           <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px 18px; font-size: 14px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">
             ${en.rows.map(r => html`<span style="color: #8B98A7">${r.label}</span><span style="text-align: right">${r.kwh}</span><span style="text-align: right; font-weight: 600; min-width: 72px">${r.cost}</span>`)}
           </div>` : null}
-          ${en.ok ? html`<span style="font-size: 12px; color: #8B98A7; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">${en.basis}</span>` : null}
-        </section>`;
+          ${en.ok ? html`<span style="font-size: 12px; color: #8B98A7; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07)">${en.basis}</span>` : null}`;
     },
 
-    // Окно «Энергопотребление» (Настройки → Система → Сервер): мощность, график за сутки, доли узлов и прогноз
+    // Окно «Расход электроэнергии» (Настройки → Система → «Энергопотребление»): мощность, график за сутки, доли узлов и прогноз
     renderEnInfo() {
       const close = () => this.setState({ enInfo: false }), en = this.energyVals();
       return html`
   <div data-modal="enInfo" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
-    <div role="dialog" aria-label=${T('Энергопотребление')} onClick=${e => e.stopPropagation()} style="width: 560px; max-height: 680px; overflow-y: auto; box-sizing: border-box; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 26px 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both">
+    <div role="dialog" aria-label=${T('Расход электроэнергии')} onClick=${e => e.stopPropagation()} style="width: 560px; max-height: 680px; overflow-y: auto; box-sizing: border-box; background: #181A20; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 24px 28px; display: flex; flex-direction: column; gap: 12px; animation: zoom .25s both">
       ${this.energyBlock(en)}
       <div data-nav-row style="display: flex; justify-content: flex-end"><button class="btn" data-autofocus onClick=${close}>${T('Закрыть')}</button></div>
     </div>
