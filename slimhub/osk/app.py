@@ -410,6 +410,9 @@ class OskApp(Listener):
 
     # ---------------------------------------------------------------- события метода ввода
     def on_field(self, field: FieldState) -> None:
+        if field.active and field.locked:
+            self._lock_field()
+            return
         prev = self.field
         self.field = field
         log.debug("поле: active=%s fresh=%s purpose=%s text=%s", field.active, field.fresh, field.purpose,
@@ -421,8 +424,8 @@ class OskApp(Listener):
             return
         # Поле снова активно сразу после deactivate (до скрытия): программа «переоткрыла» то же поле —
         # WebKit так делает при смене раскладки, — либо фокус перешёл в соседнее поле. Если клавиатура
-        # видна, оставляем её как есть (с выделенной клавишей), иначе решаем заново.
-        refocus = bool(self._hide_t) and self.ctl.state != "hidden"
+        # видна, оставляем её как есть (с выделенной клавишей), спрятана «Назад» — не показываем снова, иначе решаем заново.
+        refocus = bool(self._hide_t) and (self.ctl.state != "hidden" or self.ctl.dismissed)
         if self._hide_t:
             GLib.source_remove(self._hide_t)
             self._hide_t = 0
@@ -441,6 +444,16 @@ class OskApp(Listener):
                 self._rebuild()
             else:
                 self._update_texts()
+
+    def _lock_field(self):
+        """Фокус на запертом поле: клавиатуры нет и клавиши не перехватываются — OK получает страница и отпирает поле."""
+        if self._hide_t:
+            GLib.source_remove(self._hide_t)
+            self._hide_t = 0
+        self.field = FieldState()
+        self._apply(self.ctl.focus_out())
+        self._release_grab()
+        self.sel = None
 
     def _deferred_hide(self):
         self._hide_t = 0

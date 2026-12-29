@@ -79,6 +79,7 @@ PURPOSE = {
     0: "normal", 1: "alpha", 2: "digits", 3: "number", 4: "phone", 5: "url", 6: "email", 7: "name",
     8: "password", 9: "pin", 10: "date", 11: "time", 12: "datetime", 13: "terminal",
 }
+HINT_UPPERCASE = 0x10
 HINT_HIDDEN_TEXT = 0x40
 HINT_SENSITIVE = 0x80
 HINT_MULTILINE = 0x200
@@ -102,6 +103,11 @@ class FieldState:
     text: str | None = None     # текст вокруг курсора, если программа его сообщает
     cursor: int = 0             # позиция курсора в байтах UTF-8 внутри text
     fresh: bool = False         # в этой пачке был activate: фокус только что пришёл в поле
+
+    @property
+    def locked(self) -> bool:
+        """Поле slimhub, на котором ещё не нажали OK (метка web/inputgate.js): клавиатура его не замечает."""
+        return self.hints & ~(HINT_HIDDEN_TEXT | HINT_SENSITIVE) == HINT_UPPERCASE
 
     @property
     def secret(self) -> bool:

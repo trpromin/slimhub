@@ -2,6 +2,7 @@
 
   osk_helper.py entry [password]     окно GTK4 с двумя полями, текст поля 1 печатается в stdout
   osk_helper.py webkit               окно WebKitGTK как у лаунчера (imfix.py), поле ввода по Tab
+  osk_helper.py gate                 то же с web/inputgate.js: поле заперто, пока не нажат OK
   osk_helper.py keys enter right …   нажать клавиши с кодами evdev, как пульт или клавиатура
   osk_helper.py visible shot.png     0 — клавиатура видна (тёмная полоса внизу экрана), 1 — нет
 """
@@ -41,7 +42,7 @@ def entry(purpose):
     app.run([])
 
 
-def webkit():
+def webkit(gate=False):
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("WebKit", "6.0")
@@ -56,7 +57,9 @@ def webkit():
         ucm = v.get_user_content_manager()
         ucm.register_script_message_handler("log", None)
         ucm.connect("script-message-received::log", lambda m, val: print("TEXT", val.to_string(), flush=True))
-        v.load_html("<body style='background:#123'><input id=i "
+        script = f"<script>{(REPO / 'slimhub/web/inputgate.js').read_text(encoding='utf-8')}</script>" if gate else ""
+        value = " value='ab'" if gate else ""
+        v.load_html(f"{script}<body style='background:#123'><input id=i{value} "
                     "oninput=\"webkit.messageHandlers.log.postMessage(this.value)\"></body>", None)
         w.set_child(v)
         w.present()
@@ -108,6 +111,8 @@ if __name__ == "__main__":
         entry(sys.argv[2] if len(sys.argv) > 2 else "")
     elif cmd == "webkit":
         webkit()
+    elif cmd == "gate":
+        webkit(gate=True)
     elif cmd == "keys":
         keys(sys.argv[2:])
     elif cmd == "visible":
