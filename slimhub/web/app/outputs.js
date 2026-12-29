@@ -42,21 +42,12 @@
         }, 1000);
       }
     },
-    // Голосом «картинку на проектор»: картинка только на этом выходе. Прежний экран гаснет — подтверждение 12 с
-    // и откат, как в настройках.
+    // Голосом «картинку на проектор»: картинка только на этом выходе, без подтверждения.
     async outPictureOnly(r, word) {
-      const res = await S.call('outputsPicture', { picture: [r.connector], confirm: true });
+      const res = await S.call('outputsPicture', { picture: [r.connector] });
       if (!res || !res.ok) { this.notify(T('Картинка не переключена: {x}', { x: (res && res.error) || '?' })); return; }
       this.setState({ outData: res });
       this.notify(T('Изображение: {x}', { x: r.label }) + (word ? ' · ' + T('запомнил «{w}»', { w: word }) : ''));
-      this.outConfirmStop();
-      this.setState({ outConfirm: { left: 12, name: r.label } });
-      this.outConfirmT = setInterval(() => {
-        const c = this.state.outConfirm;
-        if (!c) return this.outConfirmStop();
-        if (c.left <= 1) this.outConfirmAnswer(false);
-        else this.setState({ outConfirm: { ...c, left: c.left - 1 } });
-      }, 1000);
     },
     outConfirmStop() {
       clearInterval(this.outConfirmT);

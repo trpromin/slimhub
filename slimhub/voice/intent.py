@@ -566,6 +566,7 @@ NEW = r"добав\w*|нов\w*|найди|найти|поищи|поиск|сп
 OUT_AUDIO = r"звук\w*|аудио|sound|audio|ton"   # «включи музыку на …» — это «Музыка» или YouTube, не выход
 OUT_PICTURE = r"изображени\w*|картинк\w*|экран\w*|видео|picture|image|screen|bild"
 OUT_VERB = r"выведи|вывести|выводи|переключи|переключить|перекинь|переведи|пусти|отправь|включи|output|switch|send|play|leite|schalte|gib"
+PORT_RE = re.compile(r"(?<!\w)(hdmi|displayport|display port|dp|аш ди эм ай|хдми|эйч ди эм ай|дисплей ?порт|дп|ди пи)\s*(?:номер\s*)?(\d)(?!\d)")
 OUT_PREP = r"на|через|в|to|on|through|via|auf|über|ueber"
 
 
@@ -608,6 +609,12 @@ def parse_devices(phrase: str, lang: str) -> dict | None:
     audio, picture = _find(OUT_AUDIO, phrase), _find(OUT_PICTURE, phrase)
     verb = _find(OUT_VERB, phrase)
     prep = re.search(rf"(?<!\w)(?:{OUT_PREP})\s+\S", phrase)
+    # Просто назвали разъём: «переключи изображение HDMI 1», «переключи выход на DisplayPort 2», «звук hdmi 2»
+    port = PORT_RE.search(numbers_to_digits(phrase))
+    if port and verb and not _find(r"песн\w*|трек\w*|song|lied|альбом\w*|радио|фильм\w*|кино", phrase):
+        kind = "dp" if re.match(r"d", port.group(1)) or port.group(1) in ("дп", "ди пи", "дисплей порт", "дисплейпорт") else "hdmi"
+        word = ("DisplayPort " if kind == "dp" else "HDMI ") + port.group(2)
+        return {"kind": "output", "what": "audio" if audio and not picture else "picture" if picture and not audio else "auto", "word": word}
     if (audio or picture) and prep and (verb or re.match(rf"^(?:{OUT_AUDIO}|{OUT_PICTURE})\s", phrase)):
         if not _find(r"песн\w*|трек\w*|song|lied|альбом\w*|радио", phrase):       # «включи музыку на …» без песни — тоже звук
             word = _tail_word(phrase, OUT_PREP)

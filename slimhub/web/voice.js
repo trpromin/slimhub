@@ -615,18 +615,40 @@
   // ---------- «что ты умеешь» ----------
   // Примеры — на языке интерфейса; каждый проверяется тестом: помощник понимает его именно так
   const HELP = [
-    ['Фильмы, музыка и фото', ['найди Интерстеллар', 'покажи на YouTube смешных котов', 'включи музыку', 'фото 2019 года']],
-    ['Телевизор и звук', ['выключи телевизор', 'включи ресивер', 'сделай громче', 'громкость 30', 'пауза', 'звук на ресивер']],
-    ['Настройки', ['настройки электропитания', 'выключи подсказки', 'тема синяя', 'гаси экран через 30 минут', 'открой настройки звука']],
-    ['Сеть и остальное', ['переключи VPN', 'добавь сеть Wi-Fi', 'подключи колонку', 'погода на выходных', 'затемни экран']]
+    ['Погода', ['какая погода сегодня', 'погода на выходных']],
+    ['Выходы изображения и звука', ['переключи изображение HDMI 1', 'переключи выход на DisplayPort 2', 'звук на ресивер']],
+    ['Музыка', ['включи музыку', 'следующий трек', 'пауза', 'сделай громче']],
+    ['YouTube', ['покажи на YouTube смешных котов']],
+    ['Фильмотека и удалённые источники', ['найди Интерстеллар']],
+    ['Фотографии', ['фото 2019 года']],
+    ['Телевизор и ресивер', ['выключи телевизор', 'включи ресивер', 'громкость 30']],
+    ['Настройки', ['настройки электропитания', 'тема синяя', 'гаси экран через 30 минут', 'затемни экран']],
+    ['Сеть и устройства', ['переключи VPN', 'добавь сеть Wi-Fi', 'подключи колонку']]
   ];
+  const HELP_INFO = {
+    'Погода': 'Отвечаю на вопросы о погоде: сегодня, завтра, на выходных и на неделю.',
+    'Выходы изображения и звука': 'Переключаю изображение и звук на нужный выход. Достаточно назвать разъём: HDMI 1, DisplayPort 2.',
+    'Музыка': 'Включаю и выключаю музыку, ставлю на паузу, переключаю треки и меняю громкость.',
+    'YouTube': 'Ищу видео на YouTube и сразу включаю.',
+    'Фильмотека и удалённые источники': 'Ищу фильмы и сериалы в Фильмотеке и на подключённых удалённых источниках.',
+    'Фотографии': 'Нахожу фотографии по году, месту, человеку или альбому.',
+    'Телевизор и ресивер': 'Включаю и выключаю телевизор, монитор и ресивер, регулирую громкость.',
+    'Настройки': 'Открываю и меняю настройки: тему, питание, подсказки, затемнение экрана.',
+    'Сеть и устройства': 'Включаю VPN, добавляю сети Wi-Fi, подключаю колонки и наушники по Bluetooth.'
+  };
+  const HELP_ICO = { 'Погода': 'status', 'Выходы изображения и звука': 'av', 'Музыка': 'speaker', 'YouTube': 'film', 'Фильмотека и удалённые источники': 'film',
+    'Фотографии': 'tiles', 'Телевизор и ресивер': 'tv', 'Настройки': 'system', 'Сеть и устройства': 'network' };
   function renderHelp(app, vc) {
-    return wrap(html`<div class="rtop"><h2>${T('Что можно сказать')}</h2></div>
-      <div class="rbody" style="gap: 10px">
-        ${HELP.map(g => html`<div class="vrow" style="flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 22px"><span style=${'color: ' + GREY}>${T(g[0])}</span>
-          <span style="font-size: 17px; line-height: 1.55">${g[1].map(x => '«' + T(x) + '»').join(' · ')}</span></div>`)}
-        <div data-nav-row style="display: flex; gap: 12px; margin-top: 4px">${btn(T('Закрыть'), () => close(app), true)}</div>
-      </div>`, foot([['OK', T('нажать')], ['Back', T('назад')]]));
+    const rows = HELP.map((g, i) => devRow({ id: 'help' + i, icon: HELP_ICO[g[0]] || 'other', label: T(g[0]),
+      sub: html`${T(HELP_INFO[g[0]])}<br/><span style="color: #C9D4DF">${g[1].map(x => '«' + T(x) + '»').join(' · ')}</span>` }, i, () => close(app), null));
+    return wrap(html`
+      <div class="rbody" style="padding-top: 4px; gap: 12px; align-items: center; padding-bottom: 24px">
+        <div style="flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; margin: auto 0 6px; text-align: center; max-width: 900px">
+          <span role="status" style="font: 800 30px Manrope, sans-serif">${T('Что я умею')}</span>
+          <span style="font-size: 17px; line-height: 1.45; color: #C9D4DF">${T('Скажите команду своими словами — вот что я понимаю.')}</span></div>
+        <div style="flex: none; display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 940px">${rows}</div>
+        <span style="flex: none; margin-bottom: auto"></span>
+      </div>`, hints(['↑ ↓', T('выбор')], ['OK', T('закрыть')]));
   }
   const showHelp = app => app.setState({ vcOpen: true, vc: { step: 'help', mode: 'search', phrase: '', items: [], failed: [] } });
 
@@ -639,6 +661,12 @@
     const rows = (r.rows || []).filter(x => !x.absent && (what === 'picture' ? x.connector : what === 'audio' ? x.audioOk : (x.connector || x.audioOk)));
     const names = app.state.outNames || {}, saved = Object.keys(names).find(k => sameWord(k, w));
     let row = saved && rows.find(x => x.id === names[saved].id);
+    // назван сам разъём («HDMI 1», «DisplayPort 2»): ровно этот выход, без вопросов и без запоминания слова
+    const port = /^(hdmi|displayport) (\d)$/.exec(low(w));
+    if (port) {
+      const hit = rows.filter(x => x.connector && low(x.label).startsWith(port[1] + ' ' + port[2]));
+      if (hit.length === 1) return outApply(app, hit[0], what, null);
+    }
     if (!row) {
       const byName = rows.filter(x => fits(w, x.label));
       const hint = OUT_HINT.find(h => h[0].test(low(w)));
