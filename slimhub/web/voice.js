@@ -605,10 +605,10 @@
       i, () => pickSetting(app, q, it), value(it)));
     if (!items.length) SECTIONS.forEach((x, i) => rows.push(devRow({ id: x[0], low: true, icon: x[0], label: T(x[1]), sub: T('Настройки') }, i,
       () => { shut(app); app.goHome(); app.openSettings(x[0]); }, null)));
-    if (q) rows.push(devRow({ id: 'films', low: true, icon: 'film', label: T('Искать в Фильмотеке'), sub: '«' + vc.phrase + '»' }, rows.length,
-      () => { shut(app); call('cinema', { q: vc.phrase }); }, null));
+    if (q) rows.push(devRow({ id: 'tube', low: true, icon: 'film', label: T('Искать на YouTube'), sub: '«' + vc.phrase + '»' }, rows.length,
+      () => call('youtube', { q: vc.phrase }), null));
     return devScreen(vc, !q ? T('Что именно изменить?') : items.length ? T('Точной настройки нет — вот похожее') : T('Такой настройки не нашёл'),
-      !q ? T('Назовите настройку, например «тема синяя», или выберите раздел.') : items.length ? T('Выберите — открою настройки сразу на этом месте.') : T('Не понял, какую настройку менять. Выберите раздел настроек или поищите эту фразу среди фильмов.'),
+      !q ? T('Назовите настройку, например «тема синяя», или выберите раздел.') : items.length ? T('Выберите — открою настройки сразу на этом месте.') : T('Не понял, какую настройку менять. Выберите раздел настроек или поищите эту фразу на YouTube.'),
       rows, used && at >= 0 ? T('То, что вы выбирали на эти слова раньше, стоит первым.') : null, T('открыть'));
   }
 

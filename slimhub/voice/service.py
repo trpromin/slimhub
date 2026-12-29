@@ -677,7 +677,16 @@ class Voice:
             else:
                 self.begin(s.mode if s else "search")
         elif action == "youtube":
-            if s and s.query:
+            q = d.get("q")
+            if isinstance(q, str) and q.strip():
+                # строка «Искать на YouTube» на экране похожих настроек: фраза — запрос, прежнего поиска нет
+                with self.lock:
+                    self.cancel()
+                    n = self.session = Session("search", "ui")
+                n.phrase = n.query = " ".join(q.split())[:200]
+                n.kind = "youtube"
+                threading.Thread(target=self._guard, args=(n, self._search), daemon=True, name="voice").start()
+            elif s and s.query:
                 self._again(s, "youtube")
         elif action == "cinema":
             # строка «Искать в Фильмотеке» на экране похожих настроек: фраза могла быть названием фильма
