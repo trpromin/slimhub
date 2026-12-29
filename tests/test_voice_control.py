@@ -103,6 +103,19 @@ class Parse(unittest.TestCase):
         self.assertEqual(parse("пауза"), {"kind": "media", "action": "pause"})
         self.assertEqual(parse("next track", "en"), {"kind": "media", "action": "next"})
 
+    def test_change_without_object_asks_what(self):
+        """«смени», «смени настройку» — не поиск фильма: спросить, что менять; названную настройку открыть; ненайденную — признать."""
+        for text in ("смени", "смени настройку", "поменяй", "измени настройки"):
+            self.assertEqual(parse(text), {"kind": "suggest", "query": "", "ids": []}, text)
+        self.assertEqual(parse("смени настройку тема"), {"kind": "setting", "id": "home.theme"})
+        r = parse("смени настройку абракадабра")
+        self.assertEqual((r["kind"], r["ids"]), ("suggest", []))
+
+    def test_port_names(self):
+        for text, what, word in (("переключи изображение hdmi 1", "picture", "HDMI 1"), ("переключи выход на displayport 2", "auto", "DisplayPort 2"),
+                                 ("звук на hdmi 2", "audio", "HDMI 2")):
+            self.assertEqual(parse(text), {"kind": "output", "what": what, "word": word}, text)
+
     def test_output_is_not_power(self):
         self.assertEqual(parse("звук на ресивер")["kind"], "output")
         self.assertEqual(parse("выведи на телевизор")["kind"], "output")
@@ -199,7 +212,7 @@ class Power(Sandbox):
         self.assertIn("power off", order[1])
         argv = devpower.wake_argv("HDMI-A-1", "4")
         self.assertEqual(argv[:4], ["swayidle", "-w", "timeout", "1"])
-        self.assertIn("--bus 4 setvcp d6 01", argv[-1])
+        self.assertIn("--noverify --bus 4 setvcp d6 01", argv[-1])
 
     def test_no_wake_no_darkness(self):
         self.have(sway=True)

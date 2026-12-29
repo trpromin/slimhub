@@ -212,7 +212,7 @@ def ddc_bus(output: dict) -> str:
 
 def wake_argv(output: str, bus: str = "") -> list[str]:
     """swayidle на один раз: первое нажатие любой кнопки снова включает погашенный экран и завершает себя."""
-    on = (f"ddcutil --bus {int(bus)} setvcp d6 01; " if bus else "") + f"swaymsg 'output {output} power on'; kill $PPID"
+    on = (f"ddcutil --noverify --bus {int(bus)} setvcp d6 01; " if bus else "") + f"swaymsg 'output {output} power on'; kill $PPID"
     return ["swayidle", "-w", "timeout", "1", "true", "resume", on]
 
 
@@ -246,7 +246,8 @@ def ddc(device: str, on: bool) -> None:
         arm_wake(v["name"], bus)
     else:
         _sway_power(v["name"], True)
-    _run(["ddcutil", "--bus", bus, "setvcp", "d6", "01" if on else "04"], 20)    # D6: 1 — включён, 4 — сон
+    # --noverify: спящий монитор не отвечает на чтение, проверка записи падала («Verification failed for feature d6») при удавшейся команде
+    _run(["ddcutil", "--noverify", "--bus", bus, "setvcp", "d6", "01" if on else "04"], 20)    # D6: 1 — включён, 4 — сон
 
 
 def _host(device: str) -> str:

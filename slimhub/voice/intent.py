@@ -611,7 +611,7 @@ def parse_devices(phrase: str, lang: str) -> dict | None:
     prep = re.search(rf"(?<!\w)(?:{OUT_PREP})\s+\S", phrase)
     # Просто назвали разъём: «переключи изображение HDMI 1», «переключи выход на DisplayPort 2», «звук hdmi 2»
     port = PORT_RE.search(numbers_to_digits(phrase))
-    if port and verb and not _find(r"песн\w*|трек\w*|song|lied|альбом\w*|радио|фильм\w*|кино", phrase):
+    if port and (verb or audio or picture) and not _find(r"песн\w*|трек\w*|song|lied|альбом\w*|радио|фильм\w*|кино", phrase):
         kind = "dp" if re.match(r"d", port.group(1)) or port.group(1) in ("дп", "ди пи", "дисплей порт", "дисплейпорт") else "hdmi"
         word = ("DisplayPort " if kind == "dp" else "HDMI ") + port.group(2)
         return {"kind": "output", "what": "audio" if audio and not picture else "picture" if picture and not audio else "auto", "word": word}
@@ -826,6 +826,8 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
             return {"kind": "go", "target": target}
         if hit:
             return {"kind": "suggest", "query": hit["query"], "ids": hit["ids"]}
+        if (m := re.match(rf"(?:{control.CHANGE_LEAD})\s+(.+)", phrase)):      # «смени …», а такой настройки нет — не искать фильм
+            return {"kind": "suggest", "query": m.group(1), "ids": control.similar_ids(m.group(1))}
     if bare_photos:
         return bare_photos
     q, found = _strip_lead(phrase, FIND, lang)

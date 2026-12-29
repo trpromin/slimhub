@@ -280,6 +280,8 @@ def command(phrase: str) -> dict | None:
         return {"kind": "help"}
     if _full(DIM, phrase):
         return {"kind": "dim"}
+    if _full(rf"(?:{CHANGE_LEAD})(?:\s+(?:настройк\w*|параметр\w*|setting\w*|einstellung\w*))?", phrase):
+        return {"kind": "suggest", "query": "", "ids": []}      # «смени», «смени настройку» без чего — спросить, что именно
     for action, pattern in MEDIA.items():
         if _full(pattern, phrase):
             return {"kind": "media", "action": action}
@@ -293,7 +295,7 @@ CUE = re.compile(
     r"settings?|options|preferences|configure|set up|setup|(?:where|how)(?: do| can| to)?(?: i| you)? (?:change|set|find|turn|disable|enable|adjust)|"
     r"einstellung\w*|einstellen|konfigurieren|(?:wo|wie) (?:kann|finde|ändere|stelle) ich)(?!\w)")
 COMPOUND = re.compile(r"(\w{4,}?)s?(einstellung\w*)")       # «energieeinstellungen» → «energie einstellungen»
-STOP = {"изменить", "поменять", "сменить", "change", "ändern", "ändere", "для", "по", "в", "во", "на", "про", "мне", "а", "ли", "где", "как", "можно", "тут", "здесь", "у", "меня", "к",
+STOP = {"смени", "сменить", "поменяй", "поменять", "измени", "изменить", "change", "wechsle", "ändern", "ändere", "для", "по", "в", "во", "на", "про", "мне", "а", "ли", "где", "как", "можно", "тут", "здесь", "у", "меня", "к",
         "the", "for", "of", "to", "my", "a", "an", "is", "are", "on", "off",
         "die", "der", "den", "das", "für", "zum", "zur", "ich", "von", "man"}
 
@@ -328,3 +330,8 @@ def search(phrase: str, lang: str) -> dict | None:
     ids += [id_ for s, id_ in ranked if s >= (NEAR_MORE if topic else NEAR)]
     return {"exact": exact, "score": top if exact else 0.0, "ids": list(dict.fromkeys(ids))[:LIMIT + 2 if topic else LIMIT],
             "query": text, "cue": cue}
+
+
+def similar_ids(text: str) -> list[str]:
+    """Настройки, чьи названия похожи на слова (для «смени …», когда точной нет)."""
+    return [id_ for sc, id_ in _rank(text) if sc >= NEAR][:LIMIT]
