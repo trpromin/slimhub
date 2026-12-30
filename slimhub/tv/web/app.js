@@ -1,6 +1,6 @@
 /* «ТВ» Slimhub: интерфейс по макету из прототипа лаунчера.
- * Каналы — плитками 4 × 3, страницы листаются вбок. Вверху — все каналы / избранное, поиск, страна и настройки,
- * ниже — категории. Управление: стрелки, OK (коротко — смотреть, долго — выбор потока), 1–9 (коротко — канал из
+ * Каналы — плитками 4 × 3, страницы листаются вбок. Вверху — все каналы / избранное, категории, поиск,
+ * страна, скрытые каналы и настройки. Управление: стрелки, OK (коротко — смотреть, долго — выбор потока), 1–9 (коротко — канал из
  * избранного, долго на канале — поставить его на эту цифру), Menu — верхняя панель, Back.
  * Шестерёнка → «Списки каналов»: слева разделы (встроенные, свои ссылки, папка tv-playlist), справа их содержимое;
  * всё это — панели одной нижней шторки, она вырастает вверх.
@@ -37,7 +37,10 @@
     globe: ico('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18'),
     folder: ico('M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'),
     trash: ico('M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3'),
-    dots: ico('M5 12h.01M12 12h.01M19 12h.01')
+    dots: ico('M5 12h.01M12 12h.01M19 12h.01'),
+    eye: ico('M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'),
+    eyeOff: ico('M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM4 4l16 16'),
+    pulse: ico('M3 12h4l3-7 4 14 3-7h4'), clock: ico('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2')
   };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const norm = s => String(s).toLowerCase().replace(/ё/g, 'е').trim();
@@ -48,8 +51,9 @@
   const S = {
     channels: [], favorites: [], country: '', countryName: '', countries: [], auto: false, listsInfo: { on: 1, total: 1 },
     busy: true, failed: false,
-    fav: false, cat: '', q: '',
-    zone: 'grid', i: 0,                    // где фокус: top | cat | grid, и номер в этой зоне
+    fav: false, cats: new Set(), showHidden: false, q: '',
+    check: null,                           // проверка потоков: настройки, ход и итог
+    zone: 'grid', i: 0,                    // где фокус: top | grid, и номер в этой зоне
     sheet: null, si: 0, dlg: null,
     pane: null, P: null, E: null, L: null, edited: false,    // панели шторки «Списки каналов»
     player: { state: 'off', channel: null, stream: 0 }, bi: 0,
@@ -57,10 +61,12 @@
     seen: null, refocus: null              // что шло в плеере: по возвращении фокус — на этот канал
   };
 
-  const list = () => (S.fav ? S.favorites : S.channels).filter(c => (!S.cat || c.cats.includes(S.cat)) && (!S.q || norm(c.name).includes(norm(S.q))));
+  // Скрытые (не открылся ни один поток) видны в избранном и по кнопке в топбаре
+  const list = () => (S.fav ? S.favorites : S.channels).filter(c => (S.fav || S.showHidden || !c.hidden)
+    && (!S.cats.size || c.cats.some(x => S.cats.has(x))) && (!S.q || norm(c.name).includes(norm(S.q))));
+  const hiddenNow = () => S.channels.filter(c => c.hidden);
   const pageStart = () => Math.floor(S.i / PAGE) * PAGE;
-  const topEls = () => [$('#tabA'), $('#tabF'), $('#find'), $('#mic'), $('#country'), $('#gear')].filter(e => !e.hidden);
-  const catEls = () => [...$('#cats').children];
+  const topEls = () => [$('#tabA'), $('#tabF'), $('#catbtn'), $('#find'), $('#mic'), $('#country'), $('#hid'), $('#gear')].filter(e => !e.hidden);
   const inPlayer = () => S.player.state !== 'off';
 
   let toastT = 0;
@@ -95,9 +101,10 @@
   }
   function cardHtml(c) {
     const url = M.logoUrl(c);
-    return `<button class="card"><span class="cov">${esc(letters(c.name))}${url ? `<img src="${esc(url)}" alt="" loading="lazy">` : ''}</span>`
+    return `<button class="card${c.hidden ? ' dead' : ''}"><span class="cov">${esc(letters(c.name))}${url ? `<img src="${esc(url)}" alt="" loading="lazy">` : ''}</span>`
       + (c.digit ? `<span class="num">${esc(c.digit)}</span>` : '')
-      + `<b>${esc(c.name)}</b><small>${esc(c.streams.length ? T('Потоков: {n}', { n: c.streams.length }) : T('Нет потоков'))}</small></button>`;
+      + `<b>${esc(c.name)}</b>` + (c.hidden ? `<small class="warn">${esc(T('Не отвечает'))}</small>`
+        : `<small>${esc(c.streams.length ? T('Потоков: {n}', { n: c.streams.length }) : T('Нет потоков'))}</small>`) + '</button>';
   }
   const emptyHtml = (title, text, retry) => `<div class="empty"><b>${esc(T(title))}</b><span>${esc(T(text))}</span>${retry ? `<button class="btn" id="retry">${esc(T('Повторить'))}</button>` : ''}</div>`;
 
@@ -124,8 +131,12 @@
   function render() {
     $('#tabA').classList.toggle('on', !S.fav); $('#tabF').classList.toggle('on', S.fav);
     $('#country').textContent = T('Страна: {x}', { x: S.countryName });
-    $('#cats').innerHTML = CATS.map(([c, n]) => `<button class="pill${c === S.cat ? ' on' : ''}">${esc(T(n))}</button>`).join('');
-    catEls().forEach((b, i) => { b.onclick = () => { S.cat = CATS[i][0]; S.i = 0; render(); }; });
+    const picked = CATS.filter(c => S.cats.has(c[0]));
+    $('#catbtn').textContent = T('Категории: {x}', { x: !picked.length ? T('все') : picked.length === 1 ? T(picked[0][1]) : picked.length });
+    const hid = $('#hid');
+    hid.innerHTML = (S.showHidden ? I.eye : I.eyeOff) + `<span>${hiddenNow().length}</span>`;
+    hid.setAttribute('aria-label', T(S.showHidden ? 'Не показывать скрытые каналы' : 'Показать скрытые каналы'));
+    hid.setAttribute('aria-pressed', S.showHidden);
     const L = list();
     if (S.refocus && !S.busy) {
       const at = L.findIndex(x => x.id === S.refocus.id && x.cc === S.refocus.cc);
@@ -154,7 +165,7 @@
     if (S.sheet) { const o = $('#opts').children[S.si]; if (o) { o.classList.add('f'); o.scrollIntoView({ block: 'nearest' }); } return; }
     if (inPlayer()) { const b = $('#pmid').querySelectorAll('.btn')[S.bi]; if (b) b.classList.add('f'); return; }
     if (S.zone === 'grid' && !list().length) { const r = $('#retry'); if (r) r.classList.add('f'); return; }
-    const el = S.zone === 'top' ? topEls()[S.i] : S.zone === 'cat' ? catEls()[S.i] : $('#grid').querySelectorAll('.card')[S.i - pageStart()];
+    const el = S.zone === 'top' ? topEls()[S.i] : $('#grid').querySelectorAll('.card')[S.i - pageStart()];
     if (el) el.classList.add('f');
   }
   const focused = () => (!S.sheet && !S.dlg && !inPlayer() && S.zone === 'grid' ? list()[S.i] : undefined);
@@ -266,13 +277,32 @@
       return { html: `${esc(s.src || T('поток') + ' ' + (i + 1))}<small>${note.join(' · ')}</small><span class="radio${c.pick === i ? ' on' : ''}"></span>`,
         go: () => play(c, { stream: i, ids: S.last || undefined }) };
     });
-    sheet({ title: c.name, sub: T('Выберите поток'), kind: 'list', at: (c.pick >= 0 ? c.pick : 0) + (rows.length ? 1 : 0),
+    sheet({ title: c.name, sub: T(c.hidden ? 'Канал скрыт: ни один поток не отвечает' : 'Выберите поток'), kind: 'list', at: (c.pick >= 0 ? c.pick : 0) + (rows.length ? 1 : 0),
       items: [cancel(), ...rows], cancel: () => { if (S.player.state === 'menu') M.call('resume'); } });
   }
   function countries() {
     const items = S.countries.map(c => ({ html: `${esc(c.name)}<span class="radio${c.code === S.country ? ' on' : ''}"></span>`,
-      go: () => { S.cat = ''; S.q = ''; $('#q').value = ''; S.fav = false; S.zone = 'grid'; S.i = 0; S.channels = []; S.countryName = c.name; load('country', { cc: c.code }); } }));
+      go: () => { S.cats.clear(); S.q = ''; $('#q').value = ''; S.fav = false; S.zone = 'grid'; S.i = 0; S.channels = []; S.countryName = c.name; load('country', { cc: c.code }); } }));
     sheet({ title: T('Страна'), sub: T('Списки iptv-org'), kind: 'grid', at: S.countries.findIndex(c => c.code === S.country) + 1, items: [cancel(), ...items] });
+  }
+  // Категории: кнопка в топбаре, можно включить несколько; кружок — категория включена
+  function catSheet(at, saved) {
+    saved = saved || [...S.cats];
+    const apply = () => { S.i = 0; render(); };
+    const items = CATS.map(([id, name], i) => ({ keep: true,
+      html: `${esc(T(id ? name : 'Все категории'))}<span class="radio${(id ? S.cats.has(id) : !S.cats.size) ? ' on' : ''}"></span>`,
+      go: () => {
+        if (!id) S.cats.clear(); else if (!S.cats.delete(id)) S.cats.add(id);
+        if (S.cats.size === CATS.length - 1) S.cats.clear();
+        apply(); catSheet(i + 1, saved);
+      } }));
+    const back = { html: esc(T('Отмена')), keep: true, go: () => { S.cats = new Set(saved); apply(); closeSheet(); } };
+    sheet({ title: T('Категории'), sub: T('Можно включить несколько'), kind: 'grid', at, items: [back, ...items] });
+  }
+  function toggleHidden() {
+    S.showHidden = !S.showHidden; render();
+    const n = hiddenNow().length;
+    toast(!S.showHidden ? T('Скрытые каналы убраны из списка') : n ? T('Показаны скрытые каналы: {n}', { n }) : T('Скрытых каналов нет'));
   }
   const tile = (icon, l, small, extra) => `<span class="ico">${icon}</span><span class="l"><b>${esc(T(l))}</b>${small ? `<small>${esc(T(small))}</small>` : ''}</span>${extra || ''}`;
   function settings(at) {
@@ -298,6 +328,7 @@
   async function edOpen() {
     const r = await M.call('lists');
     if (!r.ok) return toast(T('Что-то пошло не так.'));
+    takeCheck(r.check);
     S.L = r.lists; S.listsInfo = r.listsInfo; S.P = null; S.E = { c: 0, z: 'nav', i: 0 };
     edShow();
   }
@@ -317,10 +348,71 @@
         ...L.files.map(f => ({ t: esc(f.name), sub: [esc(cnt(f.n)), f.new ? `<span class="new">${esc(T('новый файл'))}</span>` : ''].filter(Boolean).join(' · '), on: f.on, act: () => mut('file_on', { name: f.name, on: !f.on }) })),
         ...(!L.folder.found ? [{ note: T('Папка tv-playlist не найдена. Создайте её в «Загрузках» по сети.') }]
           : L.files.length ? [] : [{ note: T('В папке нет файлов .m3u и .m3u8') }]),
-        { t: esc(T('Проверить папку')), sub: esc(T('Новые файлы ищутся при открытии окна')), icon: I.re, act: scanFolder }] }
+        { t: esc(T('Проверить папку')), sub: esc(T('Новые файлы ищутся при открытии окна')), icon: I.re, act: scanFolder }] },
+      checkCat()
     ];
   };
-  const rowHtml = r => `<button class="row2${r.on === false || r.off ? ' off' : ''}${r.add ? ' add' : ''}">${r.icon || ''}<span class="t"><b>${r.t}</b>${r.sub ? `<small>${r.sub}</small>` : ''}</span>`
+  // ---------- проверка потоков: сервер открывает каждый поток включённых списков ----------
+  const EVERY = [['6h', 'Каждые 6 часов'], ['day', 'Раз в сутки, в 04:00'], ['week', 'Раз в неделю, в 04:00'], ['backup', 'За 2 часа до резервной копии сервера']];
+  const everyName = id => T((EVERY.find(e => e[0] === id) || EVERY[1])[1]);
+  function when(ts) {
+    const d = new Date(ts * 1000), lang = window.TvI18n.lang;
+    const time = d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString(lang, { day: '2-digit', month: '2-digit' }) + ' ' + time;
+  }
+  function checkResult(c) {
+    if (c.error) return T(c.error === 'net' ? 'Нет связи с интернетом: список не изменён' : 'Нет включённых списков');
+    if (!c.at) return T('Проверка ещё не проводилась');
+    return [T('Последняя: {x}', { x: when(c.at) }), T('убрано потоков: {n}', { n: c.removed }), T('скрыто каналов: {n}', { n: c.hidden }),
+      c.returned ? T('вернулось: {n}', { n: c.returned }) : ''].filter(Boolean).join(' · ');
+  }
+  function checkCat() {
+    const c = S.check || { auto: true, every: 'day' };
+    const progress = T('Проверено потоков: {i} из {n}', { i: c.i || 0, n: c.total || 0 });
+    const noBackup = c.every === 'backup' && !c.backup;
+    return { t: T('Проверка потоков'), sub: c.running ? progress : c.auto ? everyName(c.every) : T('только по кнопке'), icon: I.pulse, head: T('Проверка потоков'), rows: [
+      { t: esc(T('Проверять по расписанию')), sub: esc(T('Фоновая проверка подключённых списков')), on: c.auto, act: () => checkCall('check_set', { auto: !c.auto }) },
+      { t: esc(T('Время проверки')), sub: noBackup ? `<span class="warn">${esc(T('Резервные копии не настроены: проверка раз в сутки, в 04:00'))}</span>` : esc(everyName(c.every)),
+        icon: I.clock, chev: true, off: !c.auto, act: everyShow },
+      { t: esc(T(c.running ? 'Остановить проверку' : 'Проверить сейчас')), sub: esc(c.running ? progress : checkResult(c)), icon: I.re,
+        hint: c.running ? 'остановить' : 'проверить', act: () => checkCall(c.running ? 'check_stop' : 'check_run') },
+      { note: T('Недоступные потоки исключаются из списка, а каналы без доступных потоков скрываются. При следующей проверке они тестируются повторно и восстанавливаются после возобновления вещания.') }] };
+  }
+  // Время проверки: список с кружками, фокус на выбранном
+  function everyShow() {
+    const cur = (S.check || {}).every || 'day';
+    S.P = { id: 'act', cols: 1, i: EVERY.findIndex(e => e[0] === cur) + 1, rows: [
+      { t: esc(T('Отмена')), icon: I.x, act: () => edShow() },
+      ...EVERY.map(([id, name]) => ({ t: esc(T(name)), on: id === cur, plain: true, act: async () => { await checkCall('check_set', { every: id }); edShow(); } }))] };
+    $('#actrows').innerHTML = S.P.rows.map(rowHtml).join('');
+    bindRows('#actrows');
+    showPane('act', T('Время проверки'), T('Когда проверять подключённые списки'), $('#pAct'));
+  }
+  async function checkCall(cmd, args) {
+    const r = await M.call(cmd, args);
+    if (!r.ok) return toast(T('Что-то пошло не так.'));
+    takeCheck(r.check);
+  }
+  // Пока проверка идёт, спрашиваем о ходе; закончилась — сообщаем и берём каналы заново
+  let checkT = 0;
+  function takeCheck(c) {
+    if (!c) return;
+    const was = S.check;
+    S.check = c;
+    clearTimeout(checkT); checkT = 0;
+    if (c.running) checkT = setTimeout(checkPoll, 1000);
+    else if (was && was.running && (c.tried !== was.tried)) {
+      toast(checkResult(c));
+      if (S.sheet) S.edited = true; else if (!inPlayer()) load();
+    }
+  }
+  async function checkPoll() {
+    const r = await M.call('check_state');
+    if (!r.ok) return;
+    takeCheck(r.check);
+    if (S.pane === 'ed') edShow();
+  }
+  const rowHtml = r => `<button class="row2${r.on === false && !r.plain || r.off ? ' off' : ''}${r.add ? ' add' : ''}">${r.icon || ''}<span class="t"><b>${r.t}</b>${r.sub ? `<small>${r.sub}</small>` : ''}</span>`
     + (r.menu ? `<span class="more" aria-hidden="true">${I.dots}</span>` : '')
     + (r.chev ? '<span class="chev">›</span>' : r.on === undefined ? '' : `<span class="radio${r.on ? ' on' : ''}"></span>`) + '</button>';
   // Слева разделы, справа содержимое — как в основных настройках. S.E: раздел c, где фокус z (nav | body), строка i
@@ -341,7 +433,7 @@
   function edFoot() {
     const E = S.E, r = S.P && S.P.rows[E.i];
     $('#edfoot').innerHTML = E.z === 'nav' ? key('↑ ↓', 'раздел') + key('→', 'открыть') + key('Back', 'назад')
-      : key('↑ ↓', 'выбор') + key('OK', r && r.on !== undefined ? 'включить / выключить' : 'открыть')
+      : key('↑ ↓', 'выбор') + key('OK', r && r.on !== undefined ? 'включить / выключить' : (r && r.hint) || 'открыть')
         + (r && r.menu ? key(T('OK·удерж.'), 'изменить или удалить') : '') + key('←', 'к разделам');
   }
   function bindRows(box) {
@@ -363,7 +455,7 @@
   function edKey(k, enter) {
     const E = S.E, n = S.P.rows.length;
     if (E.z === 'nav') {
-      if (k === 'ArrowUp' || k === 'ArrowDown') { const c = Math.max(0, Math.min(2, E.c + (k === 'ArrowUp' ? -1 : 1))); if (c !== E.c) { E.c = c; E.i = 0; edShow(); } }
+      if (k === 'ArrowUp' || k === 'ArrowDown') { const c = Math.max(0, Math.min(3, E.c + (k === 'ArrowUp' ? -1 : 1))); if (c !== E.c) { E.c = c; E.i = 0; edShow(); } }
       else if (k === 'ArrowRight' || enter) { E.z = 'body'; E.i = 0; edShow(); }
     } else if (k === 'ArrowLeft') { E.z = 'nav'; edShow(); }
     else if (k === 'ArrowUp' || k === 'ArrowDown') { E.i = Math.max(0, Math.min(n - 1, E.i + (k === 'ArrowUp' ? -1 : 1))); S.P.i = E.i; edFoot(); mark(); }
@@ -434,6 +526,8 @@
     else if (el.id === 'find') { if (window.SlimInputGate) window.SlimInputGate.activate($('#q')); else $('#q').focus(); }
     else if (el.id === 'mic') M.call('voice');
     else if (el.id === 'country') countries();
+    else if (el.id === 'catbtn') catSheet(Math.max(0, CATS.findIndex(c => S.cats.has(c[0]))) + 1);
+    else if (el.id === 'hid') toggleHidden();
     else settings(1);
   }
 
@@ -443,10 +537,6 @@
     const d = { ArrowLeft: -1, ArrowRight: 1 }[k];
     if (S.zone === 'top') {
       if (d) S.i = Math.max(0, Math.min(topEls().length - 1, S.i + d));
-      else if (k === 'ArrowDown') { S.zone = 'cat'; S.i = CATS.findIndex(c => c[0] === S.cat); }
-    } else if (S.zone === 'cat') {
-      if (d) S.i = Math.max(0, Math.min(CATS.length - 1, S.i + d));
-      else if (k === 'ArrowUp') { S.zone = 'top'; S.i = 0; }
       else if (k === 'ArrowDown' && (list().length || $('#retry'))) { S.zone = 'grid'; S.i = 0; grid(list()); }
     } else {
       const n = list().length, at = S.i % PAGE, row = Math.floor(at / COLS), col = at % COLS, page = pageStart();
@@ -454,7 +544,7 @@
       else if (k === 'ArrowLeft') { if (col > 0) S.i--; else if (page > 0) S.i = page - PAGE + row * COLS + COLS - 1; }
       else if (k === 'ArrowDown') { if (row < ROWS - 1) { if (S.i + COLS < n) S.i += COLS; else if (Math.floor((n - 1) / COLS) > Math.floor(S.i / COLS)) S.i = n - 1; } }
       else if (row > 0) S.i -= COLS;
-      else { S.zone = 'cat'; S.i = CATS.findIndex(c => c[0] === S.cat); return; }
+      else { S.zone = 'top'; S.i = 0; return; }
       if (pageStart() !== page) grid(list());
     }
   }
@@ -466,7 +556,7 @@
     if (S.zone !== 'grid') { if (list().length) return toGrid(); }
     if (S.q) { S.q = ''; $('#q').value = ''; S.i = 0; return render(); }
     if (S.fav) { S.fav = false; S.i = 0; return render(); }
-    if (S.cat) { S.cat = ''; S.i = 0; return render(); }
+    if (S.cats.size) { S.cats.clear(); S.i = 0; return render(); }
     M.call('launcher');
   }
   function menu() {
@@ -481,7 +571,6 @@
   function press() {
     if (inPlayer()) { const b = $('#pmid').querySelectorAll('.btn')[S.bi]; if (b) b.click(); return; }
     if (S.zone === 'top') return topAct(topEls()[S.i]);
-    if (S.zone === 'cat') { S.cat = CATS[S.i][0]; return render(); }
     const c = list()[S.i];
     if (!c) { const r = $('#retry'); if (r) r.click(); return; }
     const p = ok = { c, t: setTimeout(() => { p.c = null; streams(c); }, HOLD) };
@@ -559,14 +648,14 @@
   M.on('view', d => {
     if (!d) return;
     closeSheet(true);
-    S.fav = d.tab === 'fav'; S.cat = CATS.some(c => c[0] === d.cat) ? d.cat : ''; S.q = d.q || ''; $('#q').value = S.q;
+    S.fav = d.tab === 'fav'; S.cats = new Set(d.cat && CATS.some(c => c[0] === d.cat) ? [d.cat] : []); S.q = d.q || ''; $('#q').value = S.q;
     S.zone = 'grid'; S.i = 0;
     render();
   });
 
   // ================= мышь и поле поиска =================
-  [$('#tabA'), $('#tabF'), $('#mic'), $('#country'), $('#gear')].forEach(el => { el.onclick = () => { S.zone = 'top'; S.i = Math.max(0, topEls().indexOf(el)); el.blur(); mark(); topAct(el); }; });
-  $('#q').addEventListener('input', e => { S.q = e.target.value; const zone = S.zone, i = S.i; S.zone = 'cat'; render(); S.zone = zone; S.i = i; mark(); });
+  [$('#tabA'), $('#tabF'), $('#catbtn'), $('#mic'), $('#country'), $('#hid'), $('#gear')].forEach(el => { el.onclick = () => { S.zone = 'top'; S.i = Math.max(0, topEls().indexOf(el)); el.blur(); mark(); topAct(el); }; });
+  $('#q').addEventListener('input', e => { S.q = e.target.value; const zone = S.zone, i = S.i; S.zone = 'top'; render(); S.zone = zone; S.i = i; mark(); });
   ['dcancel', 'dsave', 'ddel'].forEach(id => { $('#' + id).onclick = () => dact($('#' + id)); });
   $('#scrim').onclick = () => closeSheet(); $('#shx').onmousedown = e => e.preventDefault();
   $('#shx').onclick = () => { if (S.dlg) dclose(); else if (S.pane) paneBack(); else closeSheet(); };

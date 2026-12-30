@@ -49,4 +49,5 @@ def publish(cfg: dict | None, st: dict | None = None, now: dt.datetime | None = 
                              "done": done, "total": total,
                              "stops": any(planning.needs_stop(cfg, st, (d["id"], g), present) for g in groups)})
     pub["restore"] = recovery.restore_info()
+    pub["schedule"] = (cfg or {}).get("schedule")          # «ТВ» проверяет потоки перед копией
     core.write_json(core.RUN / "public.json", pub, 0o644)

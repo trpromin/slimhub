@@ -41,7 +41,7 @@ from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402
 from slimhub.music import remote as music_remote  # noqa: E402
 
-from . import countries  # noqa: E402
+from . import check, countries  # noqa: E402
 from .catalog import fetch  # noqa: E402
 from .playback import Playback  # noqa: E402
 from .player import MpvPlayer  # noqa: E402
@@ -150,6 +150,7 @@ class TvApp(Gtk.Application):
     def cmd_list(self, a):
         """Каналы выбранной страны и избранное. force — скачать списки заново."""
         self.lib.refresh_own()
+        self.lib.reload_check()
         channels = self.lib.channels(self.lib.cc, force=bool(a.get("force")))
         # Страница присылает etag прошлого списка: не изменился — сам список не отправляем (сотни КБ через IPC WebKit)
         etag = hashlib.md5(_json(channels).encode(), usedforsecurity=False).hexdigest()
@@ -199,7 +200,7 @@ class TvApp(Gtk.Application):
     # ---------- «Списки каналов»: встроенные, свои ссылки, папка «Загрузки → tv-playlist» ----------
     def lists_data(self, **extra) -> dict:
         return {"ok": True, "lists": self.lib.lists(i18n.get_language(), refresh=bool(extra.pop("refresh", False))),
-                "listsInfo": self.lib.brief(), **extra}
+                "listsInfo": self.lib.brief(), "check": self.check_data(), **extra}
 
     def cmd_lists(self, a):
         """Открыли окно: сверить папку и показать все списки."""
@@ -241,6 +242,43 @@ class TvApp(Gtk.Application):
 
     def cmd_file_on(self, a):
         return self.lists_data() if self.lib.set_file(str(a.get("name")), bool(a.get("on"))) else {"ok": False, "code": "bad_args"}
+
+    # ---------- проверка потоков (check.py): идёт отдельным процессом ----------
+    def check_data(self) -> dict:
+        res = check.read_json(self.lib.check_path)
+        run = check.running()
+        return {**self.lib.store.data["check"], "running": run is not None, "i": run["i"] if run else 0,
+                "total": run["total"] if run else 0, "backup": check.backup_config() is not None,
+                **{k: res.get(k) or 0 for k in ("at", "tried", "removed", "hidden", "returned")},
+                "error": res.get("error") or ""}
+
+    def cmd_check_state(self, a):
+        self.lib.reload_check()
+        return {"ok": True, "check": self.check_data()}
+
+    def cmd_check_set(self, a):
+        with self.lib.store.lock:
+            cfg = dict(self.lib.store.data["check"])
+            if isinstance(a.get("auto"), bool):
+                cfg["auto"] = a["auto"]
+            if a.get("every") in check.EVERY:
+                cfg.update(every=a["every"], auto=True)
+            self.lib.store.set("check", cfg)
+        return self.cmd_check_state({})
+
+    def cmd_check_run(self, a):
+        if not check.running():
+            check.start()
+            for _ in range(30):         # дождаться, пока процесс возьмёт замок
+                time.sleep(0.1)
+                if check.running():
+                    break
+        return self.cmd_check_state({})
+
+    def cmd_check_stop(self, a):
+        check.stop()
+        time.sleep(0.3)
+        return self.cmd_check_state({})
 
     def cmd_voice(self, a):
         """Кнопка микрофона: слушает лаунчер, фраза вернётся сюда (контекст tv в slimhub/voice/service.py)."""

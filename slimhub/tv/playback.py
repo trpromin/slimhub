@@ -92,7 +92,7 @@ class Playback:
             items, self.listed, at = [], [], 1
             for cc, cid in self.ids:
                 ch = self.lib.get(cc, cid)
-                if not ch or not ch["streams"]:
+                if not ch or not ch["streams"] or ch.get("hidden") and (cc, cid) != (self.cc, self.cid):
                     continue
                 if (cc, cid) == (self.cc, self.cid):
                     at = len(items) + 1
@@ -179,7 +179,7 @@ class Playback:
             for n in range(1, len(self.ids) + 1):
                 cc, cid = self.ids[(at + by * n) % len(self.ids)]
                 ch = self.lib.get(cc, cid)
-                if ch and ch["streams"]:
+                if ch and ch["streams"] and not ch.get("hidden"):
                     self.start(cc, cid, ask=False)
                     return
 

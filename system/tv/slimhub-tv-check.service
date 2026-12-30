@@ -1,0 +1,11 @@
+[Unit]
+Description=Slimhub: check TV streams of the enabled channel lists
+Documentation=https://github.com/trpromin/slimhub
+
+[Service]
+Type=oneshot
+# Сам решает по настройкам «ТВ», пора ли; пока идёт воспроизведение, ждёт следующего тика
+ExecStart=/usr/local/bin/slimhub-tv --check
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=3h

@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 
 DIGITS = "123456789"
 MAX_LINKS = 30
+EVERY = ("6h", "day", "week", "backup")     # когда проверять потоки
 
 
 def _links(raw) -> list[dict]:
@@ -41,6 +42,12 @@ def _channel(v) -> dict | None:
     return None
 
 
+def _check(raw) -> dict:
+    """Проверка потоков по расписанию: включена ли и когда (check.py)."""
+    raw = raw if isinstance(raw, dict) else {}
+    return {"auto": raw.get("auto") is not False, "every": raw.get("every") if raw.get("every") in EVERY else "day"}
+
+
 class Store:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -63,6 +70,7 @@ class Store:
         off = raw.get("off") if isinstance(raw.get("off"), list) else []
         return {"country": cc if cc in countries.CODES or cc == countries.OTHER else countries.DEFAULT,
                 "auto": raw.get("auto") is True,
+                "check": _check(raw.get("check")),
                 "builtin": raw.get("builtin") is not False,
                 "off": sorted({c for c in off if c in countries.CODES}),
                 "links": links, "files": _files(raw.get("files")),

@@ -1,4 +1,5 @@
 """«ТВ»: разбор списков каналов, избранное на цифрах, выбор потока, голосовые команды и тексты экрана."""
+import datetime as dt
 import os
 import re
 import tempfile
@@ -7,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from slimhub import i18n
-from slimhub.tv import catalog, match, service, store
+from slimhub.tv import catalog, check, match, service, store
 from slimhub.voice import intent
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -372,6 +373,90 @@ class Player(unittest.TestCase):
         self.assertEqual(sent[0][:2], ("script-message", "slimhub-tv-banner"))
         self.assertIn("НТВ", sent[0][2])
         self.assertEqual(sent[1][:2], ("script-message", "slimhub-tv-channels"))
+
+
+class StreamCheck(unittest.TestCase):
+    """Проверка потоков: не открывшиеся убираются, канал без живых скрывается, без сети ничего не меняется."""
+
+    def setUp(self):
+        from slimhub.tv.playback import Playback
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        i18n.set_language("ru")
+        cat = mock.Mock()
+        cat.channels.return_value = cat.cached.return_value = channels()
+        cat.available.return_value = {"ru"}
+        self.lib = service.Library(store.Store(Path(tmp.name) / "tv.json"), cat)
+        self.lib.scan = lambda: None
+        self.pb = Playback(self.lib, FakePlayer(), lambda *a: None)
+
+    def run_check(self, dead=(), online=True):
+        res = check.run(self.lib, self.lib.check_path, probe=lambda url, ref, ua: url.rsplit("/", 1)[1] not in dead,
+                        online=lambda: online)
+        self.lib.reload_check()
+        return res
+
+    def cards(self):
+        return {c["id"]: c for c in self.lib.channels("ru")}
+
+    def test_dead_stream_is_removed_and_channel_without_streams_hidden_until_it_returns(self):
+        res = self.run_check(dead=("1.m3u8", "ntv.m3u8"))
+        self.assertEqual((res["removed"], res["hidden"], res["error"]), (2, 1, ""))
+        self.assertEqual(len(self.lib.get("ru", "Russia1.ru")["streams"]), 1)
+        self.assertTrue(self.cards()["NTV.ru"]["hidden"])
+        self.assertFalse(self.cards()["Russia1.ru"].get("hidden"))
+        res = self.run_check()
+        self.assertEqual((res["removed"], res["returned"]), (0, 1))
+        self.assertFalse(self.cards()["NTV.ru"].get("hidden"))
+
+    def test_without_network_the_previous_result_stays(self):
+        self.run_check(dead=("ntv.m3u8",))
+        res = self.run_check(dead=("1.m3u8", "2.m3u8", "24.m3u8"), online=False)
+        self.assertEqual(res["error"], "net")
+        self.assertEqual(res["dead"], ["http://a.example/ntv.m3u8"])
+
+    def test_next_channel_skips_hidden(self):
+        self.run_check(dead=("ntv.m3u8",))
+        self.pb.start("ru", "Russia1.ru", ids=None, ask=False)
+        seen = set()
+        for _ in range(4):
+            self.pb.step(1)
+            seen.add(self.pb.cid)
+        self.assertNotIn("NTV.ru", seen)
+
+    def test_schedule(self):
+        def at(*a):
+            return dt.datetime(2026, 12, *a)
+        done = at(30, 4, 1).timestamp()             # среда
+        self.assertFalse(check.due("day", done, at(30, 23, 0)))
+        self.assertTrue(check.due("day", done, at(31, 4, 0)))
+        self.assertFalse(check.due("6h", done, at(30, 10, 0)))
+        self.assertTrue(check.due("6h", done, at(30, 10, 1)))
+        self.assertFalse(check.due("week", done, at(31, 12, 0)))
+        self.assertTrue(check.due("week", done, dt.datetime(2027, 1, 4, 4, 0)))
+
+    def test_schedule_before_backup(self):
+        cfg = {"dests": [{"freq": {"settings": "daily"}}], "schedule": dict(check.core.DEFAULT_SCHEDULE)}
+        slot = check.planning.next_slot(cfg, dt.datetime(2026, 12, 30, 12, 0))
+        now = dt.datetime.fromtimestamp
+        done = slot - 86400 - 7000                  # перед прошлой копией проверили
+        self.assertFalse(check.due("backup", done, now(slot - 7300), cfg))
+        self.assertTrue(check.due("backup", done, now(slot - 7100), cfg))
+        self.assertFalse(check.due("backup", slot - 7000, now(slot - 600), cfg))
+
+    def test_probe_follows_playlist_to_a_segment(self):
+        pages = {"http://s.example/m.m3u8": b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv/i.m3u8\n",
+                 "http://s.example/v/i.m3u8": b"#EXTM3U\n#EXTINF:6,\na.ts\n", "http://s.example/v/a.ts": b"G" * 188,
+                 "http://s.example/page": b"<!DOCTYPE html><html></html>"}
+
+        def get(url, headers, limit):
+            return url, pages[url][:limit]
+
+        with mock.patch.object(check, "_get", get):
+            self.assertTrue(check.probe("http://s.example/m.m3u8"))
+            self.assertFalse(check.probe("http://s.example/page"))
+            del pages["http://s.example/v/a.ts"]
+            self.assertFalse(check.probe("http://s.example/m.m3u8"))
 
 
 class Screen(unittest.TestCase):

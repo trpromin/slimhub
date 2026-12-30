@@ -498,6 +498,8 @@ systemctl --user -M "$USER_NAME@" stop slimhub-voice-remote.service >/dev/null 2
 rm -f /etc/systemd/user/slimhub-voice-remote.service
 VOICE_UNITS=(slimhub-voice-update.service slimhub-voice-update.timer)
 for u in "${VOICE_UNITS[@]}"; do install -Dm644 "$REPO/system/voice/$u" "/etc/systemd/user/$u"; done
+# «ТВ»: проверка потоков по расписанию — службы пользователя, запускаются из sway.conf
+for u in slimhub-tv-check.service slimhub-tv-check.timer; do install -Dm644 "$REPO/system/tv/$u" "/etc/systemd/user/$u"; done
 install -Dm644 "$REPO/system/sway.conf" "$ETC/sway.conf"
 
 # Кнопка питания: logind её не обрабатывает (иначе сервер выключался бы сразу), решает лаунчер (окно «Питание»).
@@ -1174,6 +1176,7 @@ if [ "$APT" -eq 1 ]; then
 fi
 if [ -d "/run/user/$(id -u "$USER_NAME")" ]; then
   systemctl --user -M "$USER_NAME@" start slimhub-voice-update.timer >/dev/null 2>&1 || true
+  systemctl --user -M "$USER_NAME@" start slimhub-tv-check.timer >/dev/null 2>&1 || true
 fi
 
 say "Готово."

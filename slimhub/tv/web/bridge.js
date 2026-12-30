@@ -23,6 +23,9 @@
     ['Муз-ТВ', 'music'], ['Звезда', 'edu'], ['Мир', 'news'], ['Очень длинное название регионального телеканала', 'general']];
   const demo = {
     country: 'ru', auto: false, fav: { 1: 'd1' }, picks: {},
+    // проверка потоков: в демо не открываются потоки каналов d5 и d10
+    check: { auto: true, every: 'day', running: false, i: 0, total: 0, backup: true, at: 0, tried: 0, removed: 0, hidden: 0, returned: 0, error: '' },
+    dead: [],
     builtin: true, off: [], nid: 1, scans: 0,
     links: [{ id: '1', url: 'https://tv.example.org/home.m3u', on: true, n: 18 }],
     files: { 'sport-ru.m3u8': { on: true, seen: true, n: 42 }, 'arhiv.m3u': { on: false, seen: true, n: 7 } },
@@ -31,7 +34,7 @@
       ['lv', 'Латвия'], ['lt', 'Литва'], ['us', 'США']].map(c => ({ code: c[0], name: c[1] })),
     channels: NAMES.map(([name, cat], i) => ({ id: 'd' + i, cc: 'ru', name, cats: [cat], logo: false,
       streams: [{ src: 'demo.example', q: 1080 }, { src: 'demo.example', q: 576, geo: true }].slice(0, i % 3 ? 2 : 1) })),
-    card(c) { const digit = Object.keys(demo.fav).find(d => demo.fav[d] === c.id) || ''; return Object.assign({ digit, pick: demo.picks[c.id] == null ? -1 : demo.picks[c.id] }, c); },
+    card(c) { if (demo.dead.includes(c.id)) c = Object.assign({}, c, { hidden: true, streams: c.streams.map(s => Object.assign({}, s, { bad: true })) }); const digit = Object.keys(demo.fav).find(d => demo.fav[d] === c.id) || ''; return Object.assign({ digit, pick: demo.picks[c.id] == null ? -1 : demo.picks[c.id] }, c); },
     shown() { return demo.countries.filter(c => demo.builtin && !demo.off.includes(c.code)); },
     list() {
       const shown = demo.shown();
@@ -71,7 +74,22 @@
       return { ok: true, favorites: demo.list().favorites, toast: (old === a.digit ? '− ' : a.digit + ': ') + demo.channels.find(c => c.id === a.id).name };
     },
     auto(a) { demo.auto = !!a.on; return demo.list(); },
-    lists: () => demo.lists(),
+    lists: () => Object.assign(demo.lists(), { check: demo.check }),
+    check_state: () => ({ ok: true, check: demo.check }),
+    check_set(a) { if (a.every) Object.assign(demo.check, { every: a.every, auto: true }); if (a.auto !== undefined) demo.check.auto = !!a.auto; return DEMO.check_state(); },
+    check_run() {
+      const c = demo.check;
+      Object.assign(c, { running: true, i: 0, total: 40 });
+      demo.timer = setInterval(() => {
+        c.i += 10;
+        if (c.i < c.total) return;
+        clearInterval(demo.timer);
+        demo.dead = ['d5', 'd10'];
+        Object.assign(c, { running: false, at: Date.now() / 1000, tried: Date.now() / 1000, removed: 2, hidden: 2 });
+      }, 700);
+      return DEMO.check_state();
+    },
+    check_stop() { clearInterval(demo.timer); demo.check.running = false; return DEMO.check_state(); },
     seen() { Object.values(demo.files).forEach(f => { f.seen = true; }); return { ok: true }; },
     scan() {      // первая проверка: появился новый файл, а один исчез
       const out = { added: [], removed: [] };

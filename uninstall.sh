@@ -24,7 +24,9 @@ rm -f /etc/systemd/user/slimhub.service /etc/systemd/user/slimhub-osk.service
 # Голосовой поиск: службы пользователя. Модель и программы (~/.local/share/slimhub/voice) удаляются с --purge.
 if [ -n "$USER_NAME" ]; then
   systemctl --user -M "$USER_NAME@" stop slimhub-voice-update.timer slimhub-voice-update.service slimhub-voice-remote.service >/dev/null 2>&1 || true
+  systemctl --user -M "$USER_NAME@" stop slimhub-tv-check.timer slimhub-tv-check.service >/dev/null 2>&1 || true
 fi
+rm -f /etc/systemd/user/slimhub-tv-check.service /etc/systemd/user/slimhub-tv-check.timer
 rm -f /etc/systemd/user/slimhub-voice-remote.service /etc/systemd/user/slimhub-voice-update.service /etc/systemd/user/slimhub-voice-update.timer
 rm -rf /etc/systemd/user/slimhub.service.d
 if [ -f /etc/apparmor.d/slimhub-bwrap ]; then
