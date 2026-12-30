@@ -476,5 +476,24 @@ class Screen(unittest.TestCase):
                 self.assertIn(f"'{text}':", block, text)
 
 
+class CheckSettingsCommand(unittest.TestCase):
+    def test_check_set(self):
+        """Выключатель и период «Проверки потоков» (команда страницы check_set)."""
+        try:
+            from slimhub.tv.app import TvApp
+        except (ImportError, ValueError) as e:
+            self.skipTest(f"нет GTK/WebKit: {e}")
+        with tempfile.TemporaryDirectory() as d:
+            st = store.Store(Path(d) / "tv.json")
+            app = mock.Mock()
+            app.lib.store = st
+            TvApp.cmd_check_set(app, {"auto": False})
+            self.assertEqual(st.data["check"], {"auto": False, "every": "day"})
+            TvApp.cmd_check_set(app, {"every": "week"})
+            self.assertEqual(st.data["check"], {"auto": True, "every": "week"})
+            TvApp.cmd_check_set(app, {"every": "чушь"})
+            self.assertEqual(st.data["check"]["every"], "week")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -46,6 +46,7 @@ from .catalog import fetch  # noqa: E402
 from .playback import Playback  # noqa: E402
 from .player import MpvPlayer  # noqa: E402
 from .service import Library  # noqa: E402
+from .store import EVERY  # noqa: E402
 
 log = logging.getLogger("slimhub.tv")
 
@@ -261,7 +262,7 @@ class TvApp(Gtk.Application):
             cfg = dict(self.lib.store.data["check"])
             if isinstance(a.get("auto"), bool):
                 cfg["auto"] = a["auto"]
-            if a.get("every") in check.EVERY:
+            if a.get("every") in EVERY:
                 cfg.update(every=a["every"], auto=True)
             self.lib.store.set("check", cfg)
         return self.cmd_check_state({})
