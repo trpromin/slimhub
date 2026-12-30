@@ -2,6 +2,8 @@
  * Каналы — плитками 4 × 3, страницы листаются вбок. Вверху — все каналы / избранное, поиск, страна и настройки,
  * ниже — категории. Управление: стрелки, OK (коротко — смотреть, долго — выбор потока), 1–9 (коротко — канал из
  * избранного, долго на канале — поставить его на эту цифру), Menu — верхняя панель, Back.
+ * Шестерёнка → «Списки каналов»: слева разделы (встроенные, свои ссылки, папка tv-playlist), справа их содержимое;
+ * всё это — панели одной нижней шторки, она вырастает вверх.
  * Видео показывает отдельное окно mpv поверх страницы; под ним — загрузка, «поток не отвечает» и выбор потока.
  */
 (function () {
@@ -29,7 +31,13 @@
     left: ico('M15 5l-7 7 7 7'), right: ico('M9 5l7 7-7 7'),
     x: ico('M6 6l12 12M18 6L6 18'), auto: ico('M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4'),
     link: ico('M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1'),
-    re: ico('M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4')
+    re: ico('M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4'),
+    list: ico('M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01'),
+    plus: ico('M12 5v14M5 12h14'),
+    globe: ico('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18'),
+    folder: ico('M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'),
+    trash: ico('M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3'),
+    dots: ico('M5 12h.01M12 12h.01M19 12h.01')
   };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const norm = s => String(s).toLowerCase().replace(/ё/g, 'е').trim();
@@ -38,11 +46,12 @@
   const COLS = 4, ROWS = 3, PAGE = COLS * ROWS, HOLD = 600;
 
   const S = {
-    channels: [], favorites: [], country: '', countryName: '', countries: [], auto: false, url: '',
+    channels: [], favorites: [], country: '', countryName: '', countries: [], auto: false, listsInfo: { on: 1, total: 1 },
     busy: true, failed: false,
     fav: false, cat: '', q: '',
     zone: 'grid', i: 0,                    // где фокус: top | cat | grid, и номер в этой зоне
     sheet: null, si: 0, dlg: null,
+    pane: null, P: null, E: null, L: null, edited: false,    // панели шторки «Списки каналов»
     player: { state: 'off', channel: null, stream: 0 }, bi: 0,
     last: null,                            // чем включали: список для ↑↓ в плеере
     seen: null, refocus: null              // что шло в плеере: по возвращении фокус — на этот канал
@@ -63,7 +72,7 @@
 
   // ================= каналы =================
   function take(r) {
-    for (const k of ['channels', 'favorites', 'country', 'countryName', 'countries', 'auto', 'url', 'etag']) if (r[k] !== undefined) S[k] = r[k];
+    for (const k of ['channels', 'favorites', 'country', 'countryName', 'countries', 'auto', 'listsInfo', 'etag']) if (r[k] !== undefined) S[k] = r[k];
   }
   let loadSeq = 0;
   async function load(cmd, args) {
@@ -98,6 +107,7 @@
     if (S.busy && !S.channels.length) box.innerHTML = '<div class="spin"></div>';
     else if (L.length) box.innerHTML = L.slice(from, from + PAGE).map(cardHtml).join('');
     else if (S.fav && !S.favorites.length) box.innerHTML = emptyHtml('В избранном пусто', 'Выберите канал и удерживайте цифру 1–9.');
+    else if (!S.countries.length && !S.fav) box.innerHTML = emptyHtml('Нет включённых списков', 'Включите списки: шестерёнка → «Списки каналов».');
     else if (S.failed && !S.fav) box.innerHTML = emptyHtml('Не удалось загрузить список каналов', 'Проверьте интернет и VPN.', true);
     else box.innerHTML = emptyHtml('Ничего не найдено', 'Выберите другую категорию или измените запрос.');
     box.querySelectorAll('.card').forEach((b, i) => { b.onclick = () => { S.zone = 'grid'; S.i = from + i; watch(list()[S.i]); mark(); }; });
@@ -134,6 +144,13 @@
   function mark() {
     document.querySelectorAll('.f').forEach(e => e.classList.remove('f'));
     if (S.dlg) { const d = dlgEls()[S.dlg.i]; if (d) d.classList.add('f'); return; }
+    if (S.pane) {
+      const box = { cty: '#ctyrows', act: '#actrows' }[S.pane];
+      const el = S.pane === 'ed' ? (S.E.z === 'nav' ? $('#ednav').children[S.E.c] : $('#edrows').querySelectorAll('.row2')[S.E.i])
+        : box && S.P && $(box).querySelectorAll('.row2')[S.P.i];
+      if (el) { el.classList.add('f'); el.scrollIntoView({ block: 'nearest' }); }
+      return;
+    }
     if (S.sheet) { const o = $('#opts').children[S.si]; if (o) { o.classList.add('f'); o.scrollIntoView({ block: 'nearest' }); } return; }
     if (inPlayer()) { const b = $('#pmid').querySelectorAll('.btn')[S.bi]; if (b) b.classList.add('f'); return; }
     if (S.zone === 'grid' && !list().length) { const r = $('#retry'); if (r) r.classList.add('f'); return; }
@@ -188,7 +205,7 @@
   M.on('player', d => {
     const was = S.player.state;
     S.player = d; S.bi = 0;
-    if (S.dlg) dclose();
+    if (S.pane) closeSheet(true);
     if (d.state !== 'menu') closeSheet(true);
     renderPlayer();
     if (d.state === 'menu' && d.channel) streams(d.channel);
@@ -203,20 +220,40 @@
   function sheet(sh) {
     S.sheet = sh; S.si = sh.at || 0;
     $('#shname').textContent = sh.title; $('#shsub').textContent = sh.sub || '';
-    $('#opts').className = sh.kind === 'tiles' ? 'opts' : sh.kind === 'grid' ? 'list2 grid4' : 'list2';
+    $('#opts').className = (sh.kind === 'tiles' ? 'opts' : sh.kind === 'grid' ? 'list2 grid4' : 'list2') + ' pane on';
     $('#opts').innerHTML = sh.items.map(r => `<button class="${sh.kind === 'tiles' ? 'opt' : 'row2'}">${r.html}</button>`).join('');
     [...$('#opts').children].forEach((b, i) => { b.onclick = () => choose(i); });
+    const was = $('#sheet').classList.contains('on');
+    S.pane = null; S.P = null; S.dlg = null;
+    sbody.querySelectorAll('.pane').forEach(e => e.classList.toggle('on', e.id === 'opts'));
+    fitBody($('#opts'), !was);
     $('#sheet').classList.add('on'); $('#scrim').classList.add('on'); mark();
+  }
+  // Высота шторки следует за панелью: вырастает вверх и возвращается обратно
+  const sbody = $('#sbody');
+  function fitBody(el, instant) {
+    if (instant) sbody.style.transition = 'none';
+    sbody.style.height = el.offsetHeight + 'px';
+    if (instant) { void sbody.offsetHeight; sbody.style.transition = ''; }
+  }
+  function showPane(id, title, sub, el) {
+    S.pane = id;
+    sbody.querySelectorAll('.pane').forEach(e => e.classList.toggle('on', e === el));
+    $('#shname').textContent = title; $('#shsub').textContent = sub;
+    fitBody(el); mark();
   }
   function closeSheet(quiet) {
     const sh = S.sheet; if (!sh) return;
-    S.sheet = null; $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on');
+    const edited = S.edited;
+    S.sheet = null; S.pane = null; S.P = null; S.dlg = null; S.edited = false; $('#url').blur();
+    $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on');
     if (!quiet && sh.cancel) sh.cancel();
-    mark();
+    if (edited) { M.call('seen'); S.zone = 'grid'; S.i = 0; load(); } else mark();     // списки менялись: каналы заново
   }
   function choose(i) {
     const item = S.sheet && S.sheet.items[i]; if (!item) return;
     if (!item.go) return closeSheet();
+    if (item.keep) return item.go();
     closeSheet(true); item.go();
   }
   const cancel = html => ({ html: html || esc(T('Отмена')) });
@@ -226,14 +263,14 @@
     const rows = c.streams.map((s, i) => {
       const note = [s.q ? s.q + 'p' : '', s.geo ? T('с ограничением по стране') : '', s.partial ? T('не круглосуточно') : '', s.own ? T('из своей ссылки') : ''].filter(Boolean).map(esc);
       if (s.bad) note.push(`<span class="warn">${esc(T('не отвечал'))}</span>`);
-      return { html: `<span class="dot${c.pick === i ? ' on' : ''}"></span>${esc(s.src || T('поток') + ' ' + (i + 1))}<small>${note.join(' · ')}</small>`,
+      return { html: `${esc(s.src || T('поток') + ' ' + (i + 1))}<small>${note.join(' · ')}</small><span class="radio${c.pick === i ? ' on' : ''}"></span>`,
         go: () => play(c, { stream: i, ids: S.last || undefined }) };
     });
     sheet({ title: c.name, sub: T('Выберите поток'), kind: 'list', at: (c.pick >= 0 ? c.pick : 0) + (rows.length ? 1 : 0),
       items: [cancel(), ...rows], cancel: () => { if (S.player.state === 'menu') M.call('resume'); } });
   }
   function countries() {
-    const items = S.countries.map(c => ({ html: `<span class="dot${c.code === S.country ? ' on' : ''}"></span>${esc(c.name)}`,
+    const items = S.countries.map(c => ({ html: `${esc(c.name)}<span class="radio${c.code === S.country ? ' on' : ''}"></span>`,
       go: () => { S.cat = ''; S.q = ''; $('#q').value = ''; S.fav = false; S.zone = 'grid'; S.i = 0; S.channels = []; S.countryName = c.name; load('country', { cc: c.code }); } }));
     sheet({ title: T('Страна'), sub: T('Списки iptv-org'), kind: 'grid', at: S.countries.findIndex(c => c.code === S.country) + 1, items: [cancel(), ...items] });
   }
@@ -241,26 +278,154 @@
   function settings(at) {
     sheet({ title: T('Настройки ТВ'), sub: T('Страна выбирается кнопкой вверху'), kind: 'tiles', at, items: [
       cancel(tile(I.x, 'Отмена')),
-      { html: tile(I.auto, 'Автовыбор', S.auto ? 'потока: включён' : 'потока: выключен', `<span class="dot${S.auto ? ' on' : ''}"></span>`),
+      { html: tile(I.auto, 'Автовыбор', S.auto ? 'потока: включён' : 'потока: выключен', `<span class="radio${S.auto ? ' on' : ''}"></span>`),
         go: async () => { const r = await M.call('auto', { on: !S.auto }); if (r.ok) { S.auto = r.auto; settings(1); } } },
       { html: tile(I.re, 'Обновить списки', 'скачать заново'), go: async () => { const r = await load('list', { force: true }); if (r.ok && !S.failed) toast(T('Списки обновлены')); } },
-      { html: tile(I.link, 'Своя ссылка', S.url ? 'm3u: задана' : 'm3u: не задана'), go: dialog }] });
+      { html: tile(I.list, 'Списки каналов', T('включено {a} из {b}', { a: S.listsInfo.on, b: S.listsInfo.total })), go: edOpen, keep: true }] });
   }
 
-  // ---------- окно ввода ссылки: поле включается только после OK (inputgate.js) ----------
-  function dialog() {
-    S.dlg = { i: 0 }; $('#url').value = S.url; $('#urlerr').hidden = true; $('#ddel').hidden = !S.url; $('#shade').hidden = false; mark();
+  // ================= «Списки каналов»: панели шторки =================
+  const cnt = n => (n < 0 ? '' : T('Каналов: {n}', { n }));
+  const shortUrl = u => u.replace(/^https?:\/\/(www\.)?/, '');
+  const LINK_RE = /^https?:\/\/\S+\.m3u8?(\?\S*)?$/i;
+
+  // Изменение списков: ответ несёт свежее состояние окна; каналы на экране обновятся, когда шторку закроют
+  async function mut(cmd, args) {
+    const r = await M.call(cmd, args);
+    if (r.ok) { S.L = r.lists; S.listsInfo = r.listsInfo || S.listsInfo; S.edited = true; } else toast(T('Что-то пошло не так.'));
+    return r;
   }
-  function dclose() { S.dlg = null; $('#url').blur(); $('#shade').hidden = true; mark(); }
-  async function saveUrl(url) {
-    const r = await M.call('url', { url });
-    if (!r.ok) { $('#urlerr').textContent = T('Нужен адрес http(s), который заканчивается на .m3u или .m3u8'); $('#urlerr').hidden = false; return; }
-    take(r); S.failed = !S.channels.length; dclose(); render(); toast(T(url ? 'Ссылка сохранена' : 'Ссылка удалена'));
+  async function edOpen() {
+    const r = await M.call('lists');
+    if (!r.ok) return toast(T('Что-то пошло не так.'));
+    S.L = r.lists; S.listsInfo = r.listsInfo; S.P = null; S.E = { c: 0, z: 'nav', i: 0 };
+    edShow();
   }
-  function dact(el) {
+  const edCats = () => {
+    const L = S.L, tot = L.countries.length, on = L.countries.filter(c => c.on).length;
+    const lOn = L.links.filter(l => l.on).length, fOn = L.files.filter(f => f.on).length;
+    const some = (a, b) => T('включено {a} из {b}', { a, b });
+    return [
+      { t: T('Встроенные'), sub: L.builtin ? T('iptv-org · стран {a} из {b}', { a: on, b: tot }) : T('выключены'), icon: I.globe, head: T('Встроенные списки'), rows: [
+        { t: 'iptv-org (GitHub)', sub: esc(T('Каналы по странам, обновляются раз в сутки')), on: L.builtin, act: () => mut('builtin', { on: !L.builtin }) },
+        { t: esc(T('Страны встроенных списков')), sub: esc(T('Включено {a} из {b}', { a: on, b: tot })), chev: true, off: !L.builtin, act: () => ctyShow(0) }] },
+      { t: T('Свои ссылки'), sub: L.links.length ? some(lOn, L.links.length) : T('пока нет'), icon: I.link, head: T('Свои ссылки'), rows: [
+        ...L.links.map(l => ({ t: esc(l.name), sub: esc([shortUrl(l.url), cnt(l.n)].filter(Boolean).join(' · ')), on: l.on, act: () => mut('link_on', { id: l.id, on: !l.on }), menu: () => actShow(l) })),
+        ...(L.links.length ? [] : [{ note: T('Ссылок пока нет') }]),
+        { t: esc(T('Добавить ссылку')), add: true, icon: I.plus, act: () => dialog(null) }] },
+      { t: T('Папка'), sub: T('tv-playlist · включено {a} из {b}', { a: fOn, b: L.files.length }), icon: I.folder, head: T('Загрузки → tv-playlist'), rows: [
+        ...L.files.map(f => ({ t: esc(f.name), sub: [esc(cnt(f.n)), f.new ? `<span class="new">${esc(T('новый файл'))}</span>` : ''].filter(Boolean).join(' · '), on: f.on, act: () => mut('file_on', { name: f.name, on: !f.on }) })),
+        ...(!L.folder.found ? [{ note: T('Папка tv-playlist не найдена. Создайте её в «Загрузках» по сети.') }]
+          : L.files.length ? [] : [{ note: T('В папке нет файлов .m3u и .m3u8') }]),
+        { t: esc(T('Проверить папку')), sub: esc(T('Новые файлы ищутся при открытии окна')), icon: I.re, act: scanFolder }] }
+    ];
+  };
+  const rowHtml = r => `<button class="row2${r.on === false || r.off ? ' off' : ''}${r.add ? ' add' : ''}">${r.icon || ''}<span class="t"><b>${r.t}</b>${r.sub ? `<small>${r.sub}</small>` : ''}</span>`
+    + (r.menu ? `<span class="more" aria-hidden="true">${I.dots}</span>` : '')
+    + (r.chev ? '<span class="chev">›</span>' : r.on === undefined ? '' : `<span class="radio${r.on ? ' on' : ''}"></span>`) + '</button>';
+  // Слева разделы, справа содержимое — как в основных настройках. S.E: раздел c, где фокус z (nav | body), строка i
+  function edShow() {
+    const E = S.E, cats = edCats();
+    if (S.keepAt) { S.keepAt = false; E.c = 1; E.z = 'body'; E.i = Math.max(0, cats[1].rows.filter(r => r.act).length - 2); }
+    const cat = cats[E.c], rows = cat.rows.filter(r => r.act);
+    E.i = Math.max(0, Math.min(E.i, rows.length - 1));
+    S.P = { id: 'ed', rows, cols: 1, i: E.i };
+    $('#ednav').innerHTML = cats.map((c, i) => `<button class="ni${i === E.c ? ' on' : ''}">${c.icon}<span class="t"><b>${esc(c.t)}</b><small>${esc(c.sub)}</small></span></button>`).join('');
+    [...$('#ednav').children].forEach((b, i) => { b.onclick = () => { E.c = i; E.z = 'nav'; E.i = 0; edShow(); }; });
+    $('#edrows').innerHTML = `<div class="gh">${esc(cat.head)}</div>` + cat.rows.map(r => (r.note ? `<div class="nonote">${esc(r.note)}</div>` : rowHtml(r))).join('');
+    bindRows('#edrows');
+    edFoot();
+    if (S.pane === 'ed') { fitBody($('#pEd')); mark(); }
+    else showPane('ed', T('Списки каналов'), T('Включайте списки и добавляйте свои'), $('#pEd'));
+  }
+  function edFoot() {
+    const E = S.E, r = S.P && S.P.rows[E.i];
+    $('#edfoot').innerHTML = E.z === 'nav' ? key('↑ ↓', 'раздел') + key('→', 'открыть') + key('Back', 'назад')
+      : key('↑ ↓', 'выбор') + key('OK', r && r.on !== undefined ? 'включить / выключить' : 'открыть')
+        + (r && r.menu ? key(T('OK·удерж.'), 'изменить или удалить') : '') + key('←', 'к разделам');
+  }
+  function bindRows(box) {
+    [...$(box).querySelectorAll('.row2')].forEach((b, i) => {
+      b.onclick = e => {
+        S.P.i = i; if (S.P.id === 'ed') { S.E.z = 'body'; S.E.i = i; }
+        const r = S.P.rows[i];
+        if (r && r.menu && e.target.closest('.more')) return r.menu();      // «⋯» мышью — то же, что долгое OK
+        paneDo();
+      };
+    });
+  }
+  async function paneDo() {
+    const r = S.P && S.P.rows[S.P.i]; if (!r) return;
+    await r.act();
+    if (S.pane === 'ed') edShow();
+  }
+  const edMenu = () => { const r = S.P && S.E.z === 'body' && S.P.rows[S.P.i]; if (r && r.menu) r.menu(); };
+  function edKey(k, enter) {
+    const E = S.E, n = S.P.rows.length;
+    if (E.z === 'nav') {
+      if (k === 'ArrowUp' || k === 'ArrowDown') { const c = Math.max(0, Math.min(2, E.c + (k === 'ArrowUp' ? -1 : 1))); if (c !== E.c) { E.c = c; E.i = 0; edShow(); } }
+      else if (k === 'ArrowRight' || enter) { E.z = 'body'; E.i = 0; edShow(); }
+    } else if (k === 'ArrowLeft') { E.z = 'nav'; edShow(); }
+    else if (k === 'ArrowUp' || k === 'ArrowDown') { E.i = Math.max(0, Math.min(n - 1, E.i + (k === 'ArrowUp' ? -1 : 1))); S.P.i = E.i; edFoot(); mark(); }
+    else if (enter) {
+      const r = S.P.rows[E.i];
+      if (r && r.menu) { const p = edPend = { live: true, t: setTimeout(() => { p.live = false; edMenu(); }, HOLD) }; }   // короткое OK — включить, долгое — меню
+      else paneDo();
+    }
+  }
+  let edPend = null;
+  function ctyShow(at) {
+    const L = S.L;
+    S.P = { id: 'cty', cols: 4, i: at, rows: L.countries.map((c, i) => ({ act: async () => { await mut('cc', { cc: c.code, on: !c.on }); if (S.pane === 'cty') ctyShow(i); } })) };
+    $('#ctyrows').innerHTML = L.countries.map(c => `<button class="row2">${esc(c.name)}<span class="radio${c.on ? ' on' : ''}"></span></button>`).join('');
+    bindRows('#ctyrows');
+    $('#ctyfoot').innerHTML = key('← → ↑ ↓', 'выбор') + key('OK', 'включить / выключить') + key('Back', 'назад');
+    if (S.pane === 'cty') { fitBody($('#pCty')); mark(); } else showPane('cty', T('Страны встроенных списков'), T('Какие страны iptv-org показывать'), $('#pCty'));
+  }
+  function actShow(l) {
+    S.P = { id: 'act', cols: 1, i: 0, rows: [
+      { t: esc(T('Отмена')), icon: I.x, act: () => edShow() },
+      { t: esc(T('Изменить адрес')), icon: I.link, act: () => dialog(l) },
+      { t: esc(T('Удалить ссылку')), icon: I.trash, act: async () => { const r = await mut('link_del', { id: l.id }); if (r.ok) { toast(T('Ссылка удалена')); S.E.i = 0; edShow(); } } }] };
+    $('#actrows').innerHTML = S.P.rows.map(rowHtml).join('');
+    bindRows('#actrows');
+    showPane('act', l.name, shortUrl(l.url), $('#pAct'));
+  }
+  async function scanFolder() {
+    const r = await M.call('scan');
+    if (!r.ok) return toast(T('Что-то пошло не так.'));
+    S.L = r.lists; S.listsInfo = r.listsInfo; S.edited = true;
+    toast(r.added.length ? T('Найдено новых файлов: {n}. Они выключены', { n: r.added.length })
+      : r.removed.length ? T('Файлов убрано из списка: {n}', { n: r.removed.length }) : T('В папке без изменений'));
+  }
+  // Назад: страны / действия / ввод ссылки → список; внутри списка — к разделам, затем в «Настройки ТВ»
+  function paneBack() {
+    if (S.pane !== 'ed') return edShow();
+    if (S.E.z === 'body') { S.E.z = 'nav'; edShow(); } else settings(3);
+  }
+
+  // ---------- ввод ссылки: панель шторки, поле включается только после OK (inputgate.js) ----------
+  function dialog(l) {
+    S.dlg = { i: 0, id: l ? l.id : '' };
+    $('#url').value = l ? l.url : ''; $('#urlerr').hidden = true; $('#ddel').hidden = !l;
+    showPane('lnk', T(l ? 'Изменить ссылку' : 'Добавить ссылку'), T('Адрес списка m3u или m3u8'), $('#pLnk'));
+  }
+  function dclose() { S.dlg = null; $('#url').blur(); edShow(); }
+  const dfail = text => { $('#urlerr').textContent = T(text); $('#urlerr').hidden = false; fitBody($('#pLnk')); };
+  async function dact(el) {
     if (el.id === 'url') return window.SlimInputGate ? window.SlimInputGate.activate(el) : el.focus();
-    if (el.id === 'dsave') return saveUrl($('#url').value.trim());
-    if (el.id === 'ddel') return saveUrl('');
+    const id = S.dlg.id;
+    if (el.id === 'dsave') {
+      const v = $('#url').value.trim();
+      if (!LINK_RE.test(v)) return dfail('Нужен адрес http(s), который заканчивается на .m3u или .m3u8');
+      if (!id) toast(T('Скачиваю список…'));
+      const r = await M.call(id ? 'link_edit' : 'link_add', id ? { id, url: v } : { url: v });
+      if (!r.ok) return dfail(r.code === 'dup' ? 'Такая ссылка уже есть в списке' : r.code === 'limit' ? 'Слишком много ссылок' : 'Нужен адрес http(s), который заканчивается на .m3u или .m3u8');
+      S.L = r.lists; S.listsInfo = r.listsInfo; S.edited = true; S.keepAt = !id;
+      toast(T(id ? 'Ссылка изменена' : 'Ссылка добавлена и включена'));
+    } else if (el.id === 'ddel') {
+      const r = await mut('link_del', { id }); if (r.ok) toast(T('Ссылка удалена'));
+    }
     dclose();
   }
 
@@ -295,6 +460,7 @@
   }
   function back() {
     if (S.dlg) return dclose();
+    if (S.pane) return paneBack();
     if (S.sheet) return closeSheet();
     if (inPlayer()) return void M.call('stop');
     if (S.zone !== 'grid') { if (list().length) return toGrid(); }
@@ -305,6 +471,7 @@
   }
   function menu() {
     if (S.dlg) return dclose();
+    if (S.pane) return S.pane === 'ed' ? edMenu() : paneBack();
     if (S.sheet) return closeSheet();
     if (inPlayer()) return S.player.channel ? streams(S.player.channel) : undefined;
     if (S.zone !== 'top') { S.zone = 'top'; S.i = 0; mark(); } else if (list().length) toGrid();
@@ -351,6 +518,13 @@
       else if (k === 'ArrowLeft' && i > 1) S.dlg.i--; else if (k === 'ArrowRight' && i > 0) S.dlg.i = Math.min(n - 1, i + 1);
       return mark();
     }
+    if (S.pane) {
+      if (S.P.id === 'ed') return edKey(k, enter);
+      if (enter) return paneDo();
+      const P = S.P, to = P.i + ({ ArrowLeft: P.cols > 1 ? -1 : 0, ArrowRight: P.cols > 1 ? 1 : 0, ArrowUp: -P.cols, ArrowDown: P.cols }[k] || 0);
+      if (to >= 0 && to < P.rows.length) { P.i = to; mark(); }
+      return;
+    }
     if (S.sheet) {
       if (enter) return choose(S.si);
       const n = S.sheet.items.length, cols = S.sheet.kind === 'grid' ? COLS : 1;
@@ -369,6 +543,7 @@
     move(k); mark();
   }, true);
   window.addEventListener('keyup', e => {
+    if (edPend && (e.key === 'Enter' || e.key === ' ')) { const p = edPend; edPend = null; clearTimeout(p.t); if (p.live && S.pane === 'ed') paneDo(); return; }
     if (num && e.key === num.k) { const q = num; num = null; if (q.t) { clearTimeout(q.t); tune(q.k); } return; }
     if (!ok || (e.key !== 'Enter' && e.key !== ' ')) return;
     const p = ok; ok = null; clearTimeout(p.t);
@@ -383,7 +558,7 @@
   // Голосовая команда: показать список, избранное, категорию или то, что искали
   M.on('view', d => {
     if (!d) return;
-    closeSheet(true); if (S.dlg) dclose();
+    closeSheet(true);
     S.fav = d.tab === 'fav'; S.cat = CATS.some(c => c[0] === d.cat) ? d.cat : ''; S.q = d.q || ''; $('#q').value = S.q;
     S.zone = 'grid'; S.i = 0;
     render();
@@ -393,7 +568,8 @@
   [$('#tabA'), $('#tabF'), $('#mic'), $('#country'), $('#gear')].forEach(el => { el.onclick = () => { S.zone = 'top'; S.i = Math.max(0, topEls().indexOf(el)); el.blur(); mark(); topAct(el); }; });
   $('#q').addEventListener('input', e => { S.q = e.target.value; const zone = S.zone, i = S.i; S.zone = 'cat'; render(); S.zone = zone; S.i = i; mark(); });
   ['dcancel', 'dsave', 'ddel'].forEach(id => { $('#' + id).onclick = () => dact($('#' + id)); });
-  $('#scrim').onclick = () => closeSheet(); $('#shx').onclick = () => closeSheet(); $('#shx').onmousedown = e => e.preventDefault();
+  $('#scrim').onclick = () => closeSheet(); $('#shx').onmousedown = e => e.preventDefault();
+  $('#shx').onclick = () => { if (S.dlg) dclose(); else if (S.pane) paneBack(); else closeSheet(); };
   $('#shx').setAttribute('aria-label', T('Закрыть'));
   document.addEventListener('contextmenu', e => e.preventDefault(), true);
 
@@ -402,10 +578,8 @@
   $('#findico').innerHTML = I.search; $('#findico').style.display = 'flex'; $('#q').placeholder = T('Название канала');
   $('#mic').innerHTML = I.mic; $('#mic').hidden = !M.boot.voice; $('#mic').setAttribute('aria-label', T('Голосовой поиск'));
   $('#gear').innerHTML = I.gear; $('#gear').setAttribute('aria-label', T('Настройки'));
-  $('#dlgt').textContent = T('Своя ссылка на список');
   $('#dlgs').textContent = T('Адрес списка m3u или m3u8. Каналы будут автоматически распределены по странам.');
   $('#dcancel').textContent = T('Отмена'); $('#dsave').textContent = T('Сохранить'); $('#ddel').textContent = T('Удалить ссылку');
-  $('#dfoot').innerHTML = key('OK', 'ввести адрес') + key('Back', 'назад');
   setTimeout(() => loading(false), 600);
   load();
 })();

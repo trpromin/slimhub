@@ -15,8 +15,6 @@
 .row2{flex:none;width:100%;min-height:52px;padding:0 18px;border-radius:14px;border:1px solid transparent;background:#181A20;display:flex;align-items:center;gap:14px;font-size:16px}
 .row2 small{color:var(--muted);font-size:14px;margin-left:auto}
 .row2.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
-.dot{width:14px;height:14px;flex:none;border-radius:50%;border:2px solid #6B7785}
-.dot.on{border-color:#4ADE80;background:#4ADE80}
 .warn{color:#FFE600}
 #play{background:#000}
 .pinfo{position:absolute;left:48px;top:32px;display:flex;flex-direction:column;gap:6px}
@@ -27,19 +25,7 @@
 .pmid .btns{display:flex;gap:14px}
 .pmid .btn{background:#181A20}
 .pmid .btn.f{box-shadow:inset 0 0 0 2px var(--acc)}
-.sheet .opt .dot{margin-left:auto}
 .opt.f{box-shadow:inset 0 0 0 2px var(--acc)}
-.shade{position:absolute;inset:0;z-index:40;background:rgba(4,6,10,.7)}
-.shade[hidden]{display:none}
-.dlg2{position:absolute;left:50%;top:96px;transform:translateX(-50%);width:760px;padding:28px 32px;border-radius:24px;background:#262932;display:flex;flex-direction:column;gap:14px}
-.dlg2>b{font:700 24px var(--head)}
-.dlg2>span{font-size:15px;color:var(--muted)}
-.dlg2>span.warn{color:#FFE600}
-.dlg2 input{height:54px;padding:0 16px;border-radius:12px;border:1px solid transparent;outline:0;background:#181A20;color:var(--ink);font:400 17px var(--body);user-select:text}
-.dlg2 .btns{display:flex;gap:12px}
-.dlg2 .btn{background:#181A20}
-.dlg2 :is(input,.btn).f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
-.shade .foot{left:0;right:0;padding:0 48px;background:#262932}
 /* сцена не прокручивается, даже когда scrollIntoView зовут на ещё выезжающей шторке */
 #stage{overflow:clip}
 /* выбор страны: 4 столбца, кружки выбора */
@@ -53,3 +39,50 @@
 #grid .spin{grid-column:1/-1}
 #grid .empty{display:flex;flex-direction:column;gap:12px;align-items:flex-start;padding:24px 12px}
 #grid .empty .btn{background:#181A20}
+
+/* «Списки каналов»: панели внутри нижней шторки. Шторка вырастает вверх вместе с панелью, как в «Фильмотеке». Слева разделы,
+   справа содержимое — как в основных настройках. Выбор и включение — кружок справа (.radio из стиля «Музыки»). */
+#sbody{position:relative;flex:none;overflow:hidden;padding:4px;margin:-4px;box-sizing:content-box;transition:height .45s cubic-bezier(.2,.8,.2,1)}
+#sbody .pane{position:absolute;left:4px;right:4px;top:4px;opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s linear .35s}
+#sbody .pane.on{opacity:1;visibility:visible;transition:opacity .35s}
+.edmain{display:flex;gap:16px;height:380px}
+#ednav{flex:none;width:370px;box-sizing:border-box;padding:10px;border-radius:16px;background:#181A20;display:flex;flex-direction:column;gap:4px}
+.ni{display:flex;align-items:center;gap:14px;min-height:64px;padding:0 14px;border-radius:12px;border:1px solid transparent;background:none;text-align:left}
+.ni .svg-ico{width:26px;height:26px;flex:none;color:#9FB0C2}
+.ni .t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ni .t b{font-weight:700;font-size:17px}
+.ni .t small{font-size:13px;color:#9FB0C2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ni.on{background:#262932}
+.ni.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+#edrows,#actrows,#ctyrows{scrollbar-width:none}
+#edrows::-webkit-scrollbar,#ctyrows::-webkit-scrollbar{display:none}
+#edrows,#actrows{display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+#edrows{flex:1;min-width:0;box-sizing:border-box;padding:14px 16px;border-radius:16px;background:#181A20}
+#actrows{max-height:392px}
+#ctyrows{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;max-height:392px;overflow-y:auto}
+#ctyrows .row2{white-space:nowrap;min-width:0}
+#edrows .row2{background:transparent}
+.gh{flex:none;padding:2px 4px 10px;border-bottom:1px solid rgba(255,255,255,.08);font:700 17px var(--head);color:var(--acc2)}
+.pane .row2{text-align:left}
+.pane .row2 .t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pane .row2 .t b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pane .row2 .t small{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pane .row2 .chev{margin-left:auto;color:var(--muted)}
+.pane .row2.off .t b{color:var(--muted)}
+.pane .row2 .new{color:#FFE600}
+.pane .row2.add{color:#4ADE80}
+.pane .row2 .svg-ico{width:22px;height:22px;flex:none}
+.pane .row2 .more{flex:none;margin-left:auto;display:flex;color:var(--muted)}
+.pane .row2 .more .svg-ico{width:24px;height:24px;stroke-width:3;stroke-linecap:round}
+.pane .row2 .more + .radio{margin-left:14px}
+.pane .nonote{flex:none;padding:14px 18px;color:var(--muted);font-size:15px}
+.row2 small ~ .radio{margin-left:14px}
+.phint{display:flex;gap:22px;margin-top:12px;color:var(--muted);font-size:14px}
+.phint b{display:inline-block;margin-right:7px;padding:2px 8px;border:1px solid #6B7785;border-radius:6px;font-weight:600;color:var(--ink)}
+.form{display:flex;flex-direction:column;gap:14px}
+.form>span{font-size:15px;color:var(--muted)}
+.form>span.warn{color:#FFE600}
+.form input{height:54px;padding:0 16px;border-radius:12px;border:1px solid transparent;outline:0;background:#181A20;color:var(--ink);font:400 17px var(--body);user-select:text}
+.form .btns{display:flex;gap:12px}
+.form .btn{background:#181A20}
+.form :is(input,.btn).f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}

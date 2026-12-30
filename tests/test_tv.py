@@ -79,6 +79,135 @@ class Favorites(unittest.TestCase):
         self.assertEqual(v({"action": "next"}), {"do": "step", "by": 1})
 
 
+OWN = """#EXTM3U
+#EXTINF:-1 tvg-id="Kino.ru" group-title="Movies",Мой кинозал
+http://own.example/kino.m3u8
+#EXTINF:-1 tvg-id="Heimat.de",Heimat TV
+http://own.example/heimat.m3u8
+#EXTINF:-1,Без страны
+http://own.example/none.m3u8
+"""
+
+
+class OwnLists(unittest.TestCase):
+    """Встроенные списки, свои ссылки и папка «Загрузки → tv-playlist»: что включено, то и в каналах."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.dir = self.root / "tv-playlist"
+        self.dir.mkdir()
+        self.fetched = []
+
+        def get(url, timeout=25):
+            self.fetched.append(url)
+            if "iptv" in url or "githubusercontent.com/iptv-org/iptv" in url:
+                return M3U.encode()
+            if url.endswith("home.m3u"):
+                return OWN.encode()
+            if "database" in url:
+                return (b"id,name,country,categories,is_nsfw,alt_names\n" if "channels" in url
+                        else b"channel,feed,url,in_use\n")
+            raise OSError("нет сети")
+
+        self.store = store.Store(self.root / "tv.json")
+        self.lib = service.Library(self.store, folder=lambda: self.dir)
+        self.lib.catalog = catalog.Catalog(self.root / "cache", get=get, own=self.lib.own_sources, builtin=self.lib.builtin_state)
+        i18n.set_language("ru")
+
+    def ids(self, cc):
+        return {c["id"] for c in self.lib.catalog.channels(cc)}
+
+    def test_old_single_link_becomes_the_first_list(self):
+        (self.root / "tv.json").write_text('{"url": "https://x.example/a.m3u"}', encoding="utf-8")
+        d = store.Store(self.root / "tv.json").data
+        self.assertEqual([(x["url"], x["on"]) for x in d["links"]], [("https://x.example/a.m3u", True)])
+        self.assertTrue(d["builtin"])
+        self.assertNotIn("url", d)
+
+    def test_builtin_and_countries_can_be_switched_off(self):
+        self.assertIn("NTV.ru", self.ids("ru"))
+        self.lib.set_country("ru", False)
+        self.assertEqual(self.ids("ru"), set())
+        self.assertNotIn("ru", self.lib.catalog.available())
+        self.lib.set_country("ru", True)
+        self.lib.set_builtin(False)
+        self.assertEqual(self.ids("ru"), set())
+        self.assertEqual(self.lib.catalog.available(), set())
+
+    def test_link_is_added_validated_and_streams_come_first(self):
+        self.assertEqual(self.lib.add_link("file:///etc/passwd.m3u")[0], "bad_url")
+        self.assertEqual(self.lib.add_link("https://x.example/list.txt")[0], "bad_url")
+        err, cid = self.lib.add_link("https://tv.example/home.m3u")
+        self.assertEqual((err, bool(cid)), ("", True))
+        self.assertEqual(self.lib.add_link("https://tv.example/home.m3u")[0], "dup")
+        self.assertEqual(self.lib.lists("ru", refresh=True)["links"][0]["n"], 3)
+        ru, de = self.lib.catalog.channels("ru"), self.lib.catalog.channels("de")
+        self.assertIn("Kino.ru", {c["id"] for c in ru})
+        self.assertIn("Heimat.de", {c["id"] for c in de})
+        self.assertTrue(all(s["own"] for c in ru if c["id"] == "Kino.ru" for s in c["streams"]))
+        self.assertIn("xx", self.lib.catalog.available())            # канал без страны
+        self.lib.set_link(cid, False)
+        self.assertNotIn("Kino.ru", self.ids("ru"))
+        self.assertTrue(self.lib.del_link(cid))
+        self.assertFalse(self.lib.del_link(cid))
+
+    def test_only_own_lists_work_without_builtin(self):
+        self.lib.add_link("https://tv.example/home.m3u")
+        self.lib.catalog.source_size({"kind": "link", "url": "https://tv.example/home.m3u"}, refresh=True)
+        self.lib.set_builtin(False)
+        self.assertEqual(self.ids("ru"), {"Kino.ru"})
+        self.assertEqual(self.lib.catalog.available(), {"ru", "de", "xx"})
+        self.lib.set_country("ru", False)       # встроенный выключен — выбор стран ничего не меняет
+        self.assertEqual(self.ids("ru"), {"Kino.ru"})
+
+    def test_folder_files_are_found_off_by_default_and_follow_the_disk(self):
+        (self.dir / "kino.m3u").write_text(OWN, encoding="utf-8")
+        (self.dir / "radio.M3U8").write_text(OWN, encoding="utf-8")
+        (self.dir / "notes.txt").write_text("x", encoding="utf-8")
+        (self.dir / "sub").mkdir()
+        (self.dir / "sub" / "deep.m3u").write_text(OWN, encoding="utf-8")
+        self.assertEqual(self.lib.scan(), (["kino.m3u", "radio.M3U8"], []))
+        files = self.lib.lists("ru")["files"]
+        self.assertEqual([(f["name"], f["on"], f["new"], f["n"]) for f in files], [("kino.m3u", False, True, 3), ("radio.M3U8", False, True, 3)])
+        self.assertNotIn("Kino.ru", self.ids("ru"))
+        self.assertTrue(self.lib.set_file("kino.m3u", True))
+        self.assertIn("Kino.ru", self.ids("ru"))
+        self.assertFalse(self.lib.set_file("missing.m3u", True))
+        self.lib.mark_seen()
+        self.assertFalse(any(f["new"] for f in self.lib.lists("ru")["files"]))
+        (self.dir / "kino.m3u").unlink()                               # файл исчез — запись тоже
+        self.assertEqual(self.lib.scan(), ([], ["kino.m3u"]))
+        self.assertNotIn("Kino.ru", self.ids("ru"))
+        self.assertEqual(self.lib.scan(), ([], []))
+
+    def test_changed_file_is_read_again_and_missing_folder_keeps_states(self):
+        (self.dir / "a.m3u").write_text(OWN, encoding="utf-8")
+        self.lib.scan()
+        self.lib.set_file("a.m3u", True)
+        self.lib.refresh_own()
+        self.assertIn("Kino.ru", self.ids("ru"))
+        (self.dir / "a.m3u").write_text(OWN.replace("Kino.ru", "Film.ru"), encoding="utf-8")
+        self.lib.refresh_own()
+        self.assertIn("Film.ru", self.ids("ru"))
+        self.assertNotIn("Kino.ru", self.ids("ru"))
+        self.lib.folder = lambda: self.root / "gone"                   # диск не подключён: ничего не забываем
+        self.assertEqual(self.lib.scan(), ([], []))
+        self.assertEqual(list(self.store.data["files"]), ["a.m3u"])
+        self.assertFalse(self.lib.lists("ru")["folder"]["found"])
+
+    def test_country_moves_when_the_selected_one_has_nothing(self):
+        self.store.set("country", "ru")
+        self.lib.set_country("ru", False)
+        self.assertNotEqual(self.lib.cc, "ru")
+        self.assertIn(self.lib.cc, self.lib.catalog.available())
+
+    def test_file_names_cannot_leave_the_folder(self):
+        self.store.data["files"]["../evil.m3u"] = {"on": True, "seen": True}
+        self.assertEqual(self.lib.own_sources(), [])
+
+
 NAMES = ["Первый канал", "первый", "Россия 1", "НТВ", "ZDF", "Звезда", "ТВ Центр", "РЕН ТВ"]
 TILES = [{"id": "jf", "name": "Кинотеатр", "sub": "Jellyfin"}, {"id": "tv", "name": "ТВ", "sub": "Телеканалы"},
          {"id": "ff", "name": "Браузер", "sub": "Firefox"}]
@@ -251,6 +380,11 @@ class Screen(unittest.TestCase):
         js = (web / "i18n.js").read_text(encoding="utf-8")
         app = (web / "app.js").read_text(encoding="utf-8")
         used = set(re.findall(r"\bT\('([^']*[а-яё…][^']*|1–9[^']*)'", app, re.I)) | set(re.findall(r"\bkey\([^()]*?, '([^']+)'\)", app))
+        used |= set(re.findall(r"\bdfail\('([^']+)'", app))
+        for line in app.splitlines():           # T(условие ? 'один' : 'другой') и dfail(… ? '…' : '…')
+            if "T(" in line or "dfail(" in line:
+                for one, two in re.findall(r"\? '([^']*[а-яё][^']*)' : '([^']*[а-яё][^']*)'", line, re.I):
+                    used |= {one, two}
         en, de = js[js.index("en: {"):js.index("de: {")], js[js.index("de: {"):js.index("function T(")]
         for text in sorted(used):
             for block in (en, de):

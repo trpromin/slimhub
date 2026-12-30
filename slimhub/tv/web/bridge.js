@@ -22,17 +22,30 @@
     ['Карусель', 'kids'], ['ТВ Центр', 'general'], ['РЕН ТВ', 'general'], ['Спас', 'edu'], ['СТС', 'general'], ['Матч ТВ', 'sport'],
     ['Муз-ТВ', 'music'], ['Звезда', 'edu'], ['Мир', 'news'], ['Очень длинное название регионального телеканала', 'general']];
   const demo = {
-    country: 'ru', auto: false, url: '', fav: { 1: 'd1' }, picks: {},
+    country: 'ru', auto: false, fav: { 1: 'd1' }, picks: {},
+    builtin: true, off: [], nid: 1, scans: 0,
+    links: [{ id: '1', url: 'https://tv.example.org/home.m3u', on: true, n: 18 }],
+    files: { 'sport-ru.m3u8': { on: true, seen: true, n: 42 }, 'arhiv.m3u': { on: false, seen: true, n: 7 } },
     countries: [['ru', 'Россия'], ['de', 'Германия'], ['at', 'Австрия'], ['ch', 'Швейцария'], ['kz', 'Казахстан'], ['ua', 'Украина'], ['by', 'Беларусь'], ['pl', 'Польша'],
       ['fr', 'Франция'], ['it', 'Италия'], ['es', 'Испания'], ['uk', 'Великобритания'], ['nl', 'Нидерланды'], ['cz', 'Чехия'], ['tr', 'Турция'], ['gr', 'Греция'],
       ['lv', 'Латвия'], ['lt', 'Литва'], ['us', 'США']].map(c => ({ code: c[0], name: c[1] })),
     channels: NAMES.map(([name, cat], i) => ({ id: 'd' + i, cc: 'ru', name, cats: [cat], logo: false,
       streams: [{ src: 'demo.example', q: 1080 }, { src: 'demo.example', q: 576, geo: true }].slice(0, i % 3 ? 2 : 1) })),
     card(c) { const digit = Object.keys(demo.fav).find(d => demo.fav[d] === c.id) || ''; return Object.assign({ digit, pick: demo.picks[c.id] == null ? -1 : demo.picks[c.id] }, c); },
+    shown() { return demo.countries.filter(c => demo.builtin && !demo.off.includes(c.code)); },
     list() {
-      return { ok: true, country: demo.country, countryName: demo.countries.find(c => c.code === demo.country).name, auto: demo.auto, url: demo.url,
-        countries: demo.countries, channels: demo.country === 'ru' ? demo.channels.map(demo.card) : [],
+      const shown = demo.shown();
+      if (shown.length && !shown.some(c => c.code === demo.country)) demo.country = shown[0].code;
+      return { ok: true, country: demo.country, countryName: demo.countries.find(c => c.code === demo.country).name, auto: demo.auto,
+        listsInfo: demo.brief(), countries: shown, channels: demo.country === 'ru' && shown.length ? demo.channels.map(demo.card) : [],
         favorites: Object.keys(demo.fav).sort().map(d => demo.card(demo.channels.find(c => c.id === demo.fav[d]))) };
+    },
+    brief() { return { on: +demo.builtin + demo.links.filter(l => l.on).length + Object.values(demo.files).filter(f => f.on).length, total: 1 + demo.links.length + Object.keys(demo.files).length }; },
+    lists() {
+      return { ok: true, listsInfo: demo.brief(), lists: { builtin: demo.builtin, folder: { name: 'tv-playlist', found: true },
+        countries: demo.countries.map(c => ({ code: c.code, name: c.name, on: !demo.off.includes(c.code) })),
+        links: demo.links.map(l => ({ id: l.id, name: new URL(l.url).hostname, url: l.url, on: l.on, n: l.n })),
+        files: Object.keys(demo.files).sort().map(n => ({ name: n, on: demo.files[n].on, new: !demo.files[n].seen, n: demo.files[n].n })) } };
     },
     player(state, id, stream) { emit('player', { state, channel: demo.card(demo.channels.find(c => c.id === id)), stream }); },
     last: null
@@ -58,10 +71,28 @@
       return { ok: true, favorites: demo.list().favorites, toast: (old === a.digit ? '− ' : a.digit + ': ') + demo.channels.find(c => c.id === a.id).name };
     },
     auto(a) { demo.auto = !!a.on; return demo.list(); },
-    url(a) {
-      if (a.url && !/^https?:\/\/\S+\.m3u8?(\?\S*)?$/i.test(a.url)) return { ok: false, code: 'bad_url' };
-      demo.url = a.url; return demo.list();
+    lists: () => demo.lists(),
+    seen() { Object.values(demo.files).forEach(f => { f.seen = true; }); return { ok: true }; },
+    scan() {      // первая проверка: появился новый файл, а один исчез
+      const out = { added: [], removed: [] };
+      if (demo.scans++ === 0) { demo.files['new-playlist.m3u'] = { on: false, seen: false, n: 26 }; delete demo.files['arhiv.m3u']; out.added.push('new-playlist.m3u'); out.removed.push('arhiv.m3u'); }
+      return Object.assign(demo.lists(), out);
     },
+    builtin(a) { demo.builtin = !!a.on; return demo.lists(); },
+    cc(a) { demo.off = demo.off.filter(c => c !== a.cc); if (!a.on) demo.off.push(a.cc); return demo.lists(); },
+    link_add(a) {
+      if (!/^https?:\/\/\S+\.m3u8?(\?\S*)?$/i.test(a.url)) return { ok: false, code: 'bad_url' };
+      if (demo.links.some(l => l.url === a.url)) return { ok: false, code: 'dup' };
+      demo.links.push({ id: String(++demo.nid), url: a.url, on: true, n: 12 + (a.url.length * 7) % 90 }); return demo.lists();
+    },
+    link_edit(a) {
+      if (!/^https?:\/\/\S+\.m3u8?(\?\S*)?$/i.test(a.url)) return { ok: false, code: 'bad_url' };
+      if (demo.links.some(l => l.url === a.url && l.id !== a.id)) return { ok: false, code: 'dup' };
+      const l = demo.links.find(x => x.id === a.id); if (l) l.url = a.url; return demo.lists();
+    },
+    link_del(a) { demo.links = demo.links.filter(l => l.id !== a.id); return demo.lists(); },
+    link_on(a) { const l = demo.links.find(x => x.id === a.id); if (l) l.on = !!a.on; return demo.lists(); },
+    file_on(a) { const f = demo.files[a.name]; if (f) { f.on = !!a.on; f.seen = true; } return demo.lists(); },
     voice: () => ({ ok: true }),
     launcher: () => ({ ok: true })
   };

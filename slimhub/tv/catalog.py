@@ -1,12 +1,14 @@
-"""Списки каналов: плейлисты iptv-org по странам, база названий, категорий и логотипов, своя ссылка пользователя.
+"""Списки каналов: плейлисты iptv-org по странам, база названий, категорий и логотипов, свои списки пользователя
+(ссылки m3u и файлы из папки «Загрузки → tv-playlist»; каждый включается и выключается отдельно).
 
-Всё скачанное — чужие данные: адреса потоков берутся только сетевые (http, https, rtmp, rtsp), чтобы из списка нельзя
+Всё скачанное и прочитанное — чужие данные: адреса потоков берутся только сетевые (http, https, rtmp, rtsp), чтобы из списка нельзя
 было заставить плеер открыть файл на сервере; заголовки без переводов строк; взрослые каналы пропускаются.
 Скачанное лежит в ~/.cache/slimhub/tv и служит, пока сеть не отвечает.
 """
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import logging
@@ -190,11 +192,14 @@ def _write(path: Path, data: bytes):
 class Catalog:
     """Кэш списков на диске и готовые каналы в памяти. Методы с сетью вызывать не из главного потока."""
 
-    def __init__(self, root: Path, get=fetch, own_url=lambda: ""):
-        self.root, self.get, self.own_url = Path(root), get, own_url
+    def __init__(self, root: Path, get=fetch, own=lambda: [], builtin=lambda: (True, frozenset())):
+        """own() — включённые свои списки: [{"kind": "link", "url"} | {"kind": "file", "path"}];
+        builtin() — (iptv-org включён, коды выключенных стран)."""
+        self.root, self.get, self.own, self.builtin = Path(root), get, own, builtin
         self.lock = threading.RLock()
         self.cache: dict[str, list[dict]] = {}
         self.failed: dict[str, float] = {}
+        self.parsed: dict[tuple, list[dict]] = {}     # разобранные файлы: (путь, mtime, размер) → записи
         self._db: dict | None = None
 
     # ---------- файлы ----------
@@ -253,30 +258,92 @@ class Catalog:
             return self._db or {"ch": {}, "logo": {}}
 
     # ---------- списки ----------
-    def _own_entries(self, force: bool) -> list[dict]:
-        url = safe_url(self.own_url(), ("http", "https"))
-        if not url:
+    def _parse_file(self, path: Path) -> list[dict]:
+        """Записи списка с диска; разбор запоминается, пока файл не изменился."""
+        try:
+            st = path.stat()
+            if st.st_size > LIMIT:
+                return []
+            key = (str(path), st.st_mtime_ns, st.st_size)
+            hit = self.parsed.get(key)
+            if hit is None:
+                hit = parse_m3u(path.read_text(encoding="utf-8-sig", errors="replace"))
+                for old in [k for k in self.parsed if k[0] == key[0]]:
+                    del self.parsed[old]
+                self.parsed[key] = hit
+            return hit
+        except OSError:
             return []
-        import hashlib
-        path = self.root / ("own-" + hashlib.sha1(url.encode()).hexdigest()[:16] + ".m3u")
-        return parse_m3u(self._text(path, [url], LIST_TTL, force, lambda d: b"#EXTINF" in d))
+
+    def _own_path(self, src: dict) -> Path | None:
+        if src.get("kind") == "file":
+            return Path(src["path"])
+        url = safe_url(src.get("url", ""), ("http", "https"))
+        return self.root / ("own-" + hashlib.sha1(url.encode()).hexdigest()[:16] + ".m3u") if url else None
+
+    def source_entries(self, src: dict, force: bool = False, net: bool = True) -> list[dict]:
+        """Записи одного своего списка. Ссылка скачивается (раз в сутки), файл читается с диска; net=False — только
+        то, что уже лежит на диске."""
+        path = self._own_path(src)
+        if path is None:
+            return []
+        if src.get("kind") != "file" and net:
+            self._text(path, [src["url"]], LIST_TTL, force, lambda d: b"#EXTINF" in d)
+        return self._parse_file(path)
+
+    def source_size(self, src: dict, refresh: bool = False) -> int:
+        """Сколько записей в списке; -1 — ссылку ещё не скачали или список недоступен."""
+        with self.lock:
+            path = self._own_path(src)
+            if path is None:
+                return -1
+            entries = self.source_entries(src, force=refresh, net=refresh)
+            return len(entries) if path.exists() else -1
+
+    def _own_entries(self, force: bool = False, net: bool = True) -> list[dict]:
+        out = []
+        for src in self.own():
+            out += self.source_entries(src, force, net)
+        return out
+
+    def _builtin_for(self, cc: str) -> bool:
+        on, off = self.builtin()
+        return bool(on) and cc != countries.OTHER and cc not in off
+
+    def own_countries(self) -> set[str]:
+        """Страны, к которым относятся каналы включённых своих списков."""
+        with self.lock:
+            own = self._own_entries(False)
+            if not own:
+                return set()
+            db = self.database()
+            return {country_of(e, db) for e in own}
+
+    def available(self) -> set[str]:
+        """Страны, у которых есть что показать: встроенный список включён или есть свои каналы."""
+        with self.lock:
+            got = {c for c in countries.CODES if self._builtin_for(c)}
+            return got | self.own_countries()
 
     def channels(self, cc: str, force: bool = False) -> list[dict]:
         """Каналы страны. Пустой список — ни сети, ни сохранённого списка."""
         with self.lock:
             path = self.root / f"{cc}.m3u"
-            stale = cc != countries.OTHER and self._age(path) > LIST_TTL
+            use = self._builtin_for(cc)
+            stale = use and self._age(path) > LIST_TTL
             if not force and not stale and cc in self.cache:
                 return self.cache[cc]
             db = self.database()
             entries = []
-            if cc != countries.OTHER:
+            if use:
                 text = self._text(path, [u.format(cc=cc) for u in PLAYLISTS], LIST_TTL, force, lambda d: b"#EXTINF" in d)
                 entries = parse_m3u(text)
             own = [e for e in self._own_entries(force) if country_of(e, db) == cc]
             res = build(entries, db, own)
             if res:
                 self.cache[cc] = res
+            else:
+                self.cache.pop(cc, None)
             return res
 
     def cached(self, cc: str) -> list[dict]:
@@ -284,23 +351,24 @@ class Catalog:
         with self.lock:
             if cc in self.cache:
                 return self.cache[cc]
-            try:
-                entries = parse_m3u((self.root / f"{cc}.m3u").read_text(encoding="utf-8", errors="replace"))
-            except OSError:
-                return []
+            entries = []
+            if self._builtin_for(cc):
+                try:
+                    entries = parse_m3u((self.root / f"{cc}.m3u").read_text(encoding="utf-8", errors="replace"))
+                except OSError:
+                    pass
             try:
                 db = self._db or json.loads((self.root / "database.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 db = {"ch": {}, "logo": {}}
-            return build(entries, db)
+            own = [e for e in self._own_entries(False, net=False) if country_of(e, db) == cc]
+            return build(entries, db, own)
 
     def has_other(self) -> bool:
-        with self.lock:
-            db = self.database()
-            return any(country_of(e, db) == countries.OTHER for e in self._own_entries(False))
+        return countries.OTHER in self.own_countries()
 
     def forget(self):
-        """Сменилась своя ссылка: каналы в памяти собираются заново."""
+        """Сменились свои списки или настройки встроенных: каналы в памяти собираются заново."""
         with self.lock:
             self.cache.clear()
             self.failed.clear()

@@ -1,4 +1,7 @@
-"""Настройки «ТВ»: ~/.config/slimhub/tv.json (права 600: в адресе своей ссылки бывает личный ключ)."""
+"""Настройки «ТВ»: ~/.config/slimhub/tv.json (права 600: в адресе своей ссылки бывает личный ключ).
+
+Списки каналов: builtin — iptv-org включён, off — выключенные страны, links — свои ссылки [{id, url, on}],
+files — файлы из папки «Загрузки → tv-playlist» {имя: {on, seen}}: новый файл выключен, пока его не включат."""
 from __future__ import annotations
 
 import json
@@ -12,6 +15,24 @@ from . import countries
 log = logging.getLogger(__name__)
 
 DIGITS = "123456789"
+MAX_LINKS = 30
+
+
+def _links(raw) -> list[dict]:
+    out, seen = [], set()
+    for v in raw if isinstance(raw, list) else []:
+        if isinstance(v, dict) and isinstance(v.get("id"), str) and v["id"] and isinstance(v.get("url"), str) and v["url"]                 and v["id"] not in seen and len(out) < MAX_LINKS:
+            seen.add(v["id"])
+            out.append({"id": v["id"], "url": v["url"], "on": v.get("on") is not False})
+    return out
+
+
+def _files(raw) -> dict:
+    out = {}
+    for name, v in (raw if isinstance(raw, dict) else {}).items():
+        if isinstance(name, str) and name and isinstance(v, dict):
+            out[name] = {"on": v.get("on") is True, "seen": v.get("seen") is True}
+    return out
 
 
 def _channel(v) -> dict | None:
@@ -35,10 +56,16 @@ class Store:
         cc = raw.get("country")
         fav = raw.get("favorites") if isinstance(raw.get("favorites"), dict) else {}
         picks = raw.get("picks") if isinstance(raw.get("picks"), dict) else {}
-        url = raw.get("url")
+        links = _links(raw.get("links"))
+        old = raw.get("url")            # прежняя единственная «своя ссылка» становится первой в списке
+        if "links" not in raw and isinstance(old, str) and old.strip():
+            links = [{"id": "1", "url": old.strip(), "on": True}]
+        off = raw.get("off") if isinstance(raw.get("off"), list) else []
         return {"country": cc if cc in countries.CODES or cc == countries.OTHER else countries.DEFAULT,
                 "auto": raw.get("auto") is True,
-                "url": url if isinstance(url, str) else "",
+                "builtin": raw.get("builtin") is not False,
+                "off": sorted({c for c in off if c in countries.CODES}),
+                "links": links, "files": _files(raw.get("files")),
                 "favorites": {d: c for d, v in fav.items() if d in DIGITS and len(d) == 1 and (c := _channel(v))},
                 "picks": {k: v for k, v in picks.items() if isinstance(v, str)},
                 "last": _channel(raw.get("last"))}

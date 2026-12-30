@@ -14,7 +14,6 @@ import hashlib
 import json
 import logging
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -43,7 +42,7 @@ from slimhub.imgcache import ImageCache  # noqa: E402
 from slimhub.music import remote as music_remote  # noqa: E402
 
 from . import countries  # noqa: E402
-from .catalog import fetch, safe_url  # noqa: E402
+from .catalog import fetch  # noqa: E402
 from .playback import Playback  # noqa: E402
 from .player import MpvPlayer  # noqa: E402
 from .service import Library  # noqa: E402
@@ -57,7 +56,6 @@ WEB_DIR = config.PKG_DIR / "tv" / "web"
 MUSIC_WEB = config.PKG_DIR / "music" / "web"
 MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".woff2": "font/woff2",
         ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg"}
-OWN_LIST = re.compile(r"\.m3u8?(\?\S*)?$", re.I)
 
 
 def _json(data) -> str:
@@ -147,10 +145,11 @@ class TvApp(Gtk.Application):
         d = self.lib.store.data
         lang = i18n.get_language()
         return {"country": d["country"], "countryName": countries.name(d["country"], lang), "auto": d["auto"],
-                "url": d["url"], "countries": countries.listing(lang, self.lib.catalog.has_other())}
+                "listsInfo": self.lib.brief(), "countries": self.lib.country_list(lang)}
 
     def cmd_list(self, a):
         """Каналы выбранной страны и избранное. force — скачать списки заново."""
+        self.lib.refresh_own()
         channels = self.lib.channels(self.lib.cc, force=bool(a.get("force")))
         # Страница присылает etag прошлого списка: не изменился — сам список не отправляем (сотни КБ через IPC WebKit)
         etag = hashlib.md5(_json(channels).encode(), usedforsecurity=False).hexdigest()
@@ -197,16 +196,51 @@ class TvApp(Gtk.Application):
         self.lib.store.set("auto", bool(a.get("on")))
         return {"ok": True, **self.state_data()}
 
-    def cmd_url(self, a):
-        """Своя ссылка на список: пустая — удалить."""
-        url = str(a.get("url") or "").strip()
-        if url and (not safe_url(url, ("http", "https")) or not OWN_LIST.search(url)):
-            return {"ok": False, "code": "bad_url"}
-        self.lib.store.set("url", url)
-        self.lib.catalog.forget()
-        if self.lib.cc == countries.OTHER and not self.lib.catalog.has_other():
-            self.lib.store.set("country", countries.DEFAULT)
-        return self.cmd_list({})
+    # ---------- «Списки каналов»: встроенные, свои ссылки, папка «Загрузки → tv-playlist» ----------
+    def lists_data(self, **extra) -> dict:
+        return {"ok": True, "lists": self.lib.lists(i18n.get_language(), refresh=bool(extra.pop("refresh", False))),
+                "listsInfo": self.lib.brief(), **extra}
+
+    def cmd_lists(self, a):
+        """Открыли окно: сверить папку и показать все списки."""
+        self.lib.scan()
+        return self.lists_data()
+
+    def cmd_scan(self, a):
+        added, gone = self.lib.scan()
+        return self.lists_data(added=added, removed=gone)
+
+    def cmd_seen(self, a):
+        self.lib.mark_seen()
+        return {"ok": True}
+
+    def cmd_builtin(self, a):
+        self.lib.set_builtin(bool(a.get("on")))
+        return self.lists_data()
+
+    def cmd_cc(self, a):
+        if not self.lib.set_country(str(a.get("cc")), bool(a.get("on"))):
+            return {"ok": False, "code": "bad_args"}
+        return self.lists_data()
+
+    def cmd_link_add(self, a):
+        err, cid = self.lib.add_link(str(a.get("url") or ""))
+        if err:
+            return {"ok": False, "code": err}
+        return self.lists_data(refresh=True, id=cid)
+
+    def cmd_link_edit(self, a):
+        err = self.lib.edit_link(str(a.get("id")), str(a.get("url") or ""))
+        return {"ok": False, "code": err} if err else self.lists_data(refresh=True)
+
+    def cmd_link_del(self, a):
+        return self.lists_data() if self.lib.del_link(str(a.get("id"))) else {"ok": False, "code": "bad_args"}
+
+    def cmd_link_on(self, a):
+        return self.lists_data() if self.lib.set_link(str(a.get("id")), bool(a.get("on"))) else {"ok": False, "code": "bad_args"}
+
+    def cmd_file_on(self, a):
+        return self.lists_data() if self.lib.set_file(str(a.get("name")), bool(a.get("on"))) else {"ok": False, "code": "bad_args"}
 
     def cmd_voice(self, a):
         """Кнопка микрофона: слушает лаунчер, фраза вернётся сюда (контекст tv в slimhub/voice/service.py)."""

@@ -43,20 +43,22 @@
     <div class="grab"></div>
     <div class="shead"><b id="shname"></b><span id="shsub"></span></div>
     <button class="shx" id="shx" tabindex="-1"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
-    <div class="opts" id="opts"></div>
+    <!-- панели шторки: меню, «Списки каналов» (разделы слева, содержимое справа), страны, действия ссылки, ввод ссылки;
+         шторка меняет высоту по панели и вырастает вверх, как в «Фильмотеке» -->
+    <div id="sbody">
+      <div class="opts pane on" id="opts"></div>
+      <div class="pane" id="pEd"><div class="edmain"><div id="ednav"></div><div id="edrows"></div></div><div class="phint" id="edfoot"></div></div>
+      <div class="pane" id="pCty"><div id="ctyrows"></div><div class="phint" id="ctyfoot"></div></div>
+      <div class="pane" id="pAct"><div id="actrows"></div></div>
+      <div class="pane" id="pLnk"><div class="form">
+        <span id="dlgs"></span>
+        <input id="url" type="url" placeholder="https://…/playlist.m3u" autocomplete="off" spellcheck="false" maxlength="2000">
+        <span class="warn" id="urlerr" hidden></span>
+        <div class="btns"><button class="btn" id="dcancel"></button><button class="btn" id="dsave"></button><button class="btn" id="ddel" hidden></button></div>
+      </div></div>
+    </div>
   </div>
 
-  <!-- своя ссылка на список -->
-  <div class="shade" id="shade" hidden>
-    <div class="dlg2" role="dialog" aria-labelledby="dlgt">
-      <b id="dlgt"></b>
-      <span id="dlgs"></span>
-      <input id="url" type="url" placeholder="https://…/playlist.m3u" autocomplete="off" spellcheck="false" maxlength="2000">
-      <span class="warn" id="urlerr" hidden></span>
-      <div class="btns"><button class="btn" id="dcancel"></button><button class="btn" id="dsave"></button><button class="btn" id="ddel" hidden></button></div>
-    </div>
-    <div class="foot" id="dfoot"></div>
-  </div>
   <div class="toast" id="toast" role="status"></div>
 </div>
 
