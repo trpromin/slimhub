@@ -24,8 +24,8 @@
 (`slimhub/watchdog.py`) нашёл зависание: главный цикл не отвечал 45 с, один поток 5 мин занимал ядро или страница
 не отвечала. Запись с причиной и стеками потоков — в `~/.local/state/slimhub/watchdog.log`; в журнале программы
 (`cinema.log`, `photos.log`, `journalctl --user -u slimhub`) та же причина строкой `CRITICAL`. Откройте программу
-снова. Частые срабатывания — пришлите `watchdog.log`: зависания внутри WebKitGTK (`libjavascriptcoregtk`,
-`pas_lock_lock_slow`) лечатся только обновлением WebKitGTK (`apt list --upgradable | grep -i webkit`); от самого частого вида (поток `Collector Thread`) программы защищает `slimhub/webkitenv.py`, а в записи сторожка видно, какие переменные действовали. «ТВ» это не лечит: откат WebKitGTK на 2.52.0-1 не помог (проверено 30.12.2026), причину ищут по `~/.local/state/slimhub/tv.log` рядом с `watchdog.log` (подробно — «Сторожок» в 06-architecture.md). Ложное
+снова. Частые срабатывания — пришлите `watchdog.log` и журнал программы. Зависания с `Collector Thread` и
+`pas_lock_lock_slow` в стеках давал занятый сигнал `SIGUSR1`, исправлено 30.12.2026 (подробно — «Сторожок» в 06-architecture.md). Ложное
 срабатывание при тяжёлой нагрузке — поднимите порог: `SLIMHUB_WATCHDOG_STALL=120` в окружении программы; отключить
 завершение — `SLIMHUB_WATCHDOG=0`.
 

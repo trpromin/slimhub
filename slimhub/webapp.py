@@ -20,7 +20,7 @@ config.json → kiosk.zoom, kiosk.remote.
 (у WebKit на ней только контекстное меню).
 
 --preload <ключ> — скрытый старт («Улучшение быстродействия», preload.py): страница грузится без звука, окно
-появляется по SIGUSR1 от лаунчера, когда нажат ярлык.
+появляется по SIGUSR2 от лаунчера, когда нажат ярлык.
 """
 from __future__ import annotations
 
@@ -188,7 +188,7 @@ class WebApp(Gtk.Application):
         win.present()
 
     def reveal(self):
-        """Нажат ярлык (SIGUSR1 от лаунчера): показать готовое окно на текущем столе."""
+        """Нажат ярлык (SIGUSR2 от лаунчера): показать готовое окно на текущем столе."""
         if not self.hidden:
             return
         stale = self.hidden.stale()

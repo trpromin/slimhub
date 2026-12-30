@@ -189,15 +189,24 @@ class HiddenProcessTest(TmpCase):
         preload.pid_path("ha").write_text(f"{os.getpid()}\n")    # живой процесс, но без --preload ha
         self.assertIsNone(preload.hidden_pid("ha"))
 
-    def test_reveal_sends_sigusr1(self):
+    def test_reveal_sends_sigusr2(self):
         self.start("ha")
         with mock.patch.object(preload.os, "kill") as kill:
             kill.side_effect = lambda pid, sig: None
             with mock.patch.object(preload, "_is_hidden_process", return_value=True):
                 self.assertTrue(preload.reveal(HA))
-        self.assertEqual(kill.call_args[0][1], preload.signal.SIGUSR1)
+        self.assertEqual(kill.call_args[0][1], preload.signal.SIGUSR2)
         self.assertFalse(preload.reveal(CK))      # у Cockpit скрытого окна нет
         self.assertFalse(preload.reveal(FF))      # программа без скрытого старта
+
+
+class WebKitSignalTest(unittest.TestCase):
+    def test_nobody_takes_sigusr1(self):
+        """SIGUSR1 занят JavaScriptCore (остановка потоков при сборке мусора): свой обработчик вешает окно WebKit."""
+        root = Path(preload.__file__).resolve().parent
+        bad = [str(p.relative_to(root)) for p in root.rglob("*.py")
+               if "signal.SIGUSR1" in p.read_text(encoding="utf-8")]
+        self.assertEqual(bad, [])
 
 
 class PreloaderStepTest(TmpCase):

@@ -14,7 +14,7 @@
 
 Скрытый старт: программа получает --preload <ключ>, создаёт окно, грузит страницу, но окно не показывает (в sway
 его нет, на экране ничего не мелькает), звук страницы выключен. Пока окно скрыто, программа держит pid-файл
-$XDG_RUNTIME_DIR/slimhub-preload/<ключ>.pid. Нажатие на ярлык: лаунчер переключает рабочий стол и шлёт SIGUSR1 —
+$XDG_RUNTIME_DIR/slimhub-preload/<ключ>.pid. Нажатие на ярлык: лаунчер переключает рабочий стол и шлёт SIGUSR2 —
 окно появляется на этом столе сразу, уже загруженным. Pid-файл исчезает: дальше это обычное окно, лаунчер его
 не трогает. Закрываются (SIGTERM) только скрытые окна — те, которых пользователь ещё не видел.
 
@@ -39,6 +39,10 @@ import time
 from pathlib import Path
 
 log = logging.getLogger(__name__)
+
+# Сигнал «показать окно». Только не SIGUSR1: им JavaScriptCore приостанавливает потоки на время сборки мусора, и чужой
+# обработчик вешает окно навсегда (docs/06-architecture.md, «Сторожок»). На Windows сигнала нет — там только тесты.
+SHOW_SIGNAL = getattr(signal, "SIGUSR2", None)
 
 LEVELS = ("off", "low", "medium", "high", "max")
 # Сколько приложений держать в скрытых окнах; None — все подходящие ярлыки.
@@ -96,7 +100,7 @@ def tile_kind(tile: dict) -> str | None:
 # ---------------- в программе, запущенной скрыто ----------------
 
 class HiddenStart:
-    """Для программы с --preload: pid-файл, пока окно скрыто; SIGUSR1 → показать окно (on_show в главном потоке GTK)."""
+    """Для программы с --preload: pid-файл, пока окно скрыто; SHOW_SIGNAL → показать окно (on_show в главном потоке GTK)."""
 
     def __init__(self, key: str, on_show):
         self.key = tile_key(key)
@@ -123,7 +127,7 @@ class HiddenStart:
                 self.on_show()
             return True
 
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, on_signal)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, SHOW_SIGNAL, on_signal)
 
     def stale(self) -> bool:
         return time.monotonic() - self.started > STALE
@@ -195,7 +199,7 @@ def reveal(tile: dict) -> bool:
     if pid is None:
         return False
     try:
-        os.kill(pid, signal.SIGUSR1)
+        os.kill(pid, SHOW_SIGNAL)
     except OSError:
         return False
     log.info("быстрый старт: показано готовое окно «%s»", tile.get("name") or key)

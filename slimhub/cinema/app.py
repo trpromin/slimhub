@@ -152,7 +152,7 @@ class CinemaApp(Gtk.Application):
         view.load_uri(SCHEME + "://app/index.html")
         if self.args.preload:
             # Скрытый старт («Улучшение быстродействия»): страница и медиатеки грузятся, окно не показывается.
-            # Ярлык (SIGUSR1 от лаунчера) или обычный запуск вызывают activate — окно появляется на текущем столе.
+            # Ярлык (SIGUSR2 от лаунчера) или обычный запуск вызывают activate — окно появляется на текущем столе.
             self.hidden = preload.HiddenStart(self.args.preload, self.activate)
             self.hidden.arm()
             return
