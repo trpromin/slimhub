@@ -204,6 +204,7 @@ class Playback:
     # ---------- события плеера ----------
     def on_player(self, event: str, arg: str = ""):
         with self.lock:
+            log.info("плеер: %s %s (состояние %s, канал %s)", event, arg, self.state, self.cid or "-")
             if event == "playing":
                 self._playing()
             elif event == "dead":

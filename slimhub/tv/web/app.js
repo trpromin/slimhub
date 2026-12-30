@@ -63,13 +63,14 @@
 
   // ================= каналы =================
   function take(r) {
-    for (const k of ['channels', 'favorites', 'country', 'countryName', 'countries', 'auto', 'url']) if (r[k] !== undefined) S[k] = r[k];
+    for (const k of ['channels', 'favorites', 'country', 'countryName', 'countries', 'auto', 'url', 'etag']) if (r[k] !== undefined) S[k] = r[k];
   }
   let loadSeq = 0;
   async function load(cmd, args) {
     const seq = ++loadSeq;
     S.busy = true; render();
-    const r = await M.call(cmd || 'list', args || {});
+    // Список не изменился с прошлого раза — сервер отвечает без него (same), это сотни КБ через IPC WebKit
+    const r = await M.call(cmd || 'list', (cmd || 'list') === 'list' ? Object.assign({ etag: S.etag }, args) : (args || {}));
     if (seq !== loadSeq) return r;
     S.busy = false;
     if (r.ok) { take(r); S.failed = !S.channels.length; } else S.failed = true;

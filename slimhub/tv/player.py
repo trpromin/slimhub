@@ -146,6 +146,7 @@ class MpvPlayer:
         if self.before:
             self.before()
         self._clear_cache()
+        log.info("mpv: запуск")
         argv = build_argv(self.mpv or "mpv", self.path, self.settings(), self.cache_dir) + self.extra
         self.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, close_fds=True)

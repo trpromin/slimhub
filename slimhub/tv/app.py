@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -18,6 +19,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -89,8 +91,10 @@ class TvApp(Gtk.Application):
         self.view = self.window = self.hidden = self.watch = None
         self.ready = False
         self.voice_pending = None
+        self.asked: dict = {}       # id запроса страницы → (команда, время): сколько думали и сколько байт ответили
+        self.tick_at = time.monotonic()
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="tv-cmd")
-        self.img_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="tv-img")
+        self.img_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="tv-img")      # было 8: меньше одновременных ответов WebKit
         self.lib = Library()
         self.player = MpvPlayer(lambda e, a: self.playback.on_player(e, a), settings=lambda: self.settings,
                                 before=lambda: music_remote.send("yield"))      # музыка не играет поверх канала
@@ -148,7 +152,14 @@ class TvApp(Gtk.Application):
     def cmd_list(self, a):
         """Каналы выбранной страны и избранное. force — скачать списки заново."""
         channels = self.lib.channels(self.lib.cc, force=bool(a.get("force")))
-        return {"ok": True, "channels": channels, "favorites": self.lib.favorites(), **self.state_data()}
+        # Страница присылает etag прошлого списка: не изменился — сам список не отправляем (сотни КБ через IPC WebKit)
+        etag = hashlib.md5(_json(channels).encode(), usedforsecurity=False).hexdigest()
+        res = {"ok": True, "etag": etag, "favorites": self.lib.favorites(), **self.state_data()}
+        if a.get("etag") == etag and not a.get("force"):
+            res["same"] = True
+        else:
+            res["channels"] = channels
+        return res
 
     def cmd_country(self, a):
         cc = a.get("cc")
@@ -298,7 +309,8 @@ class TvApp(Gtk.Application):
             win.fullscreen()
         self.window = win
         self.watch = webshow.ShowWatch(view, win, "ТВ")
-        win.connect("notify::is-active", lambda w, _p: (self.poll_settings(), self.push("activated", {}), self.watch.shown()) if w.is_active() else None)
+        win.connect("notify::is-active", self.on_active)
+        GLib.timeout_add(500, self.tick)
         GLib.timeout_add_seconds(2, self.poll_settings)
         view.load_uri(SCHEME + "://app/index.html")
         if self.args.preload:
@@ -307,6 +319,21 @@ class TvApp(Gtk.Application):
             return
         win.present()
         view.grab_focus()
+
+    def on_active(self, w, _p):
+        log.info("окно %s", "активно" if w.is_active() else "неактивно")
+        if w.is_active():
+            self.poll_settings()
+            self.push("activated", {})
+            self.watch.shown()
+
+    def tick(self):
+        """Главный цикл жив: опоздание больше 1,5 с пишем в журнал, по нему видно, когда он начал вставать."""
+        now = time.monotonic()
+        if now - self.tick_at > 1.5:
+            log.warning("главный цикл опоздал на %.1f с", now - self.tick_at - 0.5)
+        self.tick_at = now
+        return True
 
     def on_key_capture(self, _c, kv, _kc, st):
         # Menu пульта в веб-страницу не доходит — передаём событием «menu»
@@ -426,12 +453,17 @@ class TvApp(Gtk.Application):
     def push(self, kind: str, data):
         def do():
             if self.ready:
-                self.js("window.tv&&window.tv.push(" + _json(kind) + "," + _json(data) + ")")
+                code = "window.tv&&window.tv.push(" + _json(kind) + "," + _json(data) + ")"
+                log.info("Python → страница: %s, %d Б", kind, len(code))
+                self.js(code)
             return False
         GLib.idle_add(do)
 
     def reply(self, mid, result):
-        self.js("window.tv&&window.tv.reply(" + _json(mid) + "," + _json(result) + ")")
+        code = "window.tv&&window.tv.reply(" + _json(mid) + "," + _json(result) + ")"
+        cmd, t0 = self.asked.pop(mid, ("?", time.monotonic()))
+        log.info("ответ странице: %s, %d Б, %.2f с", cmd, len(code), time.monotonic() - t0)
+        self.js(code)
         return False
 
     def on_message(self, ucm, value):
@@ -440,6 +472,10 @@ class TvApp(Gtk.Application):
             mid, cmd, args = msg.get("id"), msg.get("cmd"), msg.get("args") or {}
         except (ValueError, AttributeError):
             return
+        log.info("страница → Python: %s", cmd)
+        self.asked[mid] = (str(cmd), time.monotonic())
+        if len(self.asked) > 200:
+            self.asked.clear()
         handler = getattr(self, "cmd_" + str(cmd), None)
         if handler is None:
             GLib.idle_add(self.reply, mid, {"ok": False, "code": "unknown_command"})
