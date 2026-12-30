@@ -1,0 +1,10 @@
+[Unit]
+Description=Slimhub: TV stream check schedule
+Documentation=https://github.com/trpromin/slimhub
+
+[Timer]
+OnStartupSec=5min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

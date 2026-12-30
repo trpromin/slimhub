@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from slimhub import config
 
-from . import countries, match, names
+from . import check, countries, match, names
 from .catalog import Catalog, safe_url
 from .store import DIGITS, MAX_LINKS, Store
 
@@ -49,13 +49,37 @@ class Library:
         self.catalog = catalog or Catalog(cache, own=self.own_sources, builtin=self.builtin_state)
         self.bad: set[str] = set()       # потоки, не ответившие с запуска приложения
         self._sig = None                 # что лежало в включённых файлах при последней проверке
+        self.check_path = self.store.path.with_name("tv-check.json")     # итог проверки потоков (check.py)
+        self.dead: frozenset = frozenset()
+        self._checked = None
+        self.reload_check()
 
     @property
     def cc(self) -> str:
         return self.store.data["country"]
 
+    def reload_check(self):
+        """Перечитать итог проверки потоков, если его переписали."""
+        try:
+            mtime = self.check_path.stat().st_mtime_ns
+        except OSError:
+            mtime = 0
+        if mtime != self._checked:
+            self._checked = mtime
+            self.dead = frozenset(check.read_json(self.check_path).get("dead") or [])
+
+    def view(self, ch: dict) -> dict:
+        """Канал без убранных проверкой потоков. Убраны все — канал скрыт (hidden), потоки остаются для выбора."""
+        if not self.dead:
+            return ch
+        live = [s for s in ch["streams"] if s["url"] not in self.dead]
+        if len(live) == len(ch["streams"]):
+            return ch
+        return {**ch, "streams": live} if live else {**ch, "hidden": True}
+
     def get(self, cc: str, cid: str) -> dict | None:
-        return next((c for c in self.catalog.channels(cc) if c["id"] == cid), None)
+        ch = next((c for c in self.catalog.channels(cc) if c["id"] == cid), None)
+        return None if ch is None else self.view(ch)
 
     # ---------- свои списки: ссылки и файлы из папки ----------
     def builtin_state(self) -> tuple[bool, frozenset]:
@@ -282,11 +306,12 @@ class Library:
         pick = self.pick_index(ch)
         return {"id": ch["id"], "cc": cc, "name": ch["name"], "cats": ch["cats"], "logo": bool(ch["logo"]),
                 "digit": self.store.digit_of(ch["id"], cc), "pick": -1 if pick is None else pick,
+                "hidden": bool(ch.get("hidden")),
                 "streams": [{"src": s["src"], "q": s["q"], "geo": s["geo"], "partial": s["partial"], "own": s["own"],
-                             "bad": s["url"] in self.bad} for s in ch["streams"]]}
+                             "bad": s["url"] in self.bad or s["url"] in self.dead} for s in ch["streams"]]}
 
     def channels(self, cc: str, force: bool = False) -> list[dict]:
-        return [self.card(cc, c) for c in self.catalog.channels(cc, force)]
+        return [self.card(cc, self.view(c)) for c in self.catalog.channels(cc, force)]
 
     def favorites(self) -> list[dict]:
         out = []
@@ -297,7 +322,7 @@ class Library:
             ch = self.get(f["cc"], f["id"])
             out.append(self.card(f["cc"], ch) if ch else
                        {"id": f["id"], "cc": f["cc"], "name": f["name"], "cats": [], "logo": False, "digit": d,
-                        "pick": -1, "streams": []})       # канал пропал из списка: на цифре он остаётся
+                        "pick": -1, "hidden": False, "streams": []})       # канал пропал из списка: на цифре он остаётся
         return out
 
     # ---------- избранное ----------

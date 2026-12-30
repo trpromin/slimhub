@@ -1,9 +1,10 @@
 /* «ТВ»: только то, чего нет в стилях «Музыки» (music/web/app.css). Макет — в прототипе лаунчера. */
-.cats{position:absolute;left:48px;right:48px;top:90px;display:flex;gap:6px;overflow:hidden}
-.cats .pill{height:38px;font-size:15px;background:none}
-.cats .pill.on{background:rgba(255,255,255,.12)}
-.cats .pill.f,#lib .top .pill.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
-#grid{position:absolute;left:36px;right:36px;top:142px;bottom:52px;overflow:hidden;padding:12px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:16px}
+#lib .top{gap:10px}
+#lib .top .find{width:auto;flex:0 1 300px;min-width:170px;margin-left:4px}
+#lib .top .pill{flex:none;padding:0 16px}
+#lib .top .pill.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+#hid .svg-ico{width:24px;height:24px}
+#grid{position:absolute;left:36px;right:36px;top:90px;bottom:52px;overflow:hidden;padding:12px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:16px}
 /* галочки соседних страниц — как .vpg в SlimTube */
 .pg{position:absolute;top:50%;width:40px;height:120px;margin-top:-20px;display:flex;align-items:center;justify-content:center;color:#9FB0C2}
 .pg.l{left:2px}.pg.r{right:2px}
@@ -16,6 +17,9 @@
 .row2 small{color:var(--muted);font-size:14px;margin-left:auto}
 .row2.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
 .warn{color:#FFE600}
+/* скрытый канал (ни один поток не открылся), показанный кнопкой в топбаре */
+#grid .card.dead .cov{opacity:.45}
+#grid .card.dead small.warn{color:#FFE600}
 #play{background:#000}
 .pinfo{position:absolute;left:48px;top:32px;display:flex;flex-direction:column;gap:6px}
 .pinfo b{font:700 28px var(--head)}
