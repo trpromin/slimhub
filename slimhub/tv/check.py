@@ -32,6 +32,7 @@ log = logging.getLogger("slimhub.tv.check")
 
 HOUR = 4                    # «раз в сутки» и «раз в неделю» (по понедельникам) — в 04:00
 BEFORE_BACKUP = 2 * 3600
+WINDOW = dt.timedelta(hours=2)   # сколько после назначенного времени проверка ещё может начаться
 TIMEOUT = 10.0
 WORKERS = 8
 PER_HOST = 2                # не больше стольких запросов к одному серверу: у платных списков бывает предел соединений
@@ -201,19 +202,20 @@ def backup_config() -> dict | None:
 
 
 def due(every: str, last: float, now: dt.datetime, backup: dict | None = None) -> bool:
-    """Пора ли проверять. last — когда проверяли в прошлый раз (0 — ни разу)."""
-    if every == "6h":
-        return now.timestamp() - last >= 6 * 3600
+    """Пора ли проверять. last — когда проверяли в прошлый раз (0 — ни разу). Пропущенный срок не догоняется:
+    после раскатки или перезагрузки сервера проверка сама не начинается, а ждёт следующего назначенного времени."""
     if every == "backup" and backup:
-        after = max(last + BEFORE_BACKUP, now.timestamp() - 86400)
+        after = max(last + BEFORE_BACKUP, now.timestamp())      # только ещё не начавшиеся копии
         slot = planning.next_slot(backup, dt.datetime.fromtimestamp(after))
         return slot is not None and now.timestamp() >= slot - BEFORE_BACKUP
+    step = 6 if every == "6h" else 24
     slot = now.replace(hour=HOUR, minute=0, second=0, microsecond=0)
     if slot > now:
         slot -= dt.timedelta(days=1)
-    if every == "week":
-        slot -= dt.timedelta(days=slot.weekday())
-    return last < slot.timestamp()
+    slot += dt.timedelta(hours=(now - slot) // dt.timedelta(hours=step) * step)
+    if every == "week" and slot.weekday():
+        return False
+    return last < slot.timestamp() and now - slot < WINDOW
 
 
 # ---------- запуск отдельным процессом ----------

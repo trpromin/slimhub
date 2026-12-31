@@ -73,17 +73,17 @@ class Playback:
             return
         digit = self.lib.store.digit_of(self.cid, self.cc)
         title = (digit + " · " if digit else "") + ch["name"]
-        # OK меняет подпись на «Продолжить» в самом плеере (на паузе): здесь — подпись для эфира
+        # Play меняет подпись на «Продолжить» в самом плеере (на паузе): здесь — подпись для эфира
         hints = [["← →", i18n.t("tv.hint.channel")], ["↑", i18n.t("tv.hint.list")], ["↓", i18n.t("tv.hint.info")],
-                 ["OK", i18n.t("tv.hint.pause")], ["◀◀ ▶▶", i18n.t("tv.hint.seek")], ["Menu", i18n.t("tv.hint.streams")],
+                 ["Play", i18n.t("tv.hint.pause")], ["◀◀ ▶▶", i18n.t("tv.hint.seek")], [i18n.t("tv.hint.ok_hold"), i18n.t("tv.hint.streams")],
                  ["Back", i18n.t("tv.hint.back")], ["Home", i18n.t("tv.hint.home")]]
         self.player.banner({"title": title, "l1": self._lines(ch), "l2": self.note or self._sub(ch), "hints": hints,
                             "L": self._osd_labels()})
 
     @staticmethod
     def _osd_labels() -> dict:
-        keys = ("resume", "pause", "no_rec", "now", "live", "to_live", "rec_from", "rec_of", "overwrite", "chip_pause",
-                "chip_behind")
+        keys = ("resume", "pause", "no_rec", "now", "live", "to_live", "rec_from", "rec_of", "overwrite", "rec_title",
+                "rec_text", "cancel", "switch")
         return {k: i18n.t("tv.osd." + k) for k in keys}
 
     def channel_list(self):

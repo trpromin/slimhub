@@ -3,8 +3,11 @@
 -- Приложение присылает тексты: slimhub-tv-banner (JSON: title, l1, l2, hints, L) и slimhub-tv-channels (JSON: items, at, L).
 --
 -- Пульт: ← → другой канал · ↑ список каналов (боковая панель) · ↓ сведения и подсказки на 5 с · 1–9 канал по цифре ·
---        OK и play/pause — пауза и запись эфира (до 4 часов, дальше старое перезаписывается) ·
---        ◀◀ ▶▶ — перемотка записи на 30 с (записи нет — подсказка) · Menu потоки · Back к списку каналов.
+--        OK — сведения (на паузе — продолжить), удержание OK и Menu — потоки ·
+--        play/pause — пауза и запись эфира (до 4 часов, дальше старое перезаписывается) ·
+--        перемотка записи: ◀◀ ▶▶ на 30 с, клавиши смены трека на 10 с (записи нет — подсказка) · Back к списку каналов.
+-- Пока идёт запись, смена канала или потока спрашивает подтверждение: запись при этом теряется.
+-- Запись одна. В фоне (пауза, другой экран) она держится не дольше 4 часов: потом просмотр закрывается, запись удаляется.
 -- Запись идёт только с паузы: пока паузу не ставили, эфир не пишется. Другой канал начинает всё заново.
 -- Home перехватывает sway; на другом экране канал ставится на паузу (slimhub-autopause) и тоже начинает запись.
 -- Рисуется в координатах 1280 × 720 и масштабируется под экран, как плеер Фильмотеки (cinema/mpv/slimhub-osc.lua).
@@ -22,8 +25,11 @@ local o = {
     accent = '#C91D28',          -- тема лаунчера (cinema/themes.py)
     accent_light = '#FF6B73',
     info_secs = 5,               -- сколько секунд видна плашка сведений
-    seek_step = 30,              -- шаг перемотки записи, с
+    seek_step = 30,              -- шаг перемотки записи кнопками ◀◀ ▶▶, с
+    track_step = 10,             -- то же клавишами смены трека
+    hold_secs = 0.6,             -- удержание OK
     cap_secs = 4 * 3600,         -- сколько эфира хранить
+    idle_secs = 4 * 3600,        -- сколько держать запись, пока канал не смотрят
 }
 opt.read_options(o, 'slimhub_tv')
 
@@ -40,7 +46,7 @@ local C = {
     accent = ass(o.accent), white = '&HFFFFFF&', black = '&H000000&',
     soft = '&HDFD4C9&', dim = '&HA7988B&',                 -- #C9D4DF, #8B98A7
     -- цвета окон проекта: #262932 окно, #181A20 карточка, #2E313B карточка в фокусе, #4ADE80 выбор, #FFE600 внимание
-    win = '&H322926&', card = '&H201A18&', cardFocus = '&H3B312E&', green = '&H80DE4A&', yellow = '&H00E6FF&',
+    win = '&H322926&', card = '&H201A18&', cardFocus = '&H3B312E&', green = '&H80DE4A&', red = '&H303BFF&',
 }
 
 local S = {
@@ -50,14 +56,15 @@ local S = {
     pidx = 1,          -- выбранная строка списка
     rec = false,       -- запись эфира идёт (началась с паузы)
     toast = nil,
+    confirm = nil,     -- подтверждение смены канала во время записи: {run, at: 1 отмена | 2 переключить}
 }
-local info_timer, toast_timer
+local info_timer, toast_timer, idle_timer
 local overlay = mp.create_osd_overlay('ass-events')
 overlay.res_x, overlay.res_y = W, H
 
 local function L(key, default)
-    local labels = (S.panel and S.panel.L) or (S.banner and S.banner.L) or {}
-    return labels[key] or default or key
+    local panel, banner = S.panel and S.panel.L, S.banner and S.banner.L
+    return (panel and panel[key]) or (banner and banner[key]) or default or key
 end
 
 ------------------------------------------------------------------------
@@ -193,6 +200,12 @@ local function start_rec()
     fit_limits()
 end
 
+-- канал не смотрят (пауза, в том числе после ухода на другой экран): по истечении срока закрыть просмотр
+local function watch_idle(paused)
+    if idle_timer then idle_timer:kill(); idle_timer = nil end
+    if paused then idle_timer = mp.add_timeout(o.idle_secs, function() idle_timer = nil; send('back') end) end
+end
+
 local function reset_rec()
     S.rec = false
     set_cache_limits(IDLE_FWD, IDLE_BACK)
@@ -206,7 +219,7 @@ local function draw_hints_foot(x, right)
     local paused = mp.get_property_native('pause')
     for _, h in ipairs((S.banner and S.banner.hints) or {}) do
         local label = h[2]
-        if h[1] == 'OK' then label = paused and L('resume', label) or L('pause', label) end
+        if h[1] == 'Play' then label = paused and L('resume', label) or L('pause', label) end
         hints[#hints + 1] = { h[1], label }
     end
     foot(x, H - 52, hints, right)
@@ -250,16 +263,29 @@ local function draw_info()
     draw_hints_foot(48, W - 48)
 end
 
-local function draw_chip()
-    local paused = mp.get_property_native('pause')
-    local len, behind = recorded()
-    if not S.rec or not (paused or behind > 1) then return end
-    local s = paused and string.format(L('chip_pause', 'Пауза · идёт запись %s'), hms(len))
-        or string.format(L('chip_behind', 'Запись · −%s'), hms(behind))
-    local w = math.floor(tw(s, 18) + 62)
-    box(48, 40, w, 44, 12, C.black, 0.6)
-    circle(70, 62, 6, paused and C.yellow or C.green, 1)
-    text(88, 62, s, 18, C.white, false, 4)
+-- идёт запись: сверху только красная точка
+local function draw_rec_dot()
+    if S.rec then circle(62, 54, 9, C.red, 1) end
+end
+
+-- кнопки подтверждения: «Отмена» слева
+local BTN_W, BTN_H, BTN_Y = 220, 52, 400
+local BTN_X = { W / 2 - BTN_W - 8, W / 2 + 8 }
+
+local function draw_confirm()
+    rect(0, 0, W, H, C.black, 0.6)
+    box(W / 2 - 320, 236, 640, 248, 18, C.win, 1)
+    text(W / 2, 292, L('rec_title', 'Идёт запись эфира'), 28, C.white, true, 5)
+    text(W / 2, 346, L('rec_text', 'При переключении запись будет остановлена и удалена.'), 18, C.soft, false, 5)
+    local labels = { L('cancel', 'Отмена'), L('switch', 'Переключить') }
+    for i, label in ipairs(labels) do
+        if S.confirm.at == i then
+            box(BTN_X[i], BTN_Y, BTN_W, BTN_H, 14, C.card, 1, C.accent, 1, 2)
+        else
+            box(BTN_X[i], BTN_Y, BTN_W, BTN_H, 14, C.card, 1)
+        end
+        text(BTN_X[i] + BTN_W / 2, BTN_Y + BTN_H / 2, label, 18, C.white, true, 5)
+    end
 end
 
 local VISIBLE = 7
@@ -302,8 +328,9 @@ local function render()
         draw_panel()
     else
         if S.info or mp.get_property_native('pause') then draw_info() end
-        draw_chip()
+        draw_rec_dot()
     end
+    if S.confirm then draw_confirm() end
     if S.toast then
         local w = math.floor(tw(S.toast, 17) + 44)
         box(math.floor((W - w) / 2), 40, w, 44, 14, C.win, 1)
@@ -352,11 +379,13 @@ mp.register_script_message('slimhub-tv-toast', function(msg) toast(msg) end)
 -- другой канал: запись начинается заново, пауза снимается
 mp.register_event('start-file', function()
     reset_rec()
-    S.panel = nil
+    S.panel, S.confirm = nil, nil
     mp.set_property_native('pause', false)
+    render()
 end)
 
 mp.observe_property('pause', 'bool', function(_, paused)
+    watch_idle(paused)
     if paused then
         if not S.rec then start_rec() end
         show_info(3600)
@@ -382,12 +411,12 @@ local function toggle_pause()
     end
 end
 
-local function seek(dir)
-    if not S.rec then return toast(L('no_rec', 'Записи пока нет: нажмите OK, чтобы начать запись')) end
+local function seek(dir, step)
+    if not S.rec then return toast(L('no_rec', 'Записи пока нет: нажмите Play/Pause, чтобы начать запись')) end
     local s, e = span()
     local pos = mp.get_property_number('time-pos')
     if not s or not pos then return end
-    local target = pos + dir * o.seek_step
+    local target = pos + dir * (step or o.seek_step)
     if dir > 0 and target >= e - 2 then
         mp.commandv('seek', math.max(s, e - 1), 'absolute+exact')       -- дошли до прямого эфира
         mp.set_property_native('pause', false)
@@ -399,6 +428,26 @@ end
 
 local function close_panel() S.panel = nil; render() end
 
+-- смена канала или потока обрывает запись: пока она идёт, сначала спросить (фокус на «Отмена»)
+local function guard(run)
+    if not S.rec then return run() end
+    S.confirm = { run = run, at = 1 }
+    render()
+end
+
+local function answer(at)
+    local c = S.confirm
+    if not c then return end
+    S.confirm = nil
+    render()
+    if at == 2 then c.run() end
+end
+
+local function switch(...)
+    local args = { ... }
+    guard(function() send((table.unpack or unpack)(args)) end)
+end
+
 local function bind(keys, name, fn, repeatable)
     local n = 0
     for k in tostring(keys):gmatch('%S+') do
@@ -408,51 +457,92 @@ local function bind(keys, name, fn, repeatable)
 end
 
 bind('LEFT', 'left', function()
+    if S.confirm then S.confirm.at = 1; return render() end
     if S.panel then return end
-    send('prev')
+    switch('prev')
 end)
 bind('RIGHT', 'right', function()
+    if S.confirm then S.confirm.at = 2; return render() end
     if S.panel then return end
-    send('next')
+    switch('next')
 end)
 bind('UP', 'up', function()
+    if S.confirm then return end
     if S.panel then S.pidx = math.max(1, S.pidx - 1); return render() end
     send('channels')                          -- приложение пришлёт список (slimhub-tv-channels)
 end, true)
 bind('DOWN', 'down', function()
+    if S.confirm then return end
     if S.panel then S.pidx = math.min(#S.panel.items, S.pidx + 1); return render() end
     show_info()
 end, true)
-bind('ENTER KP_ENTER', 'ok', function()
+
+-- OK: коротко (по отпусканию) — сведения или «продолжить», удержание — потоки
+local hold
+local function ok_short()
+    if mp.get_property_native('pause') then
+        mp.set_property_native('pause', false)
+    else
+        show_info()
+    end
+end
+local function ok_down()
+    if S.confirm then return answer(S.confirm.at) end
     if S.panel then
-        local at = S.pidx
+        local at, item = S.pidx, S.panel.items[S.pidx]
         S.panel = nil
         render()
-        return send('pick', tostring(at - 1))
+        if item and item.cur then return end
+        return switch('pick', tostring(at - 1))
     end
-    toggle_pause()
-end)
-bind(o.key_play, 'play', function() if not S.panel then toggle_pause() end end)
-bind(o.key_rewind, 'rewind', function() if not S.panel then seek(-1) end end)
-bind(o.key_forward, 'forward', function() if not S.panel then seek(1) end end)
+    return true
+end
+local function ok_key(t)
+    if t.event == 'down' then
+        if hold then hold:kill(); hold = nil end
+        if ok_down() then
+            hold = mp.add_timeout(o.hold_secs, function() hold = nil; switch('menu') end)
+        end
+    elseif t.event == 'up' then
+        if hold then hold:kill(); hold = nil; ok_short() end
+    elseif t.event == 'press' then            -- пульт без отпускания клавиши
+        if ok_down() then ok_short() end
+    end
+end
+for i, k in ipairs({ 'ENTER', 'KP_ENTER' }) do
+    mp.add_forced_key_binding(k, 'slimhub-tv-ok' .. i, ok_key, { complex = true })
+end
+
+local function idle() return not S.panel and not S.confirm end
+bind(o.key_play, 'play', function() if idle() then toggle_pause() end end)
+bind(o.key_rewind, 'rewind', function() if idle() then seek(-1) end end)
+bind(o.key_forward, 'forward', function() if idle() then seek(1) end end)
+bind('PREV', 'track-back', function() if idle() then seek(-1, o.track_step) end end)
+bind('NEXT', 'track-forward', function() if idle() then seek(1, o.track_step) end end)
 bind(o.key_back, 'back', function()
+    if S.confirm then return answer(1) end
     if S.panel then return close_panel() end
     send('back')
 end)
 bind('CLOSE_WIN', 'close', function() send('back') end)
-bind(o.key_menu, 'menu', function() if not S.panel then send('menu') end end)
+bind(o.key_menu, 'menu', function() if idle() then switch('menu') end end)
 for d = 1, 9 do
-    bind(d .. ' KP' .. d, 'digit' .. d, function() send('digit', tostring(d)) end)
+    bind(d .. ' KP' .. d, 'digit' .. d, function() if not S.confirm then switch('digit', tostring(d)) end end)
 end
--- мышь и палец: стрелка в списке сворачивает его, в остальном щелчок показывает сведения
+-- мышь и палец: кнопки подтверждения, стрелка в списке сворачивает его, в остальном щелчок показывает сведения
 bind('MBTN_LEFT', 'click', function()
-    if S.panel then
-        local m = mp.get_mouse_pos()
-        local ow, oh = mp.get_osd_size()
-        if m and ow and ow > 0 then
-            local x, y = m.x * W / ow, m.y * H / oh
-            if x >= W - 76 and x <= W - 32 and y >= 28 and y <= 72 then close_panel() end
+    local m = mp.get_mouse_pos()
+    local ow, oh = mp.get_osd_size()
+    local x, y = -1, -1
+    if m and ow and ow > 0 then x, y = m.x * W / ow, m.y * H / oh end
+    if S.confirm then
+        for i = 1, 2 do
+            if x >= BTN_X[i] and x <= BTN_X[i] + BTN_W and y >= BTN_Y and y <= BTN_Y + BTN_H then return answer(i) end
         end
+        return
+    end
+    if S.panel then
+        if x >= W - 76 and x <= W - 32 and y >= 28 and y <= 72 then close_panel() end
         return
     end
     show_info()

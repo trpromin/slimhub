@@ -317,9 +317,9 @@ class Watching(unittest.TestCase):
         self.assertIn("прямой эфир", b["l1"])
         self.assertIn("поток 1 из 2", b["l2"])
         keys = [k for k, _t in b["hints"]]
-        self.assertEqual(keys, ["← →", "↑", "↓", "OK", "◀◀ ▶▶", "Menu", "Back", "Home"])
+        self.assertEqual(keys, ["← →", "↑", "↓", "Play", "◀◀ ▶▶", "OK·удерж.", "Back", "Home"])
         self.assertEqual(set(b["L"]), {"resume", "pause", "no_rec", "now", "live", "to_live", "rec_from", "rec_of",
-                                       "overwrite", "chip_pause", "chip_behind"})
+                                       "overwrite", "rec_title", "rec_text", "cancel", "switch"})
 
     def test_list_marks_current_and_favorites(self):
         self.pb.on_player("channels")
@@ -430,8 +430,11 @@ class StreamCheck(unittest.TestCase):
         done = at(30, 4, 1).timestamp()             # среда
         self.assertFalse(check.due("day", done, at(30, 23, 0)))
         self.assertTrue(check.due("day", done, at(31, 4, 0)))
-        self.assertFalse(check.due("6h", done, at(30, 10, 0)))
-        self.assertTrue(check.due("6h", done, at(30, 10, 1)))
+        self.assertFalse(check.due("6h", done, at(30, 9, 59)))
+        self.assertTrue(check.due("6h", done, at(30, 10, 0)))
+        # пропущенный срок не догоняется: раскатка или перезагрузка днём проверку не запускают
+        for every in ("6h", "day", "week"):
+            self.assertFalse(check.due(every, 0, at(31, 15, 0)))
         self.assertFalse(check.due("week", done, at(31, 12, 0)))
         self.assertTrue(check.due("week", done, dt.datetime(2027, 1, 4, 4, 0)))
 

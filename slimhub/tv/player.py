@@ -125,6 +125,10 @@ class MpvPlayer:
                 proc.wait(5)
             except subprocess.TimeoutExpired:
                 proc.kill()
+                proc.wait()
+            with self.lock:
+                if self.proc is None:       # новый плеер уже запущен — его папку не трогаем
+                    self._clear_cache(remove=True)
 
         threading.Thread(target=reap, daemon=True).start()
 
