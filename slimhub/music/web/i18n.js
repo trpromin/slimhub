@@ -13,7 +13,7 @@
     en: {
       'Далее': 'Up next',
       'Очередь пуста': 'The queue is empty',
-      'список': 'list',
+      'список': 'list', 'избранное': 'favourite',
       'Моя волна': 'My wave',
       'закрыть': 'close',
       'Готово': 'Done',
@@ -44,7 +44,7 @@
     de: {
       'Далее': 'Als Nächstes',
       'Очередь пуста': 'Die Warteschlange ist leer',
-      'список': 'Liste',
+      'список': 'Liste', 'избранное': 'Favorit',
       'Моя волна': 'Meine Welle',
       'закрыть': 'schließen',
       'Готово': 'Fertig',

@@ -12,7 +12,7 @@
     en: {
       'Готово': 'Done',
       'Голосовой поиск': 'Voice search',
-      'описание': 'details',
+      'В медиатеке нет — нашлось в сети: «{t}»': 'Not in the library — found online: “{t}”', 'Избранное': 'Favorites', 'избранное': 'favorite', 'OK·удерж.': 'OK·hold', 'В избранном': 'In favorites', 'Добавлено в избранное: «{t}»': 'Added to favorites: “{t}”', 'Убрано из избранного: «{t}»': 'Removed from favorites: “{t}”', 'верхнее меню': 'top bar', 'описание': 'details',
       'О фильме': 'About the film',
       'Описания нет.': 'No description.',
       'листать': 'scroll',
@@ -182,7 +182,7 @@
     de: {
       'Готово': 'Fertig',
       'Голосовой поиск': 'Sprachsuche',
-      'описание': 'Beschreibung',
+      'В медиатеке нет — нашлось в сети: «{t}»': 'Nicht in der Mediathek – online gefunden: „{t}“', 'Избранное': 'Favoriten', 'избранное': 'Favorit', 'OK·удерж.': 'OK·halten', 'В избранном': 'In den Favoriten', 'Добавлено в избранное: «{t}»': 'Zu Favoriten hinzugefügt: „{t}“', 'Убрано из избранного: «{t}»': 'Aus Favoriten entfernt: „{t}“', 'верхнее меню': 'obere Leiste', 'описание': 'Beschreibung',
       'О фильме': 'Über den Film',
       'Описания нет.': 'Keine Beschreibung.',
       'листать': 'blättern',

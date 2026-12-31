@@ -25,6 +25,10 @@ SEARCH_ALL_S = 12.0       # с на источник при поиске во в
 
 log = logging.getLogger(__name__)
 
+FAVORITES_MAX = 500
+FAVORITE_KEYS = ("id", "type", "name", "originalName", "sort", "year", "genres", "minutes", "age", "rating", "overview",
+                 "tagline", "poster", "backdrop", "added", "children")
+
 STARTUP_LAST = "last"
 NAME_MAX = 60
 FIELD_MAX = 500
@@ -110,6 +114,36 @@ class Sources:
 
     def conf(self, sid: str) -> dict | None:
         return next((s for s in self.data["sources"] if s["id"] == sid), None)
+
+    # ---------- избранное ----------
+    # Один список на все источники (cinema-favorites.json): удержание OK на фильме или сериале. Хранится карточка,
+    # чтобы список открывался без обращения к источникам.
+    def _favorites(self) -> list[dict]:
+        try:
+            d = json.loads(self.path.with_name("cinema-favorites.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        items = d.get("items") if isinstance(d, dict) else None
+        return [x for x in items or [] if isinstance(x, dict) and isinstance(x.get("id"), str) and isinstance(x.get("source"), str)]
+
+    def cmd_favorites(self, a) -> dict:
+        """→ {items}: новые первыми; из убранных источников не показываются."""
+        with self.lock:
+            names = {c["id"]: c.get("name") or "" for c in self.data["sources"]}
+            return {"ok": True, "items": [dict(x, sourceName=names[x["source"]]) for x in self._favorites() if x["source"] in names]}
+
+    def cmd_favorite(self, a) -> dict:
+        """{item, source, on} — добавить в избранное или убрать; ответ как у favorites."""
+        item = a.get("item")
+        sid = a.get("source") if isinstance(a.get("source"), str) else self.active_id
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not self.conf(sid):
+            return {"ok": False, "code": "bad_args"}
+        with self.lock:
+            rest = [x for x in self._favorites() if (x["source"], x["id"]) != (sid, item["id"])]
+            if a.get("on"):
+                rest.insert(0, dict({k: item[k] for k in FAVORITE_KEYS if item.get(k) is not None}, source=sid))
+            write_private(self.path.with_name("cinema-favorites.json"), {"items": rest[:FAVORITES_MAX]})
+        return self.cmd_favorites({})
 
     # ---------- доступ ----------
     @property

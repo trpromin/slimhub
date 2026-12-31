@@ -189,6 +189,8 @@ input{font:inherit}
 .nprow .n svg{width:16px;height:16px}
 .nprow .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--ink)}
 .nprow .a{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:14px}
+.nprow .h{flex:none;width:16px;display:flex;color:var(--acc2)}
+.nprow .h svg{width:16px;height:16px}
 .nprow.cur{background:#363A47}
 .nprow.cur .n{color:var(--acc2)}
 .nprow.f{background:#3E4250;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}

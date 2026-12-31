@@ -72,6 +72,8 @@
   const fallbackBg = it => it && it.demoColors ? `linear-gradient(165deg, ${it.demoColors[0]}, ${it.demoColors[1]})`
     : `linear-gradient(165deg, hsl(${hue(it && it.name)},45%,30%), hsl(${hue(it && it.name)},50%,8%))`;
   const img = (path, size) => C.imageUrl(path, size);
+  const FAV = '*fav';   // вкладка «Избранное»
+  const LONG_OK = 650;  // удержание OK, мс
   // Для поиска «ё» = «е», «й» = «и»: голос и клавиатура пишут «алеша», в медиатеке — «Алёша». NFC — имена файлов с macOS
   // хранят эти буквы из двух знаков. Длина строки (NFC) не меняется, поэтому годится и для подсветки.
   const low = s => String(s || '').normalize('NFC').toLowerCase().replace(/ё/g, 'е').replace(/й/g, 'и');
@@ -125,7 +127,7 @@
       const sm = C.boot.sources || { sources: [], active: null, startup: 'last' };
       const active = sm.sources.find(x => x.id === sm.active);
       C.source = sm.active;
-      this.state = {
+      this.state = { favs: [],
         phase: (active ? active.login && !acc.loggedIn : !acc.loggedIn) ? 'login' : 'lib',
         account: acc,
         // источники
@@ -144,6 +146,7 @@
       this.detTimer = null;
       this.inputRef = null;
       this.wheelAt = 0;
+      this.foreign = new Map();   // id → источник: элементы, найденные не в текущем источнике
       this.stack = [];
       this.query = '';
       this.viewId = null;
@@ -164,6 +167,8 @@
 
     componentDidMount() {
       document.addEventListener('keydown', e => this.onKey(e), true);
+      document.addEventListener('keyup', e => this.onKeyUp(e), true);
+      window.addEventListener('blur', () => { if (this.okPress) { clearTimeout(this.okPress.t); this.okPress = null; } });   // отпускание уйдёт другому окну
       document.addEventListener('contextmenu', e => e.preventDefault(), true);   // без меню Cut/Copy/Paste в поле поиска (правая кнопка, клавиша Menu на пульте)
       const mine = d => !d || !d.source || d.source === this.state.active;
       C.on('qc', d => { if (mine(d)) this.onQc(d); });
@@ -264,6 +269,7 @@
     // ================= медиатека =================
     async loadViews() {
       this.setState({ busy: true });
+      this.loadFavs();
       const r = await C.call('views');
       if (!r.ok) {
         this.setState({ busy: false });
@@ -310,13 +316,13 @@
 
     async openCollection(it) {
       this.setStack(this.stack.concat([{ kind: 'collection', parent: it, items: [], sel: 0, loading: true }]), { query: '', zone: 'list', sheet: null });
-      const r = await C.call('items', { kind: 'collection', parent: it.id });
+      const r = await this.api('items', { kind: 'collection', parent: it.id });
       if (this.cur() && this.cur().parent === it) this.setScreen(r.ok ? { items: r.items, loading: false } : { loading: false, error: errText(r) });
     }
 
     async openSeries(it) {
       this.setStack(this.stack.concat([{ kind: 'series', parent: it, items: [], seasons: [], season: null, sel: 0, loading: true }]), { query: '', zone: 'list', sheet: null, panel: null });
-      const r = await C.call('seasons', { seriesId: it.id });
+      const r = await this.api('seasons', { seriesId: it.id });
       if (!this.cur() || this.cur().parent !== it) return;
       if (!r.ok) return this.setScreen({ loading: false, error: errText(r) });
       const nu = r.nextUp;
@@ -329,7 +335,7 @@
       const scr = this.cur();
       if (!scr || scr.kind !== 'series') return;
       this.setScreen({ season: seasonId, loading: !scr.items.length, items: scr.season === seasonId ? scr.items : [], sel: 0 });
-      const r = await C.call('episodes', { seriesId: scr.parent.id, seasonId });
+      const r = await this.api('episodes', { seriesId: scr.parent.id, seasonId });
       const now = this.cur();
       if (!now || now.kind !== 'series' || now.season !== seasonId) return;
       if (!r.ok) return this.setScreen({ loading: false, error: errText(r) });
@@ -462,7 +468,30 @@
     // Без этой возможности поиск фильтрует загруженный список (visible). С ней — запрос к источнику по паузе в наборе:
     // каталог в сети не загружен целиком. Пока ответа нет (или он не пришёл), виден фильтр загруженного списка.
     srcCaps() { return (this.activeSrc() || {}).caps || {}; }
-    remoteSearch(scr) { return !!(this.srcCaps().search && scr && scr.kind === 'view'); }
+
+    // ---------- элементы из другого источника ----------
+    // Фильм, найденный не в текущем источнике, открывается и играет без переключения: foreign помнит, чей он
+    // (id → источник), и команды о нём идут этому источнику; пути его картинок помечены «@источник».
+    capsOf(it) { return (this.srcById(it._src || this.foreign.get(it.id) || this.state.active) || {}).caps || {}; }
+
+    adopt(x, sid) {
+      this.foreign.set(x.id, sid);
+      const at = p => (p && p[0] !== '@' ? '@' + sid + p : p);
+      return Object.assign({}, x, { poster: at(x.poster), backdrop: at(x.backdrop) },
+        x.people ? { people: x.people.map(p => Object.assign({}, p, { img: at(p.img) })) } : {});
+    }
+
+    async api(cmd, args) {
+      const sid = this.foreign.get(args.id || args.seriesId || args.parent);
+      if (!sid) return C.call(cmd, args);
+      const r = await C.call(cmd, Object.assign({ source: sid }, args));
+      if (!r || !r.ok) return r;
+      const out = Object.assign({}, r);
+      ['item', 'nextUp'].forEach(k => { if (out[k]) out[k] = this.adopt(out[k], sid); });
+      ['items', 'episodes', 'seasons'].forEach(k => { if (out[k]) out[k] = out[k].map(x => this.adopt(x, sid)); });
+      return out;
+    }
+    remoteSearch(scr) { return !!(this.srcCaps().search && scr && scr.kind === 'view' && scr.view.id !== FAV); }
     remoteFor(scr, raw) {
       const r = scr && scr.remote, q = normQ(raw);
       return r && q.length >= SEARCH_MIN && r.q === q && this.remoteSearch(scr) ? r : null;
@@ -552,20 +581,23 @@
 
     async fetchDetail(id, force) {
       if (this.state.details[id] && !force) return this.state.details[id];
-      const r = await C.call('detail', { id });
+      const r = await this.api('detail', { id });
       if (!r.ok) return null;
       this.setState({ details: Object.assign({}, this.state.details, { [id]: r.item }) });
       return r.item;
     }
 
-    // Карточка по id: {source, id}. Источник при необходимости переключается; ждём, пока загрузится его каталог.
+    // Карточка по id: {source, id}. Источник не переключается (только если текущий ещё не открыт: вход, ошибка).
     async openItem(d) {
       if (!d || !this.srcById(d.source)) return;
       const n = this.openSeq = (this.openSeq || 0) + 1, wait = ms => new Promise(r => setTimeout(r, ms));
       this.closeNext();
       if (this.state.phase === 'settings') this.closeSettings();
       if (this.state.picker || this.state.unavail || this.state.filt) this.setState({ picker: null, unavail: null, filt: null });
-      if (this.state.active !== d.source) await this.switchSource(d.source);
+      if (this.state.active !== d.source) {
+        if (this.state.phase === 'lib' && !this.state.loadErr) this.foreign.set(d.id, d.source);
+        else await this.switchSource(d.source);
+      }
       for (let i = 0; i < 100 && (this.state.busy || !this.cur()) && this.state.phase === 'lib' && !this.state.loadErr; i++) await wait(150);
       if (this.openSeq !== n || this.state.phase !== 'lib') return;   // нужен вход: его экран уже показан
       const it = await this.fetchDetail(d.id, true);
@@ -590,31 +622,29 @@
     }
 
     // «Включи …» голосом: запускается фильм с этим названием (точное совпадение, иначе первое по названию). Совпадения
-    // только по актёру или описанию не запускаются — остаётся список. Возвращает true, если было что запустить.
-    async playFound(q, seq) {
+    // только по актёру или описанию не запускаются — остаётся список. Само играет только из медиатек; найденное лишь
+    // в сети (источник с вариантами потока) предлагается: offer — открыть его меню. true — было что открыть.
+    async playFound(q, seq, offer) {
       if (seq !== this.allSeq || this.state.sheet || this.query !== q) return false;   // человек уже занят другим
       const scr = this.cur(), want = low(q).trim();
       const named = this.visible(scr, q).filter(v => !v.rank && v.it.type !== 'BoxSet').map(v => v.it);
-      const it = named.find(x => low(x.name) === want) || named[0];
+      const online = x => !!this.capsOf(x).streamOptions;
+      const best = list => list.find(x => low(x.name) === want) || list[0];
+      const it = best(named.filter(x => !online(x))) || (offer ? best(named) : null);
       if (!it) return false;
-      if (it._src && it._src !== this.state.active) {
-        await this.openItem({ source: it._src, id: it.id });      // просили включить — источник меняется без вопроса
-        if (this.state.active !== it._src) return true;           // переключить не вышло или нужен вход
-        if (it.type === 'Series') this.playSeries(it); else this.play(it.id, false);
-        return true;
-      }
       this.open(it);
-      if (it.type === 'Series') this.playSeries(it); else this.play(it.id, false);
+      if (online(it)) this.toast(T('В медиатеке нет — нашлось в сети: «{t}»', { t: it.name }));
+      else if (it.type === 'Series') this.playSeries(it); else this.play(it.id, false);
       return true;
     }
 
     // Сериал: следующая непросмотренная серия, нет такой — первая
     async playSeries(it) {
-      const r = await C.call('seasons', { seriesId: it.id });
+      const r = await this.api('seasons', { seriesId: it.id });
       if (!r.ok) return this.toast(errText(r), true);
       let ep = r.nextUp;
       if (!ep && r.seasons.length) {
-        const e = await C.call('episodes', { seriesId: it.id, seasonId: r.seasons[0].id });
+        const e = await this.api('episodes', { seriesId: it.id, seasonId: r.seasons[0].id });
         ep = e.ok ? e.episodes[0] : null;
       }
       if (ep && this.state.sheet && this.state.sheet.it.id === it.id) this.play(ep.id, false);
@@ -641,37 +671,15 @@
       this.setScreen({ items, loading: false, sel: 0 });
       if (play && await this.playFound(q, seq)) return;
       const other = await C.call('searchAll', { query: q, except: this.state.active });
-      if (seq !== this.allSeq || !other || !other.ok) return;
+      if (seq !== this.allSeq) return;
       const more = [];
-      (other.groups || []).forEach(g => (g.items || []).forEach(it => more.push(Object.assign({}, it, { _where: g.name, _src: g.source }))));
+      ((other && other.ok && other.groups) || []).forEach(g => (g.items || []).forEach(it => {
+        if (seen.has(it.id)) return;
+        seen.add(it.id);
+        more.push(Object.assign(this.adopt(it, g.source), { _where: g.name, _src: g.source }));
+      }));
       if (more.length && this.cur()) this.setScreen({ items: this.cur().items.concat(more) });
-      if (play && more.length && this.query === q) await this.playFound(q, seq);
-    }
-
-    // Найдено в другом источнике: «Открыть» переключает источник и открывает карточку, «Отмена» — назад к списку
-    srcAskAct(i) {
-      const it = this.state.srcAsk.it;
-      this.setState({ srcAsk: null, zone: 'list' });
-      if (i === 0) this.openItem({ source: it._src, id: it.id });
-    }
-    onSrcAskKey(e) {
-      const k = e.key, f = this.state.srcAsk.f;
-      if (!['ArrowUp', 'ArrowDown', 'Enter', ' ', 'ArrowLeft', 'ArrowRight'].includes(k) && !isBack(e)) return;
-      e.preventDefault();
-      if (k === 'ArrowLeft' || k === 'ArrowRight') this.setState({ srcAsk: Object.assign({}, this.state.srcAsk, { f: k === 'ArrowLeft' ? 1 : 0 }) });   // слева «Отмена», справа «Открыть»
-      else if (k === 'Enter' || k === ' ') this.srcAskAct(f);
-      else if (isBack(e)) this.setState({ srcAsk: null, zone: 'list' });
-    }
-    renderSrcAsk() {
-      const a = this.state.srcAsk, src = this.srcById(a.it._src) || { name: a.it._where, typeTitle: '' };
-      return html`<div class="picker" role="dialog" aria-label=${T('Другой источник')}>
-        <div class="cap" style="padding:4px 6px 8px">${T('Другой источник')}</div>
-        <div style="padding:0 6px 12px;font-size:15px;line-height:1.45;color:var(--soft)">${T('«{t}» — в источнике «{s}». Фильмотека переключится на него и откроет карточку.', { t: a.it.name, s: src.name })}</div>
-        <div class="srcask">
-          <button class=${'btn' + (a.f === 1 ? ' f' : '')} onClick=${() => this.srcAskAct(1)}>${I.x(20)}<span>${T('Отмена')}</span></button>
-          <button class=${'btn' + (a.f === 0 ? ' f' : '')} onClick=${() => this.srcAskAct(0)}>${srcIcon(src, 20)}<span>${T('Открыть')}</span></button>
-        </div>
-      </div>`;
+      if (play && this.query === q) await this.playFound(q, seq, true);
     }
 
     // «Ничего не найдено» и пустые списки: значок по центру, заголовок, пояснение и кнопка — как в «Музыке»
@@ -695,19 +703,18 @@
     // ---------- открыть элемент (OK) ----------
     open(it) {
       if (!it) return;
-      if (it._src && it._src !== this.state.active) return this.setState({ srcAsk: { it, f: 0 }, zone: 'top' });
       if (it.type === 'BoxSet') return this.openCollection(it);
       this.storageItem(it);
       if (it.type === 'Series') {
         this.setState({ sheet: { kind: 'item', it }, panel: null, opt: 0, zone: 'sheet' });
-        C.call('seasons', { seriesId: it.id }).then(r => {
+        this.api('seasons', { seriesId: it.id }).then(r => {
           if (r.ok && this.state.sheet && this.state.sheet.it === it) this.setState({ sheet: { kind: 'item', it, nextUp: r.nextUp || null, nuLoaded: true } });
         });
         return;
       }
       this.fetchDetail(it.id);
       this.setStreams(null, { sheet: { kind: 'item', it }, panel: null, opt: 0, zone: 'sheet' });
-      if (this.srcCaps().streamOptions) this.loadStreams(it.id, {});
+      if (this.capsOf(it).streamOptions) this.loadStreams(it.id, {});
     }
 
     // ---------- «Воспроизведение»: варианты потока от источника (CAPS streamOptions) ----------
@@ -726,7 +733,7 @@
       const seq = this.streamSeq = (this.streamSeq || 0) + 1;
       const was = this.streams && this.streams.id === id ? this.streams : null;
       this.setStreams(Object.assign({ id, groups: [], message: '', f: -1 }, was, { loading: true, error: null }));
-      const r = await C.call('streamOptions', { id, choice });
+      const r = await this.api('streamOptions', { id, choice });
       const now = this.streams;
       if (seq !== this.streamSeq || !now || now.id !== id || !this.state.sheet) return;
       const groups = r.ok ? r.groups : now.groups;
@@ -765,7 +772,7 @@
     curView() { return (this.state.views || []).find(v => v.id === this.viewId) || null; }
     storageItem(it) {
       const v = this.curView();
-      if (!v || !v.storage || !it || !['Movie', 'Series'].includes(it.type)) return;
+      if (!v || !v.storage || !it || this.foreign.has(it.id) || !['Movie', 'Series'].includes(it.type)) return;
       C.call('storageItem', { id: it.id }).then(r => {
         if (r && r.ok && r.storage) this.setState(s => ({ stItem: Object.assign({}, s.stItem, { [it.id]: r }) }));
       });
@@ -818,7 +825,7 @@
     sheetOpts() {
       const sh = this.state.sheet;
       if (!sh) return [];
-      const caps = (this.activeSrc() || {}).caps || {};
+      const caps = sh.kind === 'item' ? this.capsOf(sh.it) : this.srcCaps();
       if (sh.kind === 'account' && sh.confirm) {
         return [{ id: 'close', icon: I.x, label: T('Отмена'), sub: T('остаться в профиле') },
           { id: 'logoutYes', icon: I.logout, label: T('Выйти'), sub: T('выйти из {x} на этом ТВ?', { x: (this.activeSrc() || {}).typeTitle || 'Jellyfin' }) }];
@@ -886,7 +893,7 @@
       if ((this.activeSrc() || {}).type === 'youtube') this.toast(T('Открываю видео…'));   // адрес видео запрашивается несколько секунд
       const st = this.streams;
       const option = st && st.id === id && st.groups.length ? this.streamChoice(st) : undefined;
-      const r = await C.call('play', { id, fromStart, option });
+      const r = await this.api('play', { id, fromStart, option });
       if (!r.ok) return this.toast(errText(r), true);
       this.closeSheet();
     }
@@ -931,6 +938,7 @@
       if (src !== this.state.active) return;
       if (!r.ok) { this.fp = old; return; }      // не вышло — следующая проверка увидит то же изменение
       this.setState({ views: r.views, account: Object.assign({}, this.state.account, r.account), loadErr: null });
+      if (this.viewId === FAV || this.viewId === '*') return;
       if (r.views.some(v => v.id === this.viewId)) { if (now[this.viewId] !== old[this.viewId]) this.refreshView(this.viewId); }
       else if (r.views.length) this.openView(r.views[0].id, r.views);
       else { this.viewId = null; this.setStack([]); }
@@ -946,6 +954,7 @@
       if (!r.ok) return r.code === 'auth' ? null : this.toast(errText(r), true);
       this.setState({ views: r.views, account: Object.assign({}, this.state.account, r.account), loadErr: null });
       this.pulse('manual');
+      if (this.viewId === FAV || this.viewId === '*') return;
       if (r.views.some(v => v.id === this.viewId)) return this.refreshView(this.viewId);
       if (r.views.length) return this.openView(r.views[0].id, r.views);
       this.setStack([]);
@@ -976,12 +985,12 @@
       Object.keys(this.cache).forEach(k => { this.cache[k] = upd(this.cache[k]); });
       this.setStack(this.stack.map(s => Object.assign({}, s, this.keepSel(s, { items: upd(s.items) }, s.sel))));
       if (fresh.type === 'Episode' && fresh.seriesId) {
-        const r = await C.call('seasons', { seriesId: fresh.seriesId });
+        const r = await this.api('seasons', { seriesId: fresh.seriesId });
         if (r.ok) {
           const st2 = this.stack.map(s => (s.kind === 'series' && s.parent.id === fresh.seriesId ? Object.assign({}, s, { nextUp: r.nextUp, seasons: r.seasons }) : s));
           this.setStack(st2);
         }
-        const sr = await C.call('detail', { id: fresh.seriesId });
+        const sr = await this.api('detail', { id: fresh.seriesId });
         if (sr.ok) {
           const u2 = list => list.map(x => (x.id === sr.item.id ? Object.assign({}, x, { played: sr.item.played, unplayed: sr.item.unplayed }) : x));
           Object.keys(this.cache).forEach(k => { this.cache[k] = u2(this.cache[k]); });
@@ -999,7 +1008,7 @@
 
     async offerNext(ep) {
       const src = this.state.active;
-      const r = await C.call('nextEpisode', { id: ep.id, seriesId: ep.seriesId });
+      const r = await this.api('nextEpisode', { id: ep.id, seriesId: ep.seriesId });
       const s = this.state;
       if (!r.ok || !r.item || s.active !== src || s.phase !== 'lib') return;
       if (this.playing !== ep.id || s.sheet || s.picker || s.filt || s.unavail) return;    // пользователь уже занят другим
@@ -1071,7 +1080,9 @@
       const scr = this.cur();
       const items = [];
       if (this.state.sources.length > 0) items.push({ id: 'source' });
-      if (scr && scr.kind === 'view' && this.state.views.length > 1) this.state.views.forEach(v => items.push({ id: 'view', v }));
+      const fav = scr && scr.kind === 'view' && (this.state.favs.length || this.viewId === FAV);
+      if (scr && scr.kind === 'view' && (this.state.views.length > 1 || fav)) this.state.views.forEach(v => items.push({ id: 'view', v }));
+      if (fav) items.push({ id: 'view', v: { id: FAV, name: T('Избранное') } });
       if (scr && scr.kind === 'series') (scr.seasons || []).forEach(se => items.push({ id: 'season', se }));
       items.push({ id: 'search' });
       if (C.boot.voice) items.push({ id: 'mic' });
@@ -1087,7 +1098,7 @@
       if (item.id === 'search') return this.focusInput();
       if (item.id === 'mic') return C.call('voice');
       if (item.id === 'sort') return this.setState({ filt: { f: 0 } });
-      if (item.id === 'view') { this.setState({ zone: 'list' }); return this.openView(item.v.id); }
+      if (item.id === 'view') { this.setState({ zone: 'list' }); return item.v.id === FAV ? this.openFavorites() : this.openView(item.v.id); }
       if (item.id === 'season') { this.setState({ zone: 'list' }); return this.loadSeason(item.se.id); }
       if (item.id === 'user') return this.setState({ sheet: { kind: 'account' }, opt: 0, zone: 'sheet', panel: null });
     }
@@ -1421,7 +1432,6 @@
                 <span class="pi">${it.id === 'storage' ? I.plus(20) : I.gear(20)}</span>
                 <span class="pt">${it.id === 'storage' ? T('Добавить хранилище') : T('Настройки источников')}</span></button>`)}
         </div>` : null}
-        ${s.srcAsk ? this.renderSrcAsk() : null}
       </span>`;
     }
 
@@ -1593,7 +1603,6 @@
       if (s.unavail) return this.onUnavailKey(e);
       if (s.next) return this.onNextKey(e);
       if (s.info) return this.onInfoKey(e);
-      if (s.srcAsk) return this.onSrcAskKey(e);
       if (s.picker) return this.onPickerKey(e);
       if (s.filt) return this.onFiltKey(e);
 
@@ -1632,11 +1641,12 @@
       // список
       const scr = this.cur();
       if (k === 'ArrowDown') this.move(1);
-      else if (k === 'ArrowUp') { if (!scr || scr.sel === 0 || !this.visible().length) this.setState({ zone: 'top', topIdx: this.searchIdx() }); else this.move(-1); }
+      else if (k === 'ArrowUp') { if (!scr || scr.sel === 0 || !this.visible().length) this.setState({ zone: 'top', topIdx: 0 }); else this.move(-1); }
       else if (k === 'PageDown') this.move(10);
       else if (k === 'PageUp') this.move(-10);
-      else if (k === 'Enter' || k === ' ') { if (scr && scr.error) { scr.kind === 'view' ? this.openView(scr.view.id) : this.goBack(); } else if (s.query && scr && !this.visible().length && !this.searching(scr)) this.editQuery(); else this.open(this.selected()); }
+      else if (k === 'Enter' || k === ' ') { if (scr && scr.error) { scr.kind === 'view' ? this.openView(scr.view.id) : this.goBack(); } else if (s.query && scr && !this.visible().length && !this.searching(scr)) this.editQuery(); else if (!e.repeat) this.okItem(this.selected(), it => this.open(it)); }
       else if (k === 'ArrowRight') { const it = this.selected(); if (it) this.setState({ info: it }); }   // → : полное описание, OK — меню
+      else if (k === 'ArrowLeft') this.onMenuKey();                                                        // ← : на верхнюю панель, как Menu
       else if (isBack(e)) this.goBack();
     }
 
@@ -1648,11 +1658,54 @@
       const box = document.querySelector('.inf-r');
       if (k === 'ArrowDown' || k === 'PageDown') { if (box) box.scrollBy({ top: k === 'PageDown' ? 360 : 140, behavior: 'smooth' }); }
       else if (k === 'ArrowUp' || k === 'PageUp') { if (box) box.scrollBy({ top: k === 'PageUp' ? -360 : -140, behavior: 'smooth' }); }
-      else if (k === 'Enter' || k === ' ') { const it = this.state.info; this.setState({ info: null }, () => this.open(it)); }
+      else if (k === 'Enter' || k === ' ') { if (!e.repeat) this.okItem(this.state.info, it => this.setState({ info: null }, () => this.open(it))); }
       else this.setState({ info: null });
     }
 
-    // Menu на пульте — как «влево» в списке: на панель поиска и медиатек
+    // ---------- избранное: удержание OK на фильме или сериале ----------
+    // Короткое нажатие делает обычное действие по отпусканию клавиши, удержание — добавляет в избранное или убирает.
+    okItem(it, onShort) {
+      if (!it) return;
+      if (it.type !== 'Movie' && it.type !== 'Series') return onShort(it);
+      if (this.okPress) clearTimeout(this.okPress.t);
+      const p = this.okPress = { run: () => onShort(it) };
+      p.t = setTimeout(() => { p.fired = true; this.toggleFav(it); }, LONG_OK);
+    }
+    onKeyUp(e) {
+      const p = this.okPress;
+      if (!p || (e.key !== 'Enter' && e.key !== ' ')) return;
+      this.okPress = null; clearTimeout(p.t);
+      if (!p.fired) p.run();
+    }
+
+    sourceOf(it) { return it._src || this.foreign.get(it.id) || this.state.active; }
+    isFav(it) { const sid = this.sourceOf(it); return this.state.favs.some(f => f.id === it.id && f.source === sid); }
+
+    async loadFavs() {
+      const r = await C.call('favorites');
+      if (r && r.ok) this.setState({ favs: r.items });
+    }
+
+    async toggleFav(it) {
+      const on = !this.isFav(it), bare = p => (p ? p.replace(/^@[^/]*/, '') : p), x = this.full(it);
+      const item = Object.assign({}, x, { poster: bare(x.poster), backdrop: bare(x.backdrop) });
+      const r = await C.call('favorite', { on, source: this.sourceOf(it), item });
+      if (!r.ok) return this.toast(errText(r), true);
+      this.setState({ favs: r.items }, () => { if (this.viewId === FAV) this.setScreen(this.keepSel(this.cur(), { items: this.favItems() }, 0)); });
+      this.toast(on ? T('Добавлено в избранное: «{t}»', { t: it.name }) : T('Убрано из избранного: «{t}»', { t: it.name }));
+    }
+
+    favItems() {
+      return this.state.favs.map(f => Object.assign(this.adopt(f, f.source), { _where: f.sourceName, _src: f.source !== this.state.active ? f.source : undefined }));
+    }
+
+    openFavorites() {
+      this.viewId = FAV;
+      this.setStack([{ kind: 'view', view: { id: FAV, name: T('Избранное'), kind: 'all' }, items: this.favItems(), sel: 0, loading: false }],
+        { viewId: FAV, query: '' }, () => this.scheduleDetail());
+    }
+
+    // Menu на пульте и «влево» в списке: на панель поиска и медиатек
     onMenuKey() {
       const s = this.state;
       if (s.phase !== 'lib' || s.zone !== 'list' || s.next || s.unavail) return;
@@ -1761,7 +1814,7 @@
         <div class="shade"></div><div class="shade2"></div>
         ${s.picker ? html`<div class="pscrim" onClick=${() => this.setState({ picker: null })}></div>` : null}
         ${s.filt ? html`<div class="pscrim" onClick=${() => this.setState({ filt: null })}></div>` : null}
-        <div class=${'top' + (s.picker || s.filt || s.srcAsk ? ' up' : '')}>
+        <div class=${'top' + (s.picker || s.filt ? ' up' : '')}>
           ${top.some(t => t.id === 'source') ? this.renderChip(tf === 0) : null}
           ${top.map((t, i) => t.id === 'search' ? html`<label class=${'fld' + (tf === i ? ' f' : '')} onClick=${() => this.setState({ zone: 'top', topIdx: this.searchIdx() }, () => this.focusInput())}>
             ${I.search(22)}
@@ -1798,7 +1851,7 @@
             ? html`<span><b>↑ ↓</b> ${T('выбор')}</span><span><b>← →</b> ${T('изменить')}</span><span><b>Back</b> ${T('закрыть')}</span>`
             : s.zone === 'top'
             ? html`<span><b>← →</b> ${T('выбрать')}</span><span><b>OK</b> ${T('открыть')}</span><span><b>↓</b> ${T('к списку')}</span><span><b>Home</b> ${T('главная')}</span>`
-            : html`<span><b>↑ ↓</b> ${T('выбрать')}</span><span><b>OK</b> ${scr && scr.kind === 'series' ? T('меню серии') : T('меню')}</span><span><b>→</b> ${T('описание')}</span><span><b>Back</b> ${s.query ? T('сбросить поиск') : s.stack.length > 1 ? T('назад') : T('в лаунчер')}</span><span><b>Home</b> ${T('главная')}</span>`}
+            : html`<span><b>↑ ↓</b> ${T('выбрать')}</span><span><b>OK</b> ${scr && scr.kind === 'series' ? T('меню серии') : T('меню')}</span><span><b>OK·удерж.</b> ${T('избранное')}</span><span><b>→</b> ${T('описание')}</span><span><b>←</b> ${T('верхнее меню')}</span><span><b>Back</b> ${s.query ? T('сбросить поиск') : s.stack.length > 1 ? T('назад') : T('в лаунчер')}</span><span><b>Home</b> ${T('главная')}</span>`}
           ${n ? html`<span class="cnt" style="margin-left:auto"><b>${sel + 1}</b> ${T('из')} ${n}</span>` : null}
         </div>
         ${this.renderSheet()}
@@ -1840,6 +1893,7 @@
         ${it.progress > 0 && !it.played ? html`<span class="pc">${it.progress}%</span>` : null}
         ${it.type === 'Series' && it.unplayed > 0 ? html`<span class="cnt">${it.unplayed}</span>` : null}
         ${it.played ? html`<span class="ck">${I.check(11)}</span>` : null}
+        ${(it.type === 'Movie' || it.type === 'Series') && this.viewId !== FAV && this.isFav(it) ? html`<span class="fav">♥</span>` : null}
         ${right}
       </button>`;
     }
@@ -1854,7 +1908,7 @@
       const kv = m ? [['Видео', m.video], ['Аудио', m.audio], ['Субтитры', m.subs || T('нет')], ['Контейнер', m.container], ['Каналы', m.channels || '—'], ['Битрейт', mbit(m.bitrate)]] : [];
       const pu = this.posterUrl(it), bd = img(it.backdrop, 'maxWidth=1920&quality=80');
       const genre = isEp ? T('Сезон {s} · Серия {e}', { s: it.season, e: it.episode }) : it.type === 'BoxSet' ? T('Коллекция') : (it.genres || []).join(', ');
-      const meta = [it.year, it.type === 'Series' ? (it.children ? plural(it.children, 'сезон') : '') : dur(it.minutes), it.age, it.badge, it.rating ? '★ ' + String(it.rating).replace('.', T(',')) : ''].filter(Boolean);
+      const meta = [it.year, it.type === 'Series' ? (it.children ? plural(it.children, 'сезон') : '') : dur(it.minutes), it.age, it.badge, it.rating ? '★ ' + String(it.rating).replace('.', T(',')) : '', this.isFav(it) ? '♥ ' + T('В избранном') : ''].filter(Boolean);
       return html`<section class="info" role="dialog" aria-label=${T('О фильме')}>
         <div class="inf-bd" style=${bd ? `background-image:url("${bd}")` : `background:${fallbackBg(it)}`}></div><div class="inf-sh"></div>
         <div class="inf-l"><div class=${'poster' + (isEp ? ' wide' : '')} style=${pu ? `background-image:url("${pu}"), ${fallbackBg(it)}` : `background:${fallbackBg(it)}`}>${pu ? '' : it.name}</div></div>
@@ -1870,7 +1924,7 @@
             <div class="inf-crew">${crew.map(c => html`<div><span>${c.label}</span><b>${c.names}</b></div>`)}</div>` : null}
           ${m ? html`<div class="cap">${T('О файле')}</div><div class="kvs">${kv.map(x => html`<div class="kv"><span class="k">${T(x[0])}</span><span class="v">${x[1] || '—'}</span></div>`)}</div>` : null}
         </div>
-        <div class="foot"><span><b>↑ ↓</b> ${T('листать')}</span><span><b>OK</b> ${T('меню')}</span><span><b>←</b> ${T('назад')}</span><span><b>Back</b> ${T('назад')}</span></div>
+        <div class="foot"><span><b>↑ ↓</b> ${T('листать')}</span><span><b>OK</b> ${T('меню')}</span><span><b>OK·удерж.</b> ${T('избранное')}</span><span><b>←</b> ${T('назад')}</span><span><b>Back</b> ${T('назад')}</span></div>
       </section>`;
     }
 

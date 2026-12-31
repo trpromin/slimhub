@@ -189,6 +189,13 @@
     episodes: a => ({ ok: true, episodes: EPISODES.filter(e => !a.seasonId || e.seasonId === a.seasonId) }),
     nextEpisode: a => ({ ok: true, item: EPISODES[EPISODES.findIndex(e => e.id === a.id) + 1] || null }),
     play(a) { if (a.option) console.info('демо: play', a.id, JSON.stringify(a.option)); return { ok: false, code: 'demo' }; },
+    favs: [],
+    favorites() { return { ok: true, items: demo.favs.map(x => Object.assign({}, x, { sourceName: (SRC.find(y => y.id === x.source) || {}).name || '' })) }; },
+    favorite(a) {
+      demo.favs = demo.favs.filter(x => x.id !== a.item.id || x.source !== a.source);
+      if (a.on) demo.favs.unshift(Object.assign({}, a.item, { source: a.source }));
+      return demo.favorites();
+    },
     home: () => ({ ok: true })
   };
 
@@ -198,8 +205,13 @@
       sources: demo.summary(), mpv: true, scaleMode: 'adaptive' },
     source: null,      // текущий источник: картинки запрашиваются у него
     imageUrl(path, size) {
-      if (!path || !native || !window.Cinema.source) return null;
-      return 'slimhub-cinema://img/' + encodeURIComponent(window.Cinema.source) + path + (path.includes('?') ? '&' : '?') + size;
+      let source = window.Cinema.source;
+      if (path && path[0] === '@') {      // картинка элемента из другого источника: «@источник/путь»
+        const i = path.indexOf('/');
+        source = path.slice(1, i); path = path.slice(i);
+      }
+      if (!path || !native || !source) return null;
+      return 'slimhub-cinema://img/' + encodeURIComponent(source) + path + (path.includes('?') ? '&' : '?') + size;
     },
     call(cmd, args) {
       if (native) {

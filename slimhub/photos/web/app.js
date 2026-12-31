@@ -433,14 +433,14 @@
   // ================= меню шестерёнки =================
   const MENU_MAIN = [
     { id: 'close', ico: I.x, l: 'Отмена', sub: '' },
-    { id: 'music', ico: I.music, l: 'Музыка поверх фото', toggle: () => S.musicKeys,
-      sub: () => (S.musicKeys ? 'кнопки управляют музыкой' : 'кнопки: слайдшоу и альбомы') },
-    { id: 'refresh', ico: I.re, l: 'Обновить библиотеку', sub: 'загрузить списки заново' },
-    { id: 'logout', ico: I.out, l: 'Выход из профиля', sub: 'из Immich на этом ТВ' }];
+    { id: 'music', ico: I.music, l: 'Музыка', toggle: () => S.musicKeys,
+      sub: () => (S.musicKeys ? 'кнопки: музыка' : 'кнопки: слайды') },
+    { id: 'refresh', ico: I.re, l: 'Обновить', sub: 'библиотеку' },
+    { id: 'logout', ico: I.out, l: 'Выход', sub: 'из Immich' }];
   // Подтверждение выхода: та же шторка с двумя кнопками, «Отмена» первая.
   const MENU_CONFIRM = [
-    { id: 'close', ico: I.x, l: 'Отмена', sub: 'остаться в профиле' },
-    { id: 'logoutYes', ico: I.out, l: 'Выйти', sub: 'выйти из Immich на этом ТВ?' }];
+    { id: 'close', ico: I.x, l: 'Отмена', sub: 'остаться' },
+    { id: 'logoutYes', ico: I.out, l: 'Выйти', sub: 'из Immich?' }];
   let MENU = MENU_MAIN;
   function renderMenu() {
     $('#shname').textContent = T('Настройки');

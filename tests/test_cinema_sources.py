@@ -97,6 +97,18 @@ class FormatTest(Tmp):
 
 
 class CommandsTest(Tmp):
+    def test_favorites(self):
+        s = self.make()
+        home = s.active_id
+        item = {"id": "m1", "type": "Movie", "name": "Маяк", "played": True}
+        r = s.cmd_favorite({"item": item, "on": True})
+        self.assertEqual([(x["id"], x["source"]) for x in r["items"]], [("m1", home)])
+        self.assertNotIn("played", r["items"][0])                 # просмотр не замораживается в списке
+        s.cmd_favorite({"item": dict(item, id="m2"), "on": True, "source": home})
+        self.assertEqual([x["id"] for x in self.make().cmd_favorites({})["items"]], ["m2", "m1"])
+        self.assertEqual([x["id"] for x in s.cmd_favorite({"item": item, "on": False})["items"]], ["m2"])
+        self.assertFalse(s.cmd_favorite({"item": item, "on": True, "source": "nope"})["ok"])
+
     def test_add_switch_update_remove(self):
         s = self.make()
         first = s.active_id

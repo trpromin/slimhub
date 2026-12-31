@@ -32,12 +32,12 @@ input{font:inherit}
 .opts{display:flex;gap:16px}
 .opt{flex:1 1 0;min-width:0;height:116px;padding:0 22px;display:flex;align-items:center;gap:14px;border-radius:18px;border:1px solid transparent;background:#000;color:var(--ink);transition:background .2s,border-color .2s,transform .2s}
 .opt.f{border-color:var(--acc);}
-.opt .sw{flex:none;margin-left:auto;width:52px;height:30px;border-radius:15px;box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);position:relative}
-.opt .sw::after{content:"";position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:#C9D4DF}
-.opt .sw.on{background:#4ADE80;box-shadow:none}.opt .sw.on::after{transform:translateX(22px);background:#fff}
+.opt .sw{flex:none;margin-left:auto;width:26px;height:26px;box-sizing:border-box;border:2px solid rgba(255,255,255,.4);border-radius:50%}   /* переключатель — кружок, как в «Настройках» лаунчера */
+.opt .sw.on{border-color:#4ADE80;background:radial-gradient(circle,#4ADE80 0 6px,transparent 6.5px)}
 .opt .ico{flex:none;display:flex;align-items:center;justify-content:center}
 .opt .l{display:flex;flex-direction:column;gap:4px;min-width:0}
 .opt .l b{font-size:19px;font-weight:600;line-height:1.2}
+.opt .l b,.opt .l small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .opt .l small{font-size:14px;opacity:.75;line-height:1.2}
 /* слайдшоу */
 .cb.on{background:#4ADE80;border-color:#4ADE80}

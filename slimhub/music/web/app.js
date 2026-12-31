@@ -274,9 +274,10 @@
     if (S.np) { $('#nppos').textContent = tm(s.pos); $('#npdur').textContent = tm(s.dur); $('#npfill').style.width = $('#pfill').style.width; }
   }
 
-  // ---------- развёрнутый плеер: удержание OK на любом месте экрана ----------
-  // Слева обложка и кнопки, справа список воспроизведения. ← → — между кнопками, ↓ — в список, ↑ ↓ — по списку, OK — нажать
-  // или перейти к песне, Back — закрыть. Музыка играет дальше; кнопки пульта (пуск, перемотка) работают как везде.
+  // ---------- развёрнутый плеер: открывается удержанием OK на любом месте экрана ----------
+  // Слева обложка и кнопки, справа список воспроизведения. ← → — между кнопками, ↑ ↓ — в список и по нему, ← из списка — к
+  // кнопкам, OK — нажать или перейти к песне, удержание OK — в избранное (песня под фокусом в списке, иначе та, что играет),
+  // Back — закрыть. Музыка играет дальше; кнопки пульта (пуск, перемотка) работают как везде.
   const NPC = () => [
     ['prev', I.prev, T('Предыдущая песня'), () => media('rewind')],
     ['play', S.st.playing ? I.pause : I.play, S.st.playing ? T('Пауза') : T('Играть'), () => media('play')],
@@ -299,7 +300,7 @@
     const box = $('#npql'), cur = S.st.idx;
     $('#npqh').textContent = T('Далее') + (S.npQ.length ? ' · ' + S.npQ.length : '');
     box.innerHTML = S.npQ.map((t, i) => `<button class="nprow${i === cur ? ' cur' : ''}${S.npz === 'q' && i === S.npi ? ' f' : ''}" data-i="${i}" tabindex="-1">`
-      + `<span class="n">${i === cur ? (S.st.playing ? I.play : I.pause) : i + 1}</span><span class="t">${esc(t.title)}</span><span class="a">${esc(t.artist || '')}</span></button>`).join('')
+      + `<span class="n">${i === cur ? (S.st.playing ? I.play : I.pause) : i + 1}</span><span class="t">${esc(t.title)}</span><span class="a">${esc(t.artist || '')}</span><span class="h">${t.liked ? I.heart : ''}</span></button>`).join('')
       || `<div class="npempty">${esc(T('Очередь пуста'))}</div>`;
     box.querySelectorAll('.nprow').forEach(b => { b.onclick = () => { M.call('jump', { index: +b.dataset.i }); }; });
     // Прокручивается только сам список: scrollIntoView сдвигал и окно целиком (оно overflow: hidden, вернуть его нечем)
@@ -323,7 +324,7 @@
     ctl.innerHTML = list.map((c, i) => `<button class="npb${S.npz === 'c' && i === S.npf ? ' f' : ''}${c[0] === 'play' ? ' big' : ''}${c[0] === 'rep' && s.repeat !== 'off' ? ' on' : ''}${c[0] === 'like' && t.liked ? ' liked' : ''}" data-i="${i}" aria-label="${esc(c[2])}" tabindex="-1">${c[1]}</button>`).join('');
     ctl.querySelectorAll('button').forEach(b => { b.onclick = () => { S.npz = 'c'; S.npf = +b.dataset.i; list[S.npf][3](); renderNow(); }; });
     renderQueue(false);
-    $('#npfoot').innerHTML = `<span><b>← →</b>${esc(T('выбор'))}</span><span><b>↓</b>${esc(T('список'))}</span><span><b>OK</b>${esc(T('нажать'))}</span><span><b>Back</b>${esc(T('закрыть'))}</span>`;
+    $('#npfoot').innerHTML = `<span><b>← →</b>${esc(T('выбор'))}</span><span><b>↑ ↓</b>${esc(T('список'))}</span><span><b>OK</b>${esc(T('нажать'))}</span>${caps().like ? `<span><b>${esc(T('OK·удерж.'))}</b>${esc(T('избранное'))}</span>` : ''}<span><b>Back</b>${esc(T('закрыть'))}</span>`;
   }
   function npKey(k, press, e) {
     if (isBack(e)) return closeNow();
@@ -331,15 +332,21 @@
     if (S.npz === 'c') {
       if (k === 'ArrowLeft') S.npf = Math.max(0, S.npf - 1);
       else if (k === 'ArrowRight') S.npf = Math.min(n - 1, S.npf + 1);
-      else if (k === 'ArrowDown' && q.length) { S.npz = 'q'; S.npi = Math.min(Math.max(0, S.st.idx || 0), q.length - 1); renderNow(); return renderQueue(true); }
-      else if (press) NPC()[S.npf][3]();
+      else if ((k === 'ArrowDown' || k === 'ArrowUp') && q.length) { S.npz = 'q'; S.npi = Math.min(Math.max(0, S.st.idx || 0), q.length - 1); renderNow(); return renderQueue(true); }
+      else if (press) return npOk(S.st.track, () => { NPC()[S.npf][3](); renderNow(); });
     } else {
-      if (k === 'ArrowUp') { if (S.npi > 0) S.npi--; else S.npz = 'c'; }
+      if (k === 'ArrowUp') S.npi = Math.max(0, S.npi - 1);      // из списка к кнопкам — только ←
       else if (k === 'ArrowDown') S.npi = Math.min(q.length - 1, S.npi + 1);
       else if (k === 'ArrowLeft') S.npz = 'c';
-      else if (press) M.call('jump', { index: S.npi });
+      else if (press) { const index = S.npi; return npOk(q[index], () => M.call('jump', { index })); }
     }
     renderNow(); renderQueue(true);
+  }
+
+  // Короткое OK — по отпусканию клавиши, удержание — добавить песню в избранное или убрать
+  function npOk(t, short) {
+    if (ok) return;
+    const p = ok = { el: null, short, t: setTimeout(() => { p.short = null; if (S.np && t && caps().like) like(t, !t.liked); }, LONG_OK) };
   }
 
   M.on('state', d => {
@@ -358,6 +365,8 @@
   function like(t, on) {
     M.call('like', { track: t, on }).then(r => {
       if (!r.ok) { toast(errText(r), true); return; }
+      (S.npQ || []).forEach(x => { if (same(x, t)) x.liked = on; });
+      if (S.np) renderNow();
       [...new Set(S.stack.concat(Object.values(roots)))].forEach(s => songs(s).forEach(x => { if (same(x, t)) x.liked = on; }));
       $$('#main .line').forEach(el => { const x = songs(cur())[+el.dataset.k.slice(1)]; if (same(x, t)) el.querySelector('.h').innerHTML = on ? I.heart : ''; });
       toast(on ? T('Добавлено в избранное') : T('Убрано из избранного'));
@@ -595,8 +604,10 @@
   document.addEventListener('keyup', e => {
     if (!ok || (e.key !== 'Enter' && e.key !== ' ')) return;
     const p = ok; ok = null; clearTimeout(p.t);
+    if (p.short) { if (S.np) p.short(); return; }      // развёрнутый плеер
     if (p.el && p.el.isConnected && !S.sheet && !S.top) act(p.el);
   }, true);
+  window.addEventListener('blur', () => { if (ok) { clearTimeout(ok.t); ok = null; } });   // отпускание уйдёт другому окну
   // Menu пульта: верхняя панель и обратно
   M.on('menu', () => { if (S.phase !== 'lib') return; if (S.np) closeNow(); else if (S.sheet) closeSheet(); else if (S.top) topOff(); else { const f = focused(); if (f && f.matches('.line')) songMenu(f); else topOn(); } });
 
