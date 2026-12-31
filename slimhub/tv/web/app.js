@@ -1,6 +1,6 @@
 /* «ТВ» Slimhub: интерфейс по макету из прототипа лаунчера.
- * Каналы — плитками 4 × 3, страницы листаются вбок. Вверху — все каналы / избранное, категории, поиск,
- * страна, скрытые каналы и настройки. Управление: стрелки, OK (коротко — смотреть, долго — выбор потока), 1–9 (коротко — канал из
+ * Каналы — плитками 4 × 3, страницы листаются вбок. Вверху — все каналы / избранное, категории, страна,
+ * поиск и настройки. Управление: стрелки, OK (коротко — смотреть, долго — выбор потока), 1–9 (коротко — канал из
  * избранного, долго на канале — поставить его на эту цифру), Menu — верхняя панель, Back.
  * Шестерёнка → «Списки каналов»: слева разделы (встроенные, свои ссылки, папка tv-playlist), справа их содержимое;
  * всё это — панели одной нижней шторки, она вырастает вверх.
@@ -38,8 +38,6 @@
     folder: ico('M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'),
     trash: ico('M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3'),
     dots: ico('M5 12h.01M12 12h.01M19 12h.01'),
-    eye: ico('M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'),
-    eyeOff: ico('M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM4 4l16 16'),
     pulse: ico('M3 12h4l3-7 4 14 3-7h4'), clock: ico('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2')
   };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -61,12 +59,12 @@
     seen: null, refocus: null              // что шло в плеере: по возвращении фокус — на этот канал
   };
 
-  // Скрытые (не открылся ни один поток) видны в избранном и по кнопке в топбаре
+  // Скрытые (не открылся ни один поток) видны в избранном и по настройке в «Проверке потоков»
   const list = () => (S.fav ? S.favorites : S.channels).filter(c => (S.fav || S.showHidden || !c.hidden)
     && (!S.cats.size || c.cats.some(x => S.cats.has(x))) && (!S.q || norm(c.name).includes(norm(S.q))));
   const hiddenNow = () => S.channels.filter(c => c.hidden);
   const pageStart = () => Math.floor(S.i / PAGE) * PAGE;
-  const topEls = () => [$('#tabA'), $('#tabF'), $('#catbtn'), $('#find'), $('#mic'), $('#country'), $('#hid'), $('#gear')].filter(e => !e.hidden);
+  const topEls = () => [$('#tabA'), $('#tabF'), $('#catbtn'), $('#country'), $('#find'), $('#mic'), $('#gear')].filter(e => !e.hidden);
   const inPlayer = () => S.player.state !== 'off';
 
   let toastT = 0;
@@ -133,10 +131,6 @@
     $('#country').textContent = T('Страна: {x}', { x: S.countryName });
     const picked = CATS.filter(c => S.cats.has(c[0]));
     $('#catbtn').textContent = T('Категории: {x}', { x: !picked.length ? T('все') : picked.length === 1 ? T(picked[0][1]) : picked.length });
-    const hid = $('#hid');
-    hid.innerHTML = (S.showHidden ? I.eye : I.eyeOff) + `<span>${hiddenNow().length}</span>`;
-    hid.setAttribute('aria-label', T(S.showHidden ? 'Не показывать скрытые каналы' : 'Показать скрытые каналы'));
-    hid.setAttribute('aria-pressed', S.showHidden);
     const L = list();
     if (S.refocus && !S.busy) {
       const at = L.findIndex(x => x.id === S.refocus.id && x.cc === S.refocus.cc);
@@ -146,7 +140,7 @@
     S.i = S.zone === 'grid' ? Math.max(0, Math.min(S.i, L.length - 1)) : S.i;
     grid(L);
     $('#foot').innerHTML = key('← → ↑ ↓', 'выбор') + key('OK', 'смотреть') + key(T('OK·удерж.'), 'потоки') + key('1–9', 'канал') + key(T('1–9·удерж.'), 'в избранное')
-      + key('Menu', 'панель') + key('Home', 'главная') + `<span class="fc">${esc(T('Каналы: {n}', { n: L.length }))}</span>`;
+      + key('Home', 'главная') + `<span class="fc">${esc(T('Каналы: {n}', { n: L.length }))}</span>`;
     mark();
   }
 
@@ -299,11 +293,6 @@
     const back = { html: esc(T('Отмена')), keep: true, go: () => { S.cats = new Set(saved); apply(); closeSheet(); } };
     sheet({ title: T('Категории'), sub: T('Можно включить несколько'), kind: 'grid', at, items: [back, ...items] });
   }
-  function toggleHidden() {
-    S.showHidden = !S.showHidden; render();
-    const n = hiddenNow().length;
-    toast(!S.showHidden ? T('Скрытые каналы убраны из списка') : n ? T('Показаны скрытые каналы: {n}', { n }) : T('Скрытых каналов нет'));
-  }
   const tile = (icon, l, small, extra) => `<span class="ico">${icon}</span><span class="l"><b>${esc(T(l))}</b>${small ? `<small>${esc(T(small))}</small>` : ''}</span>${extra || ''}`;
   function settings(at) {
     sheet({ title: T('Настройки ТВ'), sub: T('Страна выбирается кнопкой вверху'), kind: 'tiles', at, items: [
@@ -376,7 +365,9 @@
         icon: I.clock, chev: true, off: !c.auto, act: everyShow },
       { t: esc(T(c.running ? 'Остановить проверку' : 'Проверить сейчас')), sub: esc(c.running ? progress : checkResult(c)), icon: I.re,
         hint: c.running ? 'остановить' : 'проверить', act: () => checkCall(c.running ? 'check_stop' : 'check_run') },
-      { note: T('Недоступные потоки исключаются из списка, а каналы без доступных потоков скрываются. При следующей проверке они тестируются повторно и восстанавливаются после возобновления вещания.') }] };
+      { t: esc(T('Показывать скрытые каналы')), sub: esc(T('Скрыто в выбранной стране: {n}', { n: hiddenNow().length })), on: S.showHidden,
+        act: () => { S.showHidden = !S.showHidden; render(); } },
+      { note: T('Каналы без рабочих потоков скрываются и возвращаются, когда вещание восстановлено.') }] };
   }
   // Время проверки: список с кружками, фокус на выбранном
   function everyShow() {
@@ -527,7 +518,6 @@
     else if (el.id === 'mic') M.call('voice');
     else if (el.id === 'country') countries();
     else if (el.id === 'catbtn') catSheet(Math.max(0, CATS.findIndex(c => S.cats.has(c[0]))) + 1);
-    else if (el.id === 'hid') toggleHidden();
     else settings(1);
   }
 
@@ -654,7 +644,7 @@
   });
 
   // ================= мышь и поле поиска =================
-  [$('#tabA'), $('#tabF'), $('#catbtn'), $('#mic'), $('#country'), $('#hid'), $('#gear')].forEach(el => { el.onclick = () => { S.zone = 'top'; S.i = Math.max(0, topEls().indexOf(el)); el.blur(); mark(); topAct(el); }; });
+  [$('#tabA'), $('#tabF'), $('#catbtn'), $('#country'), $('#mic'), $('#gear')].forEach(el => { el.onclick = () => { S.zone = 'top'; S.i = Math.max(0, topEls().indexOf(el)); el.blur(); mark(); topAct(el); }; });
   $('#q').addEventListener('input', e => { S.q = e.target.value; const zone = S.zone, i = S.i; S.zone = 'top'; render(); S.zone = zone; S.i = i; mark(); });
   ['dcancel', 'dsave', 'ddel'].forEach(id => { $('#' + id).onclick = () => dact($('#' + id)); });
   $('#scrim').onclick = () => closeSheet(); $('#shx').onmousedown = e => e.preventDefault();

@@ -3,7 +3,6 @@
 #lib .top .find{width:auto;flex:0 1 300px;min-width:170px;margin-left:4px}
 #lib .top .pill{flex:none;padding:0 16px}
 #lib .top .pill.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
-#hid .svg-ico{width:24px;height:24px}
 #grid{position:absolute;left:36px;right:36px;top:90px;bottom:52px;overflow:hidden;padding:12px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:16px}
 /* галочки соседних страниц — как .vpg в SlimTube */
 .pg{position:absolute;top:50%;width:40px;height:120px;margin-top:-20px;display:flex;align-items:center;justify-content:center;color:#9FB0C2}
@@ -17,7 +16,7 @@
 .row2 small{color:var(--muted);font-size:14px;margin-left:auto}
 .row2.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
 .warn{color:#FFE600}
-/* скрытый канал (ни один поток не открылся), показанный кнопкой в топбаре */
+/* скрытый канал (ни один поток не открылся), показанный по настройке в «Проверке потоков» */
 #grid .card.dead .cov{opacity:.45}
 #grid .card.dead small.warn{color:#FFE600}
 #play{background:#000}

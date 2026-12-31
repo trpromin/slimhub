@@ -28,7 +28,7 @@
       'Сохранить': 'Save', 'Удалить ссылку': 'Remove link', 'Нужен адрес http(s), который заканчивается на .m3u или .m3u8': 'An http(s) address ending in .m3u or .m3u8 is required',
       'Ссылка удалена': 'Link removed', 'Назад': 'Back', 'нажать': 'press', 'выбор': 'select',
       'Загрузка…': 'Loading…', 'Идёт просмотр': 'Now playing', 'Поток не отвечает': 'The stream does not respond', 'Выберите другой поток из списка.': 'Choose another stream from the list.',
-      'смотреть': 'watch', 'потоки': 'streams', 'канал': 'channel', 'в избранное': 'favourite', 'панель': 'top bar', 'главная': 'home', 'Каналы: {n}': 'Channels: {n}', 'к каналам': 'to channels', 'назад': 'back',
+      'смотреть': 'watch', 'потоки': 'streams', 'канал': 'channel', 'в избранное': 'favourite', 'главная': 'home', 'Каналы: {n}': 'Channels: {n}', 'к каналам': 'to channels', 'назад': 'back',
       'Выбрать поток': 'Choose stream', 'К каналам': 'To channels', 'Поток {i} из {n}': 'Stream {i} of {n}', 'Что-то пошло не так.': 'Something went wrong.',
       'Списки каналов': 'Channel lists',
       'включено {a} из {b}': '{a} of {b} on',
@@ -77,11 +77,6 @@
       'Категории': 'Categories',
       'Все категории': 'All categories',
       'Можно включить несколько': 'Several can be turned on',
-      'Показать скрытые каналы': 'Show hidden channels',
-      'Не показывать скрытые каналы': 'Do not show hidden channels',
-      'Скрытые каналы убраны из списка': 'Hidden channels removed from the list',
-      'Показаны скрытые каналы: {n}': 'Hidden channels shown: {n}',
-      'Скрытых каналов нет': 'No hidden channels',
       'Не отвечает': 'No response',
       'Канал скрыт: ни один поток не отвечает': 'Hidden channel: no stream responds',
       'Проверка потоков': 'Stream check',
@@ -106,7 +101,9 @@
       'убрано потоков: {n}': 'streams removed: {n}',
       'скрыто каналов: {n}': 'channels hidden: {n}',
       'вернулось: {n}': 'returned: {n}',
-      'Недоступные потоки исключаются из списка, а каналы без доступных потоков скрываются. При следующей проверке они тестируются повторно и восстанавливаются после возобновления вещания.': 'Unavailable streams are excluded from the list, and channels without any available stream are hidden. They are tested again at the next check and restored once broadcasting resumes.'
+      'Показывать скрытые каналы': 'Show hidden channels',
+      'Скрыто в выбранной стране: {n}': 'Hidden in the selected country: {n}',
+      'Каналы без рабочих потоков скрываются и возвращаются, когда вещание восстановлено.': 'Channels without a working stream are hidden and return once broadcasting resumes.'
     },
     de: {
       'ТВ': 'TV', 'Все каналы': 'Alle Sender', 'Избранное': 'Favoriten', 'Название канала': 'Sendername', 'Голосовой поиск': 'Sprachsuche',
@@ -127,7 +124,7 @@
       'Сохранить': 'Speichern', 'Удалить ссылку': 'Link entfernen', 'Нужен адрес http(s), который заканчивается на .m3u или .m3u8': 'Benötigt wird eine http(s)-Adresse, die auf .m3u oder .m3u8 endet',
       'Ссылка удалена': 'Link entfernt', 'Назад': 'Zurück', 'нажать': 'drücken', 'выбор': 'Auswahl',
       'Загрузка…': 'Wird geladen…', 'Идёт просмотр': 'Läuft', 'Поток не отвечает': 'Der Stream antwortet nicht', 'Выберите другой поток из списка.': 'Einen anderen Stream aus der Liste wählen.',
-      'смотреть': 'ansehen', 'потоки': 'Streams', 'канал': 'Sender', 'в избранное': 'Favorit', 'панель': 'Leiste', 'главная': 'Start', 'Каналы: {n}': 'Sender: {n}', 'к каналам': 'zu den Sendern', 'назад': 'zurück',
+      'смотреть': 'ansehen', 'потоки': 'Streams', 'канал': 'Sender', 'в избранное': 'Favorit', 'главная': 'Start', 'Каналы: {n}': 'Sender: {n}', 'к каналам': 'zu den Sendern', 'назад': 'zurück',
       'Выбрать поток': 'Stream wählen', 'К каналам': 'Zu den Sendern', 'Поток {i} из {n}': 'Stream {i} von {n}', 'Что-то пошло не так.': 'Etwas ist schiefgelaufen.',
       'Списки каналов': 'Senderlisten',
       'включено {a} из {b}': '{a} von {b} an',
@@ -176,11 +173,6 @@
       'Категории': 'Kategorien',
       'Все категории': 'Alle Kategorien',
       'Можно включить несколько': 'Mehrere sind möglich',
-      'Показать скрытые каналы': 'Ausgeblendete Sender anzeigen',
-      'Не показывать скрытые каналы': 'Ausgeblendete Sender nicht anzeigen',
-      'Скрытые каналы убраны из списка': 'Ausgeblendete Sender aus der Liste entfernt',
-      'Показаны скрытые каналы: {n}': 'Ausgeblendete Sender angezeigt: {n}',
-      'Скрытых каналов нет': 'Keine ausgeblendeten Sender',
       'Не отвечает': 'Keine Antwort',
       'Канал скрыт: ни один поток не отвечает': 'Sender ausgeblendet: kein Stream antwortet',
       'Проверка потоков': 'Stream-Prüfung',
@@ -205,7 +197,9 @@
       'убрано потоков: {n}': 'Streams entfernt: {n}',
       'скрыто каналов: {n}': 'Sender ausgeblendet: {n}',
       'вернулось: {n}': 'zurück: {n}',
-      'Недоступные потоки исключаются из списка, а каналы без доступных потоков скрываются. При следующей проверке они тестируются повторно и восстанавливаются после возобновления вещания.': 'Nicht erreichbare Streams werden aus der Liste genommen, Sender ohne erreichbaren Stream ausgeblendet. Bei der nächsten Prüfung werden sie erneut getestet und wiederhergestellt, sobald sie wieder senden.'
+      'Показывать скрытые каналы': 'Ausgeblendete Sender anzeigen',
+      'Скрыто в выбранной стране: {n}': 'Im gewählten Land ausgeblendet: {n}',
+      'Каналы без рабочих потоков скрываются и возвращаются, когда вещание восстановлено.': 'Sender ohne funktionierenden Stream werden ausgeblendet und kehren zurück, sobald wieder gesendet wird.'
     }
   };
   function T(key, vars) {
