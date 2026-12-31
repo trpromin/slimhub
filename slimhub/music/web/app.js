@@ -238,6 +238,7 @@
   function runVoice(d) {
     closeSheet();
     const q = normQ(String(d.text || '').slice(0, 200));
+    if (q || !d.play) closeNow();           // поиск: развёрнутый плеер сворачивается, иначе результатов не видно
     if (!q) { if (d.play) playWave(); else tab('home'); return; }
     S.autoPlay = d.play ? q : null;
     setQuery(q); topOff(); runSearch();

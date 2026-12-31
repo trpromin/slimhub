@@ -54,27 +54,39 @@
       const m = vpnMatch(v.location, this.vpnKnown());
       if (m && !vpnSame(m, this.state.vpnLoc)) this.setState({ vpnLoc: vpnPlain(m) });
     },
-    vpnMenuDown() {
-      if (this.vpnHoldT) return;
+    // OK на месте: короткое нажатие выбирает его (по отпусканию), долгое — в избранное или из избранного.
+    // true — нажатие принято (фокус на месте из списка), обычный щелчок по кнопке отменяется.
+    vpnOkDown(e) {
       const el = document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-vpn-key]');
-      const key = el && el.getAttribute('data-vpn-key');
-      if (!key) return;
-      this.vpnHoldT = setTimeout(() => { this.vpnHoldT = null; this.toggleVpnFav(key); }, VPN_HOLD_MS);
+      if (!el) return false;
+      e.preventDefault();
+      if (e.repeat || this.vpnHold) return true;
+      const key = el.getAttribute('data-vpn-key');
+      this.vpnHold = { el, timer: setTimeout(() => { this.vpnHold.timer = null; this.toggleVpnFav(key); }, VPN_HOLD_MS) };
+      return true;
     },
-    vpnMenuUp() {
-      if (this.vpnHoldT) { clearTimeout(this.vpnHoldT); this.vpnHoldT = null; }   // короткое нажатие: ничего
+    vpnOkUp(e) {
+      const hold = this.vpnHold;
+      if (!hold) return;
+      this.vpnHold = null;
+      e.preventDefault();
+      if (!hold.timer) return;                  // долгое нажатие уже сработало
+      clearTimeout(hold.timer);
+      if (hold.el.isConnected && document.activeElement === hold.el) hold.el.click();
     },
     toggleVpnFav(key) {
       const favs = this.state.vpnFav || [];
       const l = this.vpnKnown().find(x => vpnKey(x) === key);
       if (!l) return;
       const name = vpnName(l);
+      // место переезжает между разделами списка — фокус остаётся на нём
+      const refocus = () => { const el = document.querySelector('[data-vpn-key="' + CSS.escape(key) + '"]'); if (el) el.focus(); };
       if (favs.some(f => vpnKey(f) === key)) {
-        this.setState({ vpnFav: favs.filter(f => vpnKey(f) !== key) });
+        this.setState({ vpnFav: favs.filter(f => vpnKey(f) !== key) }, refocus);
         this.notify(T('Убрано из избранного: {name}', { name }));
       } else {
         const p = vpnPlain(l);
-        this.setState({ vpnFav: favs.concat([{ iso: p.iso, city: p.city, country: p.country, connect: p.connect, label: name }]) });
+        this.setState({ vpnFav: favs.concat([{ iso: p.iso, city: p.city, country: p.country, connect: p.connect, label: name }]) }, refocus);
         this.notify(T('В избранном: {name}', { name }));
       }
     },
@@ -179,7 +191,7 @@
     },
 
     // Диалог «Страна VPN»: места из adguardvpn-cli list-locations с пингом. Поиск — как в окне «Часовой пояс».
-    // Избранные места — сверху (жёлтая звёздочка); удержание OK (или «Меню») на месте добавляет его в избранное или убирает.
+    // Избранные места — сверху (жёлтая звёздочка); удержание OK на месте добавляет его в избранное или убирает.
     // Отмечено место, куда VPN подключён сейчас, а если он выключен — выбранное для следующего подключения.
     renderVpnPick() {
       const s = this.state, close = () => this.setState({ vpnPick: false });
@@ -223,7 +235,7 @@
         ${favRows.length && rest.length ? head(T('Все места')) : null}
         ${rest.map(l => row(l))}
       </div>
-      <span style="font-size: 13px; color: #8B98A7; line-height: 1.45; border-top: 1px solid rgba(255,255,255,.12); padding-top: 12px">${T('Удержите Menu на месте — добавить в избранное или убрать.')}${s.vpnLocs && s.vpnPremium ? ' ' + T('Ещё мест на платном тарифе: {n}.', { n: s.vpnPremium }) : ''}</span>
+      <span style="font-size: 13px; color: #8B98A7; line-height: 1.45; border-top: 1px solid rgba(255,255,255,.12); padding-top: 12px">${T('Чтобы добавить локацию в избранное или удалить из него, удерживайте OK. Избранное доступно в быстром меню VPN.')}${s.vpnLocs && s.vpnPremium ? ' ' + T('Ещё мест на платном тарифе: {n}.', { n: s.vpnPremium }) : ''}</span>
     </div>
   </div>`;
     },

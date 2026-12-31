@@ -368,11 +368,10 @@
       S.on('osk', d => { this.oskFrac = (d && d.h) || 0; this.liftSoon(); });   // высота экранной клавиатуры (slimhub-osk → D-Bus)
       // Клавишу Menu окно забирает до WebKit (app.py, on_key_capture) и присылает сюда: так же, как нажатую в странице.
       S.on('menukey', () => this.onKey({ key: 'ContextMenu', code: 'ContextMenu', keyCode: 93, repeat: false, target: document.activeElement || document.body, preventDefault() {}, stopPropagation() {} }));
-      S.on('menukeyUp', () => this.vpnMenuUp());   // отпускание той же клавиши (удержание «Меню» в окне «Страна VPN»)
       this.onKeyBound = e => this.onKey(e);
       this.wakeBound = () => this.wake();
       document.addEventListener('keydown', this.onKeyBound);
-      this.onKeyUpBound = e => { const a = K.actionOf(this.state.keys, e); if (a === 'menu') this.vpnMenuUp(); };
+      this.onKeyUpBound = e => { if (this.isOkKey(e)) this.vpnOkUp(e); };   // удержание OK в окне «Страна VPN»
       document.addEventListener('keyup', this.onKeyUpBound);
       this.onFocusInBound = e => this.onFocusIn(e);
       document.addEventListener('focusin', this.onFocusInBound);
@@ -619,6 +618,8 @@
       }).then(r => { if (!r || !r.ok) fail(r); });
     }
 
+    isOkKey(e) { const a = K.actionOf(this.state.keys, e); return e.key === 'Enter' || e.key === ' ' || a === 'ok' || a === 'mouseL'; }
+
     onKey(e) {
       // Из sway кнопки приходят событиями (Home, питание, Menu) и мимо перехвата окна проверки
       if (this.state.keyTest) { e.preventDefault(); if (!e.repeat) this.keyTestSeen(K.norm(e.key)); return; }
@@ -656,6 +657,7 @@
       // (Backspace и Delete стирают символы, даже если их назначили на действие)
       if (inInput && (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete')) return;
       const act = K.actionOf(s.keys, e);
+      if (this.isOkKey(e) && this.topModal() === 'vpnPick' && this.vpnOkDown(e)) return;
       // Кнопка питания никогда не выключает сразу: окно «Питание», вопрос или ничего (настройка).
       if (act === 'power') { e.preventDefault(); if (!e.repeat) this.remotePower(); return; }
       // «Закрыть приложение»: удержание закрывает программу (sway, quitkey.py), лаунчер не закрывается. Короткое нажатие
@@ -675,7 +677,6 @@
         if (e.repeat) return;
         // Повторное нажатие закрывает меню; поверх списка контейнеров — закрыть его; под другими окнами настройки не открываем.
         const t = this.topModal();
-        if (t === 'vpnPick') { this.vpnMenuDown(); return; }   // удержание — в избранное / из избранного
         if (t === 'settings' || t === 'side') { this.closeSettings(); return; }
         if (t === 'flOpen' || t === 'flAsk') { window.SlimhubFiles.menu(this); return; }   // действия с файлом
         if (t === 'vcOpen') { window.SlimhubVoice.menu(this); return; }                    // SlimTube: фокус на первую кнопку верхней панели

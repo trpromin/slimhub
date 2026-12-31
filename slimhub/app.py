@@ -230,7 +230,7 @@ class SlimhubApp(Gtk.Application):
         keys = Gtk.EventControllerKey()
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.on_key_capture)
-        # отпускание Menu — для удержания в окне «Страна VPN» (избранное); нажатие ушло событием menukey
+        # отпускание — чтобы автоповтор мультимедийной кнопки не считался новым нажатием
         keys.connect("key-released", self.on_key_release)
         win.add_controller(keys)
         if not self.args.windowed:
@@ -320,8 +320,6 @@ class SlimhubApp(Gtk.Application):
     # обработала и событие contextmenu в странице не приходит. Забираем клавишу на уровне окна, до WebKit.
     def on_key_release(self, _ctl, keyval, _keycode, _state):
         self.media_held.discard(keyval)
-        if keyval == Gdk.KEY_Menu:
-            self.push("menukeyUp", {})
 
     def on_key_capture(self, ctl, keyval, _keycode, state):
         if keyval == Gdk.KEY_Menu:

@@ -59,7 +59,7 @@
     return (n && known.find(l => [l.city, l.connect, l.country, l.iso].some(x => x && String(x).toLowerCase() === n))) || null;
   };
   const vpnName = l => countryRu(l.iso, l.country) + (l.city ? ', ' + l.city : '');
-  const VPN_HOLD_MS = 650;   // удержание OK («Меню») в окне «Страна VPN» — в избранное (как долгое «Выкл. звук», outputs.HOLD_MS)
+  const VPN_HOLD_MS = 650;   // удержание OK в окне «Страна VPN» — в избранное (как долгое «Выкл. звук», outputs.HOLD_MS)
   const VPN_TXT = { connected: 'подключён', disconnected: 'выключен', not_logged_in: 'нет входа', not_installed: 'не установлен', error: 'ошибка' };   // русские ключи словаря: вывод через T(VPN_TXT[…])
   const VPN_COL = { connected: GREEN, disconnected: YELLOW, not_logged_in: YELLOW, not_installed: GREY, error: YELLOW };
 
