@@ -1360,7 +1360,8 @@
       this.setState({ page: { kind: 'list', f: 1 } });
     }
 
-    focusField(key) { setTimeout(() => { const el = this.formRefs[key]; if (el) el.focus(); }, 30); }
+    // Только через SlimInputGate: от простого focus() поле остаётся запертым (readonly) — ни клавиатуры, ни ввода
+    focusField(key) { setTimeout(() => { const el = this.formRefs[key]; if (el) { if (window.SlimInputGate) window.SlimInputGate.activate(el); else el.focus(); } }, 30); }
 
     onSettingsKey(e, inInput) {
       const s = this.state, k = e.key;
