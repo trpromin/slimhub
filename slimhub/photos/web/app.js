@@ -434,7 +434,7 @@
   const MENU_MAIN = [
     { id: 'close', ico: I.x, l: 'Отмена', sub: '' },
     { id: 'music', ico: I.music, l: 'Музыка', toggle: () => S.musicKeys,
-      sub: () => (S.musicKeys ? 'кнопки: музыка' : 'кнопки: слайды') },
+      sub: 'Поверх фото' },
     { id: 'refresh', ico: I.re, l: 'Обновить', sub: 'библиотеку' },
     { id: 'logout', ico: I.out, l: 'Выход', sub: 'из Immich' }];
   // Подтверждение выхода: та же шторка с двумя кнопками, «Отмена» первая.

@@ -655,8 +655,10 @@
     // источника — подтверждение в окне источников. Поиск с клавиатуры по-прежнему ищет в открытой медиатеке.
     async searchAll(q, play) {
       const views = this.state.views || [], seq = this.allSeq = (this.allSeq || 0) + 1;
+      // куда вернуться по Back; повторный поиск из результатов место не меняет
+      if (this.viewId !== '*') this.beforeAll = { viewId: this.viewId, stack: this.stack, query: this.query };
       this.viewId = '*';
-      this.setStack([{ kind: 'view', view: { id: '*', name: T('Все медиатеки'), kind: 'all' }, items: [], sel: 0, loading: true }], { viewId: '*', query: q, zone: 'list' }, () => this.scheduleDetail());
+      this.setStack([{ kind: 'view', view: { id: '*', name: T('Все медиатеки'), kind: 'all' }, q, items: [], sel: 0, loading: true }], { viewId: '*', query: q, zone: 'list' }, () => this.scheduleDetail());
       const lists = await Promise.all(views.map(v => (this.cache[v.id] ? Promise.resolve({ ok: true, items: this.cache[v.id] })
         : C.call('items', { kind: v.kind, parent: v.id }).then(r => { if (r.ok) this.cache[v.id] = r.items; return r; }))));
       if (seq !== this.allSeq) return;
@@ -680,6 +682,17 @@
       }));
       if (more.length && this.cur()) this.setScreen({ items: this.cur().items.concat(more) });
       if (play && this.query === q) await this.playFound(q, seq, true);
+    }
+
+    // Back из результатов «Все медиатеки»: туда, где были до поиска, с тем же выделенным пунктом
+    leaveAll() {
+      const was = this.beforeAll;
+      this.beforeAll = null;
+      this.allSeq = (this.allSeq || 0) + 1;      // поиск, который ещё идёт, больше не нужен
+      this.viewId = was.viewId;
+      this.setStack(was.stack, { viewId: was.viewId, query: was.query, zone: 'list' }, () => this.scheduleDetail());
+      // список не успел загрузиться до начала поиска (Фильмотеку открыли голосом)
+      if (was.stack.length === 1 && was.stack[0].loading && was.viewId !== FAV) this.openView(was.viewId);
     }
 
     // «Ничего не найдено» и пустые списки: значок по центру, заголовок, пояснение и кнопка — как в «Музыке»
@@ -1105,9 +1118,13 @@
 
     goBack() {
       const s = this.state;
+      if (this.viewId === '*' && this.stack.length === 1 && this.beforeAll && this.beforeAll.stack.length) return this.leaveAll();
       if (this.query) return this.setQuery('', null, () => this.setScreen({ sel: 0 }));
       if (this.stack.length > 1) {
-        return this.setStack(this.stack.slice(0, -1), { zone: 'list' }, () => this.scheduleDetail());
+        const stack = this.stack.slice(0, -1), extra = { zone: 'list' };
+        // вернулись из сериала или коллекции в результаты поиска: запрос тот же, а не все подряд
+        if (this.viewId === '*' && stack.length === 1) extra.query = stack[0].q || '';
+        return this.setStack(stack, extra, () => this.scheduleDetail());
       }
       C.call('home');
     }
@@ -1608,7 +1625,10 @@
 
       if (inInput) {
         if (k === 'ArrowDown' || k === 'Enter') { e.preventDefault(); document.activeElement.blur(); this.setState({ zone: 'list' }); }
-        else if (isBack(e)) { e.preventDefault(); document.activeElement.blur(); this.setQuery('', { zone: 'list' }, () => this.setScreen({ sel: 0 })); }
+        else if (isBack(e)) {
+          e.preventDefault(); document.activeElement.blur();
+          if (this.viewId === '*') this.goBack(); else this.setQuery('', { zone: 'list' }, () => this.setScreen({ sel: 0 }));
+        }
         else if (k === 'ArrowLeft' || k === 'ArrowRight') {   // как «вниз»: сразу уходим из поля на соседний элемент верхней панели
           e.preventDefault(); document.activeElement.blur();
           const n = this.topItems().length, i = Math.min(s.topIdx, n - 1);
