@@ -1017,7 +1017,7 @@ if [ "$STORAGE" -eq 1 ]; then
     systemctl daemon-reload
     systemctl enable --now slimhub-storage.timer >/dev/null 2>&1 || warn "не удалось включить slimhub-storage.timer"
     # входы в облака прежних версий (у копий) переносятся в общее место; медиатеки подключаются сразу
-    /usr/local/sbin/slimhub-storage tick >/dev/null 2>&1 || warn "хранилища не подключились: sudo slimhub-storage tick"
+    /usr/local/sbin/slimhub-storage tick </dev/null >/dev/null 2>&1 || warn "хранилища не подключились: sudo slimhub-storage tick"
   fi
   command -v rclone >/dev/null 2>&1 || warn "rclone не установлен — облака недоступны (sudo apt install rclone)"
   command -v fusermount3 >/dev/null 2>&1 || warn "fuse3 не установлен — облака не подключатся к Фильмотеке (sudo apt install fuse3)"
