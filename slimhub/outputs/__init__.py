@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 
 from slimhub import config
+from slimhub.music import now as music_now, remote as music_remote
 
 log = logging.getLogger(__name__)
 
@@ -565,12 +566,35 @@ def idle_off() -> None:
     иначе выход-ресивер потерял бы видеосигнал, а с ним и звук."""
     if not sway_ok():
         return
+    if settings().get("keepScreenMusic") is True and (music_now.read() or {}).get("playing"):
+        held_path().touch()         # лаунчер начнёт отсчёт заново, когда музыка замолчит (actions.IdleManager)
+        return
     keep = settings().get("outKeepAwake", True) is not False
     videos = video_outputs()
     pic = effective_picture(videos, load_picture())
     for v in videos:
         if not keep or v["name"] in pic:
             swaymsg(f"output {quote(v['name'])} power off")
+
+
+def held_path() -> Path:
+    return Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "slimhub-idle-held"
+
+
+def idle_on_wake(wait: float = 0.4) -> None:
+    """swayidle: нажали кнопку. Переключение трека и «Пуск/пауза» экран не включают: отметку о них пишут те, кто эти
+    кнопки принимает (music/remote.py), и она появляется чуть позже самого нажатия — ждём её недолго. Следующее
+    нажатие после такой кнопки ловит разовый swayidle."""
+    if music_now.read() is not None:
+        start = time.time()
+        while time.time() - start < wait:
+            if music_remote.key_at() >= start - 1.0:
+                subprocess.Popen(["swayidle", "-w", "timeout", "1", "true", "resume", "slimhub-outputs idle-on; kill $PPID"],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+                return
+            time.sleep(0.05)
+    idle_on()
 
 
 def idle_on() -> None:

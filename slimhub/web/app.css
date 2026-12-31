@@ -424,8 +424,10 @@ body:has([data-zone]:focus) .litem.sel:not(:focus-visible){background:transparen
 .shx{position:absolute;top:26px;right:40px;width:48px;height:48px;padding:0;display:flex;align-items:center;justify-content:center;border:0;background:none;color:#9FB0C2;cursor:pointer}
 .shx:focus{outline:none}
 /* затемнённый экран с музыкой: подсказки кнопок под строкой «что играет» */
-.dimkeys{display:flex;gap:22px;margin-top:6px;font-size:14px;color:#8B98A7}
-.dimkeys b{border:1px solid #2A3644;border-radius:6px;padding:2px 7px;color:#C9D4DF;font-weight:400;margin-right:8px}
+/* затемнённый экран под музыку: назад — слева, пуск/пауза — по центру, вперёд — справа (с пульта: ← OK →) */
+.dimctl{display:flex;align-items:center;gap:14px;margin-top:14px}
+.dimctl>span{width:46px;height:46px;color:#C9D4DF;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.dimctl svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
 /* окно «Файлы»: места — вкладки как в «Фото» (выбрана — светлая заливка, без красного), кнопки действий внизу, «Закрыть» справа */
 .vnone~.vnote{flex:none;min-height:24px}   /* пустой экран занимает всё свободное место: значок посередине, как в «Музыке» */

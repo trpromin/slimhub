@@ -312,7 +312,8 @@
         this.idle += 1;
         const s = this.state;
         const next = { now: new Date() };
-        if (s.dimAfter > 0 && this.idle >= s.dimAfter && !s.dimmed && !s.confirm) next.dimmed = true;
+        if (this.musicHolds(s)) { this.idle = 0; if (s.dimmed && !s.preview) next.dimmed = false; }
+        else if (s.dimAfter > 0 && this.idle >= s.dimAfter && !s.dimmed && !s.confirm) next.dimmed = true;
         this.setState(next);
       }, 1000);
       S.on('stats', d => {
@@ -446,6 +447,7 @@
         if (tight !== !!s.barTight) this.setState({ barTight: tight });
       }
       if (prevState.screenOff !== s.screenOff) S.call('setIdle', { screenOff: s.screenOff });
+      if (this.musicHolds(prevState) && !this.musicHolds(s)) S.call('setIdle', { screenOff: s.screenOff, restart: true });
       if (prevState.preload !== s.preload || prevState.tiles !== s.tiles) {
         clearTimeout(this.preT);
         this.preT = setTimeout(() => this.syncPreload(), 1500);
@@ -511,6 +513,8 @@
     }
 
     // ---------- действия из прототипа ----------
+    // «Не гасить экран при воспроизведении музыки»
+    musicHolds(s) { return !!(s.keepScreenMusic && s.music && s.music.playing); }
     wake() { this.idle = 0; if (this.state.dimmed && !this.state.preview) this.setState({ dimmed: false }); }
     openSettings(tab) {
       const fromSide = this.state.side || (this.state.settings && this.fromSide);
@@ -626,12 +630,15 @@
         const dn = { left: 'prev', rewind: 'prev', right: 'next', forward: 'next', ok: 'toggle', play: 'toggle' };
         // Мультимедийные кнопки пульта — всегда, даже если в «Пульт и ввод» им назначено другое: G20S шлёт на перемотках
         // «следующий/предыдущий трек», на Play — «пуск» или «пауза»
-        const MEDIA = { MediaPlayPause: 'toggle', MediaPlay: 'toggle', MediaPause: 'toggle', MediaTrackNext: 'next', MediaFastForward: 'next',
+        const MEDIA = { MediaPlayPause: 'toggle', MediaPlay: 'toggle', MediaPause: 'toggle', MediaStop: 'toggle', MediaTrackNext: 'next', MediaFastForward: 'next',
           MediaTrackPrevious: 'prev', MediaRewind: 'prev' };
         const mk = MEDIA[e.key] || dn[da];
         if (dm[da] || mk) {
           e.preventDefault(); this.idle = 0;
-          if (!e.repeat || dm[da]) { if (dm[da]) this.volume(dm[da]); else S.call('musicKey', { action: mk }); }
+          // Мультимедийную кнопку в программе уже принял лаунчер (app.py, on_key_capture): второй раз не слать,
+          // иначе пауза тут же снимается, а трек перескакивает через один
+          const taken = S.native && MEDIA[e.key];
+          if (!e.repeat || dm[da]) { if (dm[da]) this.volume(dm[da]); else if (!taken) S.call('musicKey', { action: mk }); }
           return;
         }
       }
@@ -1221,7 +1228,10 @@ ${s.ctOpen ? html`
     <span style="font-size: 24px; color: #8B98A7; text-transform: capitalize">${date} · ${temp}</span>` : null}
   ${s.music ? html`
     <span class="dimnow">${NOTE()}<span>${s.music.title}${s.music.artist ? html` <i>· ${s.music.artist}</i>` : null}${s.music.playing ? null : html` <i>· ${T('пауза')}</i>`}</span></span>
-    <span class="dimkeys"><span><b>Play</b>${s.music.playing ? T('пауза') : T('пуск')}</span><span><b>◄◄ ►►</b>${T('трек')}</span></span>` : null}
+    <span class="dimctl">${[['prev', 'Предыдущий трек', 'M6 5v14M19 5L9 12l10 7z'],
+      ['toggle', s.music.playing ? 'пауза' : 'пуск', s.music.playing ? 'M8 5v14M16 5v14' : 'M7 4l13 8-13 8z'],
+      ['next', 'Следующий трек', 'M18 5v14M5 5l10 7-10 7z']].map(([act, label, d]) => html`<span role="button" aria-label=${T(label)}
+        onClick=${e => { e.stopPropagation(); S.call('musicKey', { action: act }); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d=${d}/></svg></span>`)}</span>` : null}
   <span style="position: absolute; bottom: 30px; font-size: 14px; color: #8B98A7">${s.preview ? T('Предпросмотр затемнения · {x} %', { x: s.dimLevel }) : T('Нажмите любую клавишу или пошевелите мышью')}</span>
 </div>
 

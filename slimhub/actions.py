@@ -13,7 +13,7 @@ import sys
 import time
 import uuid
 
-from slimhub import i18n, sinkvol
+from slimhub import i18n, sinkvol, outputs
 
 log = logging.getLogger(__name__)
 
@@ -288,9 +288,14 @@ class IdleManager:
         self.proc: subprocess.Popen | None = None
         self.seconds = None
 
-    def set(self, seconds: int) -> dict:
+    def set(self, seconds: int, restart: bool = False) -> dict:
+        """restart — музыка замолчала: если из-за неё гашение пропускали, отсчёт начать заново."""
         seconds = int(seconds or 0)
-        if seconds == self.seconds and (self.proc is None or self.proc.poll() is None):
+        held = outputs.held_path()
+        again = restart and held.exists()       # пропускали — значит, экран сейчас включён и перезапуск безопасен
+        if again:
+            held.unlink(missing_ok=True)
+        if not again and seconds == self.seconds and (self.proc is None or self.proc.poll() is None):
             return {"ok": True}
         self.stop()
         self.seconds = seconds

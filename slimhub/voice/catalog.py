@@ -105,6 +105,9 @@ _choice("av.dimLevel", "dimLevel", "Сила затемнения", "Экран 
         [(40, "40 %"), (60, "60 %"), (75, "75 %"), (90, "90 %"), (100, "100 %")],
         ["сила затемнения", "уровень затемнения", "яркость затемнения"], ["dim level", "dimming strength"],
         ["abdunkelstärke", "stärke der abdunkelung"])
+_toggle("av.keepScreenMusic", "keepScreenMusic", "Не гасить экран при воспроизведении музыки", "Экран при простое и затемнение",
+        ["не гасить экран под музыку", "не выключать экран при музыке", "экран при воспроизведении музыки"],
+        ["keep screen on while music plays", "screen during music"], ["bildschirm bei musik anlassen"])
 _toggle("av.clockOnDim", "clockOnDim", "Часы на затемнённом экране", "Экран при простое и затемнение",
         ["часы на затемненном экране", "часы при затемнении", "часы на заставке"],
         ["clock on dimmed screen", "screensaver clock"], ["uhr beim abdunkeln", "uhr auf abgedunkeltem bildschirm"])

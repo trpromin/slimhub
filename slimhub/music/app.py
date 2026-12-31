@@ -250,6 +250,7 @@ class MusicApp(Gtk.Application):
                 held = self.media_held = set()
             if kv not in held:
                 held.add(kv)
+                remote.mark_key()           # погашенный экран эта кнопка не будит
                 log.info("мультимедийная кнопка %s → %s", Gdk.keyval_name(kv), web)
                 self.push("mediakey", {"key": web})
             return True

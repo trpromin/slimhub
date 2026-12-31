@@ -337,6 +337,7 @@ class SlimhubApp(Gtk.Application):
         if act and keyval not in self.media_held and (keyval, when) != self.media_last:
             self.media_held.add(keyval)
             self.media_last = (keyval, when)
+            music_remote.mark_key()      # погашенный экран эта кнопка не будит
             music_remote.send(act)
         return False
 
@@ -615,7 +616,10 @@ class SlimhubApp(Gtk.Application):
     def cmd_musicKey(self, a):
         """Управление фоновой музыкой на затемнённом экране: toggle | next | prev (D-Bus «Музыки», music/remote.py)."""
         act = a.get("action")
-        return {"ok": act in ("toggle", "next", "prev") and music_remote.send(act)}
+        if act not in ("toggle", "next", "prev"):
+            return {"ok": False}
+        music_remote.mark_key()
+        return {"ok": music_remote.send(act)}
 
     def cmd_volume(self, a):
         """Кнопки громкости из настроек «Кнопки»: up | down | mute | get → уровень и «без звука».
@@ -928,7 +932,7 @@ class SlimhubApp(Gtk.Application):
 
     def cmd_setIdle(self, a):
         res = {}
-        GLib.idle_add(lambda: (res.update(self.idle.set(int(a.get("screenOff") or 0))), False)[1])
+        GLib.idle_add(lambda: (res.update(self.idle.set(int(a.get("screenOff") or 0), bool(a.get("restart")))), False)[1])
         return {"ok": True}
 
 

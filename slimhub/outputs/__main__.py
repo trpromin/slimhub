@@ -32,7 +32,7 @@ def main(argv=None) -> int:
         outputs.idle_off()
         return 0
     if cmd == "idle-on":
-        outputs.idle_on()
+        outputs.idle_on_wake()
         return 0
     if cmd == "status":
         snap = outputs.snapshot()

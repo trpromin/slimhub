@@ -274,5 +274,43 @@ class MenuKeyTest(unittest.TestCase):
         self.assertFalse(h.timer)
 
 
+class ScreenAndMusic(unittest.TestCase):
+    """Кнопки музыки не включают погашенный экран; «Не гасить экран при воспроизведении музыки»."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def wake(self, music, pressed):
+        if pressed:
+            outputs.music_remote.mark_key()
+        with mock.patch.object(outputs.music_now, "read", return_value=music), \
+                mock.patch.object(outputs, "idle_on") as on, mock.patch.object(outputs.subprocess, "Popen") as popen:
+            outputs.idle_on_wake(wait=0.1)
+        return on.called, popen.called
+
+    def test_music_key_keeps_screen_off_and_arms_next_wake(self):
+        self.assertEqual(self.wake({"playing": True}, pressed=True), (False, True))
+
+    def test_other_keys_wake(self):
+        self.assertEqual(self.wake({"playing": True}, pressed=False), (True, False))
+        self.assertEqual(self.wake(None, pressed=True), (True, False))      # музыки нет — кнопки не её
+
+    def test_screen_stays_on_while_music_plays(self):
+        for keep, playing, off in ((True, True, False), (True, False, True), (False, True, True)):
+            with mock.patch.object(outputs, "sway_ok", return_value=True), \
+                    mock.patch.object(outputs, "settings", return_value={"keepScreenMusic": keep}), \
+                    mock.patch.object(outputs.music_now, "read", return_value={"playing": playing}), \
+                    mock.patch.object(outputs, "video_outputs", return_value=[{"name": "HDMI-A-1"}]), \
+                    mock.patch.object(outputs, "effective_picture", return_value={"HDMI-A-1"}), \
+                    mock.patch.object(outputs, "load_picture", return_value=None), \
+                    mock.patch.object(outputs, "swaymsg") as sway:
+                outputs.idle_off()
+            self.assertEqual(sway.called, off, (keep, playing))
+
+
 if __name__ == "__main__":
     unittest.main()

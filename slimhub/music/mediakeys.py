@@ -43,7 +43,7 @@ def bindings(settings: dict | None, skip: str | None = None) -> dict[str, str]:
 
 
 def bind_line(sym: str, action: str) -> str:
-    return (f"bindsym --no-repeat --no-warn {sym} exec {' '.join(remote.argv(action))} >/dev/null 2>&1 "
+    return (f"bindsym --no-repeat --no-warn {sym} exec touch $XDG_RUNTIME_DIR/{remote.STAMP} && {' '.join(remote.argv(action))} >/dev/null 2>&1 "
             f"|| ({quitkey.pass_key(sym)})")
 
 
