@@ -745,6 +745,12 @@ else
   [ -d /opt/runtipi ] && warn "медиатека Runtipi (/opt/runtipi/media) на системном диске. Перенести на RAID или отдельный диск: docs/05-integrations.md"
 fi
 
+# Контейнеры получают DNS только при запуске: Docker ждёт, пока сеть его выдаст (действует со следующей загрузки)
+if command -v dockerd >/dev/null 2>&1; then
+  install -Dm644 "$REPO/system/runtipi/docker-wait-dns.conf" /etc/systemd/system/docker.service.d/slimhub-dns.conf
+  [ -d /run/systemd/system ] && systemctl daemon-reload
+fi
+
 # Программная отрисовка (виртуальные машины)
 if [ "$SOFTWARE_RENDER" -eq 1 ]; then
   say "Включаю программную отрисовку лаунчера (GTK: cairo, WebKit: Mesa llvmpipe)"
