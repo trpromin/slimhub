@@ -951,7 +951,8 @@
       const temp = tempText(s.weather, s.units);
       const w = s.weather;
       const wIcon = (w && w.ok && I.weather[w.icon]) || I.weather.cloud;
-      const wSub = (s.city || '—') + (w ? (w.ok ? ' · ' + w.text : ' · ' + T('нет данных')) : '');
+      // в виджете — только город: «Саратов, Россия» из настройки показывается как «Саратов»
+      const wSub = (s.city.split(',')[0].trim() || '—') + (w ? (w.ok ? ' · ' + w.text : ' · ' + T('нет данных')) : '');
       const sw = on => (on ? 'sw on' : 'sw');
       const mk = (opts, cur, key, msg) => opts.map(o => ({ label: o[1], cls: o[0] === cur ? 'pill on' : 'pill', pick: () => { this.idle = 0; this.setState({ [key]: o[0] }); if (msg && o[0] !== cur) this.notify(msg(o)); } }));
       const icon = (k, size) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(I.tile[k] || I.tile.apps)()}</svg>`;
