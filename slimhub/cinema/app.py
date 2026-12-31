@@ -444,13 +444,16 @@ def parse_open(text) -> dict | None:
 
 
 def parse_voice(text) -> dict | None:
-    """--voice / действие voiceText: {"q": "запрос"} → {q}; пустое и испорченное — None."""
+    """--voice / действие voiceText: {"q": "запрос", "play": b} → то же (play — только когда просили включить);
+    пустое и испорченное — None."""
     try:
         d = json.loads(text)
     except (TypeError, ValueError):
         return None
     q = d.get("q") if isinstance(d, dict) else None
-    return {"q": q.strip()[:200]} if isinstance(q, str) and q.strip() else None
+    if not isinstance(q, str) or not q.strip():
+        return None
+    return {"q": q.strip()[:200], **({"play": True} if d.get("play") is True else {})}
 
 
 def main(argv=None) -> int:

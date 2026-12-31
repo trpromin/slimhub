@@ -49,7 +49,8 @@ class TestIntent(unittest.TestCase):
     def test_youtube(self):
         for text, q in (("Покажи на ютубе уральские пельмени.", "уральские пельмени"), ("найди на YouTube видео про котов", "котов"),
                         ("включи музыку на ютюбе", "музыку"), ("ютьюб рецепты борща", "рецепты борща")):
-            self.assertEqual(self.go(text), {"kind": "youtube", "query": q}, text)
+            play = {"play": True} if text.startswith("включи") else {}
+            self.assertEqual(self.go(text), {"kind": "youtube", "query": q, **play}, text)
         self.assertEqual(self.go("Suche auf YouTube nach Katzenvideos", "de")["query"], "katzenvideos")
         self.assertEqual(self.go("Show me funny cats on YouTube.", "en")["query"], "funny cats")
         self.assertEqual(self.go("открой ютуб"), {"kind": "youtube", "query": ""})
@@ -176,6 +177,26 @@ class TestIntent(unittest.TestCase):
         block = js[js.index("const on = {"):js.index("}[id];")]
         for name in intent.SETTINGS:
             self.assertRegex(block, rf"\b{name}: \(\) =>")
+
+    def test_play_or_show(self):
+        """«включи/запусти» — запустить найденное, «найди/покажи» — только список."""
+        for text in ("включи Алёша Попович", "запусти фильм Алёша Попович", "поставь Алёша Попович"):
+            self.assertEqual(self.go(text), {"kind": "cinema", "query": "алёша попович", "play": True}, text)
+        for text in ("покажи Алёша Попович", "найди фильм Алёша Попович", "Алёша Попович"):
+            self.assertEqual(self.go(text), {"kind": "cinema", "query": "алёша попович"}, text)
+        self.assertTrue(self.go("включи на ютубе котиков").get("play"))
+        for text in ("покажи на ютубе котиков", "найди на ютубе как включить плиту"):
+            self.assertNotIn("play", self.go(text), text)
+
+    def test_photo_album_is_photos(self):
+        for text in ("фотоальбом", "покажи фотоальбом", "альбом с фотографиями"):
+            self.assertEqual(intent.parse(text, "ru", [], [], [])["kind"], "photos", text)
+        albums = [{"id": "a1", "name": "Отпуск"}]
+        self.assertEqual(intent.parse("фотоальбом Отпуск", "ru", [], [], albums)["album"]["id"], "a1")
+
+    def test_more_setting_synonyms(self):
+        for text, item in (("мелкий шрифт", "av.scale"), ("о сервере", "system.server"), ("расцветка", "home.theme")):
+            self.assertEqual(self.go("настройки " + text).get("id"), item, text)
 
     def test_rank(self):
         lib = [{"name": n} for n in ("Маяк", "Матрица", "Матрица: Перезагрузка", "Любовь и голуби", "Тихая гавань", "Брат", "Брат 2",

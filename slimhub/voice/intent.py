@@ -4,6 +4,8 @@
 parse(text, lang, tiles, people=…, albums=…, context=…) возвращает один из словарей:
   {"kind": "youtube", "query": …}            искать на YouTube
   {"kind": "cinema", "query": …}             искать в источниках Фильмотеки
+                                             у обоих при «включи/запусти …» есть "play": True — найденное сразу
+                                             запускается; «найди/покажи …» только показывает список
   {"kind": "music", "query": …, "play": b}   «Музыка»: найти (play — сразу включить найденное); пустой запрос — открыть
   {"kind": "photos", "person": {id, name} | None, "album": {id, name} | None, "year": 2019 | None, "query": …}
                                              «Фотографии»: снимки человека, альбом, год (можно вместе); query — что
@@ -363,14 +365,17 @@ MUSIC = {
            "die band", "band", "radio"],
 }
 PLAY = {
-    "ru": ["включи", "включить", "поставь", "запусти", "сыграй", "играй", "послушать", "послушаем", "давай послушаем"],
+    "ru": ["включи", "включить", "включай", "включим", "давай включим", "хочу включить", "поставь", "поставить", "запусти",
+           "запустить", "запускай", "воспроизведи", "воспроизвести", "сыграй", "играй", "послушать", "послушаем",
+           "давай послушаем"],
     "en": ["play", "put on", "listen to", "start"],
     "de": ["spiele", "spiel", "spiel mal", "abspielen", "höre", "starte"],
 }
 PHOTOS = {
-    "ru": ["фотографии", "фотографию", "фотографий", "фоточки", "фотки", "фото", "снимки", "снимок", "снимков", "картинки"],
-    "en": ["photos", "photo", "pictures", "picture", "pics", "images"],
-    "de": ["fotos", "foto", "bilder", "bild", "aufnahmen"],
+    "ru": ["фотографии", "фотографию", "фотографий", "фотографиями", "фотографиях", "фоточки", "фотки", "фотками", "фото",
+           "снимки", "снимок", "снимков", "снимками", "картинки", "фотоальбом", "фотоальбома", "фотоальбоме", "фотоальбомы"],
+    "en": ["photos", "photo", "pictures", "picture", "pics", "images", "photo album", "photo albums", "photoalbum"],
+    "de": ["fotos", "foto", "bilder", "bild", "aufnahmen", "fotoalbum", "fotoalben"],
 }
 ALBUM = {
     "ru": ["из альбома", "в альбоме", "альбом", "альбома", "альбоме"],
@@ -443,7 +448,9 @@ def parse_photos(phrase: str, lang: str, people: list[dict] | None, albums: list
     m = YEAR_RE.search(digits)
     year = int(m.group(1)) if m else None
     text = YEAR_RE.sub(" ", digits if m else phrase)
-    text = _cut(text, _has(text, PHOTOS, lang))
+    photo_words = _has(text, PHOTOS, lang)
+    album_hint = album_hint or any("альбом" in w or "alb" in w for w in photo_words)      # «фотоальбом Отпуск»
+    text = _cut(text, photo_words)
     album_words = _has(text, ALBUM, lang)
     album_hint = album_hint or bool(album_words)
     text = _cut(text, album_words)
@@ -761,8 +768,29 @@ def find_target(text: str, lang: str, tiles: list[dict] | None = None) -> tuple[
     return best
 
 
+def _spoken_yo(query: str, text: str) -> str:
+    """Вернуть в запрос «ё», услышанную в словах: для сравнения она заменяется на «е», но источник может искать буквально."""
+    words = re.findall(r"\w+", unicodedata.normalize("NFC", str(text or "")).lower())
+    spelled = {w.replace("ё", "е"): w for w in words if "ё" in w}
+    return " ".join(spelled.get(w, w) for w in query.split())
+
+
+def _wants_play(phrase: str, lang: str) -> bool:
+    """«включи/запусти …» — запустить найденное; «найди/покажи …» — показать список. Только точное слово: по похожему
+    («колючие» ≈ «включи») ничего само не запускается."""
+    return _strip_lead(phrase, PLAY, lang, fuzzy=False)[1]
+
+
 def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: list[dict] | None = None,
           albums: list[dict] | None = None, context: str | None = None, channels: list[str] | None = None) -> dict:
+    cmd = _parse(text, lang, tiles, people, albums, context, channels)
+    if cmd["kind"] in ("cinema", "youtube", "music") and cmd.get("query"):
+        cmd["query"] = _spoken_yo(cmd["query"], text)
+    return cmd
+
+
+def _parse(text: str, lang: str, tiles: list[dict] | None, people: list[dict] | None, albums: list[dict] | None,
+           context: str | None, channels: list[str] | None) -> dict:
     phrase = clean(text, lang)
     if not phrase:
         return {"kind": "none"}
@@ -815,7 +843,8 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
         # «на ютубе видео про …»: слово «видео» в начале ничего не уточняет
         q = re.sub(r"^(?:видео|ролики|ролик|videos?|clips?)\s+(?:про |о |об |about |über )?(?=\S)", "", q)
         q = re.sub(r"^(?:nach|for|про)\s+(?=\S)", "", q)
-        return {"kind": "youtube", "query": q}
+        play = {"play": True} if q and _wants_play(rest, lang) else {}
+        return {"kind": "youtube", "query": q, **play}
     phrase, in_cinema = _strip_place(phrase, lang)
     if not in_cinema:
         hit = None if _find(MEDIA_WORDS, phrase) else control.search(phrase, lang)
@@ -840,7 +869,8 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
         return bare_photos
     if context == "tv" and not in_cinema and (tv := tvintent.anything(phrase)):     # в «ТВ»: это название канала
         return tv
-    q, found = _strip_lead(phrase, FIND, lang)
+    play = _wants_play(phrase, lang)
+    q, found = _strip_lead(phrase, PLAY if play else FIND, lang)
     if not found:
         q, _ = _strip_lead(phrase, OPEN, lang)
     q0 = q
@@ -855,7 +885,7 @@ def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: 
         q = numbers_to_digits(q)
     if q in ("мне", "нам", "пожалуйста", "me", "please", "mir", "bitte"):        # «покажи мне кинотеку»: от запроса остались одни слова-связки
         q = ""
-    return {"kind": "cinema", "query": q} if q else {"kind": "go", "target": "tile:jf"} if in_cinema else {"kind": "none"}
+    return {"kind": "cinema", "query": q, **({"play": True} if play else {})} if q else {"kind": "go", "target": "tile:jf"} if in_cinema else {"kind": "none"}
 
 
 # ---------- подсказки модели ----------

@@ -355,9 +355,10 @@
   function openFind(f) { const i = f.querySelector('input'); if (window.SlimInputGate) window.SlimInputGate.activate(i); else i.focus(); }
   function runFind(q) {
     S.q = q.trim();
-    const n = S.q.toLowerCase();
+    const low = x => x.normalize('NFC').toLowerCase().replace(/ё/g, 'е').replace(/й/g, 'и');
+    const n = low(S.q);
     if (!n) return;
-    const a = ALB.findIndex(x => x.n.toLowerCase().includes(n));
+    const a = ALB.findIndex(x => low(x.n).includes(n));
     if (/^(19|20)\d\d$/.test(n)) return applyFilter({ year: +n });
     if (a >= 0) return applyFilter({ album: ALB[a].id, albumName: ALB[a].n });
     toast(T('Ничего не найдено. Попробуйте название альбома или год.'), true);

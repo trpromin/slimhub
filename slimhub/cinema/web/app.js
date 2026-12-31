@@ -72,9 +72,13 @@
   const fallbackBg = it => it && it.demoColors ? `linear-gradient(165deg, ${it.demoColors[0]}, ${it.demoColors[1]})`
     : `linear-gradient(165deg, hsl(${hue(it && it.name)},45%,30%), hsl(${hue(it && it.name)},50%,8%))`;
   const img = (path, size) => C.imageUrl(path, size);
+  // Для поиска «ё» = «е», «й» = «и»: голос и клавиатура пишут «алеша», в медиатеке — «Алёша». NFC — имена файлов с macOS
+  // хранят эти буквы из двух знаков. Длина строки (NFC) не меняется, поэтому годится и для подсветки.
+  const low = s => String(s || '').normalize('NFC').toLowerCase().replace(/ё/g, 'е').replace(/й/g, 'и');
   function mark(text, q) {
     if (!q) return text;
-    const i = text.toLowerCase().indexOf(q.toLowerCase());
+    text = text.normalize('NFC');
+    const i = low(text).indexOf(low(q));
     if (i < 0) return text;
     return html`${text.slice(0, i)}<mark>${text.slice(i, i + q.length)}</mark>${text.slice(i + q.length)}`;
   }
@@ -434,7 +438,7 @@
       scr = scr || this.cur();
       if (!scr) return [];
       const raw = query === undefined ? this.query : query;
-      const q = (raw || '').trim().toLowerCase();
+      const q = low(raw).trim();
       const rem = this.remoteFor(scr, raw);
       if (rem && rem.items) return rem.items.map(it => ({ it }));   // ответ источника: его порядок — по соответствию
       const items = this.arranged(scr);
@@ -445,11 +449,11 @@
       const has = text => words.length > 0 && words.every(w => text.includes(w));
       const out = [];
       for (const it of items) {
-        if ((it.name || '').toLowerCase().includes(q)) { out.push({ it, rank: 0 }); continue; }
-        const p = (it.people || []).find(x => (x.name || '').toLowerCase().includes(q) || has((x.name || '').toLowerCase()));
+        if (low(it.name).includes(q)) { out.push({ it, rank: 0 }); continue; }
+        const p = (it.people || []).find(x => low(x.name).includes(q) || has(low(x.name)));
         if (p) { out.push({ it, rank: 1, why: T('актёр') + ': ' + p.name }); continue; }
-        const ov = (it.overview || '').toLowerCase();
-        if (ov.includes(q) || (it.genres || []).some(g => g.toLowerCase().includes(q)) || has(ov + ' ' + (it.genres || []).join(' ').toLowerCase())) out.push({ it, rank: 2, why: T('в описании') });
+        const ov = low(it.overview);
+        if (ov.includes(q) || (it.genres || []).some(g => low(g).includes(q)) || has(ov + ' ' + low((it.genres || []).join(' ')))) out.push({ it, rank: 2, why: T('в описании') });
       }
       return out.sort((a, b) => a.rank - b.rank);
     }
@@ -581,13 +585,45 @@
       for (let i = 0; i < 100 && (this.state.busy || !this.cur()) && this.state.phase === 'lib' && !this.state.loadErr; i++) await wait(150);
       if (this.openSeq !== n || this.state.phase !== 'lib') return;
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-      this.searchAll(d.q);
+      const found = this.searchAll(d.q, !!d.play);
+      if (d.play) await found;
+    }
+
+    // «Включи …» голосом: запускается фильм с этим названием (точное совпадение, иначе первое по названию). Совпадения
+    // только по актёру или описанию не запускаются — остаётся список. Возвращает true, если было что запустить.
+    async playFound(q, seq) {
+      if (seq !== this.allSeq || this.state.sheet || this.query !== q) return false;   // человек уже занят другим
+      const scr = this.cur(), want = low(q).trim();
+      const named = this.visible(scr, q).filter(v => !v.rank && v.it.type !== 'BoxSet').map(v => v.it);
+      const it = named.find(x => low(x.name) === want) || named[0];
+      if (!it) return false;
+      if (it._src && it._src !== this.state.active) {
+        await this.openItem({ source: it._src, id: it.id });      // просили включить — источник меняется без вопроса
+        if (this.state.active !== it._src) return true;           // переключить не вышло или нужен вход
+        if (it.type === 'Series') this.playSeries(it); else this.play(it.id, false);
+        return true;
+      }
+      this.open(it);
+      if (it.type === 'Series') this.playSeries(it); else this.play(it.id, false);
+      return true;
+    }
+
+    // Сериал: следующая непросмотренная серия, нет такой — первая
+    async playSeries(it) {
+      const r = await C.call('seasons', { seriesId: it.id });
+      if (!r.ok) return this.toast(errText(r), true);
+      let ep = r.nextUp;
+      if (!ep && r.seasons.length) {
+        const e = await C.call('episodes', { seriesId: it.id, seasonId: r.seasons[0].id });
+        ep = e.ok ? e.episodes[0] : null;
+      }
+      if (ep && this.state.sheet && this.state.sheet.it.id === it.id) this.play(ep.id, false);
     }
 
     // «Все медиатеки» (голосовой поиск): фильмы, сериалы и коллекции текущего источника одним списком (справа —
     // откуда), затем найденное в других источниках (команда searchAll, cinema/sources.py). Выбор фильма из другого
     // источника — подтверждение в окне источников. Поиск с клавиатуры по-прежнему ищет в открытой медиатеке.
-    async searchAll(q) {
+    async searchAll(q, play) {
       const views = this.state.views || [], seq = this.allSeq = (this.allSeq || 0) + 1;
       this.viewId = '*';
       this.setStack([{ kind: 'view', view: { id: '*', name: T('Все медиатеки'), kind: 'all' }, items: [], sel: 0, loading: true }], { viewId: '*', query: q, zone: 'list' }, () => this.scheduleDetail());
@@ -603,11 +639,13 @@
         if (r && r.ok) (r.items || []).forEach(it => { if (!seen.has(it.id)) { seen.add(it.id); items.push(Object.assign({}, it, { _where: T('поиск в источнике') })); } });
       }
       this.setScreen({ items, loading: false, sel: 0 });
+      if (play && await this.playFound(q, seq)) return;
       const other = await C.call('searchAll', { query: q, except: this.state.active });
       if (seq !== this.allSeq || !other || !other.ok) return;
       const more = [];
       (other.groups || []).forEach(g => (g.items || []).forEach(it => more.push(Object.assign({}, it, { _where: g.name, _src: g.source }))));
       if (more.length && this.cur()) this.setScreen({ items: this.cur().items.concat(more) });
+      if (play && more.length && this.query === q) await this.playFound(q, seq);
     }
 
     // Найдено в другом источнике: «Открыть» переключает источник и открывает карточку, «Отмена» — назад к списку

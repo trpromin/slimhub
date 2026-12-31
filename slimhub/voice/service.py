@@ -129,6 +129,7 @@ class Session:
         self.stop, self.finish = threading.Event(), threading.Event()
         self.step = ""
         self.phrase = self.query = self.kind = ""
+        self.play = False               # «включи … на ютубе»: первое найденное видео запускается само
         self.items: list[dict] = []
         self.failed: list[dict] = []
 
@@ -468,7 +469,7 @@ class Voice:
             return self._cinema(s, cmd)
         if not cmd.get("query"):
             return self.error(s, "yt_empty" if cmd["kind"] == "youtube" else "empty")
-        s.kind, s.query = cmd["kind"], cmd["query"]
+        s.kind, s.query, s.play = cmd["kind"], cmd["query"], bool(cmd.get("play"))
         self._search(s)
 
     # ---------- громкость и воспроизведение ----------
@@ -587,7 +588,7 @@ class Voice:
         s.kind, s.query = "cinema", cmd["query"]
         log.info("фильмотека: найти")
         self._launch(s, "slimhub-cinema", self._tile_ws("slimhub-cinema", CINEMA_WS),
-                     ["--voice", json.dumps({"q": cmd["query"]}, ensure_ascii=False)])
+                     ["--voice", json.dumps({"q": cmd["query"], **({"play": True} if cmd.get("play") else {})}, ensure_ascii=False)])
 
     def _photos(self, s: Session, cmd: dict):
         """«Фото с Машей 2019 года», «альбом Отпуск»: «Фотографии» открываются с отобранными снимками."""
@@ -632,6 +633,8 @@ class Voice:
                     self.show(s, "search")
             if s.items:
                 self.show(s, "results")
+                if s.play and s.kind == "youtube":      # картинки остальных подгружаются, пока видео открывается
+                    threading.Thread(target=self._guard, args=(s, self._open, 0), daemon=True, name="voice-open").start()
             elif done is None:
                 return self.error(s, "internal")
             elif not done.get("sources"):
