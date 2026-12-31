@@ -514,7 +514,8 @@ for i, k in ipairs({ 'ENTER', 'KP_ENTER' }) do
 end
 
 local function idle() return not S.panel and not S.confirm end
-bind(o.key_play, 'play', function() if idle() then toggle_pause() end end)
+-- кнопка «Пуск/пауза/стоп» пульта приходит под разными именами, а настройки дают не все: эти привязаны всегда
+bind(o.key_play .. ' PLAYPAUSE PLAY PAUSE PLAYONLY PAUSEONLY STOP', 'play', function() if idle() then toggle_pause() end end)
 bind(o.key_rewind, 'rewind', function() if idle() then seek(-1) end end)
 bind(o.key_forward, 'forward', function() if idle() then seek(1) end end)
 bind('PREV', 'track-back', function() if idle() then seek(-1, o.track_step) end end)
