@@ -62,6 +62,7 @@
       if (a.person) ph = ph.filter((p, i) => DEMO_PH.indexOf(p) % 5 === 0);
       return { ok: true, photos: ph.map(p => Object.assign({}, p, { hidden: demo.hp.has(p.id) })) };
     },
+    musicKeys: () => ({ ok: true }),
     home: () => ({ ok: true })
   };
   const demoSrc = {}; DEMO_PH.forEach(p => { demoSrc[p.id] = p.src; });

@@ -6,15 +6,17 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 from pathlib import Path
 
-from slimhub import APP_ID
+from slimhub import APP_ID, config
 
 MUSIC_ID = APP_ID + ".music"
-ACTIONS = ("toggle", "pause", "next", "prev", "yield")      # yield — уступить: начался фильм, кнопки пульта — его
+# yield — уступить: начался фильм, кнопки пульта — его; keys — перечитать, чьи кнопки (переключатель в «Фотографиях»)
+ACTIONS = ("toggle", "pause", "next", "prev", "yield", "keys")
 # Имя клавиши GDK (GTK 4 называет её без приставки XF86) → действие. Перемотка — как в самой «Музыке»: соседний трек.
 MEDIA = {"AudioPlay": "toggle", "AudioPause": "toggle", "AudioStop": "toggle", "AudioNext": "next", "AudioPrev": "prev",
          "AudioForward": "next", "AudioRewind": "prev"}
@@ -42,6 +44,26 @@ def key_at() -> float:
         return stamp_path().stat().st_mtime
     except OSError:
         return 0.0
+
+
+def _photos_prefs() -> Path:
+    return config.config_dir() / "photos-prefs.json"
+
+
+def music_over_photos() -> bool:
+    """«Фотографии» → Настройки → «Музыка поверх фото»: кнопки пульта и в них достаются музыке."""
+    try:
+        return json.loads(_photos_prefs().read_text(encoding="utf-8")).get("musicKeys") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def set_music_over_photos(on: bool) -> None:
+    p = _photos_prefs()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"musicKeys": bool(on)}), encoding="utf-8")
+    tmp.replace(p)
 
 
 def argv(action: str) -> list[str]:

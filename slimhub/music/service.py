@@ -147,7 +147,7 @@ class Music:
         out = []
         for c in self.data["profiles"]:
             p = self.providers.get(c["id"])
-            out.append({"id": c["id"], "name": c.get("name") or "", "active": c["id"] == self.data["active"],
+            out.append({"id": c["id"], "name": c.get("name") or "", "service": text(p.TITLE, self.lang) if p else "", "active": c["id"] == self.data["active"],
                         "loggedIn": bool(p and p.logged_in()), "caps": p.caps() if p else {}})
         return {"profiles": out, "active": self.data["active"]}
 

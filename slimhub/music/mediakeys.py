@@ -24,8 +24,9 @@ from . import remote
 log = logging.getLogger(__name__)
 
 # Окна, которым эти кнопки нужны самим: лаунчер и «Музыка» управляют музыкой без sway, в плеере mpv — фильм,
-# в «Фотографиях» — слайдшоу и соседний альбом.
-OWN = {APP_ID, remote.MUSIC_ID, APP_ID + ".photos", APP_ID + ".tv", "mpv"}
+# в «Фотографиях» — слайдшоу и соседний альбом (если там не включена «Музыка поверх фото»).
+PHOTOS_ID = APP_ID + ".photos"
+OWN = {APP_ID, remote.MUSIC_ID, PHOTOS_ID, APP_ID + ".tv", "mpv"}
 ACTS = {"play": "toggle", "rewind": "prev", "forward": "next"}
 
 
@@ -84,8 +85,14 @@ class MediaKeys:
             self.app = app
             self._sync()
 
+    def resync(self):
+        """Сменилась настройка «Музыка поверх фото»."""
+        with self.lock:
+            self._sync()
+
     def _sync(self):
-        want = bindings(self.settings(), quitkey.saved_keysym()) if self.held and self.app not in OWN else {}
+        own = self.app in OWN and not (self.app == PHOTOS_ID and remote.music_over_photos())
+        want = bindings(self.settings(), quitkey.saved_keysym()) if self.held and not own else {}
         if want == self.bound:
             return
         for sym in self.bound:

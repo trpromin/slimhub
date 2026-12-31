@@ -307,10 +307,10 @@
       : [['cancel', T('Отмена'), ''], ['quality', T('Качество: {q}', { q: quality(app) + 'p' }), T('для новых видео')],
         ['login', acc.signedIn ? T('Сменить аккаунт') : T('Войти в Google'), T('ввод с телефона')]].concat(acc.signedIn ? [['logout', T('Выйти'), T('из аккаунта')]] : []);
     const sub = m.confirm ? T('Выйти из аккаунта {x}?', { x: acc.name || 'Google' })
-      : acc.signedIn ? T('Аккаунт: {x}', { x: acc.name || T('вход выполнен') }) : T('Без входа: YouTube может требовать подтверждение «не бот»');
+      : acc.signedIn ? T('Профиль YouTube: {x}', { x: acc.name || T('вход выполнен') }) : T('Без входа: YouTube может требовать подтверждение «не бот»');
     return html`<div class="vscrim" onClick=${() => closeMenu(app)}></div>
       <div class="vsheet" role="dialog" aria-label=${T('Меню YouTube')}><span class="vgrab" aria-hidden="true"></span>
-        <div class="vshead"><b>YouTube</b><span>${sub}</span></div>
+        <div class="vshead"><b>${T('Настройки')}</b><span>${sub}</span></div>
         <button class="shx" data-nonav tabindex="-1" aria-label=${T('Закрыть')} onMouseDown=${e => e.preventDefault()} onClick=${() => closeMenu(app)}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
         <div class="vopts">${opts.map(o => html`<button class="vopt" data-vm=${o[0]} onClick=${() => menuAct(app, o[0])}>
           <span class="vico">${ico(ICONS[o[0]])}</span><span class="vl"><b>${o[1]}</b>${o[2] ? html`<small>${o[2]}</small>` : null}</span></button>`)}</div></div>`;

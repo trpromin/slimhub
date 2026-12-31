@@ -1941,8 +1941,8 @@
           <div class="grab"></div>
           ${sh && sh.kind === 'account' ? html`<div class="shead">
               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
-                <span style="font:700 24px Manrope,sans-serif">${(s.account || {}).userName || ''}</span>
-                <span style="font-size:14px;color:#9FB0C2">${[(this.activeSrc() || {}).name, (s.account || {}).server || (this.activeSrc() || {}).address].filter(Boolean).join(' · ')}</span></div>
+                <span style="font:700 24px Manrope,sans-serif">${T('Настройки')}</span>
+                <span style="font-size:14px;color:#9FB0C2">${[(s.account || {}).userName ? T('Профиль {x}', { x: (this.activeSrc() || {}).typeTitle || 'Jellyfin' }) + ': ' + s.account.userName : '', (this.activeSrc() || {}).name, (s.account || {}).server || (this.activeSrc() || {}).address].filter(Boolean).join(' · ')}</span></div>
               <button class="shx" tabindex="-1" onMouseDown=${e => e.preventDefault()} onClick=${() => this.closeSheet()} aria-label=${T('Закрыть')}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button></div>`
             : it ? html`<div class="shead">
               <span class="mini" style=${pu ? `background-image:url("${pu}"), ${fallbackBg(it)}` : `background:${fallbackBg(it)}`}></span>

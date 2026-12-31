@@ -575,6 +575,20 @@ class MediaKeysTest(unittest.TestCase):
         binds = [c.split()[3] for c in self.cmds if c.startswith("bindsym")]
         self.assertEqual(sorted(binds), sorted(c.split()[1] for c in self.cmds if c.startswith("unbindsym")))
 
+    def test_music_over_photos(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": d.name}):
+            self.k.hold(True)
+            self.k.focus(mediakeys.PHOTOS_ID)
+            self.assertEqual(self.k.bound, {})                     # по умолчанию кнопки — «Фотографиям»
+            remote.set_music_over_photos(True)
+            self.k.resync()
+            self.assertEqual(self.k.bound["XF86AudioNext"], "next")
+            remote.set_music_over_photos(False)
+            self.k.resync()
+            self.assertEqual(self.k.bound, {})
+
     def test_user_keys(self):
         b = mediakeys.bindings({"keys": {"play": ["MediaStop", "p"], "forward": ["F5", None]}})
         self.assertEqual(b["XF86AudioStop"], "toggle")

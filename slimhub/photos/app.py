@@ -38,6 +38,7 @@ from slimhub import APP_ID, __version__, config, i18n, keymap, preload, watchdog
 from slimhub.cinema import themes  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402
+from slimhub.music import remote as music_remote  # noqa: E402
 
 from . import immich as im  # noqa: E402
 from .service import SIZES, Library, cached_thumb  # noqa: E402
@@ -228,6 +229,7 @@ class PhotosApp(Gtk.Application):
         return {"native": True, "version": __version__, "language": i18n.get_language(),
                 "scaleMode": self.settings.get("scaleMode") or "adaptive",
                 "theme": self.theme, "themeVars": themes.css_vars(self.theme), "account": self.lib.account_public(), "voice": VOICE_UNIT.exists(),
+                "musicKeys": music_remote.music_over_photos(),
                 "keys": {a: v for a, v in keymap.normalize(self.settings.get("keys")).items() if a in ("play", "rewind", "forward")}}
 
     # ---------- схема ----------
@@ -356,6 +358,13 @@ class PhotosApp(Gtk.Application):
         subprocess.Popen(["gdbus", "call", "--session", "--dest", APP_ID, "--object-path", "/" + APP_ID.replace(".", "/"),
                           "--method", "org.freedesktop.Application.ActivateAction", "voice", "[]", "{}"],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return {"ok": True}
+
+    def cmd_musicKeys(self, a):
+        """«Музыка поверх фото»: сохранить и сказать «Музыке» перепривязать кнопки пульта."""
+        music_remote.set_music_over_photos(a.get("on") is True)
+        music_remote.send("keys")
+        GLib.idle_add(lambda: (self.add_boot_script(), False)[1])     # перезагрузка страницы увидит новое значение
         return {"ok": True}
 
     def cmd_home(self, a):

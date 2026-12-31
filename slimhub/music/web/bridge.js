@@ -24,7 +24,7 @@
   const TR = NAMES.map(([title, artist, dur], i) => ({ id: 't' + i, title, artist, album: 'Дальние огни', albumId: 'al1', dur, cover: '', p: 'me', liked: i % 4 === 1 }));
   const card = (kind, id, title, sub) => ({ kind, id, title, sub, cover: '' });
   const demo = {
-    prof: [{ id: 'me', name: 'Гость', active: true, loggedIn: true }, { id: 'a', name: 'Анна', active: false, loggedIn: true }],
+    prof: [{ id: 'me', name: 'Гость', service: 'Яндекс Музыка', active: true, loggedIn: true }, { id: 'a', name: 'Анна', service: 'Яндекс Музыка', active: false, loggedIn: true }],
     st: { track: TR[0], idx: 0, len: 10, playing: false, loading: false, pos: 84, dur: 222, repeat: 'off', radio: '' },
     q: TR.slice(), timer: null,
     sum: () => ({ ok: true, profiles: demo.prof, active: demo.prof.find(p => p.active).id }),

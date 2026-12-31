@@ -1,6 +1,6 @@
 /* Фотографии Slimhub: интерфейс по макету «Slimhub Фотографии».
  * Экраны: вход с телефона (QR) → все фото (сетка по месяцам) · альбомы → внутри альбома → просмотр со слайдшоу.
- * Меню шестерёнки (шторка снизу): отмена, обновить библиотеку, выход из профиля.
+ * Меню шестерёнки (шторка снизу): отмена, «Музыка поверх фото», обновить библиотеку, выход из профиля.
  * Управление с пульта: стрелки, OK, Back, PageUp/PageDown, P (слайдшоу), + и − (масштаб). Мышь и колесо тоже работают.
  * Сетка виртуальная: в странице только видимые строки, поэтому тысячи снимков не тормозят ТВ.
  */
@@ -22,8 +22,10 @@
   const MEDIA_CODES = { play: [179, 415, 19], rewind: [412, 177], forward: [417, 176] };
   const normKey = k => (typeof k === 'string' && k.length === 1 ? k.toLowerCase() : k);
   const PLAY_KEYS = ['MediaPlayPause', 'MediaPlay', 'MediaPause'];
+  // перемотка и соседний трек — одно и то же: предыдущий / следующий альбом
+  const REWIND_KEYS = ['MediaRewind', 'MediaTrackPrevious'], FORWARD_KEYS = ['MediaFastForward', 'MediaTrackNext'];
   const mediaAct = e => ['play', 'rewind', 'forward'].find(a => (KEYS[a] || []).includes(normKey(e.key)) || MEDIA_CODES[a].includes(e.keyCode)
-    || (a === 'play' && PLAY_KEYS.includes(e.key)) || (a === 'rewind' && e.key === 'MediaRewind') || (a === 'forward' && e.key === 'MediaFastForward'));
+    || (a === 'play' && PLAY_KEYS.includes(e.key)) || (a === 'rewind' && REWIND_KEYS.includes(e.key)) || (a === 'forward' && FORWARD_KEYS.includes(e.key)));
   // мультимедийные кнопки пульта ловит GTK (в WebKit они не доходят) и присылает событием — обрабатываем как обычное нажатие
   P.on('mediakey', d => { if (d && d.key) document.dispatchEvent(new KeyboardEvent('keydown', { key: d.key, bubbles: true, cancelable: true })); });
   const store = {
@@ -40,6 +42,7 @@
     search: ico('M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4'), mic: ico('M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3'),
     back: ico('M15 5l-7 7 7 7'), left: ico('M15 5l-7 7 7 7'), right: ico('M9 5l7 7-7 7'),
     x: ico('M6 6l12 12M18 6L6 18'),
+    music: ico('M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'),
     re: ico('M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5'),
     out: ico('M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3'),
     play: ico('M7 4l13 8-13 8z'), stop: ico('M6 6h12v12H6z'),
@@ -66,7 +69,7 @@
   // ---------- состояние ----------
   const S = {
     phase: 'boot', screen: 'login', sel: 0, albSel: 0, album: null, albumSel: 0, vi: 0, vlist: null, vFrom: 'photos',
-    z: 1, px: 0, py: 0, hide: true, ctl: -1, sheet: false, gear: false, topIdx: 0, menu: false, opt: 0,
+    musicKeys: !!P.boot.musicKeys, z: 1, px: 0, py: 0, hide: true, ctl: -1, sheet: false, gear: false, topIdx: 0, menu: false, opt: 0,
     login: { state: 'search' }, loadErr: ''
   };
   let grid = null;      // сетка текущего экрана («Все фото» или внутри альбома)
@@ -136,6 +139,7 @@
   P.on('pair', d => {
     if (S.phase !== 'login') return;
     if (d.state === 'ok') {
+      if (d.account) S.account = d.account;      // имя профиля — в подзаголовок «Настроек»
       S.login = { state: 'ok' }; renderLogin();
       setTimeout(() => { if (S.phase === 'login' && S.login.state === 'ok') { S.phase = 'lib'; loadLibrary(); } }, 2000);
     }
@@ -429,6 +433,8 @@
   // ================= меню шестерёнки =================
   const MENU_MAIN = [
     { id: 'close', ico: I.x, l: 'Отмена', sub: '' },
+    { id: 'music', ico: I.music, l: 'Музыка поверх фото', toggle: () => S.musicKeys,
+      sub: () => (S.musicKeys ? 'кнопки управляют музыкой' : 'кнопки: слайдшоу и альбомы') },
     { id: 'refresh', ico: I.re, l: 'Обновить библиотеку', sub: 'загрузить списки заново' },
     { id: 'logout', ico: I.out, l: 'Выход из профиля', sub: 'из Immich на этом ТВ' }];
   // Подтверждение выхода: та же шторка с двумя кнопками, «Отмена» первая.
@@ -437,14 +443,17 @@
     { id: 'logoutYes', ico: I.out, l: 'Выйти', sub: 'выйти из Immich на этом ТВ?' }];
   let MENU = MENU_MAIN;
   function renderMenu() {
-    $('#shname').textContent = T('Профиль Immich');
+    $('#shname').textContent = T('Настройки');
     const acc = P.boot.account || {};
-    $('#shsub').textContent = (S.account && S.account.userName ? S.account.userName + ' · ' : '') + ((S.account && S.account.server) || acc.server || '').replace(/^https?:\/\//, '');
+    const name = S.account && S.account.userName, server = ((S.account && S.account.server) || acc.server || '').replace(/^https?:\/\//, '');
+    $('#shsub').textContent = [T('Профиль Immich') + (name ? ': ' + name : ''), server].filter(Boolean).join(' · ');
     const o = $('#opts'); o.innerHTML = '';
     MENU.forEach((m, i) => {
       const b = document.createElement('button');
       b.className = 'opt' + (S.menu && i === S.opt ? ' f' : '');
-      b.innerHTML = `<span class="ico">${m.ico}</span><span class="l"><b>${esc(T(m.l))}</b>${m.sub ? `<small>${esc(T(m.sub))}</small>` : ''}</span>`;
+      const sub = typeof m.sub === 'function' ? m.sub() : m.sub;
+      if (m.toggle) { b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(m.toggle())); }
+      b.innerHTML = `<span class="ico">${m.ico}</span><span class="l"><b>${esc(T(m.l))}</b>${sub ? `<small>${esc(T(sub))}</small>` : ''}</span>${m.toggle ? `<span class="sw${m.toggle() ? ' on' : ''}"></span>` : ''}`;
       b.onclick = () => menuAct(m.id); o.appendChild(b);
     });
   }
@@ -452,6 +461,12 @@
   function closeMenu() { const was = S.menu; S.menu = false; $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); if (was) { if (grid) grid.mark(); if (S.screen === 'albums') focusAlb(); } }
   async function menuAct(id) {
     if (id === 'logout') { MENU = MENU_CONFIRM; S.opt = 0; renderMenu(); return; }
+    if (id === 'music') {          // переключатель: шторка остаётся открытой
+      S.musicKeys = !S.musicKeys; renderMenu();
+      const r = await P.call('musicKeys', { on: S.musicKeys });
+      if (!r.ok) { S.musicKeys = !S.musicKeys; renderMenu(); toast(errText(r), true); }
+      return;
+    }
     closeMenu();
     if (id === 'refresh') loadLibrary(true);
     else if (id === 'logoutYes') {
@@ -540,6 +555,17 @@
     renderViewer(true);
     if (SS.on) ssSchedule();
     toast(T('Альбом: «{n}» · {i} из {m}', { n: a.n, i: idx + 1, m: ALB.length }));
+  }
+
+  // То же из сетки открытого альбома.
+  async function stepAlbum(dir) {
+    if (S.filter || S.album == null || switching) return;
+    if (ALB.length < 2) { toast(T('Других альбомов нет')); return; }
+    const idx = (S.album + dir + ALB.length) % ALB.length;
+    switching = true;
+    await openAlbum(idx);
+    switching = false;
+    if (S.album === idx) toast(T('Альбом: «{n}» · {i} из {m}', { n: ALB[idx].n, i: idx + 1, m: ALB.length }));
   }
 
   // Панель управления: скрыта по умолчанию. ↑ показывает и выбирает первую кнопку, ↓ или Back прячут.
@@ -736,6 +762,7 @@
       focusAlb(); return;
     }
     if (s === 'album') {
+      if (media === 'rewind' || media === 'forward') { stepAlbum(media === 'rewind' ? -1 : 1); return; }
       if (!grid) { if (back) show(S.filter ? 'photos' : 'albums'); else if (k === 'ArrowUp') gearOn(); return; }
       if (media === 'play') { openViewer(CUR, S.albumSel, 'album'); ssStart(); return; }
       if (k === 'ArrowLeft') grid.move(-1, 0); else if (k === 'ArrowRight') grid.move(1, 0);

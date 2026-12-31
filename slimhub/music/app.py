@@ -122,7 +122,7 @@ class MusicApp(Gtk.Application):
     def on_remote(self, name: str):
         log.info("команда снаружи: %s", name)
         try:
-            {"pause": self.music.pause, "yield": self.music.yield_}.get(name, lambda: getattr(self.music, "cmd_" + name)({}))()
+            {"pause": self.music.pause, "yield": self.music.yield_, "keys": self.keys.resync}.get(name, lambda: getattr(self.music, "cmd_" + name)({}))()
         except Exception:  # noqa: BLE001
             log.exception("команда %s", name)
 

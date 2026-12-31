@@ -458,7 +458,8 @@
   }
   function openProfiles() {
     const ps = S.prof.profiles, act = ps.find(p => p.active);
-    openSheet({ title: T('Профили'), sub: T('Чьё избранное и подборки показывать'), opt: 1 + Math.max(0, ps.indexOf(act)), items: [
+    const sub = act ? [T('Профиль') + ': ' + act.name, act.service].filter(Boolean).join(' · ') : '';
+    openSheet({ title: T('Настройки'), sub, opt: 1 + Math.max(0, ps.indexOf(act)), items: [
       CANCEL(),
       ...ps.map(p => ({ ico: I.user, l: p.name, sub: p.loggedIn ? '' : T('нужен вход'), radio: p.active, go: () => (p.loggedIn ? switchTo(p.id) : startLogin(p.id)) })),
       { ico: I.plus, l: T('Добавить'), sub: T('профиль по QR-коду'), go: () => startLogin() },
@@ -619,6 +620,6 @@
   $('#tabH').innerHTML = I.home + esc(T('Главная')); $('#tabF').innerHTML = I.heart + esc(T('Избранное'));
   $('#findico').innerHTML = I.search; $('#findico').style.display = 'flex'; $('#q').placeholder = T('Песня, альбом, исполнитель');
   $('#mic').innerHTML = I.mic; $('#mic').hidden = !M.boot.voice; $('#mic').setAttribute('aria-label', T('Голосовой поиск'));
-  $('#gear').innerHTML = I.gear; $('#gear').setAttribute('aria-label', T('Профили'));
+  $('#gear').innerHTML = I.gear; $('#gear').setAttribute('aria-label', T('Настройки'));
   if (S.prof.profiles.some(p => p.loggedIn)) { enter(); setTimeout(() => loading(false), 600); } else startLogin();
 })();
