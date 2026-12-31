@@ -113,23 +113,6 @@
             <span>${T('Выходы для переключения')}</span><span style="color: #8B98A7">${T('{n} из {m}', { n: inCycle, m: sel.length })} ›</span>
           </button>
         </section>
-        ${(() => {
-          const on = s.outNames || {}, bn = s.btNames || {}, sn = s.setNames || {}, keys = Object.keys(on).concat(Object.keys(bn), Object.keys(sn));
-          if (!keys.length) return null;
-          const forget = (what, k) => { const x = Object.assign({}, s[what]); delete x[k]; this.setState({ [what]: x }); this.notify(T('Название «{w}» забыто', { w: k })); };
-          return html`<section class="grp"><span class="gh">${T('Названия для голосового помощника')}</span>
-            <span style="font-size: 13px; color: #8B98A7; line-height: 1.45">${T('Как вы называли выходы и устройства: «звук на ресивер», «подключи колонку». Помощник запоминает название, когда вы выбираете из списка.')}</span>
-            ${Object.keys(on).map(k => html`<div data-nav-row style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
-              <span style="min-width: 0"><b>«${k}»</b><span style="color: #8B98A7"> → ${on[k].label}</span></span>
-              <button class="btn" data-nav onClick=${() => forget('outNames', k)}>${T('Забыть')}</button></div>`)}
-            ${Object.keys(bn).map(k => html`<div data-nav-row style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
-              <span style="min-width: 0"><b>«${k}»</b><span style="color: #8B98A7"> → ${bn[k].name} · Bluetooth</span></span>
-              <button class="btn" data-nav onClick=${() => forget('btNames', k)}>${T('Забыть')}</button></div>`)}
-            ${Object.keys(sn).map(k => html`<div data-nav-row style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
-              <span style="min-width: 0"><b>«${k}»</b><span style="color: #8B98A7"> → ${T(sn[k].title)}</span></span>
-              <button class="btn" data-nav onClick=${() => forget('setNames', k)}>${T('Забыть')}</button></div>`)}
-          </section>`;
-        })()}
         ${o.scale}
         <section class="grp"><span class="gh">${T('Экран при простое и затемнение')}</span>
           ${toggleRow(T('Не гасить выходы без картинки'), T('Звук не прервётся при гашении экрана'), s.outKeepAwake, () => { this.setState({ outKeepAwake: !s.outKeepAwake }); this.notify(s.outKeepAwake ? T('Гаснут все выходы') : T('Выходы без картинки не гаснут')); })}

@@ -672,6 +672,15 @@
       irSave: a => { const c = ir.custom.find(x => x.id === a.device); Object.assign(c || ir.devices[a.device], { ready: true, mode: a.mode, on: !!a.on }); return irState(); },
       irAdd: a => irName('', a.name),
       irRename: a => irName(a.device, a.name),
+      devNames: a => {
+        const names = window.__demoNames || (window.__demoNames = {});
+        if (a.action === 'find') return { ok: true, device: '' };
+        if (a.action === 'set') names[a.device] = a.names.slice();
+        const base = [['tv', 'Телевизор', 'cec', 'tv'], ['monitor', 'Монитор', 'cec', 'tv'], ['receiver', 'Ресивер', 'cec', 'av']]
+          .map(([id, sys, kind, icon]) => ({ id, sys, kind, icon, own: false, names: names[id] || [] }));
+        const own = ir.custom.map(c => ({ id: c.id, sys: '', kind: 'ir', icon: 'input', own: true, names: names[c.id] || [c.name] }));
+        return { ok: true, devices: base.concat(own) };
+      },
       irRemove: a => { ir.custom = ir.custom.filter(c => c.id !== a.device); return irState(); },
       // Телевизор, монитор, ресивер (devpower.py): в демо телевизор по CEC, монитор гасится, ресивер не настроен
       devPowerStatus: () => {

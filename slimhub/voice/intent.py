@@ -798,9 +798,15 @@ def _parse(text: str, lang: str, tiles: list[dict] | None, people: list[dict] | 
     while TAIL_FILL.search(phrase):         # «найди маяк пожалуйста»
         phrase = TAIL_FILL.sub("", phrase)
     phrase = _drop_filler(phrase, lang)
-    from slimhub.voice import control, tvintent      # оба сами пользуются сравнением слов из этого модуля
-    if own := control.own_power(phrase, devices):    # название дал пользователь — оно важнее каналов и ярлыков
+    from slimhub.voice import control, naming, tvintent      # все сами пользуются сравнением слов из этого модуля
+    named = devices or []
+    if cmd := naming.command(phrase, named):                 # «назови телевизор ящик», «удали имя торшер»
+        return cmd
+    # название дал пользователь — оно важнее каналов и ярлыков; Bluetooth и выходы звука питанием не управляются
+    if own := control.own_power(phrase, [d for d in named if ":" not in d["id"]]):
         return own
+    if cmd := naming.action(phrase, named):
+        return cmd
     vpn = parse_vpn(phrase, lang)
     if vpn:
         return vpn
@@ -817,7 +823,7 @@ def _parse(text: str, lang: str, tiles: list[dict] | None, people: list[dict] | 
         return off
     dev = parse_weather(phrase) or parse_devices(phrase, lang)
     if dev:
-        return dev
+        return naming.resolve(dev, named)
     bare_photos = None     # «покажи фото» без условий: если это не окно и не ярлык — просто открыть «Фотографии»
     if not YT_RE.search(phrase):
         # «Фотографии»: слово «фото» или «альбом» с названием альбома Immich; в самих «Фотографиях» — любая фраза
@@ -868,6 +874,8 @@ def _parse(text: str, lang: str, tiles: list[dict] | None, people: list[dict] | 
             return {"kind": "suggest", "query": hit["query"], "ids": hit["ids"]}
         if (m := re.match(rf"(?:{control.CHANGE_LEAD})\s+(.+)", phrase)):      # «смени …», а такой настройки нет — не искать фильм
             return {"kind": "suggest", "query": m.group(1), "ids": control.similar_ids(m.group(1))}
+        if cmd := naming.unknown(phrase):        # «выключи люстру» — это не поиск фильма «люстру»
+            return cmd
     if bare_photos:
         return bare_photos
     if context == "tv" and not in_cinema and (tv := tvintent.anything(phrase)):     # в «ТВ»: это название канала

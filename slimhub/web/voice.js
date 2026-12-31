@@ -66,6 +66,7 @@
     if (d.step === 'go') { shut(app); return go(app, d.target); }
     if (d.step === 'opened') return shut(app);
     if (d.step === 'dictated') {                         // микрофон рядом с полем поиска: сказанное — в это поле
+      if (d.field === 'devname') return window.SlimhubNames.answer(app, namesUi, d.text);
       if (d.field === 'tube') return call('tube', { q: d.text });
       shut(app);
       return app.dictated(d.field, d.text);
@@ -100,6 +101,7 @@
   function shut(app) {
     clearTimeout(app.vcSlow); clearInterval(app.vcPoll);
     app.vcDev = (app.vcDev || 0) + 1;      // поиск сетей и устройств останавливается
+    app.vcNames = null;
     if (app.state.vcLogin) stopLogin(app);
     if (app.state.vcOpen) app.setState({ vcOpen: false, vc: null, vcMenu: null, vcLogin: null });
   }
@@ -125,7 +127,9 @@
     if (app.state.learn && key) return app.assignKey(app.state.learn, key);
     if (app.state.voice === false) return;
     const vc = app.state.vc;
-    if (vc && vc.step === 'listen') call('finish'); else call('start');
+    if (vc && vc.step === 'listen') call('finish');
+    else if (vc && app.vcNames) dictate('devname');     // экран спросил имя или устройство: это ответ
+    else call('start');
   }
 
   // ---------- куда ведёт «открой …» ----------
@@ -556,6 +560,9 @@
     if (cmd.kind === 'bt') return cmd.action === 'scan' ? scanBt(app, seq, cmd) : connectBt(app, seq, cmd);
     if (cmd.kind === 'wifi') return scanWifi(app, seq);
     if (cmd.kind === 'power') return power(app, seq, cmd);
+    app.vcNames = null;
+    if (cmd.kind === 'names') return window.SlimhubNames.run(app, namesUi, seq, cmd);
+    if (cmd.kind === 'unknown_device') return window.SlimhubNames.unknown(app, namesUi, seq, cmd);
     if (cmd.kind === 'dim') { shut(app); return app.setState({ dimmed: true }); }
     if (cmd.kind === 'help') return devShow(app, seq, { step: 'help' });
     if (cmd.kind === 'set') return applySet(app, cmd);
@@ -708,7 +715,7 @@
     const what = cmd.what, w = cmd.word || '';
     const rows = (r.rows || []).filter(x => !x.absent && (what === 'picture' ? x.connector : what === 'audio' ? x.audioOk : (x.connector || x.audioOk)));
     const names = app.state.outNames || {}, saved = Object.keys(names).find(k => sameWord(k, w));
-    let row = saved && rows.find(x => x.id === names[saved].id);
+    let row = (cmd.id && rows.find(x => x.id === cmd.id)) || (saved && rows.find(x => x.id === names[saved].id));     // cmd.id — своё имя выхода
     // назван сам разъём («HDMI 1», «DisplayPort 2»): ровно этот выход, без вопросов и без запоминания слова
     const port = /^(hdmi|displayport) (\d)$/.exec(low(w));
     if (port) {
@@ -749,6 +756,13 @@
     if (r.powered === false) { devDone(app, T('Bluetooth выключен — включите его в окне Bluetooth')); return app.openBt(); }
     const all = (r.devices || []).filter(x => x.paired), w = cmd.word || '';
     const names = app.state.btNames || {}, saved = w && Object.keys(names).find(k => sameWord(k, w));
+    if (cmd.action === 'disconnect') {      // «выключи колонку на кухне»
+      const dev = all.find(x => x.mac === cmd.mac);
+      const res = dev && dev.connected ? await S.call('btDisconnect', { mac: dev.mac }) : null;
+      return devDone(app, !dev ? T('Устройство не найдено.') : !res ? T('Уже отключено: {x}', { x: dev.name })
+        : res.ok ? T('Отключено: {x}', { x: dev.name }) : T('Bluetooth не отвечает: {x}', { x: res.error || '?' }));
+    }
+    if (cmd.mac && all.some(x => x.mac === cmd.mac)) return btGo(app, all.find(x => x.mac === cmd.mac), null);
     let list = saved ? all.filter(x => x.mac === names[saved].mac) : [];
     if (!list.length) {
       const typed = cmd.type ? all.filter(x => x.kind === cmd.type) : all;
@@ -872,7 +886,7 @@
       : a.word ? T('Я ещё не знаю, что такое «{w}». Выберите — запомню это название.', { w: a.word }) : T('Выберите выход.');
     const cur = it => (it.cur ? html`<span style=${'font-size: 14px; color: ' + GREEN}>${a.kind === 'bt' ? T('подключено') : T('сейчас здесь')}</span>` : null);
     return devScreen(vc, title, why, a.items.map((it, i) => devRow(it, i, () => askPick(app, it), cur(it), true)),
-      a.kind === 'screen' ? T('Изменить выбор: Настройки → Изображение и звук.') : a.kind === 'bt' ? T('Список — устройства, которые уже подключались: Настройки → Подключения → Bluetooth.') : T('Запомненные названия можно удалить: Настройки → Изображение и звук.'),
+      a.kind === 'screen' ? T('Изменить выбор: Настройки → Изображение и звук.') : a.kind === 'bt' ? T('Список — устройства, которые уже подключались: Настройки → Подключения → Bluetooth.') : T('Запомненные названия можно удалить: Настройки → Пульт и ввод → Имена устройств.'),
       a.kind === 'bt' ? T('подключить') : a.kind === 'screen' ? T('выбрать') : T('вывести сюда'));
   }
   function renderScan(app, vc) {
@@ -969,6 +983,7 @@
     if (vc.step === 'recog') return overlay(app, BLUE, vc.slow ? T('Распознаю… Модель загружается') : T('Распознаю…'));
     if (vc.step === 'vpn') return overlay(app, BLUE, !vc.vpn.on ? T('Выключаю VPN…') : vc.vpn.name ? T('Подключаю VPN: {x}…', { x: vc.vpn.name }) : T('Включаю VPN…'));
     if (['search', 'results', 'opening'].includes(vc.step)) return renderResults(app, vc);
+    if (vc.step === 'names') return window.SlimhubNames.render(app, namesUi, vc);
     if (vc.step === 'ask') return renderAsk(app, vc);
     if (vc.step === 'scan') return renderScan(app, vc);
     if (vc.step === 'weather') return renderWeather(app, vc);
@@ -1044,6 +1059,9 @@
     return { title: yt ? T('YouTube не обновлён') : T('Голосовой поиск не обновлён: {x}', { x: bad.map(n => T(PARTS[n] || n)).join(', ') }),
       sub: T(SETUP_ERR[e] || SETUP_ERR.install) + (h.ready || yt ? ' ' + T('Работает прежняя версия.') : ''), btn: T('Открыть'), act: yt ? 'ytupdate' : 'voice' };
   }
+
+  // то, чем пользуются экраны «Имена устройств» (app/names.js)
+  const namesUi = { devShow, devSeq, devLive, devScreen, devRow, center, btn, hints, warn, shut, close, dictate, power };
 
   window.SlimhubVoice = { systemUpdate, micButton, checkRow, event, level, images, played, back, close, press, menu, sync, render, settings, load, attention, step, tube, powerText, HELP };
 })();

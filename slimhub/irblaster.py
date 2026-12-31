@@ -103,6 +103,7 @@ def _key(name: str) -> str:
 
 
 def _checked_name(data: dict, name: str, own: str = "") -> str:
+    from slimhub import devnames
     from slimhub.voice import control, intent
     name = " ".join(str(name or "").split())[:NAME_MAX]
     words = intent.clean(name)
@@ -111,6 +112,8 @@ def _checked_name(data: dict, name: str, own: str = "") -> str:
     if control.reserved_name(words):        # «телевизор», «звук», «сервер» уже что-то значат в голосовых командах
         raise Error("bl_reserved")
     if any(k != own and _key(intent.clean(v.get("name") or "")) == _key(words) for k, v in data["devices"].items()):
+        raise Error("bl_dup")
+    if devnames.taken(name, own):
         raise Error("bl_dup")
     return name
 

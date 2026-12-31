@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from slimhub import actions, config, files, i18n, irblaster, keymap, vpn, weather
+from slimhub import actions, config, devnames, files, i18n, irblaster, keymap, vpn, weather
 from slimhub.cinema.player import Player
 from slimhub.cinema.providers import ProviderError, youtube
 from slimhub.music import remote as music_remote
@@ -35,7 +35,8 @@ IMAGES_S = 25
 REC_FRESH_S = 30 * 60           # рекомендации свежее этого показываются без обновления
 REC_EVERY_S = 30 * 60           # заранее (предзагрузка включена) — не чаще; YouTube не любит частые запросы аккаунта
 REC_FIRST_S = 90                # первая загрузка после старта лаунчера
-SCREEN_KINDS = ("weather", "output", "bt", "wifi", "power", "dim", "help", "set", "setting", "suggest")
+SCREEN_KINDS = ("weather", "output", "bt", "wifi", "power", "dim", "help", "set", "setting", "suggest",
+                "names", "unknown_device")
 CINEMA_WS = 3
 MUSIC_WS, PHOTOS_WS = 11, 4             # столы «Музыки» и «Фотографий», если в ярлыках другого нет
 TV_WS = 12                              # и «ТВ»
@@ -119,7 +120,8 @@ def tube_items(videos: list[dict]) -> list[dict]:
     return [dict(x, source="youtube", sourceName="YouTube") for x in youtube.watch_mark(videos)]
 
 
-DICTATE_FIELDS = ("settings", "vpn", "tz", "hw", "tube")     # поля поиска лаунчера с кнопкой микрофона
+DICTATE_FIELDS = ("settings", "vpn", "tz", "hw", "tube", "devname", "devinput")     # поля лаунчера, куда диктуют
+EXPECT_S = 60                             # сколько ждать ответа на «Скажите имя»
 
 
 class Session:
@@ -185,6 +187,7 @@ class Voice:
         self.context: str | None = None    # где нажали кнопку микрофона: music | photos | None (intent.parse)
         self.playing: list[str] = []       # плееры Фильмотеки, игравшие до открытия экрана (players.py)
         self.tiles: list[dict] = []
+        self.expect = 0.0                   # до какого времени следующая фраза — ответ экрану «Имена устройств»
 
     def start(self):
         self.remote.start()
@@ -231,6 +234,9 @@ class Voice:
             log.info("нажатие во время записи (%s, шаг сеанса запущен источником %s): фраза закончена", src, s.src)
             s.finish.set()
             return
+        if time.monotonic() < self.expect:     # на экране вопрос об имени: сказанное — ответ, а не команда и не фильм
+            self.expect = 0.0
+            return self.begin("dictate", src, {"field": "devname"})
         self.begin("search", src)
 
     def begin(self, mode: str, src: str = "ui", extra: dict | None = None):
@@ -394,7 +400,7 @@ class Voice:
         lang = i18n.get_language()
         try:
             r = self.engine.recognize(pcm, intent.hotwords(lang, search.titles() + photosindex.names(), channels=tvlist.known_names(),
-                                                                   devices=[d["name"] for d in irblaster.custom()]), s.stop)
+                                                                   devices=[d["name"] for d in devnames.voice()]), s.stop)
         except engine.EngineError as e:
             return None if e.code == "stopped" else self.error(s, "stt_" + e.code)
         s.phrase = r["text"].strip().rstrip(".!?…")
@@ -423,7 +429,7 @@ class Voice:
     def describe(self, phrase: str) -> dict:
         ph = photosindex.get() if self._photos_words(phrase) else photosindex.cached()
         cmd = intent.parse(phrase, i18n.get_language(), self.tiles, ph["people"], ph["albums"], self.context,
-                           channels=tvlist.known_names(), devices=irblaster.custom())
+                           channels=tvlist.known_names(), devices=devnames.voice())
         # настройки из каталога — с тем, что нужно экрану: названием, местом и значениями
         if cmd["kind"] in ("set", "setting"):
             cmd = dict(cmd, item=catalog.public(cmd["id"]))
@@ -712,7 +718,10 @@ class Voice:
         s = self.session
         if action not in ("tiles", "status", "loginPoll", "account"):
             log.info("команда экрана: %s (шаг %s)", action, s.step if s else None)
-        if action == "start":
+        if action == "expect":              # экран спросил имя: следующая фраза с любой кнопки микрофона уйдёт ему
+            self.expect = time.monotonic() + EXPECT_S if d.get("on") else 0.0
+        elif action == "start":
+            self.expect = 0.0
             mode = d.get("mode")
             if mode == "dictate":
                 if d.get("field") not in DICTATE_FIELDS:
@@ -724,6 +733,7 @@ class Voice:
             if s:
                 s.finish.set()
         elif action == "close":
+            self.expect = 0.0
             self.close(bool(d.get("home")), bool(d.get("resume")))
         elif action == "retry":
             if s and s.query:

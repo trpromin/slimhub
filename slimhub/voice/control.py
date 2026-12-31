@@ -103,7 +103,8 @@ def _own(text: str, devices: list[dict]) -> tuple[list[str], str]:
         n = len(name)
         for i in range(len(words) - n + 1) if n else ():
             if all(_same_word(words[i + k], name[k]) for k in range(n)):
-                found.append(id_)
+                if id_ not in found:        # «выключи лампу торшер»: два имени одного устройства
+                    found.append(id_)
                 del words[i:i + n]
                 break
     return found, " ".join(words)
@@ -124,10 +125,13 @@ def own_power(phrase: str, devices: list[dict] | None) -> dict | None:
     found, rest = _own(rest, devices)
     if not found:
         return None
-    others = _devices(rest)
+    others = [d for d in _devices(rest) if d not in found]
     if not others and any(w not in DEVICE_FILL for w in rest.split()):
         return None
-    names = {d["id"]: d["name"] for d in devices if d["id"] in found}
+    names = {}
+    for d in devices:                       # на экране — главное (первое) имя
+        if d["id"] in found:
+            names.setdefault(d["id"], d["name"])
     return {"kind": "power", "devices": others + found, "names": names, "on": on}
 
 

@@ -36,7 +36,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402
-from slimhub import actions, apps, backup, bluetooth, cecprefs, config, devpower, docker, files, i18n, irblaster, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
+from slimhub import devnames, actions, apps, backup, bluetooth, cecprefs, config, devpower, docker, files, i18n, irblaster, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
 from slimhub.music import mediakeys as music_keys, now as music_now, remote as music_remote  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 from slimhub.voice import catalog as voice_catalog, key as voicekey, service as voiceservice, setup_log as voice_setup_log  # noqa: E402
@@ -556,6 +556,24 @@ class SlimhubApp(Gtk.Application):
     def cmd_irSave(self, a):
         return self._ir(irblaster.save, str(a.get("device") or ""), str(a.get("mode") or ""), a.get("on") is True)
 
+    # ---------- имена устройств для голоса (Настройки → Пульт и ввод → «Имена устройств») ----------
+    def cmd_devNames(self, a):
+        """action: list (по умолчанию) | set {device, names} | find {text} — ответ на «Какому устройству?»."""
+        action = a.get("action") or "list"
+        if action == "find":
+            return {"ok": True, "device": devnames.find(str(a.get("text") or ""))}
+        if action == "set":
+            names = a.get("names")
+            if not isinstance(names, list):
+                return {"ok": False, "code": "name_unknown"}
+            try:
+                devnames.set_names(str(a.get("device") or ""), names)
+            except devnames.Error as e:
+                return {"ok": False, "code": e.code, "owner": e.owner}
+            except irblaster.Error as e:
+                return {"ok": False, "code": e.code}
+        return {"ok": True, "devices": devnames.listing()}
+
     def cmd_irAdd(self, a):
         return self._ir(irblaster.add, str(a.get("name") or ""))
 
@@ -563,6 +581,7 @@ class SlimhubApp(Gtk.Application):
         return self._ir(irblaster.rename, str(a.get("device") or ""), str(a.get("name") or ""))
 
     def cmd_irRemove(self, a):
+        devnames.forget(str(a.get("device") or ""))
         return self._ir(irblaster.remove, str(a.get("device") or ""))
 
     def cmd_outputs(self, a):

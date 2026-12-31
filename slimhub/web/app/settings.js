@@ -33,6 +33,7 @@
     dictated(field, text) {
       const q = String(text).slice(0, 40);
       if (field === 'settings') this.setSettingsQuery(q);
+      else if (field === 'devinput') { if (this.state.namesOpen) this.namesShow({ value: q, err: '' }); }
       else this.setState({ [{ vpn: 'vpnQ', tz: 'tzQ', hw: 'hwQ' }[field]]: q });
     },
 
@@ -257,6 +258,10 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk, scale: html`
         </section>
         ${window.SlimhubVoice.settings(this, { toggleRow, flip })}
         ${this.renderDevPower(choice)}
+        <section class="grp"><span class="gh">${T('Имена устройств')}</span>
+          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openNames()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Как называть голосом')}</span><span style="color: #8B98A7">›</span></button>
+        </section>
         ${(() => {
           // Две кнопки у каждого действия: пульт и клавиатура. Нажатие открывает окно назначения (renderLearn).
           const cols = html`<span style="display: flex; gap: 8px; font: 500 12px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #8B98A7"><span style="width: 128px; text-align: center">${T('Пульт')}</span><span style="width: 128px; text-align: center">${T('Клавиатура')}</span></span>`;
@@ -360,7 +365,7 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk, scale: html`
         <button class="ib" data-nonav tabindex="-1" aria-label=${T('Назад')} onClick=${() => { if (this.fromSide) { delete this.focusMem.side; this.setState({ settings: false, side: true }); } else close(); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span style="font-family: Manrope, sans-serif; font-weight: 800; font-size: 28px">${T('Настройки')}</span>
 
       </div>
-      <div data-nav-row class="srow ssearch">
+      <div data-nav-row class="srow ssearch" style="display: none">
         <label class="vsearch"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4"/></svg>
           <input data-ssearch type="search" autocomplete="off" spellcheck="false" maxlength="40" aria-label=${T('Поиск по настройкам')} placeholder=${T('Поиск по настройкам')} value=${s.setQ} onInput=${e => this.setSettingsQuery(e.target.value)}/></label>
         ${window.SlimhubVoice.micButton(this, 'settings')}

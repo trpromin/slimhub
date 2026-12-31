@@ -177,6 +177,10 @@ _item("input.power", "Телевизор, монитор и ресивер", "В
        "управление усилителем", "управление монитором", "пульт broadlink", "добавить устройство"],
       ["tv power", "receiver power", "monitor power", "tv control", "broadlink remote", "add device"],
       ["fernseher steuern", "receiver steuern", "verstärker steuern", "monitor steuern", "broadlink fernbedienung", "gerät hinzufügen"])
+_item("input.names", "Имена устройств", "Имена устройств",
+      ["имя устройства", "названия устройств", "как называть устройства", "переименовать устройство", "голосовые имена"],
+      ["device names", "rename device", "voice names"],
+      ["gerätenamen", "gerät umbenennen", "sprachnamen"])
 _toggle("input.repeat", "keyRepeat", "Повтор при удержании", "Удержание кнопки",
         ["повтор при удержании", "повтор кнопок", "автоповтор"], ["key repeat", "repeat on hold"],
         ["tastenwiederholung", "wiederholung beim halten"])

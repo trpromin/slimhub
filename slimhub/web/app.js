@@ -122,7 +122,7 @@
         btAlias: null, btVisible: false,
         // запрос от устройства, которое само начало сопряжение (bt_agent.py): {id, mac, name, kind, type, passkey}
         btReq: null,
-        outData: null, outGuard: null, outConfirm: null, cycleOpen: null, irOpen: null,   // Настройки → Изображение и звук
+        outData: null, outGuard: null, outConfirm: null, cycleOpen: null, irOpen: null, namesOpen: null,   // Настройки → Изображение и звук
         vcOpen: false, vc: null, vcStatus: null,   // голосовой поиск (voice.js)
         stats: null, containers: null, weather: null, music: null, apps: null, fault: 'none',
         enPriceText: null,   // поле «Цена за 1 кВт·ч», пока его правят (null — показывается energyPrice)
@@ -219,6 +219,7 @@
       if (this.state.vcOpen) window.SlimhubVoice.close(this, true);   // запись, поиск и видео с YouTube останавливаются
       this.stopVpnLogin();
       if (this.state.irOpen) this.irClose();
+      if (this.state.namesOpen) this.setState({ namesOpen: null });
       if (this.state.wifiOpen) this.closeWifi();
       if (this.state.btOpen) this.closeBt();
       delete this.focusMem.main;   // не возвращаться на кнопку вверху/внизу, с которой открывали окно
@@ -251,6 +252,7 @@
       if (s.outConfirm) { this.outConfirmAnswer(false); return true; }   // «Назад» — как «Отмена»: откат
       if (s.confirm) { this.cancelConfirm(); return true; }
       if (s.irOpen) { this.irClose(); return true; }
+      if (s.namesOpen) { this.namesBack(); return true; }
       if (s.cycleOpen) { this.setState({ cycleOpen: null }); return true; }
       if (s.tileEdit) { this.setState({ tileEdit: null }); return true; }   // без сохранения
       if (s.addOpen && s.aDrop) { this.closeDrop(); return true; }       // сначала закрыть список программ
@@ -1280,6 +1282,7 @@ ${s.timeOpen ? this.renderTime() : null}
 ${s.chOpen ? this.renderChoice() : null}
 ${s.cycleOpen ? this.renderOutCycle() : null}
 ${s.irOpen ? this.renderBroadlink() : null}
+${s.namesOpen ? this.renderNames() : null}
 ${s.outConfirm ? this.renderOutConfirm() : null}
 ${s.learn ? this.renderLearn() : null}
 ${s.wifiOpen ? this.renderWifi() : null}
