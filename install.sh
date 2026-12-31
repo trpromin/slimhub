@@ -274,6 +274,9 @@ if [ "$APT" -eq 1 ]; then
       systemctl disable --now smbd nmbd wsdd2 samba-ad-dc >/dev/null 2>&1 || true
     fi
   fi
+  # Broadlink RM4 mini: ИК-команды телевизору, ресиверу и своим устройствам (slimhub/irblaster.py; universe)
+  apt-get install -y --no-install-recommends python3-broadlink >/dev/null 2>&1 \
+    || warn "python3-broadlink не установлен — управление через Broadlink RM4 mini не заработает"
   apt-get install -y --no-install-recommends wl-mirror >/dev/null 2>&1 \
     || warn "wl-mirror не установлен — второй выход с картинкой покажет пустой экран, а не копию"
   if [ "$FIREFOX" -eq 1 ] && ! command -v firefox >/dev/null 2>&1; then

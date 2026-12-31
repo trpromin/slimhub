@@ -156,23 +156,26 @@
     },
     renderDevPower(choice) {
       const s = this.state, st = s.pwStatus;
-      const METHOD = { auto: 'Автоматически', cec: 'HDMI-CEC', ddc: 'DDC/CI', dpms: 'Гасить выход', denon: 'Denon, Marantz', yamaha: 'Yamaha', onkyo: 'Onkyo, Pioneer', command: 'Своя команда', none: 'Не управлять' };
+      const METHOD = { auto: 'Автоматически', cec: 'HDMI-CEC', ddc: 'DDC/CI', dpms: 'Гасить выход', denon: 'Denon, Marantz', yamaha: 'Yamaha', onkyo: 'Onkyo, Pioneer', broadlink: 'Broadlink (ИК-пульт)', command: 'Своя команда', none: 'Не управлять' };
       const block = (d, name) => {
         const info = (st && st.devices && st.devices[d]) || { resolved: 'none', methods: ['auto', 'none'] };
         const cfg = (s.devPower || {})[d] || {}, cur = cfg.method || 'auto', how = info.resolved;
-        const items = info.methods.map(m => ({ label: T(METHOD[m]), cls: m === cur ? 'pill on' : 'pill', disabled: m === 'cec' && !!st && !st.cec, pick: () => this.setDevPower(d, { method: m }) }));
+        const items = info.methods.map(m => ({ label: T(METHOD[m]), cls: m === cur ? 'pill on' : 'pill', disabled: m === 'cec' && !!st && !st.cec,
+          pick: () => this.setDevPower(d, { method: m }, m === 'broadlink' && !this.irEntry(d).ready ? () => setTimeout(() => this.irStart(d), 80) : null) }));
         const outs = (st && st.outputs) || [];
         const outItems = outs.map(o => ({ label: o.label, cls: cfg.output === o.name ? 'pill on' : 'pill', pick: () => this.setDevPower(d, { output: o.name }) }));
         return html`
           <div style="display: flex; flex-direction: column; gap: 10px">
             ${choice('pw_' + d, T(name), items, { val: cur === 'auto' ? T('Автоматически') + ' · ' + T(METHOD[how]) : T(METHOD[cur]) })}
             ${['denon', 'yamaha', 'onkyo'].includes(how) ? html`<input class="in" data-nav aria-label=${T(name) + ': ' + T('адрес в сети')} placeholder=${T('Адрес в сети, например 192.168.1.40')} maxlength="100" value=${cfg.host || ''} onInput=${e => this.setState({ devPower: Object.assign({}, this.state.devPower, { [d]: Object.assign({}, cfg, { host: e.target.value.trim() }) }) })}/>` : null}
+            ${how === 'broadlink' ? this.renderIrButtons(d, name) : null}
             ${d !== 'receiver' && outs.length > 1 && (how === 'dpms' || how === 'ddc') ? choice('pwo_' + d, T('Выход') + ' · ' + T(name), outItems, { val: (outs.find(o => o.name === cfg.output) || {}).label || T('не выбран') }) : null}
           </div>`;
       };
       return html`
         <section class="grp"><span class="gh">${T('Включение и выключение голосом')}</span>
           ${st ? [block('tv', 'Телевизор'), block('monitor', 'Монитор'), block('receiver', 'Ресивер')] : html`<span class="load" style="font-size: 13px; color: #8B98A7"><span class="spin" aria-hidden="true"></span>${T('Загрузка…')}</span>`}
+          ${st ? this.renderIrList() : null}
         </section>`;
     },
 

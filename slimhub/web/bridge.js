@@ -625,6 +625,19 @@
       ].map(r => Object.assign(r, { picture: r.connector ? out.picture.includes(r.connector) : null, audio: r.id === out.audio }));
       return { ok: true, sway: true, rows, picture: out.picture.slice(), main: rows.find(r => r.connector === out.picture[0]).label, pending: !!out.prev };
     };
+    // Broadlink и свои устройства (демо)
+    const ir = { seq: 0, custom: [], devices: { tv: {}, monitor: {}, receiver: {} }, wait: null, timer: null };
+    const irState = () => ({ ok: true, installed: true, host: '192.168.1.57', devices: JSON.parse(JSON.stringify(ir.devices)), custom: ir.custom.map(c => Object.assign({}, c)) });
+    const irName = (id, raw) => {
+      const name = String(raw || '').trim(), low = name.toLowerCase();
+      if (!name) return { ok: false, code: 'bl_name' };
+      if (['телевизор', 'монитор', 'ресивер', 'звук', 'сервер'].includes(low)) return { ok: false, code: 'bl_reserved' };
+      if (ir.custom.some(c => c.id !== id && c.name.toLowerCase() === low)) return { ok: false, code: 'bl_dup' };
+      let device = id;
+      if (id) ir.custom.find(c => c.id === id).name = name;
+      else { device = 'c0000000' + (++ir.seq); ir.custom.push({ id: device, name, ready: false, mode: '' }); }
+      return Object.assign(irState(), { value: device });
+    };
     const handlers = {
       saveSettings: a => { try { localStorage.setItem(storeKey, JSON.stringify(a)); } catch (e) { /* без хранилища */ } return { ok: true }; },
       open: a => ({ ok: true }),
@@ -651,15 +664,25 @@
         return { ok: true, level: st.vol, muted: st.muted };
       },
       musicKey: () => ({ ok: true }),
+      // Broadlink RM4 mini (irblaster.py): в демо пульт находится всегда, кнопка «записывается» за две секунды
+      irFind: () => new Promise(res => setTimeout(() => res(irState()), 900)),
+      irLearn: () => new Promise(res => { ir.wait = res; ir.timer = setTimeout(() => res(irState()), 2000); }),
+      irCancel: () => { clearTimeout(ir.timer); if (ir.wait) ir.wait({ ok: false, code: 'bl_cancel' }); return irState(); },
+      irSend: () => ({ ok: true }),
+      irSave: a => { const c = ir.custom.find(x => x.id === a.device); Object.assign(c || ir.devices[a.device], { ready: true, mode: a.mode, on: !!a.on }); return irState(); },
+      irAdd: a => irName('', a.name),
+      irRename: a => irName(a.device, a.name),
+      irRemove: a => { ir.custom = ir.custom.filter(c => c.id !== a.device); return irState(); },
       // Телевизор, монитор, ресивер (devpower.py): в демо телевизор по CEC, монитор гасится, ресивер не настроен
       devPowerStatus: () => {
         let cfg = {};
         try { cfg = JSON.parse(localStorage.getItem(storeKey) || '{}').devPower || {}; } catch (e) { cfg = {}; }
         const all = { tv: ['cec', ['auto', 'cec', 'dpms', 'none']], monitor: ['dpms', ['auto', 'ddc', 'dpms', 'none']],
-          receiver: ['cec', ['auto', 'cec', 'denon', 'yamaha', 'onkyo', 'none']] };
+          receiver: ['cec', ['auto', 'cec', 'denon', 'yamaha', 'onkyo', 'broadlink', 'none']] };
+        all.tv[1].splice(3, 0, 'broadlink'); all.monitor[1].splice(3, 0, 'broadlink');
         const devices = {};
         Object.keys(all).forEach(d => { const m = (cfg[d] || {}).method; devices[d] = { resolved: m && m !== 'auto' ? m : all[d][0], methods: all[d][1] }; });
-        return { ok: true, cec: true, ddc: false, outputs: [{ name: 'HDMI-A-1', label: 'HDMI 1 · LG TV' }], devices };
+        return { ok: true, cec: true, ddc: false, outputs: [{ name: 'HDMI-A-1', label: 'HDMI 1 · LG TV' }], devices, broadlink: irState() };
       },
       devPower: a => {
         let off = false;   // «Сервер управляет устройствами» выключено — как в devpower.py

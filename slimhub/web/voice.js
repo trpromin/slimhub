@@ -20,7 +20,7 @@
     silence: ['Ничего не слышно', 'Нажмите кнопку микрофона и говорите сразу, ближе к пульту.'],
     empty: ['Не удалось разобрать фразу', 'Скажите, например: «найди …», «покажи на YouTube …» или «открой настройки звука».'],
     stt_not_installed: ['Распознавание не установлено', 'Компоненты голосового поиска ещё загружаются.'],
-    stt_broken: ['Распознавание не запустилось', 'Попробуйте ещё раз. Если не поможет — обновите компоненты: «Настройки → Пульт и ввод → Голосовой поиск».'],
+    stt_broken: ['Распознавание не запустилось', 'Попробуйте ещё раз. Если не поможет — обновите компоненты: «Настройки → Пульт и ввод → Голосовое управление и поиск».'],
     stt_timeout: ['Распознавание не ответило вовремя', 'Сервер занят. Попробуйте ещё раз.'],
     nothing: ['Ничего не найдено', ''],
     no_source: ['Фильмотека не подключена', 'Войдите в Jellyfin или добавьте другой источник в «Кинотеатре».'],
@@ -457,7 +457,7 @@
       : u.kind === 'photos' ? (photoWhat ? T('Показать фото: {x}', { x: photoWhat }) : T('Фото: не узнано, чьи или какие'))
       : u.kind === 'vpn' ? ({ on: T('Включить VPN'), off: T('Выключить VPN'), next: T('Переключить VPN на другое место') }[u.action] || T('Переключить VPN: {x}', { x: u.place }))
       : u.kind === 'go' ? T('Открыть окно или ярлык')
-      : u.kind === 'power' ? T(u.on ? 'Включить: {x}' : 'Выключить: {x}', { x: devNames(u.devices) })
+      : u.kind === 'power' ? T(u.on ? 'Включить: {x}' : 'Выключить: {x}', { x: devNames(u.devices, u.names) })
       : u.kind === 'volume' ? T('Изменить громкость') : u.kind === 'media' ? T('Управлять воспроизведением')
       : u.kind === 'dim' ? T('Затемнить экран') : u.kind === 'help' ? T('Показать, что можно сказать')
       : u.kind === 'set' || u.kind === 'setting' ? T('Настройка: {x}', { x: T(u.item.title) })
@@ -572,20 +572,26 @@
     no_output: 'Не найден подключённый экран.', which_output: 'Подключено несколько экранов: выберите нужный в настройках.',
     no_ddc: 'Монитор не отвечает по DDC/CI. Включите DDC/CI в меню монитора или выберите «Гасить выход».',
     no_host: 'Не указан адрес устройства в сети.', no_command: 'В config.json нет команды для этого действия.', failed: 'Команда не выполнена.',
-    disabled: 'Выключено в настройках: HDMI-CEC → «Сервер управляет устройствами».'
+    disabled: 'Выключено в настройках: HDMI-CEC → «Сервер управляет устройствами».',
+    no_codes: 'Кнопки пульта не записаны.', no_lib: 'Не установлена библиотека Broadlink. Запустите на сервере: sudo ./install.sh',
+    bl_none: 'Broadlink не отвечает.', bl_locked: 'RM4 mini заблокирован и не принимает команды.'
   };
-  const devNames = list => list.map(d => T(DEV_NAME[d] || d)).join(', ');
+  // свои устройства (irblaster.py) называются так, как их назвал пользователь
+  const devName = (d, names) => (names && names[d]) || T(DEV_NAME[d] || d);
+  const devNames = (list, names) => list.map(d => devName(d, names)).join(', ');
   // Итог для уведомления: что получилось и что нет
   function powerText(results, on) {
     const list = results || [], ok = list.filter(x => x.ok).map(x => x.device), bad = list.find(x => !x.ok);
     if (!list.length) return T(POWER_ERR.none);
-    const done = ok.length ? T(on ? 'Включено: {x}' : 'Выключено: {x}', { x: devNames(ok) }) : '';
-    const fail = bad ? T(DEV_NAME[bad.device] || bad.device) + ' — ' + T(POWER_ERR[bad.code] || POWER_ERR.failed) : '';
+    const names = {};
+    list.forEach(x => { if (x.name) names[x.device] = x.name; });
+    const done = ok.length ? T(on ? 'Включено: {x}' : 'Выключено: {x}', { x: devNames(ok, names) }) : '';
+    const fail = bad ? devName(bad.device, names) + ' — ' + T(POWER_ERR[bad.code] || POWER_ERR.failed) : '';
     const wake = !on && list.some(x => x.ok && (x.method === 'dpms' || x.method === 'ddc')) ? T('Включить — любой кнопкой.') : '';
     return [done, wake, fail].filter(Boolean).join(' · ');
   }
   async function power(app, seq, cmd) {
-    devShow(app, seq, { step: 'doing', text: T(cmd.on ? 'Включаю: {x}…' : 'Выключаю: {x}…', { x: devNames(cmd.devices) }) });
+    devShow(app, seq, { step: 'doing', text: T(cmd.on ? 'Включаю: {x}…' : 'Выключаю: {x}…', { x: devNames(cmd.devices, cmd.names) }) });
     await app.flushSettings();      // способ и адрес, только что выбранные в настройках
     const r = await S.call('devPower', { devices: cmd.devices, on: cmd.on });
     if (!devLive(app, seq)) return;
@@ -604,7 +610,7 @@
     const setup = () => openSetting(app, bad.code === 'disabled'
       ? { id: 'av.tvControl', tab: 'av', title: 'Сервер управляет устройствами', section: 'HDMI-CEC', kind: 'toggle' }
       : { id: 'input.power', tab: 'input', title: 'Телевизор, монитор и ресивер', section: 'Включение и выключение голосом', kind: 'view' });
-    return center(warn, YELLOW, T(p.on ? 'Не получилось включить: {x}' : 'Не получилось выключить: {x}', { x: T(DEV_NAME[bad.device] || bad.device) }),
+    return center(warn, YELLOW, T(p.on ? 'Не получилось включить: {x}' : 'Не получилось выключить: {x}', { x: bad.name || T(DEV_NAME[bad.device] || bad.device) }),
       T(POWER_ERR[bad.code] || POWER_ERR.failed), [btn(T('Настроить'), () => { shut(app); setup(); }, true), btn(T('Закрыть'), () => close(app, false))],
       foot([['← →', T('выбор')], ['OK', T('нажать')], ['Back', T('назад')]]));
   }
@@ -975,7 +981,7 @@
     return renderError(app, vc);
   }
 
-  // ---------- Настройки → Пульт и ввод → «Голосовой поиск» ----------
+  // ---------- Настройки → Пульт и ввод → «Голосовое управление и поиск» ----------
   // строка «Проверка микрофона» в блоке проверок
   function checkRow(app) {
     const s = app.state, st = s.vcStatus;
@@ -998,12 +1004,12 @@
   const NOT_INSTALLED = 'Не установлен. Запустите на сервере установку: sudo ./install.sh';
   function settings(app, { toggleRow, flip }) {
     const s = app.state, h = s.stats && s.stats.voice, st = s.vcStatus, errs = (h && h.errors) || {}, r = h && ((st && st.running) || h.running);
-    if (!h) return html`<section class="grp"><span class="gh">${T('Голосовой поиск')}</span><span style="font-size: 13px; color: #8B98A7">${T(NOT_INSTALLED)}</span></section>`;
+    if (!h) return html`<section class="grp"><span class="gh">${T('Голосовое управление и поиск')}</span><span style="font-size: 13px; color: #8B98A7">${T(NOT_INSTALLED)}</span></section>`;
     const parts = (st && st.components) || {}, models = (st && st.models) || [], bad = st && st.modelError;
     const val = r ? running(r) : errs.stt ? T('Не обновлено: {x}', { x: T(PARTS.stt) }) : h.ready ? T('Готов') : h.noModel ? T('Модель не выбрана') : T('Не установлен');
     const color = r ? GREY : errs.stt || !h.ready ? YELLOW : GREEN;
     const badModel = bad && models.find(m => m.id === bad.id);
-    return html`<section class="grp"><span class="gh">${T('Голосовой поиск')}</span>
+    return html`<section class="grp"><span class="gh">${T('Голосовое управление и поиск')}</span>
       ${toggleRow(T('Поиск голосом'), T('Кнопка микрофона на пульте. Речь распознаётся на сервере и никуда не отправляется.'), s.voice, flip('voice', T('Голосовой поиск выключен'), T('Голосовой поиск включён')))}
       <span role="status" style=${'font-size: 13px; color: ' + color}>● ${val}${parts.stt ? ' · sherpa-onnx ' + parts.stt.version : ''}</span>
     </section>

@@ -7,6 +7,7 @@
   denon    Denon и Marantz по сети (порт 23)
   yamaha   Yamaha MusicCast по сети (HTTP)
   onkyo    Onkyo, Pioneer, Integra по сети (eISCP, порт 60128)
+  broadlink  кнопки пульта, записанные через Broadlink RM4 mini (irblaster.py); там же свои устройства пользователя
   command  свои команды из config.json: "devPower": {"tv": {"on": ["…"], "off": ["…"]}} — ИК-передатчик,
            умная розетка, Home Assistant
   none     не управлять
@@ -27,15 +28,15 @@ import struct
 import subprocess
 import urllib.request
 
-from slimhub import config, outputs
+from slimhub import config, irblaster, outputs
 
 log = logging.getLogger(__name__)
 
 DEVICES = ("tv", "monitor", "receiver")
 CONTROLLED = ("tv", "receiver")     # на них действует «Сервер управляет устройствами»
-METHODS = {"tv": ("auto", "cec", "dpms", "command", "none"),
-           "monitor": ("auto", "ddc", "dpms", "command", "none"),
-           "receiver": ("auto", "cec", "denon", "yamaha", "onkyo", "command", "none")}
+METHODS = {"tv": ("auto", "cec", "dpms", "broadlink", "command", "none"),
+           "monitor": ("auto", "ddc", "dpms", "broadlink", "command", "none"),
+           "receiver": ("auto", "cec", "denon", "yamaha", "onkyo", "broadlink", "command", "none")}
 NETWORK = ("denon", "yamaha", "onkyo")
 HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.\-]{0,252}[A-Za-z0-9])?$")
 OUTPUT_RE = re.compile(r"^[A-Za-z0-9\-]+$")
@@ -293,6 +294,8 @@ def switch(device: str, on: bool) -> dict:
     on = bool(on)
     if device == "screen":
         return screens(on)
+    if irblaster.is_custom(device):
+        return own(device, on)
     if device not in DEVICES:
         return {"ok": False, "code": "bad_args", "device": device}
     how = method(device)
@@ -317,6 +320,8 @@ def switch(device: str, on: bool) -> dict:
             dpms(device, on)
         elif how == "ddc":
             ddc(device, on)
+        elif how == "broadlink":
+            irblaster.power(device, on)
         elif how in NETWORK:
             network(device, how, on)
         else:
@@ -324,10 +329,21 @@ def switch(device: str, on: bool) -> dict:
             if not argv:
                 raise Failed("no_command")
             _run(argv, 20)
-    except Failed as e:
+    except (Failed, irblaster.Error) as e:
         log.info("питание %s (%s): %s %s", device, how, e.code, e)
-        return dict(res, code=e.code, **e.extra)
+        return dict(res, code=e.code, **getattr(e, "extra", {}))
     log.info("питание %s: %s (%s)", device, "вкл" if on else "выкл", how)
+    return dict(res, ok=True)
+
+
+def own(device: str, on: bool) -> dict:
+    """Своё устройство пользователя: только записанные кнопки пульта."""
+    res = {"ok": False, "device": device, "name": irblaster.name_of(device), "method": "broadlink", "on": on}
+    try:
+        irblaster.power(device, on)
+    except irblaster.Error as e:
+        log.info("питание %s: %s %s", device, e.code, e)
+        return dict(res, code=e.code)
     return dict(res, ok=True)
 
 
@@ -363,4 +379,5 @@ def targets(devices: list[str]) -> list[str]:
 def status() -> dict:
     """Для настроек: выбранные и действующие способы, что найдено на сервере, выходы."""
     return {"ok": True, "cec": bool(cec_device()), "ddc": ddc_available(), "outputs": [_brief(v) for v in _videos()],
-            "devices": {d: {"resolved": method(d), "methods": list(METHODS[d]), "command": bool(commands(d))} for d in DEVICES}}
+            "devices": {d: {"resolved": method(d), "methods": list(METHODS[d]), "command": bool(commands(d))} for d in DEVICES},
+            "broadlink": irblaster.status()}
