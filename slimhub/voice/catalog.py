@@ -157,7 +157,7 @@ _item("input.keyTest", "Проверить кнопки", "Проверки", ["
       ["test buttons", "remote test"], ["tasten prüfen", "fernbedienung testen"], "window")
 _item("input.mic", "Проверка микрофона", "Проверки", ["проверка микрофона", "микрофон", "микрофон плохо слышит"],
       ["microphone check", "microphone"], ["mikrofontest", "mikrofon"], "window")
-_item("input.voice", "Поиск голосом", "Голосовой поиск",
+_item("input.voice", "Поиск голосом", "Голосовое управление и поиск",
       ["поиск голосом", "голосовой помощник", "голосовое управление", "голосовой ассистент"],
       ["voice search", "voice assistant", "voice control"], ["sprachsuche", "sprachassistent", "sprachsteuerung"])
 _item("input.voiceModel", "Модель распознавания", "Модель распознавания",
@@ -174,9 +174,9 @@ _choice("input.osk", "osk", "Поведение экранной клавиат�
         ["verhalten der bildschirmtastatur", "wann tastatur anzeigen"])
 _item("input.power", "Телевизор, монитор и ресивер", "Включение и выключение голосом",
       ["ресивер", "усилитель", "включение телевизора", "выключение телевизора", "управление телевизором", "управление ресивером",
-       "управление усилителем", "управление монитором"],
-      ["tv power", "receiver power", "monitor power", "tv control"],
-      ["fernseher steuern", "receiver steuern", "verstärker steuern", "monitor steuern"])
+       "управление усилителем", "управление монитором", "пульт broadlink", "добавить устройство"],
+      ["tv power", "receiver power", "monitor power", "tv control", "broadlink remote", "add device"],
+      ["fernseher steuern", "receiver steuern", "verstärker steuern", "monitor steuern", "broadlink fernbedienung", "gerät hinzufügen"])
 _toggle("input.repeat", "keyRepeat", "Повтор при удержании", "Удержание кнопки",
         ["повтор при удержании", "повтор кнопок", "автоповтор"], ["key repeat", "repeat on hold"],
         ["tastenwiederholung", "wiederholung beim halten"])

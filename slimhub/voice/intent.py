@@ -782,25 +782,28 @@ def _wants_play(phrase: str, lang: str) -> bool:
 
 
 def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: list[dict] | None = None,
-          albums: list[dict] | None = None, context: str | None = None, channels: list[str] | None = None) -> dict:
-    cmd = _parse(text, lang, tiles, people, albums, context, channels)
+          albums: list[dict] | None = None, context: str | None = None, channels: list[str] | None = None,
+          devices: list[dict] | None = None) -> dict:
+    cmd = _parse(text, lang, tiles, people, albums, context, channels, devices)
     if cmd["kind"] in ("cinema", "youtube", "music") and cmd.get("query"):
         cmd["query"] = _spoken_yo(cmd["query"], text)
     return cmd
 
 
 def _parse(text: str, lang: str, tiles: list[dict] | None, people: list[dict] | None, albums: list[dict] | None,
-           context: str | None, channels: list[str] | None) -> dict:
+           context: str | None, channels: list[str] | None, devices: list[dict] | None) -> dict:
     phrase = clean(text, lang)
     if not phrase:
         return {"kind": "none"}
     while TAIL_FILL.search(phrase):         # «найди маяк пожалуйста»
         phrase = TAIL_FILL.sub("", phrase)
     phrase = _drop_filler(phrase, lang)
+    from slimhub.voice import control, tvintent      # оба сами пользуются сравнением слов из этого модуля
+    if own := control.own_power(phrase, devices):    # название дал пользователь — оно важнее каналов и ярлыков
+        return own
     vpn = parse_vpn(phrase, lang)
     if vpn:
         return vpn
-    from slimhub.voice import control, tvintent      # оба сами пользуются сравнением слов из этого модуля
     tv = tvintent.command(phrase, lang, context, channels)      # «включи телевидение», «канал …»
     if tv:
         return tv
@@ -889,7 +892,8 @@ def _parse(text: str, lang: str, tiles: list[dict] | None, people: list[dict] | 
 
 
 # ---------- подсказки модели ----------
-def hotwords(lang: str, titles: list[str] | None = None, limit: int = 300, channels: list[str] | None = None) -> list[str]:
+def hotwords(lang: str, titles: list[str] | None = None, limit: int = 300, channels: list[str] | None = None,
+             devices: list[str] | None = None) -> list[str]:
     """Слова, которые модель слышит охотнее: команды на языке интерфейса и названия из Фильмотеки.
     Сама модель язык определяет по звуку и отдельного параметра «язык» не имеет — подсказки его заменяют."""
     code = lang if lang in LANGS else "en"
@@ -907,6 +911,10 @@ def hotwords(lang: str, titles: list[str] | None = None, limit: int = 300, chann
              "en": ["live TV", "TV channel", "favorites", "next channel"],
              "de": ["Fernsehen", "Sender", "Favoriten", "nächster Sender"]}[code]
     out = [w + " :3.0" for w in dict.fromkeys(cmds) if len(w) > 3 or w in ("VPN", "ВПН")]
+    for d in devices or []:       # названия своих устройств (Broadlink)
+        d = " ".join(re.sub(r"[^\w\s'-]", " ", str(d)).split())
+        if d:
+            out.append(d + " :3.0")
     for t in (titles or [])[:limit]:
         t = " ".join(re.sub(r"[^\w\s'-]", " ", str(t)).split())
         if 4 <= len(t) <= 60:

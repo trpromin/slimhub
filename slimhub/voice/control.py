@@ -86,6 +86,51 @@ def _devices(text: str) -> list[str]:
     return ["all"] if "all" in found else found
 
 
+def _same_word(said: str, name: str) -> bool:
+    """«лампу» — это «Лампа»: падеж и одна ослышанная буква не мешают; цифры должны совпасть («свет 1» и «свет 2»)."""
+    if said == name:
+        return True
+    if said.isdigit() or name.isdigit() or min(len(said), len(name)) < 4:
+        return False
+    return _same(said, name) or (abs(len(said) - len(name)) <= 1 and said[:-1] == name[:len(said) - 1])
+
+
+def _own(text: str, devices: list[dict]) -> tuple[list[str], str]:
+    """Свои устройства, названные во фразе, и слова, которые остались."""
+    words, found = intent.numbers_to_digits(text).split(), []
+    named = [(intent.numbers_to_digits(intent.clean(d.get("name") or "")).split(), d["id"]) for d in devices]
+    for name, id_ in sorted(named, key=lambda x: -len(x[0])):      # «свет на кухне» раньше, чем «свет»
+        n = len(name)
+        for i in range(len(words) - n + 1) if n else ():
+            if all(_same_word(words[i + k], name[k]) for k in range(n)):
+                found.append(id_)
+                del words[i:i + n]
+                break
+    return found, " ".join(words)
+
+
+def reserved_name(words: str) -> bool:
+    """Название, которое уже что-то значит в голосовых командах: своему устройству такое не дать."""
+    return bool(_devices(words)) or words in ("сервер", "звук", "vpn", "впн", "server", "sound", "ton")
+
+
+def own_power(phrase: str, devices: list[dict] | None) -> dict | None:
+    """«включи вентилятор», «выключи телевизор и вентилятор» — названо хотя бы одно своё устройство."""
+    if not devices:
+        return None
+    on, rest = onoff(phrase)
+    if on is None:
+        return None
+    found, rest = _own(rest, devices)
+    if not found:
+        return None
+    others = _devices(rest)
+    if not others and any(w not in DEVICE_FILL for w in rest.split()):
+        return None
+    names = {d["id"]: d["name"] for d in devices if d["id"] in found}
+    return {"kind": "power", "devices": others + found, "names": names, "on": on}
+
+
 def power(phrase: str) -> dict | None:
     on, rest = onoff(phrase)
     if on is None:
