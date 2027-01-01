@@ -462,6 +462,7 @@
       : u.kind === 'vpn' ? ({ on: T('Включить VPN'), off: T('Выключить VPN'), next: T('Переключить VPN на другое место') }[u.action] || T('Переключить VPN: {x}', { x: u.place }))
       : u.kind === 'go' ? T('Открыть окно или ярлык')
       : u.kind === 'power' ? T(u.on ? 'Включить: {x}' : 'Выключить: {x}', { x: devNames(u.devices, u.names) })
+      : u.kind === 'ircmd' ? u.name + ' · ' + u.title : u.kind === 'ircmd_ask' ? T('{x}: выберите команду', { x: u.name })
       : u.kind === 'volume' ? T('Изменить громкость') : u.kind === 'media' ? T('Управлять воспроизведением')
       : u.kind === 'dim' ? T('Затемнить экран') : u.kind === 'help' ? T('Показать, что можно сказать')
       : u.kind === 'set' || u.kind === 'setting' ? T('Настройка: {x}', { x: T(u.item.title) })
@@ -563,6 +564,8 @@
     app.vcNames = null;
     if (cmd.kind === 'names') return window.SlimhubNames.run(app, namesUi, seq, cmd);
     if (cmd.kind === 'unknown_device') return window.SlimhubNames.unknown(app, namesUi, seq, cmd);
+    if (cmd.kind === 'ircmd') return window.SlimhubNames.command(app, namesUi, seq, cmd);
+    if (cmd.kind === 'ircmd_ask') return window.SlimhubNames.ask(app, namesUi, seq, cmd);
     if (cmd.kind === 'dim') { shut(app); return app.setState({ dimmed: true }); }
     if (cmd.kind === 'help') return devShow(app, seq, { step: 'help' });
     if (cmd.kind === 'set') return applySet(app, cmd);
@@ -616,7 +619,7 @@
     const p = vc.pw, bad = p.results.find(x => !x.ok) || { device: 'all', code: 'none' };
     const setup = () => openSetting(app, bad.code === 'disabled'
       ? { id: 'av.tvControl', tab: 'av', title: 'Сервер управляет устройствами', section: 'HDMI-CEC', kind: 'toggle' }
-      : { id: 'input.power', tab: 'input', title: 'Телевизор, монитор и ресивер', section: 'Включение и выключение голосом', kind: 'view' });
+      : { id: 'input.power', tab: 'input', title: 'Устройства', section: 'Устройства', kind: 'view' });
     return center(warn, YELLOW, T(p.on ? 'Не получилось включить: {x}' : 'Не получилось выключить: {x}', { x: bad.name || T(DEV_NAME[bad.device] || bad.device) }),
       T(POWER_ERR[bad.code] || POWER_ERR.failed), [btn(T('Настроить'), () => { shut(app); setup(); }, true), btn(T('Закрыть'), () => close(app, false))],
       foot([['← →', T('выбор')], ['OK', T('нажать')], ['Back', T('назад')]]));
@@ -886,7 +889,7 @@
       : a.word ? T('Я ещё не знаю, что такое «{w}». Выберите — запомню это название.', { w: a.word }) : T('Выберите выход.');
     const cur = it => (it.cur ? html`<span style=${'font-size: 14px; color: ' + GREEN}>${a.kind === 'bt' ? T('подключено') : T('сейчас здесь')}</span>` : null);
     return devScreen(vc, title, why, a.items.map((it, i) => devRow(it, i, () => askPick(app, it), cur(it), true)),
-      a.kind === 'screen' ? T('Изменить выбор: Настройки → Изображение и звук.') : a.kind === 'bt' ? T('Список — устройства, которые уже подключались: Настройки → Подключения → Bluetooth.') : T('Запомненные названия можно удалить: Настройки → Пульт и ввод → Имена устройств.'),
+      a.kind === 'screen' ? T('Изменить выбор: Настройки → Изображение и звук.') : a.kind === 'bt' ? T('Список — устройства, которые уже подключались: Настройки → Подключения → Bluetooth.') : T('Запомненные названия можно удалить: Настройки → Пульт и ввод → Устройства.'),
       a.kind === 'bt' ? T('подключить') : a.kind === 'screen' ? T('выбрать') : T('вывести сюда'));
   }
   function renderScan(app, vc) {
@@ -1060,7 +1063,7 @@
       sub: T(SETUP_ERR[e] || SETUP_ERR.install) + (h.ready || yt ? ' ' + T('Работает прежняя версия.') : ''), btn: T('Открыть'), act: yt ? 'ytupdate' : 'voice' };
   }
 
-  // то, чем пользуются экраны «Имена устройств» (app/names.js)
+  // то, чем пользуются экраны устройств (app/names.js)
   const namesUi = { devShow, devSeq, devLive, devScreen, devRow, center, btn, hints, warn, shut, close, dictate, power };
 
   window.SlimhubVoice = { systemUpdate, micButton, checkRow, event, level, images, played, back, close, press, menu, sync, render, settings, load, attention, step, tube, powerText, HELP };

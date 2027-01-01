@@ -125,43 +125,18 @@
           ${cecRow(T('Сервер управляет устройствами'), T('Включение и выключение телевизора и ресивера'), s.cecControl, flip('cecControl', T('Сервер не управляет телевизором и ресивером'), T('Сервер управляет устройствами')))}
           ${s.cecControl ? cecRow(T('Переключать ТВ на сервер'), T('При подключении и включении; может перебить другой вход'), s.cecInput, flip('cecInput', T('Вход телевизора не переключается'), T('Переключать ТВ на сервер'))) : null}
           ${choice('cecpw', T('Кнопка питания на пульте ТВ'), mk([['none', T('Ничего')], ['menu', T('Меню питания')]], s.cecPower, 'cecPower', x => T('Кнопка питания на пульте ТВ') + ': ' + x[1]), { disabled: cecOff })}
-          <button class="btn" data-nav onClick=${() => this.setState({ tab: 'input' }, () => this.focusSetting({ tab: 'input', title: 'Включение и выключение голосом' }))} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Включение и выключение голосом')}</span><span style="color: #8B98A7">${T('Пульт и ввод')} ›</span>
+          <button class="btn" data-nav onClick=${() => this.setState({ tab: 'input' }, () => this.focusSetting({ tab: 'input', title: 'Устройства' }))} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span>${T('Устройства')}</span><span style="color: #8B98A7">${T('Пульт и ввод')} ›</span>
           </button>
         </section>`;
     },
 
-    // Настройки → Пульт и ввод: чем включаются и выключаются телевизор, монитор и ресивер (devpower.py)
+    // Настройки → Пульт и ввод → «Устройства» (names.js): чем включается устройство (devpower.py)
     pwLoad() { S.call('devPowerStatus', {}).then(r => { if (r && r.ok) this.setState({ pwStatus: r }); }); },
     setDevPower(device, patch, done) {
       this.setState(s => ({ devPower: Object.assign({}, s.devPower, { [device]: Object.assign({}, (s.devPower || {})[device], patch) }) }),
         () => this.flushSettings().then(() => { this.pwLoad(); if (done) done(); }));
     },
-    renderDevPower(choice) {
-      const s = this.state, st = s.pwStatus;
-      const METHOD = { auto: 'Автоматически', cec: 'HDMI-CEC', ddc: 'DDC/CI', dpms: 'Гасить выход', denon: 'Denon, Marantz', yamaha: 'Yamaha', onkyo: 'Onkyo, Pioneer', broadlink: 'Broadlink (ИК-пульт)', command: 'Своя команда', none: 'Не управлять' };
-      const block = (d, name) => {
-        const info = (st && st.devices && st.devices[d]) || { resolved: 'none', methods: ['auto', 'none'] };
-        const cfg = (s.devPower || {})[d] || {}, cur = cfg.method || 'auto', how = info.resolved;
-        const items = info.methods.map(m => ({ label: T(METHOD[m]), cls: m === cur ? 'pill on' : 'pill', disabled: m === 'cec' && !!st && !st.cec,
-          pick: () => this.setDevPower(d, { method: m }, m === 'broadlink' && !this.irEntry(d).ready ? () => setTimeout(() => this.irStart(d), 80) : null) }));
-        const outs = (st && st.outputs) || [];
-        const outItems = outs.map(o => ({ label: o.label, cls: cfg.output === o.name ? 'pill on' : 'pill', pick: () => this.setDevPower(d, { output: o.name }) }));
-        return html`
-          <div style="display: flex; flex-direction: column; gap: 10px">
-            ${choice('pw_' + d, T(name), items, { val: cur === 'auto' ? T('Автоматически') + ' · ' + T(METHOD[how]) : T(METHOD[cur]) })}
-            ${['denon', 'yamaha', 'onkyo'].includes(how) ? html`<input class="in" data-nav aria-label=${T(name) + ': ' + T('адрес в сети')} placeholder=${T('Адрес в сети, например 192.168.1.40')} maxlength="100" value=${cfg.host || ''} onInput=${e => this.setState({ devPower: Object.assign({}, this.state.devPower, { [d]: Object.assign({}, cfg, { host: e.target.value.trim() }) }) })}/>` : null}
-            ${how === 'broadlink' ? this.renderIrButtons(d, name) : null}
-            ${d !== 'receiver' && outs.length > 1 && (how === 'dpms' || how === 'ddc') ? choice('pwo_' + d, T('Выход') + ' · ' + T(name), outItems, { val: (outs.find(o => o.name === cfg.output) || {}).label || T('не выбран') }) : null}
-          </div>`;
-      };
-      return html`
-        <section class="grp"><span class="gh">${T('Включение и выключение голосом')}</span>
-          ${st ? [block('tv', 'Телевизор'), block('monitor', 'Монитор'), block('receiver', 'Ресивер')] : html`<span class="load" style="font-size: 13px; color: #8B98A7"><span class="spin" aria-hidden="true"></span>${T('Загрузка…')}</span>`}
-          ${st ? this.renderIrList() : null}
-        </section>`;
-    },
-
     // Окно «Выходы для переключения»: какие выходы звука предлагает долгое «Меню». OK отмечает, «Подтвердить» сохраняет.
     renderOutCycle() {
       const s = this.state, draft = s.cycleOpen || [], rows = ((s.outData && s.outData.rows) || []).filter(r => r.audioOk);

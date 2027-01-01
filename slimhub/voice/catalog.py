@@ -172,12 +172,12 @@ _choice("input.osk", "osk", "Поведение экранной клавиат�
         [("auto", "Автоматически"), ("always", "Всегда"), ("off", "Выключена")],
         ["поведение экранной клавиатуры", "когда показывать клавиатуру"], ["keyboard behavior", "when to show keyboard"],
         ["verhalten der bildschirmtastatur", "wann tastatur anzeigen"])
-_item("input.power", "Телевизор, монитор и ресивер", "Включение и выключение голосом",
+_item("input.power", "Устройства", "Устройства",
       ["ресивер", "усилитель", "включение телевизора", "выключение телевизора", "управление телевизором", "управление ресивером",
        "управление усилителем", "управление монитором", "пульт broadlink", "добавить устройство"],
       ["tv power", "receiver power", "monitor power", "tv control", "broadlink remote", "add device"],
       ["fernseher steuern", "receiver steuern", "verstärker steuern", "monitor steuern", "broadlink fernbedienung", "gerät hinzufügen"])
-_item("input.names", "Имена устройств", "Имена устройств",
+_item("input.names", "Имена", "Устройства",
       ["имя устройства", "названия устройств", "как называть устройства", "переименовать устройство", "голосовые имена"],
       ["device names", "rename device", "voice names"],
       ["gerätenamen", "gerät umbenennen", "sprachnamen"])

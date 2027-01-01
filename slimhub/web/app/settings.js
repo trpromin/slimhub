@@ -257,11 +257,7 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk, scale: html`
           <span style="font-size: 13px; color: #8B98A7">${T('Выключите указатель пульта, если курсор мешает. Кнопки пульта продолжат работать.')}</span>
         </section>
         ${window.SlimhubVoice.settings(this, { toggleRow, flip })}
-        ${this.renderDevPower(choice)}
-        <section class="grp"><span class="gh">${T('Имена устройств')}</span>
-          <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openNames()} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-            <span>${T('Как называть голосом')}</span><span style="color: #8B98A7">›</span></button>
-        </section>
+        ${this.renderDevices()}
         ${(() => {
           // Две кнопки у каждого действия: пульт и клавиатура. Нажатие открывает окно назначения (renderLearn).
           const cols = html`<span style="display: flex; gap: 8px; font: 500 12px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #8B98A7"><span style="width: 128px; text-align: center">${T('Пульт')}</span><span style="width: 128px; text-align: center">${T('Клавиатура')}</span></span>`;

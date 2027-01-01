@@ -8,7 +8,9 @@
                "c1a2b3c4": {"name": "Вентилятор", "mode": "two", "codes": {"on": "26…", "off": "26…"}}}}
 
 mode «one» — на пульте одна кнопка питания: сервер помнит состояние ("on") и не шлёт сигнал, если устройство уже
-в нужном. mode «two» — отдельные кнопки включения и выключения. Записанное мастером сначала держится в памяти и
+в нужном. mode «two» — отдельные кнопки включения и выключения. Свои команды устройства — "commands":
+[{"id": "k…", "name": "Подсветка", "phrases": ["амбилайт"], "two": false, "codes": {"power": "26…"}}].
+Записанное мастером сначала держится в памяти и
 попадает в файл по save(): отменённый мастер не портит прежние кнопки.
 """
 from __future__ import annotations
@@ -26,6 +28,10 @@ log = logging.getLogger(__name__)
 BUILTIN = ("tv", "monitor", "receiver")
 MODES = {"one": ("power",), "two": ("on", "off")}
 BUTTONS = ("power", "on", "off")
+# Кнопки своей команды, пока она записывается: одна общая или пара «включить / выключить»
+CMD_BUTTONS = ("cmd", "cmd_on", "cmd_off")
+ALL_BUTTONS = BUTTONS + CMD_BUTTONS
+COMMANDS_MAX, PHRASES_MAX, TIMES_MAX = 40, 8, 8
 HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.\-]{0,252}[A-Za-z0-9])?$")
 ID_RE = re.compile(r"^c[0-9a-f]{8}$")
 NAME_MAX, DEVICES_MAX = 40, 32
@@ -92,8 +98,24 @@ def _ready(entry: dict) -> bool:
     return bool(need) and all(codes.get(b) for b in need)
 
 
+def _commands(entry: dict) -> list[dict]:
+    items = entry.get("commands")
+    return [c for c in items if isinstance(c, dict) and c.get("id") and c.get("name")] if isinstance(items, list) else []
+
+
+def _brief(cmd: dict) -> dict:
+    return {"id": cmd["id"], "name": cmd["name"], "phrases": list(cmd.get("phrases") or []), "two": bool(cmd.get("two")),
+            "before": bool(cmd.get("before")), "times": list(cmd.get("times") or [])}
+
+
 def _view(entry: dict) -> dict:
-    return {"ready": _ready(entry), "mode": entry.get("mode") or "", "on": entry.get("on")}
+    return {"ready": _ready(entry), "mode": entry.get("mode") or "", "on": entry.get("on"),
+            "commands": [_brief(c) for c in _commands(entry)]}
+
+
+def commands() -> dict:
+    """{устройство: [команды без кодов]} — для разбора фраз."""
+    return {d: [_brief(c) for c in _commands(e)] for d, e in _load()["devices"].items() if _commands(e)}
 
 
 def status() -> dict:
@@ -115,7 +137,7 @@ def _checked_name(data: dict, name: str, own: str = "") -> str:
     words = intent.clean(name)
     if not words:
         raise Error("bl_name")
-    if control.reserved_name(words):        # «телевизор», «звук», «сервер» уже что-то значат в голосовых командах
+    if control.reserved_name(words):        # «звук», «сервер», «всё» уже что-то значат в голосовых командах
         raise Error("bl_reserved")
     if any(k != own and _key(intent.clean(v.get("name") or "")) == _key(words) for k, v in data["devices"].items()):
         raise Error("bl_dup")
@@ -150,7 +172,7 @@ def remove(device: str) -> None:
         data = _load()
         if data["devices"].pop(device, None) is not None:
             _save(data)
-        for button in BUTTONS:
+        for button in ALL_BUTTONS:
             _staged.pop((device, button), None)
 
 
@@ -235,7 +257,7 @@ def find(host: str = "") -> str:
 def learn(device: str, button: str) -> None:
     """Ждать нажатия кнопки пульта. Новая запись или cancel() прерывают прежнюю."""
     global _learning
-    if button not in BUTTONS or not _known(_load(), device):
+    if button not in ALL_BUTTONS or not _known(_load(), device):
         raise Error("bl_unknown")
     stop = threading.Event()
     with _lock:
@@ -298,13 +320,18 @@ def save(device: str, mode: str, on: bool | None = None) -> None:
         codes = {b: _staged.get((device, b)) or old.get(b) for b in MODES[mode]}
         if not all(codes.values()):
             raise Error("no_codes")
-        entry = {**({"name": entry["name"]} if entry.get("name") else {}), "mode": mode, "codes": codes}
+        entry = {**{k: entry[k] for k in ("name", "commands") if entry.get(k)}, "mode": mode, "codes": codes}
         if mode == "one":
             entry["on"] = bool(on)
         data["devices"][device] = entry
         _save(data)
         for button in BUTTONS:
             _staged.pop((device, button), None)
+
+
+def ready(device: str) -> bool:
+    """Записаны ли кнопки питания."""
+    return _ready(_load()["devices"].get(device) or {})
 
 
 def power(device: str, on: bool) -> None:
@@ -323,3 +350,114 @@ def power(device: str, on: bool) -> None:
         if device in data["devices"]:
             data["devices"][device]["on"] = bool(on)
             _save(data)
+
+
+# ---------------- свои команды ----------------
+def _command(entry: dict, cmd: str) -> dict:
+    found = next((c for c in _commands(entry) if c["id"] == cmd), None)
+    if found is None:
+        raise Error("cmd_unknown")
+    return found
+
+
+def _phrase(entry: dict, text: str, own: str) -> str:
+    """Название или синоним команды: не пустое и не занятое другой командой этого устройства."""
+    from slimhub.voice import intent
+    text = " ".join(str(text or "").split())[:NAME_MAX]
+    words = intent.clean(text)
+    if not words:
+        raise Error("cmd_name")
+    for c in _commands(entry):
+        if c["id"] != own and _key(words) in [_key(intent.clean(x)) for x in [c["name"], *(c.get("phrases") or [])]]:
+            raise Error("cmd_dup")
+    return text
+
+
+def command_check(device: str, name: str, cmd: str = "") -> None:
+    """Проверить название до записи кнопок."""
+    data = _load()
+    if not _known(data, device):
+        raise Error("bl_unknown")
+    _phrase(data["devices"].get(device) or {}, name, cmd)
+
+
+def command_save(device: str, name: str, two: bool, cmd: str = "") -> str:
+    """Сохранить записанное мастером: новую команду или заново записанную прежнюю."""
+    with _lock:
+        data = _load()
+        if not _known(data, device):
+            raise Error("bl_unknown")
+        entry = data["devices"].get(device) or {}
+        items = _commands(entry)
+        old = _command(entry, cmd) if cmd else None
+        need = (("on", "cmd_on"), ("off", "cmd_off")) if two else (("power", "cmd"),)
+        codes = {key: _staged.get((device, button)) for key, button in need}
+        if not all(codes.values()):
+            raise Error("no_codes")
+        if old is None:
+            if len(items) >= COMMANDS_MAX:
+                raise Error("cmd_many")
+            old = {"id": "k" + secrets.token_hex(4), "name": _phrase(entry, name, ""), "phrases": []}
+            items.append(old)
+        old.update(two=bool(two), codes=codes)
+        entry["commands"] = items
+        data["devices"][device] = entry
+        _save(data)
+        for button in CMD_BUTTONS:
+            _staged.pop((device, button), None)
+    return old["id"]
+
+
+def _times(value: list) -> list[dict]:
+    """Расписание команды: [{h, m, days: 0 (пн) … 6 (вс), on: включить/выключить, ifOn: только если устройство включено}]."""
+    number = lambda v, top: type(v) is int and 0 <= v < top
+    out = []
+    for t in value:
+        days = t.get("days") if isinstance(t, dict) else None
+        if not (isinstance(days, list) and days and all(number(d, 7) for d in days) and number(t.get("h"), 24)
+                and number(t.get("m"), 60)):
+            raise Error("cmd_time")
+        out.append({"h": t["h"], "m": t["m"], "days": sorted(set(days)), "on": t.get("on") is not False,
+                    "ifOn": t.get("ifOn") is True})
+    if len(out) > TIMES_MAX:
+        raise Error("cmd_many")
+    return out
+
+
+def command_edit(device: str, cmd: str, name: str | None = None, phrases: list | None = None,
+                 before: bool | None = None, times: list | None = None) -> None:
+    with _lock:
+        data = _load()
+        entry = data["devices"].get(device) or {}
+        found = _command(entry, cmd)
+        if name is not None:
+            found["name"] = _phrase(entry, name, cmd)
+        if phrases is not None:
+            clean = [_phrase(entry, p, cmd) for p in phrases]
+            if len(clean) > PHRASES_MAX:
+                raise Error("cmd_many")
+            found["phrases"] = list(dict.fromkeys(clean))
+        if before is not None:
+            found["before"] = before
+        if times is not None:
+            found["times"] = _times(times)
+        _save(data)
+
+
+def command_remove(device: str, cmd: str) -> None:
+    with _lock:
+        data = _load()
+        entry = data["devices"].get(device) or {}
+        _command(entry, cmd)
+        entry["commands"] = [c for c in _commands(entry) if c["id"] != cmd]
+        _save(data)
+
+
+def command_send(device: str, cmd: str, on: bool | None = None) -> None:
+    """Одна кнопка — переключатель: сигнал тот же и на «включи», и на «выключи»."""
+    found = _command(_load()["devices"].get(device) or {}, cmd)
+    codes = found.get("codes") or {}
+    code = codes.get("off" if on is False else "on") if found.get("two") else codes.get("power")
+    if not code:
+        raise Error("no_codes")
+    _transmit(code)

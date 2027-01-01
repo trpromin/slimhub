@@ -522,7 +522,7 @@
       if (action === 'start' && d.mode === 'dictate') {       // микрофон рядом с полем поиска: через 1,5 с «услышано»
         vc.seq++; vc.last = { mode: 'dictate', field: d.field };
         vcShow('listen');
-        vcLater(1500, () => vcShow('dictated', { text: { settings: T('тема'), vpn: T('Германия'), tz: 'Berlin', hw: 'Deutsch', tube: T('смешные коты') }[d.field] }));
+        vcLater(1500, () => vcShow('dictated', { text: { settings: T('тема'), vpn: T('Германия'), tz: 'Berlin', hw: 'Deutsch', tube: T('смешные коты'), devinput: T('Подсветка') }[d.field] }));
       } else if (action === 'start') vcListen(d.mode === 'check' ? 'check' : 'search');
       else if (action === 'finish') { if (vc.hear) vc.hear(); }
       else if (action === 'close') vc.seq++;
@@ -628,15 +628,37 @@
     // Broadlink и свои устройства (демо)
     const ir = { seq: 0, custom: [], devices: { tv: {}, monitor: {}, receiver: {} }, wait: null, timer: null };
     const irState = () => ({ ok: true, installed: true, host: '192.168.1.57', devices: JSON.parse(JSON.stringify(ir.devices)), custom: ir.custom.map(c => Object.assign({}, c)) });
-    const irName = (id, raw) => {
-      const name = String(raw || '').trim(), low = name.toLowerCase();
-      if (!name) return { ok: false, code: 'bl_name' };
-      if (['телевизор', 'монитор', 'ресивер', 'звук', 'сервер'].includes(low)) return { ok: false, code: 'bl_reserved' };
-      if (ir.custom.some(c => c.id !== id && c.name.toLowerCase() === low)) return { ok: false, code: 'bl_dup' };
-      let device = id;
-      if (id) ir.custom.find(c => c.id === id).name = name;
-      else { device = 'c0000000' + (++ir.seq); ir.custom.push({ id: device, name, ready: false, mode: '' }); }
-      return Object.assign(irState(), { value: device });
+    // Устройства (devices.py, devnames.py): как на новом сервере — заведён только монитор
+    const SYS = { tv: ['Телевизор', 'tv'], monitor: ['Монитор', 'tv'], receiver: ['Ресивер', 'av'] };
+    const devs = { list: ['monitor'], names: {}, types: {}, out: {}, seq: 0 };
+    const words = x => String(x || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+    const devItem = id => {
+      const own = ir.custom.find(c => c.id === id), type = own ? devs.types[id] : id, sys = own ? '' : SYS[id][0];
+      return { id, sys, type, kind: own ? 'ir' : 'cec', own: !!own, listed: devs.list.includes(id), output: devs.out[id] || '',
+        icon: own ? (SYS[type] ? SYS[type][1] : 'input') : SYS[id][1], names: devs.names[id] || [] };
+    };
+    const devListing = () => {
+      const ids = ['tv', 'monitor', 'receiver'].concat(ir.custom.map(c => c.id));
+      const named = Object.keys(devs.names).filter(id => id.includes(':') && devs.names[id].length)
+        .map(id => ({ id, sys: id, type: id.startsWith('bt:') ? 'bt' : 'out', kind: id.startsWith('bt:') ? 'bt' : 'out', own: false, listed: true, output: '', icon: 'speaker', names: devs.names[id] }));
+      return { ok: true, devices: ids.map(devItem).concat(named) };
+    };
+    const badName = (id, name) => {
+      const n = words(name);
+      if (!n) return { code: 'name_empty' };
+      if (['звук', 'сервер', 'все', 'экран', 'vpn', 'устройство'].includes(n)) return { code: 'name_reserved' };
+      for (const d of devListing().devices.filter(x => x.listed && x.id !== id)) {
+        const taken = d.names.length ? d.names : [d.sys];
+        if (taken.some(x => words(T(x)) === n || words(x) === n)) return { code: 'name_dup', owner: taken[0] };
+      }
+      return null;
+    };
+    const irCommand = a => ((ir.custom.find(c => c.id === a.device) || ir.devices[a.device] || {}).commands || []).find(c => c.id === a.cmd);
+    const irEntry = id => ir.custom.find(c => c.id === id) || ir.devices[id];
+    const cmdBad = (a, text) => {
+      const n = words(text);
+      if (!n) return 'cmd_name';
+      return (irEntry(a.device).commands || []).some(c => c.id !== a.cmd && [c.name].concat(c.phrases).some(p => words(p) === n)) ? 'cmd_dup' : '';
     };
     const handlers = {
       saveSettings: a => { try { localStorage.setItem(storeKey, JSON.stringify(a)); } catch (e) { /* без хранилища */ } return { ok: true }; },
@@ -670,18 +692,55 @@
       irCancel: () => { clearTimeout(ir.timer); if (ir.wait) ir.wait({ ok: false, code: 'bl_cancel' }); return irState(); },
       irSend: () => ({ ok: true }),
       irSave: a => { const c = ir.custom.find(x => x.id === a.device); Object.assign(c || ir.devices[a.device], { ready: true, mode: a.mode, on: !!a.on }); return irState(); },
-      irAdd: a => irName('', a.name),
-      irRename: a => irName(a.device, a.name),
-      devNames: a => {
-        const names = window.__demoNames || (window.__demoNames = {});
-        if (a.action === 'find') return { ok: true, device: '' };
-        if (a.action === 'set') names[a.device] = a.names.slice();
-        const base = [['tv', 'Телевизор', 'cec', 'tv'], ['monitor', 'Монитор', 'cec', 'tv'], ['receiver', 'Ресивер', 'cec', 'av']]
-          .map(([id, sys, kind, icon]) => ({ id, sys, kind, icon, own: false, names: names[id] || [] }));
-        const own = ir.custom.map(c => ({ id: c.id, sys: '', kind: 'ir', icon: 'input', own: true, names: names[c.id] || [c.name] }));
-        return { ok: true, devices: base.concat(own) };
+      irStatus: () => irState(),
+      irCmdCheck: a => { const code = cmdBad(a, a.name); return code ? { ok: false, code } : irState(); },
+      irCmdSave: a => {
+        const e = irEntry(a.device);
+        e.commands = e.commands || [];
+        if (a.cmd) Object.assign(irCommand(a), { two: a.two });
+        else e.commands.push({ id: 'k' + (++devs.seq), name: a.name, phrases: [], two: a.two, before: false, times: [] });
+        return irState();
       },
-      irRemove: a => { ir.custom = ir.custom.filter(c => c.id !== a.device); return irState(); },
+      irCmdEdit: a => {
+        const c = irCommand(a);
+        if (a.name != null) { const code = cmdBad(a, a.name); if (code) return { ok: false, code }; c.name = a.name; }
+        if (a.phrases) { const code = a.phrases.map(p => cmdBad(a, p)).find(Boolean); if (code) return { ok: false, code }; c.phrases = a.phrases.slice(); }
+        if (typeof a.before === 'boolean') c.before = a.before;
+        if (a.times) c.times = a.times.slice();
+        return irState();
+      },
+      irCmdRemove: a => { const e = irEntry(a.device); e.commands = e.commands.filter(c => c.id !== a.cmd); return irState(); },
+      irCmdSend: () => ({ ok: true }),
+      devNames: a => {
+        if (a.action === 'find') return { ok: true, device: '' };
+        if (a.action === 'set') {
+          const bad = a.names.map(n => badName(a.device, n)).find(Boolean);
+          if (bad) return Object.assign({ ok: false }, bad);
+          devs.names[a.device] = a.names.slice();
+          const own = ir.custom.find(c => c.id === a.device);
+          if (own) own.name = a.names[0];
+        }
+        if (a.action === 'add') {
+          const bad = badName('', a.name);
+          if (bad) return Object.assign({ ok: false }, bad);
+          let id = a.type;
+          if (!SYS[id] || devs.list.includes(id)) { id = 'c0000000' + (++ir.seq); ir.custom.push({ id, name: a.name, ready: false, mode: '' }); devs.types[id] = a.type; }
+          devs.list.push(id);
+          devs.names[id] = [a.name];
+          return Object.assign(devListing(), { device: id });
+        }
+        if (a.action === 'remove') {
+          devs.list = devs.list.filter(x => x !== a.device);
+          ir.custom = ir.custom.filter(c => c.id !== a.device);
+          if (ir.devices[a.device]) ir.devices[a.device] = {};
+          delete devs.names[a.device]; delete devs.out[a.device];
+        }
+        if (a.action === 'output') {
+          Object.keys(devs.out).forEach(k => { if (devs.out[k] === a.output) delete devs.out[k]; });
+          if (a.output) devs.out[a.device] = a.output; else delete devs.out[a.device];
+        }
+        return devListing();
+      },
       // Телевизор, монитор, ресивер (devpower.py): в демо телевизор по CEC, монитор гасится, ресивер не настроен
       devPowerStatus: () => {
         let cfg = {};
@@ -690,7 +749,8 @@
           receiver: ['cec', ['auto', 'cec', 'denon', 'yamaha', 'onkyo', 'broadlink', 'none']] };
         all.tv[1].splice(3, 0, 'broadlink'); all.monitor[1].splice(3, 0, 'broadlink');
         const devices = {};
-        Object.keys(all).forEach(d => { const m = (cfg[d] || {}).method; devices[d] = { resolved: m && m !== 'auto' ? m : all[d][0], methods: all[d][1] }; });
+        Object.keys(all).forEach(d => { const m = (cfg[d] || {}).method; const how = m && m !== 'auto' ? m : all[d][0];
+          devices[d] = { resolved: how, methods: all[d][1], state: how === 'cec' || how === 'ddc' ? how : ['denon', 'yamaha', 'onkyo'].includes(how) ? 'net' : '' }; });
         return { ok: true, cec: true, ddc: false, outputs: [{ name: 'HDMI-A-1', label: 'HDMI 1 · LG TV' }], devices, broadlink: irState() };
       },
       devPower: a => {

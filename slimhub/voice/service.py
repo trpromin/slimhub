@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from slimhub import actions, config, devnames, files, i18n, irblaster, keymap, vpn, weather
+from slimhub import actions, config, devices as device_list, devnames, files, i18n, irblaster, keymap, vpn, weather
 from slimhub.cinema.player import Player
 from slimhub.cinema.providers import ProviderError, youtube
 from slimhub.music import remote as music_remote
@@ -400,7 +400,9 @@ class Voice:
         lang = i18n.get_language()
         try:
             r = self.engine.recognize(pcm, intent.hotwords(lang, search.titles() + photosindex.names(), channels=tvlist.known_names(),
-                                                                   devices=[d["name"] for d in devnames.voice()]), s.stop)
+                                                                   devices=[d["name"] for d in devnames.voice()]
+                                                                   + [x for cs in irblaster.commands().values() for c in cs
+                                                                      for x in [c["name"], *c["phrases"]]]), s.stop)
         except engine.EngineError as e:
             return None if e.code == "stopped" else self.error(s, "stt_" + e.code)
         s.phrase = r["text"].strip().rstrip(".!?…")
@@ -429,7 +431,8 @@ class Voice:
     def describe(self, phrase: str) -> dict:
         ph = photosindex.get() if self._photos_words(phrase) else photosindex.cached()
         cmd = intent.parse(phrase, i18n.get_language(), self.tiles, ph["people"], ph["albums"], self.context,
-                           channels=tvlist.known_names(), devices=devnames.voice())
+                           channels=tvlist.known_names(), devices=devnames.voice(), commands=irblaster.commands(),
+                           outputs=device_list.outputs_map())
         # настройки из каталога — с тем, что нужно экрану: названием, местом и значениями
         if cmd["kind"] in ("set", "setting"):
             cmd = dict(cmd, item=catalog.public(cmd["id"]))

@@ -82,6 +82,7 @@ class Ir(Sandbox):
         """«Сервер управляет устройствами» выключено: телевизор не трогаем, свои устройства — да."""
         self.patch(devpower, "method", side_effect=lambda d: "cec" if d == "tv" else "none")
         self.patch(devpower, "server_control", return_value=False)
+        devpower.device_list._save({"list": ["tv"]})                 # в «всё» входят только заведённые устройства
         self.assertEqual(devpower.targets(["all"]), ["tv"])          # только чтобы объяснить, почему не вышло
         fan = irblaster.add("Вентилятор")
         self.record(fan, "two")
@@ -89,8 +90,8 @@ class Ir(Sandbox):
 
     def test_names(self):
         fan = irblaster.add("Вентилятор")
-        for name, code in (("", "bl_name"), ("!!", "bl_name"), ("вентилятор", "bl_dup"), ("Телевизор", "bl_reserved"),
-                           ("Ресивер", "bl_reserved"), ("Звук", "bl_reserved"), ("Всё", "bl_reserved")):
+        for name, code in (("", "bl_name"), ("!!", "bl_name"), ("вентилятор", "bl_dup"), ("Экран", "bl_reserved"),
+                           ("Звук", "bl_reserved"), ("Всё", "bl_reserved")):
             self.assertEqual(self.code(irblaster.add, name), code, name)
         irblaster.rename(fan, "Вентилятор")        # своё же название — не повтор
         irblaster.rename(fan, "Люстра")
@@ -158,3 +159,80 @@ class Voice(Sandbox):
         self.assertEqual(self.parse("выключи телевизор")["devices"], ["tv"])
         self.assertNotEqual(intent.parse("включи вентилятор", "ru")["kind"], "power")
         self.assertIn("Вентилятор :3.0", intent.hotwords("ru", devices=["Вентилятор"]))
+
+
+class Timed(Sandbox):
+    """«Перед выключением», расписание и статус устройства (devpower.py, irschedule.py)."""
+
+    def setUp(self):
+        super().setUp()
+        self.rm = FakeRm()
+        self.patch(irblaster, "_library", return_value=FakeLib(self.rm))
+        irblaster._staged.clear()
+        with mock.patch.object(irblaster.threading.Event, "wait", return_value=False):
+            irblaster.learn("tv", "cmd")
+        self.cmd = irblaster.command_save("tv", "Подсветка", False)
+        self.sleep = self.patch(devpower.time, "sleep")
+
+    def brief(self):
+        return irblaster.commands()["tv"][0]
+
+    def test_saved(self):
+        t = {"h": 16, "m": 0, "days": [4, 0, 0], "on": True, "ifOn": True}
+        irblaster.command_edit("tv", self.cmd, before=True, times=[t])
+        self.assertTrue(self.brief()["before"])
+        self.assertEqual(self.brief()["times"], [dict(t, days=[0, 4])])
+        for bad in ({"h": 24, "m": 0, "days": [1]}, {"h": 1, "m": 0, "days": []}, {"h": 1, "m": 0, "days": [7]}, "x"):
+            with self.assertRaises(irblaster.Error):
+                irblaster.command_edit("tv", self.cmd, times=[bad])
+
+    def test_before_power_off(self):
+        irblaster.command_edit("tv", self.cmd, before=True)
+        order = []
+        self.patch(devpower, "method", return_value="cec")
+        self.patch(devpower, "server_control", return_value=True)
+        self.patch(devpower, "state", return_value=None)
+        self.patch(devpower, "cec", side_effect=lambda d, on: order.append(("power", on, len(self.rm.sent))))
+        devpower.switch("tv", True)
+        self.assertEqual(self.rm.sent, [])
+        devpower.switch("tv", False)
+        self.assertEqual(order[-1], ("power", False, 1))
+        self.sleep.assert_called_once()
+
+    def test_before_skipped_when_already_off(self):
+        irblaster.command_edit("tv", self.cmd, before=True)
+        self.patch(devpower, "state", return_value=False)
+        devpower.before_off("tv")
+        self.assertEqual(self.rm.sent, [])
+
+    def test_schedule(self):
+        from datetime import datetime
+        from slimhub import irschedule
+        irblaster.command_edit("tv", self.cmd, times=[{"h": 16, "m": 0, "days": [4], "on": True, "ifOn": False}])
+        friday = datetime(2027, 1, 1, 16, 0, 5)
+        irschedule.tick(friday.replace(minute=1))
+        irschedule.tick(friday.replace(day=2))
+        self.assertEqual(self.rm.sent, [])
+        irschedule.tick(friday)
+        irschedule.tick(friday.replace(second=40))      # та же минута и после перезапуска
+        self.assertEqual(len(self.rm.sent), 1)
+
+    def test_schedule_only_if_on(self):
+        from datetime import datetime
+        from slimhub import irschedule
+        irblaster.command_edit("tv", self.cmd, times=[{"h": 16, "m": 0, "days": [4], "on": True, "ifOn": True}])
+        state = self.patch(devpower, "state", return_value=None)
+        irschedule.tick(datetime(2027, 1, 1, 16, 0))
+        state.return_value = True
+        irschedule.tick(datetime(2027, 1, 8, 16, 0))
+        self.assertEqual(len(self.rm.sent), 1)
+
+    def test_state(self):
+        self.patch(devpower, "state_source", return_value="cec")
+        self.patch(devpower, "cec_device", return_value="/dev/cec0")
+        run = self.patch(devpower, "_run", return_value="\t\tpwr-state: standby (0x01)\n")
+        self.assertIs(devpower.state("tv"), False)
+        run.return_value = "pwr-state: on (0x00)"
+        self.assertIs(devpower.state("tv"), True)
+        run.side_effect = devpower.Failed("failed")
+        self.assertIsNone(devpower.state("tv"))

@@ -122,7 +122,7 @@
         btAlias: null, btVisible: false,
         // запрос от устройства, которое само начало сопряжение (bt_agent.py): {id, mac, name, kind, type, passkey}
         btReq: null,
-        outData: null, outGuard: null, outConfirm: null, cycleOpen: null, irOpen: null, namesOpen: null,   // Настройки → Изображение и звук
+        outData: null, outGuard: null, outConfirm: null, cycleOpen: null, irOpen: null, namesOpen: null, devList: null, devOuts: [],   // Настройки → Изображение и звук
         vcOpen: false, vc: null, vcStatus: null,   // голосовой поиск (voice.js)
         stats: null, containers: null, weather: null, music: null, apps: null, fault: 'none',
         enPriceText: null,   // поле «Цена за 1 кВт·ч», пока его правят (null — показывается energyPrice)
@@ -218,8 +218,9 @@
       window.SlimhubFiles.stop(this);    // начатое копирование файлов продолжается
       if (this.state.vcOpen) window.SlimhubVoice.close(this, true);   // запись, поиск и видео с YouTube останавливаются
       this.stopVpnLogin();
+      this.irFrom = '';
       if (this.state.irOpen) this.irClose();
-      if (this.state.namesOpen) this.setState({ namesOpen: null });
+      if (this.state.namesOpen) this.namesClose();
       if (this.state.wifiOpen) this.closeWifi();
       if (this.state.btOpen) this.closeBt();
       delete this.focusMem.main;   // не возвращаться на кнопку вверху/внизу, с которой открывали окно
@@ -486,7 +487,7 @@
       if (s.settings && s.tab === 'system' && !(prevState.settings && prevState.tab === 'system')) window.SlimhubVoice.load(this);
       // Настройки → Система: часы сервера; Пульт и ввод: выбранные раскладки физической клавиатуры
       if (s.settings && s.tab === 'system' && !(prevState.settings && prevState.tab === 'system')) this.clockLoad();
-      if (s.settings && s.tab === 'input' && !(prevState.settings && prevState.tab === 'input')) { this.hwLoad(); this.pwLoad(); }
+      if (s.settings && s.tab === 'input' && !(prevState.settings && prevState.tab === 'input')) { this.hwLoad(); this.pwLoad(); this.namesLoad(); }
       // Настройки → Изображение и звук: список выходов, пока вкладка открыта — раз в 4 с (Bluetooth подключили, выход звука сменился)
       const outOn = !!(s.settings && s.tab === 'av');
       if (outOn && !this.outTimer) { this.outLoad(); this.pwLoad(); this.outTimer = setInterval(() => this.outLoad(), 4000); }

@@ -26,9 +26,10 @@ import shutil
 import socket
 import struct
 import subprocess
+import time
 import urllib.request
 
-from slimhub import config, irblaster, outputs
+from slimhub import config, devices as device_list, irblaster, outputs
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +43,7 @@ HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.\-]{0,252}[A-Za-z0-9])?$")
 OUTPUT_RE = re.compile(r"^[A-Za-z0-9\-]+$")
 CEC_TV, CEC_AUDIO = "0", "5"        # логические адреса CEC
 TIMEOUT = 8
+BEFORE_PAUSE = 1.0      # от команды «перед выключением» до самого выключения, с
 
 
 class Failed(Exception):
@@ -302,6 +304,8 @@ def switch(device: str, on: bool) -> dict:
     res = {"ok": False, "device": device, "method": how, "on": on}
     if device in CONTROLLED and not server_control():
         return dict(res, code="disabled")
+    if not on and how != "none":
+        before_off(device)
     try:
         if how == "ddc" and (device_settings(device).get("method") or "auto") == "auto":
             try:
@@ -339,12 +343,84 @@ def switch(device: str, on: bool) -> dict:
 def own(device: str, on: bool) -> dict:
     """Своё устройство пользователя: только записанные кнопки пульта."""
     res = {"ok": False, "device": device, "name": irblaster.name_of(device), "method": "broadlink", "on": on}
+    if not on and irblaster.ready(device):
+        before_off(device)
     try:
         irblaster.power(device, on)
     except irblaster.Error as e:
         log.info("питание %s: %s %s", device, e.code, e)
         return dict(res, code=e.code)
     return dict(res, ok=True)
+
+
+# ---------------- перед выключением и статус ----------------
+def before_off(device: str) -> None:
+    """Команды пульта с отметкой «Перед выключением». Их отказ выключению не мешает; устройство, о котором известно,
+    что оно уже выключено, не трогаем: единственная кнопка переключает и включила бы обратно."""
+    marked = [c for c in irblaster.commands().get(device, []) if c["before"]]
+    if not marked or state(device) is False:
+        return
+    sent = False
+    for c in marked:
+        try:
+            irblaster.command_send(device, c["id"], False)
+            sent = True
+        except irblaster.Error as e:
+            log.info("перед выключением %s: %s %s", device, e.code, e)
+    if sent:
+        time.sleep(BEFORE_PAUSE)
+
+
+def state_source(device: str) -> str:
+    """Откуда виден статус устройства: cec | ddc | net; пусто — обратной связи нет (ИК, своя команда, гашение выхода)."""
+    if device not in DEVICES:
+        return ""
+    how = method(device)
+    if how in ("cec", "ddc"):
+        return how if (cec_device() if how == "cec" else ddc_available()) else ""
+    return "net" if how in NETWORK and HOST_RE.match(str(device_settings(device).get("host") or "").strip()) else ""
+
+
+def state(device: str) -> bool | None:
+    """Включено ли устройство; None — неизвестно (нечем спросить или не ответило)."""
+    source = state_source(device)
+    try:
+        if source == "cec":
+            to = CEC_TV if device == "tv" else CEC_AUDIO
+            out = _run(["cec-ctl", "-d", cec_device(), "-s", "-t", to, "--give-device-power-status"])
+            m = re.search(r"pwr-state:\s*(on|standby|to-on|to-standby)", out)
+            return m.group(1) in ("on", "to-on") if m else None
+        if source == "ddc":
+            out = _run(["ddcutil", "--bus", ddc_bus(pick_output(device)), "getvcp", "d6"], 20)
+            m = re.search(r"sl=0x([0-9a-fA-F]{2})", out)
+            return int(m.group(1), 16) == 1 if m else None
+        if source == "net":
+            return _network_state(device, method(device))
+    except (Failed, OSError, ValueError, AttributeError) as e:
+        log.info("статус %s (%s): %s", device, source, e)
+    return None
+
+
+def _network_state(device: str, how: str) -> bool | None:
+    host = _host(device)
+    if how == "yamaha":
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://{host}/YamahaExtendedControl/v1/main/getStatus", timeout=4) as r:
+            power = json.loads(r.read(16384) or b"{}").get("power")
+        return {"on": True, "standby": False}.get(power)
+    port, query, yes, no = ((23, b"PW?\r", b"PWON", b"PWSTANDBY") if how == "denon"
+                            else (60128, eiscp("PWRQSTN"), b"PWR01", b"PWR00"))
+    with socket.create_connection((host, port), timeout=4) as s:
+        s.sendall(query)
+        got, until = b"", time.monotonic() + 3
+        while time.monotonic() < until and len(got) < 4096:     # ресивер может прислать и другие сообщения
+            chunk = s.recv(512)
+            if not chunk:
+                break
+            got += chunk
+            if yes in got or no in got:
+                return yes in got
+    return None
 
 
 def screens(on: bool) -> dict:
@@ -368,8 +444,9 @@ def targets(devices: list[str]) -> list[str]:
     if "all" not in devices:
         return list(dict.fromkeys(devices))
     how = {d: method(d) for d in DEVICES}
-    out = [d for d in ("tv", "monitor", "receiver") if how[d] != "none"]
-    if how["tv"] == "dpms" and how["monitor"] == "dpms" and not device_settings("monitor").get("output"):
+    listed = device_list.listed()
+    out = [d for d in ("tv", "monitor", "receiver") if how[d] != "none" and d in listed]
+    if "tv" in out and "monitor" in out and how["tv"] == "dpms" and how["monitor"] == "dpms" and not device_settings("monitor").get("output"):
         out.remove("monitor")
     mine = irblaster.ready_custom()     # свои устройства — только те, у которых записаны кнопки
     if not server_control():        # «выключи всё» — без телевизора и ресивера; нет ничего другого — объяснить почему
@@ -380,5 +457,6 @@ def targets(devices: list[str]) -> list[str]:
 def status() -> dict:
     """Для настроек: выбранные и действующие способы, что найдено на сервере, выходы."""
     return {"ok": True, "cec": bool(cec_device()), "ddc": ddc_available(), "outputs": [_brief(v) for v in _videos()],
-            "devices": {d: {"resolved": method(d), "methods": list(METHODS[d]), "command": bool(commands(d))} for d in DEVICES},
+            "devices": {d: {"resolved": method(d), "methods": list(METHODS[d]), "command": bool(commands(d)),
+                            "state": state_source(d)} for d in DEVICES},
             "broadlink": irblaster.status()}

@@ -113,7 +113,8 @@ def _own(text: str, devices: list[dict]) -> tuple[list[str], str]:
 
 def reserved_name(words: str) -> bool:
     """Название, которое уже что-то значит в голосовых командах: своему устройству такое не дать."""
-    return bool(_devices(words)) or words in ("сервер", "звук", "vpn", "впн", "server", "sound", "ton")
+    # «усилитель», «проектор» свободны: имя, данное пользователем, разбирается раньше общих слов
+    return _devices(words) in (["all"], ["screen"]) or words in ("сервер", "звук", "vpn", "впн", "server", "sound", "ton")
 
 
 def own_power(phrase: str, devices: list[dict] | None) -> dict | None:
