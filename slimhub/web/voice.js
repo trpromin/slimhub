@@ -673,14 +673,15 @@
   // ---------- команда не распознана: честно сказать об этом и предложить похожее ----------
   function renderUnknown(app, vc) {
     const g = vc.sg || {}, q = g.name || '';
-    const list = (g.phrases || []).map(p => ({ id: 'say:' + p, icon: 'other', label: '«' + p + '»', sub: T('Команда'), pick: () => call('say', { q: p }) }))
+    const list = (g.phrases || []).map(p => ({ id: 'say:' + p, icon: 'say', label: '«' + p + '»', sub: T('Команда'), pick: () => call('say', { q: p }) }))
       .concat((g.items || []).map(it => ({ id: it.id, icon: it.tab || 'system', label: T(it.title),
         sub: it.tab ? [T('Настройки')].concat((it.path || []).map(x => T(x))).join(' → ') : T('Окно'), pick: () => pickSetting(app, '', it) })))
       .concat([{ id: 'film', icon: 'film', label: T('Искать в Фильмотеке'), sub: '«' + q + '»', pick: () => call('cinema', { q }) },
         { id: 'tube', icon: 'film', label: T('Искать на YouTube'), sub: '«' + q + '»', pick: () => call('youtube', { q }) },
-        { id: 'again', icon: 'other', label: T('Сказать заново'), sub: T('«найди фильм Интерстеллар» · «покажи на YouTube смешных котов» · «открой настройки звука»'), pick: () => call('start') }]);
+        { id: 'again', icon: 'mic', label: T('Сказать заново'), pick: () => call('start') }]);
     const rows = list.map((r, i) => devRow(Object.assign({ low: true }, r), i, r.pick, null));
-    return devScreen(vc, T('Команда не распознана'), T('Возможно, вы имели в виду:'), rows, null, T('выбрать'));
+    const example = html`<span style="font-size: 16px; color: #C9D4DF">${T('Что можно сказать')}: ${T('«найди фильм Интерстеллар» · «покажи на YouTube смешных котов» · «открой настройки звука»')}</span>`;
+    return devScreen(vc, T('Команда не распознана'), T('Возможно, вы имели в виду:'), rows, example, T('выбрать'));
   }
 
   // ---------- «что ты умеешь» ----------
@@ -871,6 +872,7 @@
     input: 'M9 2h6a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 7h.01M10 14h4', system: 'M4 7h16M4 17h16M9 4v6M15 14v6',
     storage: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01', status: 'M3 12h4l3-7 4 14 3-7h4', tiles: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
     film: 'M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4',
+    say: 'M4 5h16v11H9l-5 4z', mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
     other: 'M7 7l10 10-5 4V3l5 4L7 17', lock: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z',
     w1: 'M12 19.5h.01M9.2 16.6a4 4 0 0 1 5.6 0', w2: 'M12 19.5h.01M9.2 16.6a4 4 0 0 1 5.6 0M6.3 13.7a8 8 0 0 1 11.4 0',
     w3: 'M12 19.5h.01M9.2 16.6a4 4 0 0 1 5.6 0M6.3 13.7a8 8 0 0 1 11.4 0M3.4 10.8a12 12 0 0 1 17.2 0'

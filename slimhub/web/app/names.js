@@ -391,10 +391,9 @@
       const item = (key, main, sub, fn, af) => html`<button class="btn" data-nav key=${key} data-autofocus=${af ? 'true' : null} onClick=${fn} style="display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; flex: none">
         <span style="min-width: 0"><span style="display: block; font-weight: 600; overflow-wrap: anywhere">${main}</span>${sub ? html`<span style="display: block; font-size: 13px; color: #8B98A7">${sub}</span>` : null}</span><span style="color: #8B98A7">›</span></button>`;
       const wait = x => html`<div role="status" class="load" style="display: flex; align-items: center; gap: 12px; min-height: 56px; font-size: 15px; color: #B4C0CC"><span class="spin" aria-hidden="true"></span>${x}</div>`;
-      const form = (label, example) => [html`<div data-nav-row style="display: flex; gap: 8px"><input data-nav data-autofocus="true" type="text" maxlength="40" autocomplete="off" spellcheck="false" aria-label=${label} placeholder=${example} value=${o.value}
+      const form = (label, example) => [html`<div data-nav-row class="srow"><label class="vsearch"><input data-nav data-autofocus="true" type="text" maxlength="40" autocomplete="off" spellcheck="false" aria-label=${label} placeholder=${example} value=${o.value}
           onInput=${e => this.setState(s => ({ namesOpen: s.namesOpen && Object.assign({}, s.namesOpen, { value: e.target.value, err: '' }) }))}
-          onKeyDown=${e => { if (e.key === 'Enter' && !e.target.readOnly) { e.preventDefault(); e.stopPropagation(); this.namesSubmit(); } }}
-          style="flex: 1; min-width: 0; height: 48px; box-sizing: border-box; border-radius: 10px; border: 2px solid transparent; background: #181A20; color: #fff; padding: 0 14px; font: inherit; font-size: 17px"/>
+          onKeyDown=${e => { if (e.key === 'Enter' && !e.target.readOnly) { e.preventDefault(); e.stopPropagation(); this.namesSubmit(); } }}/></label>
         ${window.SlimhubVoice.micButton(this, 'devinput')}</div>`,
         o.err ? warn(o.err) : null, row(b(T('Отмена'), () => this.namesBack()), b(T('Сохранить'), () => this.namesSubmit()))];
       const ring = on => html`<span aria-hidden="true" style=${'flex: none; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid ' + (on ? GREEN : '#5B6675')}>${on ? html`<span style=${'width: 10px; height: 10px; border-radius: 50%; background: ' + GREEN}></span>` : null}</span>`;
