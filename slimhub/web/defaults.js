@@ -18,7 +18,9 @@ window.SLIMHUB_DEFAULTS = {
 
   // Управление (Настройки → Пульт и ввод): две кнопки у каждого действия — пульт и клавиатура (keys.js)
   keys: window.SlimKeys.defaults(),
-  powerKey: 'menu',        // кнопка питания: menu (меню питания) | off (выключение с подтверждением) | none (ничего)
+  powerKey: 'menu',        // кнопка питания: menu (меню питания) | off (выключение с подтверждением) | none (ничего) |
+                           // devices (переключить только устройства из powerDevs)
+  powerDevs: [],
   keyRepeat: true,         // повтор при удержании стрелки
 
   // HDMI-CEC: кто кем управляет (служба slimhub-cec получает эти ключи через cecprefs.py)

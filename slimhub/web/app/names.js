@@ -210,6 +210,8 @@
 
   (window.SlimhubAppParts = window.SlimhubAppParts || []).push({
     devTitle(id) { return mainName(dev(this, id)) || T(DEF_NAME[id] || 'Устройство'); },
+    // устройства, которыми можно управлять по питанию: Bluetooth и выходы звука — нет
+    devChoices() { return all(this).filter(d => d.kind !== 'bt' && d.kind !== 'out').map(d => ({ id: d.id, name: mainName(d) || T(DEF_NAME[d.id] || 'Устройство') })); },
     namesLoad() {
       return S.call('devNames', {}).then(r => new Promise(done => {
         if (r && r.ok) this.setState({ devList: r.devices }, done); else done();

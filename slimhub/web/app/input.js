@@ -88,7 +88,7 @@
         : T('«{a}»: {k}', { a: lab(l.act), k: K.name(key) }));
     },
     resetKeys() {
-      this.setState({ keys: K.defaults(), learn: null, powerKey: DEFAULTS.powerKey, keyRepeat: DEFAULTS.keyRepeat, keyRepeatDelay: DEFAULTS.keyRepeatDelay, keyRepeatRate: DEFAULTS.keyRepeatRate, confirm: null, confirmBack: null });
+      this.setState({ keys: K.defaults(), learn: null, powerKey: DEFAULTS.powerKey, powerDevs: [], keyRepeat: DEFAULTS.keyRepeat, keyRepeatDelay: DEFAULTS.keyRepeatDelay, keyRepeatRate: DEFAULTS.keyRepeatRate, confirm: null, confirmBack: null });
       this.notify(T('Управление сброшено'));
     },
 

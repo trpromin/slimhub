@@ -336,6 +336,7 @@ def switch(device: str, on: bool) -> dict:
     except (Failed, irblaster.Error) as e:
         log.info("питание %s (%s): %s %s", device, how, e.code, e)
         return dict(res, code=e.code, **getattr(e, "extra", {}))
+    _last[device] = on
     log.info("питание %s: %s (%s)", device, "вкл" if on else "выкл", how)
     return dict(res, ok=True)
 
@@ -350,7 +351,32 @@ def own(device: str, on: bool) -> dict:
     except irblaster.Error as e:
         log.info("питание %s: %s %s", device, e.code, e)
         return dict(res, code=e.code)
+    _last[device] = on
     return dict(res, ok=True)
+
+
+# ---------------- кнопка питания: только выбранные устройства ----------------
+_last: dict[str, bool] = {}     # что с устройством делали в последний раз — для тех, что сами не отвечают
+
+
+def believed(device: str) -> bool | None:
+    """Включено ли: ответ самого устройства, иначе запомненное по ИК-кнопкам или последнее действие."""
+    # погашенный по DDC монитор будит то же нажатие (arm_wake): его ответ «включён» тут же погасил бы экран снова
+    if _last.get(device) is False and method(device) == "ddc":
+        return False
+    known = state(device)
+    if known is None and (irblaster.is_custom(device) or method(device) == "broadlink"):
+        known = irblaster.last_on(device)
+    return _last.get(device) if known is None else known
+
+
+def toggle(devices: list[str]) -> list[dict]:
+    """Все выбранные переключаются в одну сторону: хоть одно включено или о нём ничего не известно — выключаются все,
+    иначе включаются. Удалённые устройства пропускаются."""
+    listed = device_list.listed()
+    names = [d for d in dict.fromkeys(devices) if (d in DEVICES and d in listed) or irblaster.is_custom(d)]
+    on = all(believed(d) is False for d in names)
+    return [switch(d, on) for d in names]
 
 
 # ---------------- перед выключением и статус ----------------

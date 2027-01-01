@@ -50,7 +50,7 @@
       // Строка «название — значение ›» и окно выбора из нескольких вариантов (chOpen), как «Язык интерфейса».
       this.chDefs = {};
       const choice = (key, title, items, opt = {}) => {
-        this.chDefs[key] = { title, items, note: opt.note, width: opt.width, noCancel: opt.noCancel, cards: opt.cards, sub: opt.sub };
+        this.chDefs[key] = { title, items, checks: opt.checks, note: opt.note, width: opt.width, noCancel: opt.noCancel, cards: opt.cards, sub: opt.sub };
         const cur = items.find(x => /\bon\b/.test(x.cls));
         return html`<button class="btn" data-nav aria-haspopup="dialog" disabled=${!!opt.disabled} onClick=${() => this.setState({ chOpen: key })} style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px' + (opt.disabled ? '; opacity: .45' : '')}>
           <span>${title}</span><span style="color: #8B98A7">${opt.val != null ? opt.val : (cur ? cur.label : '')} ›</span>
@@ -272,10 +272,18 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk, scale: html`
               <div style="display: flex; gap: 8px; flex: none">${SWAP_COLS.includes(a[0]) ? html`${keyBtn(a, 1, 0)}${keyBtn(a, 0, 1)}` : html`${keyBtn(a, 0, 0)}${keyBtn(a, 1, 1)}`}</div>
             </div>`;
           const grpSection = g => html`<section class="grp">${hd(T(g[0]))}${g[1].map(keyRow)}</section>`;
+          // кнопка питания может управлять только выбранными устройствами; удалённые из списка не считаются
+          const pwrDevs = this.devChoices(), pwrOn = s.powerKey === 'devices' ? (s.powerDevs || []).filter(id => pwrDevs.some(d => d.id === id)) : [];
           return html`
         ${K.GROUPS.filter(g => g[0] !== 'Мышь и правка').map(grpSection)}
         <section class="grp">${hd(T('Кнопка выключения'))}
-          ${choice('pwr', T('При нажатии'), mk([['menu', T('Показывать меню питания')], ['off', T('Выключать сервер')], ['none', T('Ничего')]], s.powerKey, 'powerKey', x => ({ menu: T('Кнопка питания: меню'), off: T('Кнопка питания: выключение'), none: T('Кнопка питания отключена') })[x[0]]), { note: T('Выключение всегда просит подтверждение.') })}
+          ${choice('pwr', T('При нажатии'), mk([['menu', T('Показывать меню питания')], ['off', T('Выключать сервер')], ['none', T('Ничего')]], s.powerKey, 'powerKey', x => ({ menu: T('Кнопка питания: меню'), off: T('Кнопка питания: выключение'), none: T('Кнопка питания отключена') })[x[0]]), { note: T('Серверу требуется подтверждение.'),
+            val: s.powerKey === 'devices' ? pwrDevs.filter(d => pwrOn.includes(d.id)).map(d => d.name).join(', ') || T('Не выбрано') : undefined,
+            checks: { main: T('Питание сервера'), title: T('Подключённые устройства'), items: pwrDevs.map(d => ({ id: d.id, label: d.name, on: pwrOn.includes(d.id),
+              toggle: () => {      // отметка снимает варианты выше; снята последняя — снова меню питания
+                const next = pwrOn.includes(d.id) ? pwrOn.filter(x => x !== d.id) : pwrOn.concat(d.id);
+                this.setState({ powerDevs: next, powerKey: next.length ? 'devices' : 'menu' });
+              } })) } })}
           ${keyRow(K.POWER)}
         </section>
         ${K.GROUPS.filter(g => g[0] === 'Мышь и правка').map(grpSection)}

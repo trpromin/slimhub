@@ -753,6 +753,10 @@
           devices[d] = { resolved: how, methods: all[d][1], state: how === 'cec' || how === 'ddc' ? how : ['denon', 'yamaha', 'onkyo'].includes(how) ? 'net' : '' }; });
         return { ok: true, cec: true, ddc: false, outputs: [{ name: 'HDMI-A-1', label: 'HDMI 1 · LG TV' }], devices, broadlink: irState() };
       },
+      devPowerToggle: a => {
+        const on = !st.powerOn; st.powerOn = on;
+        return { ok: true, on, results: a.devices.map(d => ({ ok: true, device: d, method: 'cec', on })) };
+      },
       devPower: a => {
         let off = false;   // «Сервер управляет устройствами» выключено — как в devpower.py
         try { off = JSON.parse(localStorage.getItem(storeKey) || '{}').cecControl === false; } catch (e) { off = false; }

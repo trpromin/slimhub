@@ -22,7 +22,7 @@
       base.keys = K.normalize(base.keys);
       // Прежняя опция «Удержание «Удалить»»: теперь удержание любой выбранной кнопки пульта «Закрыть приложение»
       if (saved.delHold && !base.keys.quit[0] && K.quitKeyOk(base.keys.del[0])) base.keys.quit[0] = base.keys.del[0] || null;
-      if (!['menu', 'off', 'none'].includes(base.powerKey)) base.powerKey = DEFAULTS.powerKey;
+      if (!['menu', 'off', 'none', 'devices'].includes(base.powerKey)) base.powerKey = DEFAULTS.powerKey;
       if (!['none', 'menu'].includes(base.cecPower)) base.cecPower = DEFAULTS.cecPower;
       ['cecRemote', 'cecControl', 'cecInput'].forEach(k => { base[k] = base[k] !== false; });
       base.pointerOff = Array.isArray(base.pointerOff) ? base.pointerOff.filter(x => typeof x === 'string') : [];
@@ -760,10 +760,20 @@
       const s = this.state;
       this.wake();
       if (s.powerKey === 'none') return;
+      if (s.powerKey === 'devices') return this.powerDevices();     // ни меню, ни сервера
       if (s.powerOpen || (s.confirm === 'poweroff')) return;
       this.goHome();
       if (s.powerKey === 'off') this.setState({ confirm: 'poweroff', confirmArg: null, confirmBack: null });
       else this.setState({ powerOpen: true, powerRemote: true });
+    }
+    powerDevices() {
+      if (this.powerBusy) return;       // пока прежняя команда не выполнена, повтор переключил бы обратно
+      this.powerBusy = true;
+      const done = () => { this.powerBusy = false; };
+      return this.flushSettings()       // способ и адрес, только что выбранные в настройках
+        .then(() => S.call('devPowerToggle', { devices: this.state.powerDevs }))
+        .then(r => this.notify(window.SlimhubVoice.powerText((r && r.results) || [], !!(r && r.on))))
+        .then(done, done);
     }
     // Кнопка питания на пульте телевизора: только меню, выключение из него — с обычным подтверждением
     tvPower() {
@@ -922,11 +932,12 @@
   </div>`;
       return html`
   <div data-modal="chOpen" onClick=${close} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
-    <div role="dialog" aria-label=${def.title} onClick=${e => e.stopPropagation()} style=${'width: ' + (def.width ? 'min(' + def.width + 'px, calc(100% - 64px))' : '400px') + '; max-height: 90%; overflow-y: auto; background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both'}>
+    <div role="dialog" aria-label=${def.title} onClick=${e => e.stopPropagation()} style=${'width: ' + (def.width ? 'min(' + def.width + 'px, calc(100% - 64px))' : '400px') + '; max-height: 90%; overflow-y: auto;' + (def.checks ? ' box-sizing: border-box;' : '') + ' background: #000; border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 14px; animation: zoom .25s both'}>
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 26px">${def.title}</span>
+      ${def.checks ? html`<span style="font: 600 12px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #8B98A7; margin-top: 4px">${def.checks.main}</span>` : null}
       <div role="radiogroup" aria-label=${def.title} style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px">
         ${def.items.map(o => { const on = /\bon\b/.test(o.cls); return html`
-          <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} data-autofocus=${on && !o.disabled ? 'true' : null} disabled=${!!o.disabled} onClick=${() => { o.pick(); this.setState({ chOpen: null }); }}
+          <button class="btn" role="radio" aria-checked=${on ? 'true' : 'false'} data-autofocus=${on && !o.disabled ? 'true' : null} disabled=${!!o.disabled} onClick=${() => { o.pick(); if (!def.checks) this.setState({ chOpen: null }); }}
             style=${'display: flex; justify-content: space-between; align-items: center; gap: 12px;' + (o.desc ? ' padding-top: 10px; padding-bottom: 10px;' : '') + (o.disabled ? ' opacity: .45;' : '')}>
             <span style="display: flex; flex-direction: column; gap: 3px; text-align: left">
               <span style="display: flex; align-items: center; gap: 10px">${o.swatch ? html`<span class="dot" style=${'background: ' + o.swatch}></span>` : null}${o.label}</span>
@@ -934,7 +945,13 @@
             </span>
           </button>`; })}
       </div>
+      ${def.checks && def.checks.items.length ? html`
+      <span style="font: 600 12px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #8B98A7; margin-top: 6px">${def.checks.title}</span>
+      <div role="group" aria-label=${def.checks.title} style="display: flex; flex-direction: column; gap: 10px">
+        ${def.checks.items.map(o => html`<button class="btn" key=${o.id} role="checkbox" aria-checked=${o.on ? 'true' : 'false'} onClick=${o.toggle} style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex: none; text-align: left">${o.label}</button>`)}
+      </div>` : null}
       ${def.note ? html`<span style="font-size: 13px; color: #8B98A7">${def.note}</span>` : null}
+      ${def.checks ? html`<button class="btn" onClick=${close} style="flex: none">${T('Готово')}</button>` : null}
     </div>
   </div>`;
     }

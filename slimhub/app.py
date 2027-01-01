@@ -535,6 +535,11 @@ class SlimhubApp(Gtk.Application):
         res = [devpower.switch(d, bool(a.get("on"))) for d in devpower.targets(names)]
         return {"ok": bool(res) and all(r["ok"] for r in res), "results": res}
 
+    def cmd_devPowerToggle(self, a):
+        """Кнопка питания, когда в настройке выбраны устройства: переключить только их."""
+        res = devpower.toggle([str(x) for x in a.get("devices") or [] if isinstance(x, str)])
+        return {"ok": bool(res) and all(r["ok"] for r in res), "on": bool(res) and res[0]["on"], "results": res}
+
     def cmd_devPowerStatus(self, a):
         return devpower.status()
 

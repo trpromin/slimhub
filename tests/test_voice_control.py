@@ -338,6 +338,26 @@ class Power(Sandbox):
         self.assertEqual(devpower.switch("receiver", True)["code"], "no_host")
 
 
+class PowerButton(Sandbox):
+    """Кнопка питания с выбранными устройствами: переключаются только они, в одну сторону."""
+
+    def run_toggle(self, states, devices=("tv", "receiver", "dev-gone")):
+        sent = []
+        devpower._last.clear()
+        with mock.patch.object(devpower.device_list, "listed", return_value=["tv", "receiver"]), \
+                mock.patch.object(devpower, "believed", side_effect=lambda d: states.get(d)), \
+                mock.patch.object(devpower, "switch", side_effect=lambda d, on: sent.append((d, on))):
+            devpower.toggle(list(devices))
+        return sent
+
+    def test_direction(self):
+        for states, on in (({}, False), ({"tv": True, "receiver": False}, False), ({"tv": False, "receiver": False}, True)):
+            self.assertEqual(self.run_toggle(states), [("tv", on), ("receiver", on)], states)
+
+    def test_nothing_chosen(self):
+        self.assertEqual(self.run_toggle({}, ()), [])
+
+
 class Players(Sandbox):
     def test_only_playing_ones(self):
         path = os.path.join(self.tmp.name, "slimhub-cinema-mpv-1.sock")

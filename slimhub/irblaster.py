@@ -334,6 +334,11 @@ def ready(device: str) -> bool:
     return _ready(_load()["devices"].get(device) or {})
 
 
+def last_on(device: str) -> bool | None:
+    """Что кнопками делали в последний раз; None — ещё не делали."""
+    return (_load()["devices"].get(device) or {}).get("on")
+
+
 def power(device: str, on: bool) -> None:
     """Включить или выключить записанными кнопками."""
     entry = _load()["devices"].get(device) or {}
