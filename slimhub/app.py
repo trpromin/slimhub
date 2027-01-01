@@ -36,7 +36,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402
-from slimhub import devices as device_list, devnames, actions, apps, backup, bluetooth, cecprefs, config, devpower, docker, files, i18n, irblaster, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
+from slimhub import devices as device_list, devnames, actions, apps, backup, bluetooth, cecprefs, config, devpower, docker, files, i18n, irblaster, irschedule, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
 from slimhub.music import mediakeys as music_keys, now as music_now, remote as music_remote  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 from slimhub.voice import catalog as voice_catalog, key as voicekey, service as voiceservice, setup_log as voice_setup_log  # noqa: E402
@@ -243,6 +243,7 @@ class SlimhubApp(Gtk.Application):
         self.voice.start()
         self.start_bt_agent()
         self.watch_music()
+        self.watch_schedule()
         threading.Thread(target=self.watch_outputs, name="slimhub-outputs", daemon=True).start()
 
     # Выходы изображения: при старте и при каждом подключении или отключении выхода картинка ставится на свои места;
@@ -284,6 +285,13 @@ class SlimhubApp(Gtk.Application):
             p.wait()
             if self.collector.stop_ev.wait(5):
                 return
+
+    # Расписание команд пульта (irschedule.py): идёт, пока работает лаунчер
+    def watch_schedule(self):
+        def tick():
+            self.pool.submit(irschedule.tick)
+            return True
+        GLib.timeout_add_seconds(irschedule.EVERY, tick)
 
     # Что играет в «Музыке» (music/now.py): виджет рядом с погодой и строка на затемнённом экране
     def watch_music(self):
@@ -597,9 +605,10 @@ class SlimhubApp(Gtk.Application):
                         a.get("two") is True, str(a.get("cmd") or ""))
 
     def cmd_irCmdEdit(self, a):
-        name, phrases = a.get("name"), a.get("phrases")
+        name, phrases, before, times = a.get("name"), a.get("phrases"), a.get("before"), a.get("times")
         return self._ir(irblaster.command_edit, str(a.get("device") or ""), str(a.get("cmd") or ""),
-                        str(name) if name is not None else None, phrases if isinstance(phrases, list) else None)
+                        str(name) if name is not None else None, phrases if isinstance(phrases, list) else None,
+                        before if isinstance(before, bool) else None, times if isinstance(times, list) else None)
 
     def cmd_irCmdRemove(self, a):
         return self._ir(irblaster.command_remove, str(a.get("device") or ""), str(a.get("cmd") or ""))

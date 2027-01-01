@@ -31,7 +31,7 @@ BUTTONS = ("power", "on", "off")
 # Кнопки своей команды, пока она записывается: одна общая или пара «включить / выключить»
 CMD_BUTTONS = ("cmd", "cmd_on", "cmd_off")
 ALL_BUTTONS = BUTTONS + CMD_BUTTONS
-COMMANDS_MAX, PHRASES_MAX = 40, 8
+COMMANDS_MAX, PHRASES_MAX, TIMES_MAX = 40, 8, 8
 HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.\-]{0,252}[A-Za-z0-9])?$")
 ID_RE = re.compile(r"^c[0-9a-f]{8}$")
 NAME_MAX, DEVICES_MAX = 40, 32
@@ -98,7 +98,8 @@ def _commands(entry: dict) -> list[dict]:
 
 
 def _brief(cmd: dict) -> dict:
-    return {"id": cmd["id"], "name": cmd["name"], "phrases": list(cmd.get("phrases") or []), "two": bool(cmd.get("two"))}
+    return {"id": cmd["id"], "name": cmd["name"], "phrases": list(cmd.get("phrases") or []), "two": bool(cmd.get("two")),
+            "before": bool(cmd.get("before")), "times": list(cmd.get("times") or [])}
 
 
 def _view(entry: dict) -> dict:
@@ -322,6 +323,11 @@ def save(device: str, mode: str, on: bool | None = None) -> None:
             _staged.pop((device, button), None)
 
 
+def ready(device: str) -> bool:
+    """Записаны ли кнопки питания."""
+    return _ready(_load()["devices"].get(device) or {})
+
+
 def power(device: str, on: bool) -> None:
     """Включить или выключить записанными кнопками."""
     entry = _load()["devices"].get(device) or {}
@@ -396,7 +402,24 @@ def command_save(device: str, name: str, two: bool, cmd: str = "") -> str:
     return old["id"]
 
 
-def command_edit(device: str, cmd: str, name: str | None = None, phrases: list | None = None) -> None:
+def _times(value: list) -> list[dict]:
+    """Расписание команды: [{h, m, days: 0 (пн) … 6 (вс), on: включить/выключить, ifOn: только если устройство включено}]."""
+    number = lambda v, top: type(v) is int and 0 <= v < top
+    out = []
+    for t in value:
+        days = t.get("days") if isinstance(t, dict) else None
+        if not (isinstance(days, list) and days and all(number(d, 7) for d in days) and number(t.get("h"), 24)
+                and number(t.get("m"), 60)):
+            raise Error("cmd_time")
+        out.append({"h": t["h"], "m": t["m"], "days": sorted(set(days)), "on": t.get("on") is not False,
+                    "ifOn": t.get("ifOn") is True})
+    if len(out) > TIMES_MAX:
+        raise Error("cmd_many")
+    return out
+
+
+def command_edit(device: str, cmd: str, name: str | None = None, phrases: list | None = None,
+                 before: bool | None = None, times: list | None = None) -> None:
     with _lock:
         data = _load()
         entry = data["devices"].get(device) or {}
@@ -408,6 +431,10 @@ def command_edit(device: str, cmd: str, name: str | None = None, phrases: list |
             if len(clean) > PHRASES_MAX:
                 raise Error("cmd_many")
             found["phrases"] = list(dict.fromkeys(clean))
+        if before is not None:
+            found["before"] = before
+        if times is not None:
+            found["times"] = _times(times)
         _save(data)
 
 

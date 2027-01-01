@@ -522,7 +522,7 @@
       if (action === 'start' && d.mode === 'dictate') {       // микрофон рядом с полем поиска: через 1,5 с «услышано»
         vc.seq++; vc.last = { mode: 'dictate', field: d.field };
         vcShow('listen');
-        vcLater(1500, () => vcShow('dictated', { text: { settings: T('тема'), vpn: T('Германия'), tz: 'Berlin', hw: 'Deutsch', tube: T('смешные коты') }[d.field] }));
+        vcLater(1500, () => vcShow('dictated', { text: { settings: T('тема'), vpn: T('Германия'), tz: 'Berlin', hw: 'Deutsch', tube: T('смешные коты'), devinput: T('Подсветка') }[d.field] }));
       } else if (action === 'start') vcListen(d.mode === 'check' ? 'check' : 'search');
       else if (action === 'finish') { if (vc.hear) vc.hear(); }
       else if (action === 'close') vc.seq++;
@@ -698,13 +698,15 @@
         const e = irEntry(a.device);
         e.commands = e.commands || [];
         if (a.cmd) Object.assign(irCommand(a), { two: a.two });
-        else e.commands.push({ id: 'k' + (++devs.seq), name: a.name, phrases: [], two: a.two });
+        else e.commands.push({ id: 'k' + (++devs.seq), name: a.name, phrases: [], two: a.two, before: false, times: [] });
         return irState();
       },
       irCmdEdit: a => {
         const c = irCommand(a);
         if (a.name != null) { const code = cmdBad(a, a.name); if (code) return { ok: false, code }; c.name = a.name; }
         if (a.phrases) { const code = a.phrases.map(p => cmdBad(a, p)).find(Boolean); if (code) return { ok: false, code }; c.phrases = a.phrases.slice(); }
+        if (typeof a.before === 'boolean') c.before = a.before;
+        if (a.times) c.times = a.times.slice();
         return irState();
       },
       irCmdRemove: a => { const e = irEntry(a.device); e.commands = e.commands.filter(c => c.id !== a.cmd); return irState(); },
@@ -747,7 +749,8 @@
           receiver: ['cec', ['auto', 'cec', 'denon', 'yamaha', 'onkyo', 'broadlink', 'none']] };
         all.tv[1].splice(3, 0, 'broadlink'); all.monitor[1].splice(3, 0, 'broadlink');
         const devices = {};
-        Object.keys(all).forEach(d => { const m = (cfg[d] || {}).method; devices[d] = { resolved: m && m !== 'auto' ? m : all[d][0], methods: all[d][1] }; });
+        Object.keys(all).forEach(d => { const m = (cfg[d] || {}).method; const how = m && m !== 'auto' ? m : all[d][0];
+          devices[d] = { resolved: how, methods: all[d][1], state: how === 'cec' || how === 'ddc' ? how : ['denon', 'yamaha', 'onkyo'].includes(how) ? 'net' : '' }; });
         return { ok: true, cec: true, ddc: false, outputs: [{ name: 'HDMI-A-1', label: 'HDMI 1 · LG TV' }], devices, broadlink: irState() };
       },
       devPower: a => {
