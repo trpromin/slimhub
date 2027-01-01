@@ -209,6 +209,7 @@ class Power(Sandbox):
 
     def test_all_counts_one_screen_once(self):
         self.have(sway=True)
+        self.patch(devpower.device_list, "listed", return_value=["tv", "monitor"])
         self.assertEqual(devpower.targets(["all"]), ["tv"])
 
     def test_own_command_wins(self):

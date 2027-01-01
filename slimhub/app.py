@@ -36,7 +36,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 from slimhub import APP_ID, __version__  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402
-from slimhub import devnames, actions, apps, backup, bluetooth, cecprefs, config, devpower, docker, files, i18n, irblaster, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
+from slimhub import devices as device_list, devnames, actions, apps, backup, bluetooth, cecprefs, config, devpower, docker, files, i18n, irblaster, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
 from slimhub.music import mediakeys as music_keys, now as music_now, remote as music_remote  # noqa: E402
 from slimhub.outputs import menukey, volume  # noqa: E402
 from slimhub.voice import catalog as voice_catalog, key as voicekey, service as voiceservice, setup_log as voice_setup_log  # noqa: E402
@@ -558,10 +558,24 @@ class SlimhubApp(Gtk.Application):
 
     # ---------- имена устройств для голоса (Настройки → Пульт и ввод → «Имена устройств») ----------
     def cmd_devNames(self, a):
-        """action: list (по умолчанию) | set {device, names} | find {text} — ответ на «Какому устройству?»."""
+        """action: list (по умолчанию) | set {device, names} | add {type, name} | remove {device} |
+        output {device, output} | find {text} — ответ на «Какому устройству?»."""
         action = a.get("action") or "list"
         if action == "find":
             return {"ok": True, "device": devnames.find(str(a.get("text") or ""))}
+        if action in ("add", "remove", "output"):
+            try:
+                if action == "add":
+                    device = device_list.add(str(a.get("type") or ""), str(a.get("name") or ""))
+                    return {"ok": True, "device": device, "devices": devnames.listing()}
+                if action == "remove":
+                    device_list.remove(str(a.get("device") or ""))
+                else:
+                    device_list.set_output(str(a.get("device") or ""), str(a.get("output") or ""))
+            except devnames.Error as e:
+                return {"ok": False, "code": e.code, "owner": e.owner}
+            except irblaster.Error as e:
+                return {"ok": False, "code": e.code}
         if action == "set":
             names = a.get("names")
             if not isinstance(names, list):
@@ -574,15 +588,26 @@ class SlimhubApp(Gtk.Application):
                 return {"ok": False, "code": e.code}
         return {"ok": True, "devices": devnames.listing()}
 
-    def cmd_irAdd(self, a):
-        return self._ir(irblaster.add, str(a.get("name") or ""))
+    # свои команды устройства
+    def cmd_irCmdCheck(self, a):
+        return self._ir(irblaster.command_check, str(a.get("device") or ""), str(a.get("name") or ""), str(a.get("cmd") or ""))
 
-    def cmd_irRename(self, a):
-        return self._ir(irblaster.rename, str(a.get("device") or ""), str(a.get("name") or ""))
+    def cmd_irCmdSave(self, a):
+        return self._ir(irblaster.command_save, str(a.get("device") or ""), str(a.get("name") or ""),
+                        a.get("two") is True, str(a.get("cmd") or ""))
 
-    def cmd_irRemove(self, a):
-        devnames.forget(str(a.get("device") or ""))
-        return self._ir(irblaster.remove, str(a.get("device") or ""))
+    def cmd_irCmdEdit(self, a):
+        name, phrases = a.get("name"), a.get("phrases")
+        return self._ir(irblaster.command_edit, str(a.get("device") or ""), str(a.get("cmd") or ""),
+                        str(name) if name is not None else None, phrases if isinstance(phrases, list) else None)
+
+    def cmd_irCmdRemove(self, a):
+        return self._ir(irblaster.command_remove, str(a.get("device") or ""), str(a.get("cmd") or ""))
+
+    def cmd_irCmdSend(self, a):
+        on = a.get("on")
+        return self._ir(irblaster.command_send, str(a.get("device") or ""), str(a.get("cmd") or ""),
+                        on if isinstance(on, bool) else None)
 
     def cmd_outputs(self, a):
         return {**outputs.snapshot(), "pending": self.out_rollback is not None}

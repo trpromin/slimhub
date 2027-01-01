@@ -97,14 +97,19 @@ def action(phrase: str, devices: list[dict]) -> dict | None:
     return None
 
 
-def resolve(cmd: dict, devices: list[dict]) -> dict:
-    """«звук на басы»: свой выход узнаётся по имени, колонка Bluetooth — по штатному названию."""
+def resolve(cmd: dict, devices: list[dict], outputs: dict | None = None) -> dict:
+    """«звук на усилитель» — выход, закреплённый за устройством; «звук на басы»: свой выход узнаётся по имени, колонка Bluetooth — по штатному названию."""
     if cmd.get("kind") not in ("output", "bt") or not cmd.get("word"):
         return cmd
     words = intent.numbers_to_digits(cmd["word"]).split()
     hit = match(words, devices)
     if not hit or hit["len"] != len(words):
         return cmd
+    target = (outputs or {}).get(hit["id"])
+    if target and cmd["kind"] == "output":
+        if target.startswith("bt:"):
+            return {"kind": "bt", "action": "connect", "type": None, "word": cmd["word"], "mac": target[3:]}
+        return dict(cmd, id=target)
     kind, _, ref = hit["id"].partition(":")
     if cmd["kind"] == "output" and kind == "out":
         return dict(cmd, id=ref)

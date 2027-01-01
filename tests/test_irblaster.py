@@ -69,8 +69,8 @@ class Ir(Sandbox):
 
     def test_names(self):
         fan = irblaster.add("Вентилятор")
-        for name, code in (("", "bl_name"), ("!!", "bl_name"), ("вентилятор", "bl_dup"), ("Телевизор", "bl_reserved"),
-                           ("Ресивер", "bl_reserved"), ("Звук", "bl_reserved"), ("Всё", "bl_reserved")):
+        for name, code in (("", "bl_name"), ("!!", "bl_name"), ("вентилятор", "bl_dup"), ("Экран", "bl_reserved"),
+                           ("Звук", "bl_reserved"), ("Всё", "bl_reserved")):
             self.assertEqual(self.code(irblaster.add, name), code, name)
         irblaster.rename(fan, "Вентилятор")        # своё же название — не повтор
         irblaster.rename(fan, "Люстра")

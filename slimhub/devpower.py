@@ -28,7 +28,7 @@ import struct
 import subprocess
 import urllib.request
 
-from slimhub import config, irblaster, outputs
+from slimhub import config, devices as device_list, irblaster, outputs
 
 log = logging.getLogger(__name__)
 
@@ -368,8 +368,9 @@ def targets(devices: list[str]) -> list[str]:
     if "all" not in devices:
         return list(dict.fromkeys(devices))
     how = {d: method(d) for d in DEVICES}
-    out = [d for d in ("tv", "monitor", "receiver") if how[d] != "none"]
-    if how["tv"] == "dpms" and how["monitor"] == "dpms" and not device_settings("monitor").get("output"):
+    listed = device_list.listed()
+    out = [d for d in ("tv", "monitor", "receiver") if how[d] != "none" and d in listed]
+    if "tv" in out and "monitor" in out and how["tv"] == "dpms" and how["monitor"] == "dpms" and not device_settings("monitor").get("output"):
         out.remove("monitor")
     if not server_control():        # «выключи всё» — без телевизора и ресивера; нет ничего другого — объяснить почему
         out = [d for d in out if d not in CONTROLLED] or out[:1]

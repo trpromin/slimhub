@@ -1,18 +1,16 @@
-/* Slimhub — лаунчер. Broadlink RM4 mini: мастер записи кнопок пульта и свои устройства (irblaster.py).
-   Методы компонента App (см. app.js). Всё хранит сервер: название своего устройства — сразу, как его ввели. */
+/* Slimhub — лаунчер. Broadlink RM4 mini: мастер записи кнопок питания (irblaster.py). Открывается из профиля устройства
+   (names.js) и туда же возвращает. Методы компонента App (см. app.js). */
 (function () {
   'use strict';
   const { html, S, T, YELLOW, focusEl, visibleFocusables } = window.SlimhubUI;
 
-  const NAMES = { tv: 'Телевизор', monitor: 'Монитор', receiver: 'Ресивер' };
+  const SLOTS = ['tv', 'monitor', 'receiver'];
   const KEY_TEXT = {
     power: 'Направьте пульт на RM4 mini и коротко нажмите кнопку питания.',
     on: 'Направьте пульт на RM4 mini и коротко нажмите кнопку включения.',
     off: 'Направьте пульт на RM4 mini и коротко нажмите кнопку выключения.'
   };
   const ERRORS = {
-    bl_name: 'Введите название.', bl_dup: 'Устройство с таким названием уже есть.',
-    bl_reserved: 'Это слово уже занято голосовыми командами.', bl_many: 'Слишком много устройств.',
     bl_none: 'Broadlink не отвечает.', bl_locked: 'RM4 mini заблокирован и не принимает команды.',
     bl_timeout: 'Сигнал не получен.', no_lib: 'Не установлена библиотека Broadlink. Запустите на сервере: sudo ./install.sh',
     no_codes: 'Кнопки пульта не записаны.'
@@ -39,36 +37,21 @@
     irStep(patch, fresh) { this.irSeq = (this.irSeq || 0) + 1; this.irShow(patch, fresh); return this.irSeq; },
     irLive(seq) { return seq === this.irSeq && !!this.state.irOpen; },
     irStart(device) {
-      const e = this.irEntry(device), name = e.name || '';
-      if (name || e.ready) return this.irStep({ device, name, step: 'ready', mode: e.mode }, true);
-      this.irSearch(device);
+      const e = this.irEntry(device), name = this.devTitle(device);
+      this.irFrom = device;
+      if (e.ready) return this.irStep({ device, name, step: 'ready', mode: e.mode }, true);
+      this.irSearch(device, name);
     },
-    irNew() { this.irStep({ device: '', step: 'name', name: '' }, true); },
+    // Закрытие мастера возвращает в профиль устройства
     irClose() {
       if (this.state.irOpen && this.state.irOpen.step === 'learn') S.call('irCancel', {});
       this.irSeq = (this.irSeq || 0) + 1;
-      this.setState({ irOpen: null });
-    },
-    async irName() {
-      const b = this.state.irOpen;
-      if (b.busy) return;
-      this.setState({ irOpen: Object.assign({}, b, { busy: true }) });
-      const r = await this.irCall(b.device ? 'irRename' : 'irAdd', { device: b.device, name: b.name });
-      const now = this.state.irOpen;
-      if (!now || now.step !== 'name') return;
-      if (!r.ok) return this.irShow({ busy: false, error: ERRORS[r.code] || 'Команда не выполнена.' });
-      const device = b.device || r.value, name = this.irData().custom.find(c => c.id === device).name;
-      if (b.device) return this.irStep({ device, name, step: 'ready', mode: this.irEntry(device).mode }, true);
-      this.irSearch(device, name);
-    },
-    async irRemove() {
-      const b = this.state.irOpen;
-      this.irClose();
-      const r = await this.irCall('irRemove', { device: b.device });
-      this.notify(r.ok ? T('Устройство «{x}» удалено', { x: b.name }) : errText(r));
+      const from = this.irFrom;
+      this.irFrom = '';
+      this.setState({ irOpen: null }, () => { if (from && this.state.settings) this.openNames(from); });
     },
     async irSearch(device, name, host) {
-      const own = name !== undefined ? name : (this.irEntry(device).name || '');
+      const own = name !== undefined ? name : this.devTitle(device);
       const seq = this.irStep({ device, name: own, step: 'search' }, true);
       const r = await this.irCall('irFind', { host: host || '' });
       if (!this.irLive(seq)) return;
@@ -97,28 +80,13 @@
       const r = await this.irCall('irSave', { device: b.device, mode: b.mode, on: !!on });
       if (!this.irLive(seq)) return;
       if (!r.ok) return this.notify(errText(r));
-      if (NAMES[b.device]) this.setDevPower(b.device, { method: 'broadlink' });
+      if (SLOTS.includes(b.device)) this.setDevPower(b.device, { method: 'broadlink' });
       this.irStep({ step: 'done' });
     },
 
-    // Строки в блоке «Включение и выключение голосом»: свои устройства и «Добавить устройство»
-    renderIrList() {
-      const row = 'display: flex; justify-content: space-between; align-items: center; gap: 12px';
-      return html`${this.irData().custom.map(c => html`<button key=${c.id} class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.irStart(c.id)} style=${row}>
-          <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${c.name}</span>
-          <span style=${'flex: none; color: ' + (c.ready ? '#8B98A7' : YELLOW)}>${c.ready ? 'Broadlink' : T('не записаны')} ›</span>
-        </button>`)}
-        <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.irNew()} style="display: flex; align-items: center; gap: 12px">+ ${T('Добавить устройство')}</button>`;
-    },
-    renderIrButtons(device, name) {
-      const ready = !!this.irEntry(device).ready;
-      return html`<button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.irStart(device)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-        <span>${T('Кнопки пульта')} · ${T(name)}</span><span style=${'color: ' + (ready ? '#8B98A7' : YELLOW)}>${ready ? T('записаны') : T('не записаны')} ›</span>
-      </button>`;
-    },
     renderBroadlink() {
-      const b = this.state.irOpen, d = b.device, own = !NAMES[d], ready = !!this.irEntry(d).ready, one = b.mode === 'one';
-      const title = b.step === 'name' ? (d ? T('Название устройства') : T('Новое устройство')) : (own ? b.name : T(NAMES[d])) + ' · Broadlink';
+      const b = this.state.irOpen, d = b.device, ready = !!this.irEntry(d).ready, one = b.mode === 'one';
+      const title = b.name + ' · Broadlink';
       const btn = (label, act, focus) => html`<button class="btn" data-autofocus=${focus ? 'true' : null} onClick=${act}>${label}</button>`;
       const row = (...items) => html`<div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 8px">${items}</div>`;
       const cancel = focus => btn(T('Отмена'), () => this.irClose(), focus);
@@ -128,17 +96,8 @@
       const option = (name, sub, act, focus) => html`<button class="btn" data-autofocus=${focus ? 'true' : null} onClick=${act} style="display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px 18px; text-align: left">
         <span style="font-weight: 600">${name}</span><span style="font-size: 13px; color: #8B98A7">${sub}</span></button>`;
       const wide = (label, act) => html`<button class="btn" style="flex: 1" onClick=${act}>${label}</button>`;
-      const manage = () => own ? html`<div data-nav-row style="display: flex; gap: 10px">${wide(T('Переименовать'), () => this.irStep({ step: 'name', error: null, busy: false }))}${wide(T('Удалить'), () => this.irStep({ step: 'remove' }))}</div>` : null;
       let body;
-      if (b.step === 'name') body = [
-        text(T('Это название вы будете произносить: «включи вентилятор».')),
-        html`<input class="in" data-nav data-autofocus="true" aria-label=${T('Название устройства')} placeholder=${T('Например, вентилятор')} maxlength="40" value=${b.name || ''} onInput=${e => this.setState({ irOpen: Object.assign({}, this.state.irOpen, { name: e.target.value, error: null }) })}/>`,
-        b.error ? warn(T(b.error)) : null,
-        row(cancel(), btn(d ? T('Сохранить') : T('Продолжить'), () => this.irName()))];
-      else if (b.step === 'remove') body = [
-        text(T('Удалить устройство и записанные кнопки пульта?')),
-        row(btn(T('Отмена'), () => this.irStart(d), true), btn(T('Удалить'), () => this.irRemove()))];
-      else if (b.step === 'search') body = [wait(T('Поиск Broadlink в домашней сети…')), row(cancel(true))];
+      if (b.step === 'search') body = [wait(T('Поиск Broadlink в домашней сети…')), row(cancel(true))];
       else if (b.step === 'none') body = [
         warn(T('Устройство не найдено.')),
         text(T('Проверьте, что RM4 mini включён и подключён к той же сети. Адрес можно ввести вручную.')),
@@ -172,14 +131,12 @@
       else if (!ready) body = [
         warn(T('Кнопки пульта не записаны.')),
         btn(T('Записать кнопки'), () => this.irSearch(d), true),
-        manage(),
         row(btn(T('Закрыть'), () => this.irClose()))];
       else body = [
         one ? text(T('Одна кнопка питания. Если сервер ошибся с состоянием, отправьте сигнал ещё раз.')) : text(T('Записаны кнопки включения и выключения.')),
         one ? btn(T('Отправить сигнал питания'), () => this.irSend('power'))
           : html`<div data-nav-row style="display: flex; gap: 10px">${wide(T('Проверить включение'), () => this.irSend('on'))}${wide(T('Проверить выключение'), () => this.irSend('off'))}</div>`,
         btn(T('Записать заново'), () => this.irSearch(d)),
-        manage(),
         row(btn(T('Закрыть'), () => this.irClose(), true))];
       return html`
   <div data-modal="irOpen" onClick=${() => this.irClose()} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">

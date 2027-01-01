@@ -1,5 +1,6 @@
-/* Slimhub — лаунчер. Имена устройств для голоса: окно «Имена устройств» (Настройки → Пульт и ввод) и экраны
-   голосовых команд «назови / переименуй / удали имя» и «выключи <незнакомое>». Имена хранит devnames.py.
+/* Slimhub — лаунчер. Устройства: раздел в Настройках → Пульт и ввод, профиль устройства (имена, выход звука, питание,
+   команды пульта) и голосовые экраны. Список ведёт devices.py, имена — devnames.py, кнопки и команды — irblaster.py.
+   Слова, которые помощник запомнил при выборе из списка (outNames, btNames), показываются именами в профиле.
    Методы компонента App (см. app.js) и window.SlimhubNames для voice.js. */
 (function () {
   'use strict';
@@ -10,14 +11,26 @@
     name_empty: 'Введите имя.', name_reserved: 'Это слово уже занято голосовыми командами.',
     name_dup: 'Это имя уже носит «{x}».', name_many: 'Не больше пяти имён на устройство.',
     name_last: 'Это единственное имя своего устройства: удалить его нельзя.', name_unknown: 'Устройство не найдено.',
-    bl_dup: 'Устройство с таким названием уже есть.', bl_reserved: 'Это слово уже занято голосовыми командами.'
+    bl_dup: 'Устройство с таким названием уже есть.', bl_reserved: 'Это слово уже занято голосовыми командами.',
+    bl_name: 'Введите имя.', bl_many: 'Слишком много устройств.', bl_none: 'Broadlink не отвечает.',
+    bl_locked: 'RM4 mini заблокирован и не принимает команды.', bl_timeout: 'Сигнал не получен.',
+    no_lib: 'Не установлена библиотека Broadlink. Запустите на сервере: sudo ./install.sh', no_codes: 'Кнопки пульта не записаны.',
+    cmd_name: 'Введите название.', cmd_dup: 'Фраза уже используется.', cmd_many: 'Слишком много команд.'
   };
   const errText = r => T(ERRORS[r && r.code] || 'Команда не выполнена.', { x: (r && r.owner) || '' });
   const sysName = d => (d.kind === 'cec' || d.kind === 'out' ? T(d.sys) : d.sys);
   const title = d => d.names[0] || sysName(d);
-  const kindName = d => T({ cec: 'HDMI-CEC', ir: 'ИК-пульт', bt: 'Bluetooth', out: 'Выход звука' }[d.kind]);
+  const TYPES = { tv: 'Телевизор', monitor: 'Монитор', receiver: 'Ресивер или усилитель', other: 'Другое (ИК-пульт)', bt: 'Bluetooth', out: 'Выход звука' };
+  const DEF_NAME = { tv: 'Телевизор', monitor: 'Монитор', receiver: 'Ресивер', other: '' };
+  const METHOD = { auto: 'Автоматически', cec: 'HDMI-CEC', ddc: 'DDC/CI', dpms: 'Гасить выход', denon: 'Denon, Marantz', yamaha: 'Yamaha', onkyo: 'Onkyo, Pioneer', broadlink: 'Broadlink (ИК-пульт)', command: 'Своя команда', none: 'Не управлять' };
+  const SLOTS = ['tv', 'monitor', 'receiver'];
+  const kindName = d => T(TYPES[d.type] || TYPES.other);
+  const low = x => String(x).toLowerCase().replace(/ё/g, 'е').trim();
   const cap = x => x.charAt(0).toUpperCase() + x.slice(1);
-  const load = () => S.call('devNames', {}).then(r => (r && r.ok ? r.devices : []));
+  // для голосовых экранов: убранные из списка телевизор или ресивер не предлагаются
+  const load = () => S.call('devNames', {}).then(r => (r && r.ok ? r.devices.filter(d => d.listed || d.kind === 'bt' || d.kind === 'out') : []));
+  const btMac = id => { const m = /bluez_output\.([0-9A-Fa-f_]{17})/.exec(String(id)); return m ? m[1].replace(/_/g, ':').toUpperCase() : ''; };
+  const binding = row => (btMac(row.id) ? 'bt:' + btMac(row.id) : row.id);
   const save = (device, names) => S.call('devNames', { action: 'set', device, names });
   const subtitle = d => [d.sys && d.names.length ? sysName(d) : '', kindName(d), d.names.length > 1 ? T('ещё: {x}', { x: d.names.slice(1).join(', ') }) : ''].filter(Boolean).join(' · ');
 
@@ -123,6 +136,26 @@
       } });
   }
 
+  // ---------- своя команда устройства: «включи подсветку телевизора» ----------
+  function sendCmd(app, ui, cmd, id, title) {
+    ui.shut(app);
+    S.call('irCmdSend', { device: cmd.device, cmd: id, on: cmd.on }).then(r =>
+      app.notify(r && r.ok ? cmd.name + ' · ' + title : errText(r)));
+  }
+  function command(app, ui, seq, cmd) { return sendCmd(app, ui, cmd, cmd.cmd, cmd.title); }
+  // Устройство названо, а фраза незнакома: выбранной команде она запоминается
+  function ask(app, ui, seq, cmd) {
+    show(app, ui, seq, { view: 'pick', title: T('{x}: выберите команду', { x: cmd.name }),
+      why: T('Фраза «{w}» будет сохранена.', { w: cmd.said }),
+      items: cmd.items.map(c => ({ id: c.id, icon: 'input', label: c.name, sub: '' })),
+      onPick: id => S.call('irStatus', {}).then(st => {
+        const list = st && st.ok ? ((st.devices[cmd.device] || st.custom.find(c => c.id === cmd.device) || {}).commands || []) : [];
+        const found = list.find(c => c.id === id);
+        if (found) S.call('irCmdEdit', { device: cmd.device, cmd: id, phrases: found.phrases.concat(cap(cmd.said)) }).then(r => app.devBroadlink(r));
+        sendCmd(app, ui, cmd, id, (cmd.items.find(c => c.id === id) || {}).name || '');
+      }) });
+  }
+
   function render(app, ui, vc) {
     const { center, devScreen, devRow, btn, hints, warn } = ui;
     if (vc.view === 'pick') return devScreen(vc, vc.title, vc.why, vc.items.map((it, i) => devRow(it, i, () => vc.onPick(it.id), html``)), null, T('выбрать'));
@@ -136,18 +169,49 @@
       html`<span style="display: block; margin-bottom: 12px">${T('{x}: можно называть так', { x: d.sys ? sysName(d) : kindName(d) })}</span>
         <span style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center">${d.names.concat(d.sys ? sysName(d) : []).map(n => html`<span class="vchip">«${n}»</span>`)}</span>`,
       [btn(T('Готово'), () => ui.close(app, false), true), btn(T('Отменить'), vc.undo),
-        btn(T('Все имена'), () => { ui.close(app, true); app.openNames(d.id); })], hints(['← →', T('выбор')], ['OK', T('нажать')]));
+        btn(T('Профиль'), () => { ui.close(app, true); app.openNames(d.id); })], hints(['← →', T('выбор')], ['OK', T('нажать')]));
   }
 
-  // ---------- окно «Имена устройств» ----------
+  // ---------- раздел «Устройства» и профиль ----------
+  const sysTitle = d => (d.sys ? sysName(d) : '');
+  // Заведённые устройства, названные Bluetooth и выходы и те, чьё слово помощник запомнил
+  function all(app) {
+    const st = app.state, list = (st.devList || []).filter(d => d.listed).map(d => Object.assign({}, d, { learned: [] }));
+    const learn = (pick, make, word) => {
+      let d = list.find(pick);
+      if (!d) {
+        d = Object.assign({ names: [], output: '', own: false }, (st.devList || []).find(x => x.id === make.id) || make, { learned: [] });
+        list.push(d);
+      }
+      const w = cap(word);
+      if (!d.names.concat(sysTitle(d)).some(n => low(n) === low(w))) { d.names = d.names.concat(w); d.learned.push(w); }
+    };
+    Object.entries(st.outNames || {}).forEach(([w, v]) => {
+      const mac = btMac(v.id), id = mac ? 'bt:' + mac : 'out:' + v.id;
+      learn(d => d.output === (mac ? id : v.id) || d.id === id, { id, type: mac ? 'bt' : 'out', kind: mac ? 'bt' : 'out', sys: v.label }, w);
+    });
+    Object.entries(st.btNames || {}).forEach(([w, v]) => {
+      const id = 'bt:' + v.mac;
+      learn(d => d.output === id || d.id === id, { id, type: 'bt', kind: 'bt', sys: v.name }, w);
+    });
+    return list;
+  }
+  const dev = (app, id) => all(app).find(d => d.id === id);
+  const mainName = d => (d ? d.names[0] || sysTitle(d) : '');
+
   (window.SlimhubAppParts = window.SlimhubAppParts || []).push({
+    devTitle(id) { return mainName(dev(this, id)) || T(DEF_NAME[id] || 'Устройство'); },
+    namesLoad() {
+      return S.call('devNames', {}).then(r => new Promise(done => {
+        if (r && r.ok) this.setState({ devList: r.devices }, done); else done();
+      }));
+    },
     openNames(id) {
       this.idle = 0;
-      this.namesShow({ step: id ? 'dev' : 'list', dev: id || null, list: null, value: '', err: '', at: null }, true);
+      const open = () => this.namesShow({ step: id ? 'dev' : 'type', dev: id || null, value: '', err: '', at: null, type: '', cmd: '' }, true);
+      open();
+      this.pwLoad();
       this.namesLoad();
-    },
-    namesLoad() {
-      return load().then(list => { if (this.state.namesOpen) this.namesShow({ list }); });
     },
     namesShow(patch, fresh, focus) {
       this.setState(s => ({ namesOpen: fresh ? patch : s.namesOpen && Object.assign({}, s.namesOpen, patch) }), () => setTimeout(() => {
@@ -155,89 +219,282 @@
         if (el) focusEl(el);
       }, 40));
     },
+    // запись команды, начатая в окне, прерывается вместе с ним
+    namesStop() {
+      const o = this.state.namesOpen;
+      if (o && o.step === 'cmdLearn' && !o.failed) S.call('irCancel', {});
+      this.cmdSeq = (this.cmdSeq || 0) + 1;
+    },
+    namesClose() { this.namesStop(); this.setState({ namesOpen: null }); },
     namesBack() {
       const o = this.state.namesOpen;
-      if (o.step === 'list') return this.setState({ namesOpen: null });
-      if (o.step === 'dev') return this.namesShow({ step: 'list' }, false, '[data-dev="' + o.dev + '"]');
-      this.namesShow({ step: 'dev', err: '' });
+      this.namesStop();
+      if (o.step === 'dev' || o.step === 'type' || o.step === 'learned') return this.setState({ namesOpen: null });
+      if (o.step === 'newName') return this.namesShow({ step: 'type', err: '' });
+      if (o.step === 'phrase') return this.namesShow({ step: 'cmd', err: '' });
+      this.namesShow({ step: 'dev', err: '', at: null, cmd: '' });
     },
-    namesSave(names, done) {
-      const o = this.state.namesOpen;
-      return save(o.dev, names).then(r => {
-        if (!this.state.namesOpen) return;
-        if (!r || !r.ok) return this.namesShow({ err: errText(r) });
-        this.namesShow({ step: 'dev', list: r.devices, err: '' });
-        if (done) this.notify(done);
-      });
+    // Список имён целиком: запомненные слова, которых в нём нет, забываются, свои имена уходят на сервер
+    async devSaveNames(d, names, done) {
+      const gone = d.learned.filter(w => !names.includes(w)).map(low);
+      const mine = names.filter(n => !d.learned.includes(n)), before = d.names.filter(n => !d.learned.includes(n));
+      if (mine.join('\n') !== before.join('\n')) {
+        const r = await save(d.id, mine);
+        if (!r || !r.ok) return this.namesShow({ err: errText(r) }, false, 'input');
+        this.setState({ devList: r.devices });
+      }
+      if (gone.length) {
+        const drop = map => Object.fromEntries(Object.entries(map || {}).filter(([w]) => !gone.includes(low(w))));
+        await new Promise(next => this.setState(s => ({ outNames: drop(s.outNames), btNames: drop(s.btNames) }), next));
+      }
+      if (done) done();
     },
-    namesSubmit() {
-      const o = this.state.namesOpen, d = (o.list || []).find(x => x.id === o.dev), names = d.names.slice(), name = cap(o.value.trim());
-      if (o.at == null) names.push(name); else names[o.at] = name;
-      if (!name) return this.namesShow({ err: T(ERRORS.name_empty) });
-      this.namesSave(names);
-    },
-    // Что помощник запомнил сам, когда выбирали из списка: «звук на ресивер», «подключи колонку»
-    namesLearned() {
-      const s = this.state, on = s.outNames || {}, bn = s.btNames || {}, sn = s.setNames || {};
-      return Object.keys(on).map(k => ['outNames', k, on[k].label])
-        .concat(Object.keys(bn).map(k => ['btNames', k, bn[k].name + ' · Bluetooth']), Object.keys(sn).map(k => ['setNames', k, T(sn[k].title)]));
-    },
-    namesForget(what, k) {
-      const rest = Object.assign({}, this.state[what]);
+    namesForget(k) {
+      const rest = Object.assign({}, this.state.setNames);
       delete rest[k];
-      this.setState({ [what]: rest }, () => this.namesShow({}));
+      this.setState({ setNames: rest }, () => this.namesShow({}));
       this.notify(T('Название «{w}» забыто', { w: k }));
     },
+    async namesSubmit() {
+      const o = this.state.namesOpen, name = cap(o.value.trim().replace(/\s+/g, ' ')), d = o.dev && dev(this, o.dev);
+      if (o.busy) return;
+      const fail = err => this.namesShow({ err, busy: false }, false, 'input');
+      if (o.step === 'cmdName') {
+        if (!name) return fail(T('Введите название.'));
+        const r = await S.call(o.cmd ? 'irCmdEdit' : 'irCmdCheck', { device: o.dev, cmd: o.cmd, name });
+        if (!r || !r.ok) return fail(r && r.code === 'cmd_dup' ? T('Команда уже есть.') : errText(r));
+        this.devBroadlink(r);
+        return o.cmd ? this.namesShow({ step: 'cmd', err: '' }) : this.namesShow({ step: 'cmdKind', value: name, err: '' });
+      }
+      if (o.step === 'phrase') {
+        if (!name) return fail(T('Введите фразу.'));
+        const c = this.devCommand(o.dev, o.cmd);
+        const r = await S.call('irCmdEdit', { device: o.dev, cmd: o.cmd, phrases: c.phrases.concat(name) });
+        if (!r || !r.ok) return fail(errText(r));
+        this.devBroadlink(r);
+        return this.namesShow({ step: 'cmd', err: '' });
+      }
+      if (!name) return fail(T(ERRORS.name_empty));
+      if (o.step === 'newName') {
+        this.setState({ namesOpen: Object.assign({}, o, { busy: true }) });
+        const r = await S.call('devNames', { action: 'add', type: o.type, name });
+        if (!r || !r.ok) return fail(errText(r));
+        this.setState({ devList: r.devices });
+        this.pwLoad();
+        return this.namesOut(r.device);
+      }
+      const names = d.names.slice();
+      if (names.some((n, i) => i !== o.at && low(n) === low(name))) return fail(T('Имя уже добавлено.'));
+      if (o.at == null) names.push(name); else names[o.at] = name;
+      this.devSaveNames(d, names, () => this.namesShow({ step: 'dev', err: '', at: null }));
+    },
+    // выбор выхода: сразу при добавлении устройства и из профиля
+    namesOut(id) {
+      this.namesShow({ step: 'out', dev: id, err: '', busy: false });
+      S.call('outputs', {}).then(r => { if (r && r.ok) this.setState({ devOuts: r.rows.filter(x => x.audioOk && !x.absent) }, () => this.namesShow({})); });
+    },
+    async devBind(id, output) {
+      const r = await S.call('devNames', { action: 'output', device: id, output });
+      if (r && r.ok) this.setState({ devList: r.devices }, () => this.namesShow({ step: 'dev' }));
+      else this.notify(errText(r));
+    },
+    async devRemove(d) {
+      const name = mainName(d), r = await S.call('devNames', { action: 'remove', device: d.id });
+      if (!r || !r.ok) return this.notify(errText(r));
+      const gone = d.learned.map(low), drop = map => Object.fromEntries(Object.entries(map || {}).filter(([w]) => !gone.includes(low(w))));
+      this.setState(s => {
+        const power = Object.assign({}, s.devPower);
+        delete power[d.id];
+        return { devList: r.devices, devPower: power, outNames: drop(s.outNames), btNames: drop(s.btNames), namesOpen: null };
+      }, () => { this.flushSettings().then(() => this.pwLoad()); this.notify(T('Устройство «{x}» удалено', { x: name })); });
+    },
+    // свои команды: ответ сервера несёт свежий список
+    devBroadlink(r) { if (r && r.ok && r.devices) this.setState(s => ({ pwStatus: Object.assign({}, s.pwStatus, { broadlink: r }) })); },
+    devCommands(id) { return this.irEntry(id).commands || []; },
+    devCommand(id, cmd) { return this.devCommands(id).find(c => c.id === cmd) || { name: '', phrases: [] }; },
+    // key: 'cmd' — одна кнопка, 'cmd_on' и 'cmd_off' — две
+    async cmdRecord(two, key) {
+      this.cmdSeq = (this.cmdSeq || 0) + 1;
+      const seq = this.cmdSeq, o = this.state.namesOpen, device = o.dev, button = key || (two ? 'cmd_on' : 'cmd');
+      const live = () => seq === this.cmdSeq && !!this.state.namesOpen;
+      this.namesShow({ step: 'cmdLearn', two, key: button, failed: '' });
+      if (!this.irData().host) {
+        const f = await S.call('irFind', { host: '' });
+        if (!live()) return;
+        if (!f || !f.ok) return this.namesShow({ failed: errText(f) });
+        this.devBroadlink(f);
+      }
+      const r = await S.call('irLearn', { device, button });
+      if (!live()) return;
+      if (!r || !r.ok) return this.namesShow({ failed: errText(r) });
+      const sent = await S.call('irSend', { device, button });
+      if (!live()) return;
+      this.namesShow({ step: 'cmdCheck' });
+      if (!sent || !sent.ok) this.notify(errText(sent));
+    },
+    async cmdKeep() {
+      const o = this.state.namesOpen;
+      if (o.two && o.key === 'cmd_on') return this.cmdRecord(true, 'cmd_off');
+      const r = await S.call('irCmdSave', { device: o.dev, cmd: o.cmd, name: o.value, two: o.two });
+      if (!r || !r.ok) return this.notify(errText(r));
+      this.devBroadlink(r);
+      this.namesShow({ step: 'dev', cmd: '' });
+    },
+    async cmdSend(on) {
+      const o = this.state.namesOpen, r = await S.call('irCmdSend', { device: o.dev, cmd: o.cmd, on });
+      this.notify(r && r.ok ? T('Сигнал отправлен') : errText(r));
+    },
+    // мастер кнопок питания поверх профиля; после закрытия профиль открывается снова
+    devWizard(id) { this.setState({ namesOpen: null }); this.irStart(id); },
+
+    renderDevices() {
+      const list = this.state.devList ? all(this) : null, learned = Object.keys(this.state.setNames || {});
+      return html`<section class="grp"><span class="gh">${T('Устройства')}</span>
+        ${!list ? html`<span class="load" role="status" style="font-size: 13px; color: #8B98A7"><span class="spin" aria-hidden="true"></span>${T('Загрузка…')}</span>`
+          : list.map(d => html`<button key=${d.id} class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openNames(d.id)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+            <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${mainName(d)}</span>
+            <span style="flex: none; color: #8B98A7">${kindName(d)} ›</span></button>`)}
+        <button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.openNames()} style="text-align: left">+ ${T('Добавить устройство')}</button>
+        ${learned.length ? html`<button class="btn" data-nav aria-haspopup="dialog" onClick=${() => this.namesShow({ step: 'learned', dev: null }, true)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+          <span>${T('Названия настроек')}</span><span style="color: #8B98A7">${learned.length} ›</span></button>` : null}
+      </section>`;
+    },
     renderNames() {
-      const o = this.state.namesOpen, d = (o.list || []).find(x => x.id === o.dev);
+      const o = this.state.namesOpen, d = o.dev ? dev(this, o.dev) : null, names = d ? d.names : [];
       const text = x => html`<span style="font-size: 15px; line-height: 1.5; color: #C9D4DF">${x}</span>`;
-      const row = (...b) => html`<div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px">${b}</div>`;
-      const b = (label, fn, af) => html`<button class="btn" data-nav data-autofocus=${af ? 'true' : null} onClick=${fn}>${label}</button>`;
-      const item = (key, main, sub, fn, af, dev) => html`<button class="btn" data-nav key=${key} data-dev=${dev} data-autofocus=${af ? 'true' : null} onClick=${fn} style="display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; flex: none">
+      const warn = x => html`<span role="alert" style=${'font-size: 14px; color: ' + YELLOW}>${x}</span>`;
+      const gh = x => html`<span style="font: 600 12px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #8B98A7; margin-top: 8px">${x}</span>`;
+      const row = (...b) => html`<div data-nav-row style="display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 4px">${b}</div>`;
+      const b = (label, fn, af) => html`<button class="btn" data-nav data-autofocus=${af ? 'true' : null} onClick=${fn} style="flex: none">${label}</button>`;
+      const item = (key, main, sub, fn, af) => html`<button class="btn" data-nav key=${key} data-autofocus=${af ? 'true' : null} onClick=${fn} style="display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; flex: none">
         <span style="min-width: 0"><span style="display: block; font-weight: 600; overflow-wrap: anywhere">${main}</span>${sub ? html`<span style="display: block; font-size: 13px; color: #8B98A7">${sub}</span>` : null}</span><span style="color: #8B98A7">›</span></button>`;
-      let head = T('Имена устройств'), body;
-      if (!o.list) body = [html`<span class="load" role="status" style="font-size: 15px; color: #8B98A7"><span class="spin" aria-hidden="true"></span>${T('Загрузка…')}</span>`,
-        row(b(T('Закрыть'), () => this.setState({ namesOpen: null }), true))];
-      else if (o.step === 'list' || !d) body = [
-        text(T('Голосом: «назови телевизор ящик», «переименуй лампу в торшер», «удали имя ящик».')),
-        o.list.map((x, i) => item(x.id, title(x), subtitle(x), () => this.namesShow({ step: 'dev', dev: x.id }), i === 0, x.id)),
-        this.namesLearned().length ? html`<span style="font-size: 13px; color: #8B98A7; margin-top: 6px">${T('Запомнил помощник, когда вы выбирали из списка')}</span>` : null,
-        this.namesLearned().map(([what, k, to]) => html`<div key=${what + k} data-nav-row style="display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px">
-          <span style="min-width: 0; overflow-wrap: anywhere"><b>«${k}»</b><span style="color: #8B98A7"> → ${to}</span></span>
-          <button class="btn" data-nav onClick=${() => this.namesForget(what, k)}>${T('Забыть')}</button></div>`),
-        row(b(T('Закрыть'), () => this.setState({ namesOpen: null })))];
+      const wait = x => html`<div role="status" class="load" style="display: flex; align-items: center; gap: 12px; min-height: 56px; font-size: 15px; color: #B4C0CC"><span class="spin" aria-hidden="true"></span>${x}</div>`;
+      const form = (label, example) => [html`<div data-nav-row style="display: flex; gap: 8px"><input data-nav data-autofocus="true" type="text" maxlength="40" autocomplete="off" spellcheck="false" aria-label=${label} placeholder=${example} value=${o.value}
+          onInput=${e => this.setState(s => ({ namesOpen: s.namesOpen && Object.assign({}, s.namesOpen, { value: e.target.value, err: '' }) }))}
+          onKeyDown=${e => { if (e.key === 'Enter' && !e.target.readOnly) { e.preventDefault(); e.stopPropagation(); this.namesSubmit(); } }}
+          style="flex: 1; min-width: 0; height: 48px; box-sizing: border-box; border-radius: 10px; border: 2px solid transparent; background: #181A20; color: #fff; padding: 0 14px; font: inherit; font-size: 17px"/>
+        ${window.SlimhubVoice.micButton(this, 'devinput')}</div>`,
+        o.err ? warn(o.err) : null, row(b(T('Отмена'), () => this.namesBack()), b(T('Сохранить'), () => this.namesSubmit()))];
+      let head = d ? mainName(d) : T('Новое устройство'), body;
+      if (o.step === 'learned') {
+        head = T('Названия настроек');
+        body = [Object.entries(this.state.setNames || {}).map(([k, v], i) => item(k, '«' + k + '» → ' + T(v.title), T('OK: удалить'), () => this.namesForget(k), i === 0)),
+          row(b(T('Закрыть'), () => this.namesClose()))];
+      } else if (o.step === 'type') body = [
+        text(T('Тип устройства')),
+        text(T('Bluetooth-устройства добавляются автоматически.')),
+        ['tv', 'monitor', 'receiver', 'other'].map((t, i) => item(t, T(TYPES[t]), '', () => this.namesShow({ step: 'newName', type: t, value: DEF_NAME[t] ? T(DEF_NAME[t]) : '', err: '' }), i === 0)),
+        row(b(T('Отмена'), () => this.namesClose()))];
+      else if (o.step === 'newName') body = [text(T('Имя для голосового управления')), form(T('Имя'), T('Проектор'))];
+      else if (!d || !this.state.pwStatus) body = [wait(T('Загрузка…')), row(b(T('Закрыть'), () => this.namesClose(), true))];
       else if (o.step === 'dev') {
-        head = title(d);
+        const hw = d.type !== 'bt' && d.type !== 'out', slot = SLOTS.includes(d.id), ready = !!this.irEntry(d.id).ready;
+        const cfg = (this.state.devPower || {})[d.id] || {}, cur = cfg.method || 'auto';
+        const info = (this.state.pwStatus.devices || {})[d.id] || { resolved: 'none' };
+        const how = !slot ? T('Broadlink (ИК-пульт)') : cur === 'auto' ? T('Автоматически') + ' · ' + T(METHOD[info.resolved]) : T(METHOD[cur]);
+        const ir = !slot || info.resolved === 'broadlink';
+        const outs = this.state.devOuts || [];
+        const bound = !d.output ? '' : (outs.find(x => binding(x) === d.output) || {}).label
+          || ((this.state.devList || []).find(x => x.id === d.output) || {}).sys || T('Не подключено');
+        const main = low(mainName(d));
         body = [
-          d.sys ? text(T('Штатное название «{x}» работает всегда.', { x: sysName(d) })) : null,
-          d.names.map((n, i) => item(i + n, n, i ? '' : T('главное — показывается на экранах'), () => this.namesShow({ step: 'one', at: i, err: '' }), i === 0)),
-          d.names.length < MAX ? html`<button class="btn" data-nav data-autofocus=${d.names.length ? null : 'true'} onClick=${() => this.namesShow({ step: 'input', at: null, value: '', err: '' })} style="flex: none">${T('+ Добавить имя')}</button>` : null,
-          row(b(T('Назад'), () => this.namesBack()))];
+          text(kindName(d) + (d.sys && d.names.length && !d.own && sysName(d) !== kindName(d) ? ' · ' + sysName(d) : '')),
+          gh(T('Имена')),
+          names.length ? names.map((n, i) => item(i + n, n, [i ? '' : T('главное'), d.learned.includes(n) ? T('из выбора') : ''].filter(Boolean).join(' · '), () => this.namesShow({ step: 'one', at: i, err: '' }), i === 0))
+            : text(sysTitle(d)),
+          names.length < MAX ? b(T('+ Добавить имя'), () => this.namesShow({ step: 'input', at: null, value: '', err: '' }), !names.length) : null,
+          d.type === 'bt' ? [gh(T('Подключение')), text(T('Bluetooth · прямой вывод звука'))] : null,
+          hw ? [gh(T('Подключение')),
+            item('out', T('Выход звука'), bound || T('не выбран'), () => this.namesOut(d.id)),
+            item('pw', T('Питание'), how + (ir ? ' · ' + (ready ? T('кнопки записаны') : T('кнопки не записаны')) : ''), () => (slot ? this.namesShow({ step: 'power' }) : this.devWizard(d.id))),
+            gh(T('Команды пульта')),
+            this.devCommands(d.id).map(c => item(c.id, c.name, '«' + main + ', ' + low(c.name) + '»' + (c.phrases.length ? ' · ' + T('ещё: {x}', { x: low(c.phrases.join(', ')) }) : '') + (c.two ? ' · ' + T('две кнопки') : ''), () => this.namesShow({ step: 'cmd', cmd: c.id }))),
+            b(T('+ Команда'), () => this.namesShow({ step: 'cmdName', cmd: '', value: '', err: '' }))] : null,
+          row(hw ? b(T('Удалить устройство'), () => this.namesShow({ step: 'remove' })) : null, b(T('Закрыть'), () => this.namesClose()))];
       } else if (o.step === 'one') {
-        const name = d.names[o.at], rest = d.names.filter((x, i) => i !== o.at);
+        const name = names[o.at], learned = d.learned.includes(name), rest = names.filter((x, i) => i !== o.at);
         head = name;
         body = [
-          b(T('Изменить имя'), () => this.namesShow({ step: 'input', value: name, err: '' }), true),
-          o.at ? b(T('Сделать главным'), () => this.namesSave([name].concat(rest))) : null,
-          !d.own || d.names.length > 1
-            ? b(T('Удалить имя'), () => this.namesSave(rest, T('Имя «{x}» удалено', { x: name })))
-            : text(T(ERRORS.name_last)),
-          o.err ? html`<span role="alert" style=${'font-size: 14px; color: ' + YELLOW}>${o.err}</span>` : null,
+          learned ? null : b(T('Изменить имя'), () => this.namesShow({ step: 'input', value: name, err: '' }), true),
+          o.at && !learned ? b(T('Сделать главным'), () => this.devSaveNames(d, [name].concat(rest), () => this.namesShow({ step: 'dev' }))) : null,
+          d.own && names.length === 1 ? text(T('Единственное имя не удаляется.'))
+            : b(T('Удалить имя'), () => this.devSaveNames(d, rest, () => { this.notify(T('Имя «{x}» удалено', { x: name })); this.namesShow({ step: 'dev' }); })),
+          o.err ? warn(o.err) : null,
+          row(b(T('Назад'), () => this.namesBack(), learned))];
+      } else if (o.step === 'input') {
+        head = o.at == null ? T('Новое имя') : T('Изменить имя');
+        body = [text(mainName(d)), form(T('Имя'), T('Гостиная'))];
+      } else if (o.step === 'out') {
+        head = T('Выход звука');
+        // сопряжённые колонки и наушники — и те, что сейчас выключены
+        const paired = (this.state.devList || []).filter(x => x.kind === 'bt' && (x.icon === 'speaker' || x.icon === 'head')
+          && !(this.state.devOuts || []).some(y => binding(y) === x.id)).map(x => ({ id: x.id, label: x.sys }));
+        const rows = [{ id: '', label: T('Не подключено') }].concat((this.state.devOuts || []).map(x => ({ id: binding(x), label: x.label })), paired);
+        body = [
+          text(T('Выход сервера для этого устройства')),
+          rows.map(x => item(x.id || 'none', x.label, x.id === d.output ? T('выбрано') : '', () => this.devBind(d.id, x.id), x.id === d.output)),
+          row(b(T('Назад'), () => this.namesBack()))];
+      } else if (o.step === 'power') {
+        head = T('Питание');
+        const st = this.state.pwStatus, info = (st.devices || {})[d.id] || { resolved: 'none', methods: ['auto', 'none'] };
+        const cfg = (this.state.devPower || {})[d.id] || {}, cur = cfg.method || 'auto', how = info.resolved, outs = st.outputs || [];
+        const pick = m => this.setDevPower(d.id, { method: m }, () => { if (m === 'broadlink' && !this.irEntry(d.id).ready) this.devWizard(d.id); });
+        const net = ['denon', 'yamaha', 'onkyo'].includes(how);
+        body = [
+          info.methods.map(m => html`<button class="btn" data-nav key=${m} role="radio" aria-checked=${m === cur ? 'true' : 'false'} data-autofocus=${m === cur ? 'true' : null} disabled=${m === 'cec' && !st.cec} onClick=${() => pick(m)} style="display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; flex: none">
+            <span style="font-weight: 600">${T(METHOD[m])}</span>${m === cur ? html`<span style="font-size: 13px; color: #8B98A7">${m === 'auto' ? T(METHOD[how]) : T('выбрано')}</span>` : null}</button>`),
+          net ? html`<input class="in" data-nav aria-label=${mainName(d) + ': ' + T('адрес в сети')} placeholder=${T('Адрес в сети, например 192.168.1.40')} maxlength="100" value=${cfg.host || ''} onInput=${e => this.setState({ devPower: Object.assign({}, this.state.devPower, { [d.id]: Object.assign({}, cfg, { host: e.target.value.trim() }) }) })}/>` : null,
+          how === 'broadlink' ? b(T('Запись кнопок питания'), () => this.devWizard(d.id)) : null,
+          d.id !== 'receiver' && outs.length > 1 && (how === 'dpms' || how === 'ddc') ? [gh(T('Экран для гашения')),
+            outs.map(x => item('scr' + x.name, x.label, x.name === cfg.output ? T('выбрано') : '', () => this.setDevPower(d.id, { output: x.name })))] : null,
+          row(b(T('Назад'), () => this.namesBack()))];
+      } else if (o.step === 'cmdName') {
+        head = o.cmd ? T('Название команды') : T('Новая команда');
+        body = [text(T('Пример: «…, оптика»')), form(T('Название команды'), T('Оптика'))];
+      } else if (o.step === 'cmdKind') {
+        head = o.value;
+        body = [text(T('Тип кнопки')),
+          item('one', T('Одна кнопка'), T('Переключатель вкл./выкл.'), () => this.cmdRecord(false), true),
+          item('two', T('Две кнопки'), T('Раздельно: вкл. и выкл.'), () => this.cmdRecord(true)),
+          row(b(T('Отмена'), () => this.namesBack()))];
+      } else if (o.step === 'phrase') {
+        head = T('Новая фраза');
+        body = [text(T('Команда: {x}', { x: this.devCommand(d.id, o.cmd).name })), form(T('Фраза'), T('Амбилайт'))];
+      } else if (o.step === 'cmdLearn') {
+        head = o.value;
+        body = o.failed ? [warn(o.failed), row(b(T('Отмена'), () => this.namesBack()), b(T('Повторить'), () => this.cmdRecord(o.two, o.key), true))]
+          : [text(o.key === 'cmd_on' ? T('Направьте пульт на RM4 mini и нажмите кнопку включения.') : o.key === 'cmd_off' ? T('Направьте пульт на RM4 mini и нажмите кнопку выключения.') : T('Направьте пульт на RM4 mini и нажмите кнопку.')),
+            wait(T('Ожидание сигнала…')), row(b(T('Отмена'), () => this.namesBack(), true))];
+      } else if (o.step === 'cmdCheck') {
+        head = o.value;
+        body = [text(T('Сигнал отправлен. Устройство отреагировало?')),
+          row(b(T('Отправить ещё раз'), () => S.call('irSend', { device: d.id, button: o.key }).then(r => this.notify(r && r.ok ? T('Сигнал отправлен') : errText(r)))),
+            b(T('Записать заново'), () => this.cmdRecord(o.two, o.key)), b(T('Да'), () => this.cmdKeep(), true))];
+      } else if (o.step === 'cmd') {
+        const c = this.devCommand(d.id, o.cmd);
+        head = c.name;
+        body = [
+          text(T('Голосом: «{x}».', { x: low(mainName(d)) + ', ' + low(c.name) })),
+          gh(T('Синонимы')),
+          c.phrases.map(p => item(p, p, T('OK: удалить'), () => S.call('irCmdEdit', { device: d.id, cmd: c.id, phrases: c.phrases.filter(x => x !== p) }).then(r => { this.devBroadlink(r); this.namesShow({}); }))),
+          b(T('+ Добавить фразу'), () => this.namesShow({ step: 'phrase', value: '', err: '' })),
+          gh(T('Кнопки пульта')),
+          c.two ? row(b(T('Проверить включение'), () => this.cmdSend(true), true), b(T('Проверить выключение'), () => this.cmdSend(false))) : b(T('Отправить'), () => this.cmdSend(), true),
+          b(T('Переименовать'), () => this.namesShow({ step: 'cmdName', value: c.name, err: '' })),
+          b(T('Записать заново'), () => this.namesShow({ step: 'cmdKind', value: c.name })),
+          b(T('Удалить'), () => S.call('irCmdRemove', { device: d.id, cmd: c.id }).then(r => {
+            if (!r || !r.ok) return this.notify(errText(r));
+            this.devBroadlink(r);
+            this.notify(T('Команда «{x}» удалена', { x: c.name }));
+            this.namesShow({ step: 'dev', cmd: '' });
+          })),
           row(b(T('Назад'), () => this.namesBack()))];
       } else {
-        head = o.at == null ? T('Новое имя') : T('Изменить имя');
-        body = [
-          text(o.at == null ? title(d) : d.names[o.at]),
-          html`<div data-nav-row style="display: flex; gap: 8px"><input data-nav data-autofocus="true" type="text" maxlength="40" autocomplete="off" spellcheck="false" aria-label=${T('Имя')} placeholder=${T('Например, ящик')} value=${o.value}
-              onInput=${e => this.setState(s => ({ namesOpen: s.namesOpen && Object.assign({}, s.namesOpen, { value: e.target.value, err: '' }) }))}
-              onKeyDown=${e => { if (e.key === 'Enter' && !e.target.readOnly) { e.preventDefault(); e.stopPropagation(); this.namesSubmit(); } }}
-              style="flex: 1; min-width: 0; height: 48px; box-sizing: border-box; border-radius: 10px; border: 2px solid transparent; background: #181A20; color: #fff; padding: 0 14px; font: inherit; font-size: 17px"/>
-            ${window.SlimhubVoice.micButton(this, 'devinput')}</div>`,
-          o.err ? html`<span role="alert" style=${'font-size: 14px; color: ' + YELLOW}>${o.err}</span>` : null,
-          row(b(T('Отмена'), () => this.namesBack()), b(T('Сохранить'), () => this.namesSubmit()))];
+        body = [text(T('Удалить устройство вместе с именами и командами?')),
+          row(b(T('Отмена'), () => this.namesBack(), true), b(T('Удалить'), () => this.devRemove(d)))];
       }
       return html`
-  <div data-modal="namesOpen" onClick=${() => this.setState({ namesOpen: null })} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
+  <div data-modal="namesOpen" onClick=${() => this.namesClose()} style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; animation: fade .2s both">
     <div role="dialog" aria-label=${head} onClick=${e => e.stopPropagation()} style="width: 520px; max-height: 90%; overflow-y: auto; box-sizing: border-box; background: #262932; border-radius: 20px; padding: 24px 28px; display: flex; flex-direction: column; gap: 10px; animation: zoom .25s both">
       <span style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 24px; overflow-wrap: anywhere">${head}</span>
       ${body}
@@ -246,5 +503,5 @@
     }
   });
 
-  window.SlimhubNames = { run, unknown, answer, render };
+  window.SlimhubNames = { run, unknown, answer, command, ask, render };
 })();

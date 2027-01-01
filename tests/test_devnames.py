@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from slimhub import config, devnames, irblaster  # noqa: E402
+from slimhub import config, devices, devnames, devpower, irblaster  # noqa: E402
 from slimhub.voice import intent  # noqa: E402
 
 LIVE = [{"id": "bt:AA:BB:CC:DD:EE:FF", "sys": "JBL Flip 6", "kind": "bt", "icon": "speaker"},
@@ -38,7 +38,8 @@ class TestStore(Base):
         devnames.set_names("tv", ["Ящик", "Гостиная", "ящик"])
         self.assertEqual(devnames.known()[0]["names"], ["Ящик", "Гостиная"])
         self.fails("name_dup", "receiver", ["гостиная"])
-        self.fails("name_reserved", "tv", ["телевизор"])
+        self.fails("name_reserved", "tv", ["всё"])
+        devnames.set_names("tv", ["телевизор"])          # привычное слово можно сделать своим именем
         self.fails("name_empty", "tv", [" "])
         self.fails("name_many", "tv", ["а1", "а2", "а3", "а4", "а5", "а6"])
         devnames.set_names("tv", [])
@@ -86,6 +87,78 @@ class TestVoice(Base):
             self.assertEqual(self.say(text)["kind"], "unknown_device", text)
         self.assertEqual(self.say("включи маяк")["kind"], "cinema")
         self.assertEqual(self.say("выключи музыку")["kind"], "media")
+
+
+class TestDevices(Base):
+    """Список устройств, закреплённый выход и свои команды (devices.py, irblaster.py, voice/devcmd.py)."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(devpower, "cec_device", lambda: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def command(self, device, name, two=False):
+        for button in (("cmd_on", "cmd_off") if two else ("cmd",)):
+            irblaster._staged[(device, button)] = "2600"
+        return irblaster.command_save(device, name, two)
+
+    def parse(self, text):
+        return intent.parse(text, "ru", devices=devnames.voice(), commands=irblaster.commands(),
+                            outputs=devices.outputs_map())
+
+    def test_only_monitor_at_first(self):
+        self.assertEqual(devices.listed(), ["monitor"])
+
+    def test_configured_devices_stay(self):
+        config._write_json_atomic(config.config_dir() / "device-names.json", {"names": {"tv": ["Ящик"]}, "sys": {}})
+        self.assertEqual(devices.listed(), ["tv", "monitor"])
+
+    def test_add_any_name_and_remove(self):
+        amp = devices.add("receiver", "Усилитель")
+        self.assertEqual((amp, devices.type_of(amp)), ("receiver", "receiver"))
+        second = devices.add("receiver", "Саундбар")
+        self.assertTrue(second.startswith("c"))
+        self.assertEqual(devices.type_of(second), "receiver")
+        with self.assertRaises(devnames.Error):
+            devices.add("tv", "усилитель")
+        self.assertEqual(self.parse("выключи саундбар")["devices"], [second])
+        devices.remove(amp)
+        self.assertEqual(devices.listed(), ["monitor", second])
+
+    def test_free_phrases(self):
+        tv = devices.add("tv", "Телевизор")
+        cmd = self.command(tv, "Подсветка")
+        for text, on in (("включи подсветку телевизора", True), ("включи посветку телевизора", True),
+                         ("телевизор, подсветка", None), ("выключи подсветку", False)):
+            r = self.parse(text)
+            self.assertEqual((r["kind"], r.get("cmd"), r.get("on")), ("ircmd", cmd, on), text)
+        r = self.parse("включи на телевизоре свет сзади")
+        self.assertEqual((r["kind"], r["said"]), ("ircmd_ask", "свет сзади"))
+        irblaster.command_edit(tv, cmd, phrases=["Свет сзади"])
+        self.assertEqual(self.parse("включи на телевизоре свет сзади")["cmd"], cmd)
+        self.assertEqual(self.parse("включи кино")["kind"], "cinema")
+        self.assertEqual(self.parse("фильм про телевизор")["kind"], "cinema")
+
+    def test_bound_output(self):
+        amp = devices.add("receiver", "Усилитель")
+        devices.set_output(amp, "sink:spdif")
+        self.assertEqual(self.parse("звук на усилитель")["id"], "sink:spdif")
+        devices.set_output(amp, "bt:" + MAC)
+        self.assertEqual(self.parse("звук на усилитель")["mac"], MAC)
+
+    def test_command_buttons(self):
+        tv = devices.add("tv", "Телевизор")
+        cmd = self.command(tv, "Подсветка", two=True)
+        with mock.patch.object(irblaster, "_transmit") as send:
+            irblaster.command_send(tv, cmd, False)
+        send.assert_called_once_with("2600")
+        with self.assertRaises(irblaster.Error):
+            self.command(tv, "подсветка")
+        # запись кнопок питания команды не стирает
+        irblaster._staged[(tv, "power")] = "2600"
+        irblaster.save(tv, "one", True)
+        self.assertEqual([c["name"] for c in irblaster.commands()[tv]], ["Подсветка"])
 
 
 if __name__ == "__main__":
