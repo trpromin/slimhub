@@ -448,7 +448,7 @@
   }
 
   // ================= шторка: меню песни и профили =================
-  function openSheet(sh) { S.sheet = sh; S.opt = sh.opt || 0; renderSheet(); $('#scrim').classList.add('on'); $('#sheet').classList.add('on'); markTop(); }
+  function openSheet(sh) { if (S.np) return; S.sheet = sh; S.opt = sh.opt || 0; renderSheet(); $('#scrim').classList.add('on'); $('#sheet').classList.add('on'); markTop(); }
   function closeSheet() { if (!S.sheet) return; S.sheet = null; $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); markTop(); }
   function renderSheet() {
     const sh = S.sheet;
@@ -608,8 +608,8 @@
     if (p.el && p.el.isConnected && !S.sheet && !S.top) act(p.el);
   }, true);
   window.addEventListener('blur', () => { if (ok) { clearTimeout(ok.t); ok = null; } });   // отпускание уйдёт другому окну
-  // Menu пульта: верхняя панель и обратно
-  M.on('menu', () => { if (S.phase !== 'lib') return; if (S.np) closeNow(); else if (S.sheet) closeSheet(); else if (S.top) topOff(); else { const f = focused(); if (f && f.matches('.line')) songMenu(f); else topOn(); } });
+  // Menu пульта: верхняя панель и обратно; в развёрнутом плеере не действует (он закрывается по Back, шторок над ним нет)
+  M.on('menu', () => { if (S.phase !== 'lib') return; if (S.np) return; if (S.sheet) closeSheet(); else if (S.top) topOff(); else { const f = focused(); if (f && f.matches('.line')) songMenu(f); else topOn(); } });
 
   // ================= мышь =================
   $('#main').addEventListener('click', e => { const el = e.target.closest('[data-k]'); if (!el) return; topOff(); setFocus(el); act(el); });
