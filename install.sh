@@ -389,6 +389,26 @@ if [ "$MUSIC" -eq 1 ] && [ "$APT" -eq 1 ]; then
   fi
 fi
 
+# ---------- падежи в голосовом поиске ----------
+# pymorphy3 (MIT) с русским словарём: «фильм про трёх богатырей» находит «Три богатыря». В Ubuntu пакет есть не везде,
+# поэтому ставится отдельно, как библиотека «Музыки». Не вышло — поиск работает по похожести букв.
+MORPH_LIB=/opt/slimhub-morph
+if [ "$APT" -eq 1 ]; then
+  say "Падежи для голосового поиска (pymorphy3) в $MORPH_LIB"
+  /usr/bin/python3 -m pip --version >/dev/null 2>&1 \
+    || apt-get install -y --no-install-recommends python3-pip >/dev/null 2>&1 || true
+  rm -rf "$MORPH_LIB.new"
+  if PIP_ROOT_USER_ACTION=ignore /usr/bin/python3 -m pip install --quiet --disable-pip-version-check --no-cache-dir \
+       --target "$MORPH_LIB.new" 'pymorphy3>=2,<3'; then
+    rm -rf "$MORPH_LIB"
+    mv "$MORPH_LIB.new" "$MORPH_LIB"
+    chmod -R a+rX "$MORPH_LIB"
+  else
+    rm -rf "$MORPH_LIB.new"
+    warn "pymorphy3 не установлен (нет сети?): голосовой поиск не будет учитывать падежи"
+  fi
+fi
+
 # ---------- файлы Slimhub ----------
 say "Копирую Slimhub в $PREFIX"
 rm -rf "$PREFIX.new"

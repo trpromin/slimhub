@@ -131,7 +131,8 @@ class TestIntent(unittest.TestCase):
         for text, q in (("Покажи фильм про агентов", "агентов"), ("покажи про агентов", "агентов"), ("хочу посмотреть фильм о любви", "любви"),
                         ("найди о счастливчик", "о счастливчик"), ("найди фильм про остров сокровищ", "остров сокровищ"),
                         ("найди фильмы с участием Тома Хэнкса", "тома хэнкса"), ("найди фильм Маяк", "маяк")):
-            self.assertEqual(self.go(text), {"kind": "cinema", "query": q}, text)
+            with mock.patch.object(intent.morph, "nominative", lambda query, prep: query):     # падежи — test_morph.py
+                self.assertEqual(self.go(text), {"kind": "cinema", "query": q}, text)
         self.assertEqual(self.go("show me a movie about spies", "en")["query"], "spies")
         self.assertEqual(self.go("zeig mir einen Film über Agenten", "de")["query"], "agenten")
 

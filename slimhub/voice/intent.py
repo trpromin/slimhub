@@ -38,6 +38,8 @@ import re
 import unicodedata
 from difflib import SequenceMatcher
 
+from . import morph
+
 LANGS = ("ru", "en", "de")
 
 # ---------- нормализация и сравнение ----------
@@ -208,24 +210,30 @@ def numbers_to_digits(text: str) -> str:
 
 def score(query: str, title: str) -> float:
     """Насколько название подходит к запросу. Учитывает и строку целиком, и совпадение отдельных слов
-    («любовь и колуби» → «Любовь и голуби», «джентльмены» → «Джентльмены удачи»)."""
+    («любовь и колуби» → «Любовь и голуби», «джентльмены» → «Джентльмены удачи»). Слово в другом падеже
+    («отца» — «Отец») засчитывается почти как точное: точное название остаётся первым."""
     q, t = key(query), key(title)
     if not q or not t:
         return 0.0
     whole = ratio(q.replace(" ", ""), t.replace(" ", ""))
-    qw, tw = [w for w in q.split() if len(w) > 1 or w.isdigit()], [w for w in t.split() if len(w) > 1 or w.isdigit()]
+    qw, tw = [[(key(w), w) for w in clean(x).split() if len(key(w)) > 1 or key(w).isdigit()] for x in (query, title)]
     if not qw or not tw:
         return whole
 
+    def alike(x, y):
+        r = ratio(x[0], y[0])
+        return max(r, FORM) if r < FORM and morph.same(x[1], y[1]) else r
+
     def cover(xs, ys):
-        total = sum(len(x) for x in xs)
-        return sum(len(x) * (r if r >= 0.7 else 0) for x in xs for r in [max(ratio(x, y) for y in ys)]) / total
+        total = sum(len(x) for x, _ in xs)
+        return sum(len(x[0]) * (r if r >= 0.7 else 0) for x in xs for r in [max(alike(x, y) for y in ys)]) / total
 
     # Слова запроса важнее: лишние слова в названии («…: Часть вторая») не мешают, лишние в запросе — мешают больше
     words = 0.75 * cover(qw, tw) + 0.25 * cover(tw, qw)
     return max(whole, words)
 
 
+FORM = 0.95         # то же слово в другом падеже
 MATCH = 0.72        # ниже этого название к запросу не относится
 NEAR = 0.6          # точного нет: до NEAR_MAX самых похожих («тихую гару» → «Тихая гавань»)
 NEAR_MAX = 3
@@ -277,7 +285,7 @@ def rank_actor(query: str, items: list[dict], limit: int = 60) -> tuple[str, lis
 def rank_plot(query: str, items: list[dict], limit: int = 60) -> list[dict]:
     """Фильмы, в описании которых есть слова запроса (со склонениями: «акулу» — «акула»)."""
     words = [w for w in clean(query).split() if w not in PLOT_STOP and len(w) >= 3]
-    if not words or (len(words) == 1 and len(words[0]) < 5):
+    if not words or (len(words) == 1 and len(words[0]) < 4):
         return []
     out = []
     for i, it in enumerate(items):
@@ -932,7 +940,7 @@ def _parse(text: str, lang: str, tiles: list[dict] | None, people: list[dict] | 
     had_kind = q != q0
     m = TOPIC_RE.match(q)
     if m and (had_kind or m.group(1) in TOPIC_SURE):
-        q = m.group(2)
+        q = morph.nominative(m.group(2), m.group(1))       # «про трех богатырей» → «три богатыря»: так в названии
     elif had_kind and (m := CAST_LEAD.match(q)):
         q = m.group(1)
     if re.search(r"(?<!\w)0\d+(?!\w)", numbers_to_digits(q)):     # «ноль ноль семь» → «007»: так называется фильм и так его ищет источник
