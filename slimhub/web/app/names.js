@@ -212,6 +212,11 @@
       open();
       this.pwLoad();
       this.namesLoad();
+      this.outsLoad();
+    },
+    // выходы звука: нужны для подписи закреплённого выхода и для выбора
+    outsLoad() {
+      return S.call('outputs', {}).then(r => { if (r && r.ok) this.setState({ devOuts: r.rows.filter(x => x.audioOk && !x.absent) }, () => this.namesShow({})); });
     },
     namesShow(patch, fresh, focus) {
       this.setState(s => ({ namesOpen: fresh ? patch : s.namesOpen && Object.assign({}, s.namesOpen, patch) }), () => setTimeout(() => {
@@ -291,7 +296,7 @@
     // выбор выхода: сразу при добавлении устройства и из профиля
     namesOut(id) {
       this.namesShow({ step: 'out', dev: id, err: '', busy: false });
-      S.call('outputs', {}).then(r => { if (r && r.ok) this.setState({ devOuts: r.rows.filter(x => x.audioOk && !x.absent) }, () => this.namesShow({})); });
+      this.outsLoad();
     },
     async devBind(id, output) {
       const r = await S.call('devNames', { action: 'output', device: id, output });
