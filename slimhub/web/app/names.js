@@ -138,6 +138,7 @@
 
   // ---------- своя команда устройства: «включи подсветку телевизора» ----------
   function sendCmd(app, ui, cmd, id, title) {
+    S.call('voice', { action: 'close', data: { home: false, resume: true } });     // туда, где нажали кнопку микрофона
     ui.shut(app);
     S.call('irCmdSend', { device: cmd.device, cmd: id, on: cmd.on }).then(r =>
       app.notify(r && r.ok ? T(cmd.name) + ' · ' + title : errText(r)));

@@ -79,6 +79,7 @@ class Music:
         self.idx = -1
         self.station: dict | None = None        # {id, p, title}: играет бесконечный поток
         self.repeat = "off"
+        self.order: list[int] = []      # очередь перемешана: прежнее место каждой песни; пусто — по порядку
         self.playing = self.loading = False
         self.pos, self.dur = 0.0, 0.0
         self.gen = 0                            # номер запуска: ответы для прежнего трека отбрасываются
@@ -401,12 +402,13 @@ class Music:
             return {"ok": False, "code": "empty"}
         i = a.get("index")
         i = i if isinstance(i, int) and 0 <= i < len(tracks) else 0
+        order = []
         if a.get("shuffle"):
-            random.shuffle(tracks)
-            i = 0
+            order = random.sample(range(len(tracks)), len(tracks))
+            tracks, i = [tracks[k] for k in order], 0
         self._report_leave()
         with self.lock:
-            self.queue, self.station, self.fails = tracks, None, 0
+            self.queue, self.order, self.station, self.fails = tracks, order, None, 0
         self._go(i)
         return {"ok": True}
 
@@ -421,7 +423,7 @@ class Music:
             return {"ok": False, "code": "empty"}
         self._report_leave()
         with self.lock:
-            self.queue, self.fails = tracks, 0
+            self.queue, self.order, self.fails = tracks, [], 0
             self.station = {"id": sid, "p": pid, "title": str(a.get("title") or "")[:200]}
         self._go(0)
         return {"ok": True}
@@ -473,6 +475,24 @@ class Music:
         self._push_state()
         return {"ok": True, "repeat": self.repeat}
 
+    def cmd_shuffle(self, a) -> dict:
+        """Перемешать очередь или вернуть прежний порядок. Песня, которая играет, не прерывается."""
+        with self.lock:
+            if self.station or self.current() is None:          # поток бесконечный: порядок выбирает сервис
+                return {"ok": False, "code": "bad_args"}
+            on = a.get("value") if isinstance(a.get("value"), bool) else not self.order
+            if on and not self.order:
+                rest = [k for k in range(len(self.queue)) if k != self.idx]
+                random.shuffle(rest)
+                self.order = [self.idx, *rest]
+                self.queue, self.idx = [self.queue[k] for k in self.order], 0
+            elif not on and self.order:
+                back = sorted(range(len(self.queue)), key=self.order.__getitem__)
+                self.queue, self.idx, self.order = [self.queue[k] for k in back], back.index(self.idx), []
+        self._store()
+        self._push_state()
+        return {"ok": True, "shuffle": on}
+
     # ---------- очередь: ход ----------
     def current(self) -> dict | None:
         return self.queue[self.idx] if 0 <= self.idx < len(self.queue) else None
@@ -481,6 +501,7 @@ class Music:
         with self.lock:
             return {"track": self.current(), "idx": self.idx, "len": len(self.queue), "playing": self.playing,
                     "loading": self.loading, "held": self.held, "pos": self.pos, "dur": self.dur, "repeat": self.repeat,
+                    "shuffle": bool(self.order),
                     "radio": (self.station or {}).get("id") or ""}
 
     def _push_state(self):
@@ -580,7 +601,7 @@ class Music:
 
     def clear(self):
         with self.lock:
-            self.queue, self.idx, self.station = [], -1, None
+            self.queue, self.order, self.idx, self.station = [], [], -1, None
         self._stop()
 
     def pause(self):
@@ -756,7 +777,7 @@ class Music:
         with self.lock:
             lo = max(0, self.idx - 50)
             data = {"idx": self.idx - lo if self.idx >= 0 else -1, "queue": self.queue[lo:lo + 300], "station": self.station,
-                    "repeat": self.repeat, "pos": round(self.pos)}
+                    "order": self.order[lo:lo + 300], "repeat": self.repeat, "pos": round(self.pos)}
             try:
                 write_private(self.state_path, data)
             except OSError as e:
@@ -769,6 +790,9 @@ class Music:
             if not q or len(q) != len(d["queue"]) or not 0 <= int(d["idx"]) < len(q):
                 return
             self.queue, self.idx = q, int(d["idx"])
+            order = d.get("order")
+            if isinstance(order, list) and len(order) == len(q) and all(type(k) is int for k in order):
+                self.order = order
             self.repeat = d.get("repeat") if d.get("repeat") in REPEAT else "off"
             self.pos, self.dur = float(d.get("pos") or 0), float(q[self.idx]["dur"])
             st = d.get("station")

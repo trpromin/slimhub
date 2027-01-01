@@ -144,8 +144,6 @@ input{font:inherit}
 .track{flex:1;min-width:60px;height:28px;display:flex;align-items:center;cursor:pointer}
 .track span{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.16);overflow:hidden}
 .track i{display:block;height:100%;width:0;border-radius:3px;background:var(--acc)}
-.rep1{position:relative}
-.rep1::after{content:"1";position:absolute;right:7px;top:5px;font:700 11px var(--head)}
 
 /* шторка: до четырёх кнопок в ряд; профиль отмечен точкой, как везде */
 .opts{display:grid;grid-template-columns:repeat(4,1fr)}

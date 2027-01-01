@@ -324,6 +324,25 @@ class QueueTest(MusicCase):
         self.assertEqual(m.state()["track"]["id"], "t2")
         self.assertEqual(m.cmd_repeat({})["repeat"], "off")
 
+    def test_shuffle_and_back(self):
+        m = self.make()
+        self.play(m, 6, index=2)
+        before = [t["id"] for t in m.queue]
+        loads = len(m.player.loads())
+        self.assertTrue(m.cmd_shuffle({})["shuffle"])
+        self.assertTrue(m.state()["shuffle"])
+        self.assertEqual((m.state()["track"]["id"], m.idx), ("t3", 0))       # играет та же песня, остальные — после неё
+        self.assertEqual(sorted(t["id"] for t in m.queue), sorted(before))
+        m._restore()                                                         # порядок переживает перезапуск
+        self.assertTrue(m.state()["shuffle"])
+        m.cmd_next({})
+        self.settle(m)
+        now = m.state()["track"]["id"]
+        self.assertFalse(m.cmd_shuffle({})["shuffle"])
+        self.assertEqual([t["id"] for t in m.queue], before)
+        self.assertEqual(m.state()["track"]["id"], now)
+        self.assertEqual(len(m.player.loads()), loads + 1)                   # сама кнопка песню не перезапускает
+
     def test_prev_returns_to_start_first(self):
         m = self.make()
         self.play(m, 3, index=1)

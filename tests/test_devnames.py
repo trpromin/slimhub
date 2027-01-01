@@ -151,6 +151,38 @@ class TestDevices(Base):
                              ("ircmd", "tv", cmd, on, "Телевизор"), text)
         self.assertEqual(self.parse("выключи телевизор")["kind"], "power")
 
+    def test_key_words(self):
+        """Название команды бывает с глаголом и устройством, фраза — в любом порядке и с ослышкой."""
+        tv = devices.add("tv", "Телевизор")
+        for name in ("Подсветка телевизора", "Подсветка вкл/выкл", "Включить подсветку"):
+            cmd = self.command(tv, name)
+            for text, on in (("выключи подсветку телевизора", False), ("подсветку телевизор", None),
+                             ("выключи телевизор подсветка", False), ("выключите подсветку телевизора", False),
+                             ("выключи под светку телевизора", False), ("выключи подцветку телевизора", False),
+                             ("включи подсветку", True), ("подсветка", None)):
+                r = self.parse(text)
+                self.assertEqual((r["kind"], r.get("cmd"), r.get("on")), ("ircmd", cmd, on), (name, text))
+            self.assertEqual(self.parse("выключи телевизор")["kind"], "power")
+            irblaster.command_remove(tv, cmd)
+
+    def test_pair_of_commands(self):
+        """Включение и выключение записаны двумя командами: решает глагол, без него — вопрос."""
+        tv = devices.add("tv", "Телевизор")
+        on, off = self.command(tv, "Включить подсветку"), self.command(tv, "Выключить подсветку")
+        self.command(tv, "Яркость")
+        self.assertEqual(self.parse("выключи подсветку телевизора")["cmd"], off)
+        self.assertEqual(self.parse("включи подсветку")["cmd"], on)
+        r = self.parse("подсветка телевизора")
+        self.assertEqual((r["kind"], [i["id"] for i in r["items"]]), ("ircmd_ask", [on, off]))
+
+    def test_part_of_names(self):
+        hall = devices.add("other", "Телевизор в зале")
+        cmd = self.command(hall, "Фоновая подсветка")
+        self.assertEqual(self.parse("выключи фоновую подсветку телевизора").get("cmd"), cmd)
+        self.assertEqual(self.parse("выключи подсветку телевизора в зале").get("cmd"), cmd)
+        self.assertEqual(self.parse("выключи подсветку")["kind"], "unknown_device")      # ни устройства, ни точного названия
+        self.assertEqual(self.parse("фильм подсветка")["kind"], "cinema")
+
     def test_bound_output(self):
         amp = devices.add("receiver", "Усилитель")
         devices.set_output(amp, "sink:spdif")

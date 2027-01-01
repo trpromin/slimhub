@@ -625,6 +625,43 @@ class TestMusicPhotosLaunch(unittest.TestCase):
         self.assertEqual(ev[-1]["code"], "music_missing")
         self.assertFalse([1 for n, a in self.spawned if n == "spawn"])
 
+    def test_device_command_reaches_screen(self):
+        """Команда устройства уходит экрану, а не становится «Команда не распознана»; потом — назад, где нажали кнопку."""
+        commands = {"tv": [{"id": "k1", "name": "Подсветка", "phrases": [], "two": False}]}
+        with mock.patch.object(service.irblaster, "commands", return_value=commands), \
+                mock.patch.object(service.devnames, "voice", return_value=[]):
+            for phrase, kind in (("выключи подсветку телевизора", "ircmd"), ("включи на телевизоре свет сзади", "ircmd_ask")):
+                self.v.prev_ws = 3
+                ev = self.act(phrase)
+                self.assertEqual((ev[-1]["step"], ev[-1]["cmd"]["kind"]), ("device", kind))
+                self.assertEqual(self.v.prev_ws, 3)
+
+    def test_every_kind_is_handled(self):
+        """Вид команды, который понимает разбор, должен быть известен и службе."""
+        import re
+        root = Path(service.__file__).parent
+        kinds = {k for f in ("intent", "control", "naming", "devcmd", "tvintent")
+                 for k in re.findall(r'"kind": "(\w+)"', (root / (f + ".py")).read_text(encoding="utf-8"))}
+        own = {"none", "go", "music", "photos", "tv", "vpn", "volume", "media", "cinema", "youtube"}
+        self.assertEqual(kinds - own - set(service.SCREEN_KINDS), set())
+
+    def test_search_buttons_of_unknown_screen(self):
+        def press(action, q):
+            self.spawned.clear()
+            events = []
+            self.v.push = lambda kind, d: events.append(d)
+            with mock.patch.object(service.threading, "Thread") as th:
+                self.assertTrue(self.v.call(action, {"q": q})["ok"])
+            th.call_args.kwargs["target"](*th.call_args.kwargs["args"])
+            return next((a[0] for n, a in self.spawned if n == "spawn"), None), events
+        argv, _ = press("music", "интерстеллар")
+        self.assertEqual((argv[0], json.loads(argv[2])), ("slimhub-music", {"q": "интерстеллар", "play": False}))
+        argv, _ = press("photos", "Маша 2019")
+        self.assertEqual((argv[0], json.loads(argv[2])), ("slimhub-photos", {"person": "p1", "name": "Маша", "year": 2019}))
+        argv, ev = press("photos", "интерстеллар")
+        self.assertEqual((argv, ev[-1]["code"]), (None, "photos_nothing"))
+        self.assertFalse(self.v.call("music", {"q": " "})["ok"])
+
     def test_context_from_focused_window(self):
         tree = {"nodes": [{"nodes": [{"focused": True, "app_id": "io.github.trpromin.slimhub.music"}]}]}
         with mock.patch.object(service.actions, "swaymsg", return_value=json.dumps(tree)):

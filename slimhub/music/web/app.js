@@ -39,6 +39,7 @@
     play: ico('M7 4l13 8-13 8z'), pause: ico('M8 5v14M16 5v14'),
     prev: ico('M6 5v14M19 5L9 12l10 7z'), next: ico('M18 5v14M5 5l10 7-10 7z'),
     rep: ico('M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4'),
+    rep1: ico('M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4M10.8 10.5l1.7-1v5.2'),
     list: ico('M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1'),
     shuffle: ico('M16 4h4v4M4 20L20 4M20 16v4h-4M14 14l6 6M4 4l5 5'),
     wave: ico('M3 12h2l2-6 4 13 3-10 2 5 1-2h4'),
@@ -262,7 +263,8 @@
     btn('#bprev', I.prev, T('Предыдущая песня')); btn('#bnext', I.next, T('Следующая песня'));
     btn('#bplay', s.playing ? I.pause : I.play, s.playing ? T('Пауза') : T('Играть'));
     btn('#blike', I.heart, t.liked ? T('Убрать из избранного') : T('Нравится')); $('#blike').classList.toggle('liked', !!t.liked);
-    btn('#brep', I.rep, T('Повтор')); $('#brep').classList.toggle('on', s.repeat !== 'off'); $('#brep').classList.toggle('rep1', s.repeat === 'one');
+    btn('#bshuf', I.shuffle, shufText()); $('#bshuf').classList.toggle('on', !!s.shuffle); $('#bshuf').hidden = !!s.radio;
+    btn('#brep', repIco(), repText()); $('#brep').classList.toggle('on', s.repeat !== 'off');
     btn('#bqueue', I.list, T('Очередь'));
     renderPos();
     if (S.np) renderNow();
@@ -283,7 +285,8 @@
     ['play', S.st.playing ? I.pause : I.play, S.st.playing ? T('Пауза') : T('Играть'), () => media('play')],
     ['next', I.next, T('Следующая песня'), () => media('forward')],
     ['like', I.heart, S.st.track && S.st.track.liked ? T('Убрать из избранного') : T('Нравится'), () => S.st.track && like(S.st.track, !S.st.track.liked)],
-    ['rep', I.rep, T('Повтор'), repeat]];
+    ['rep', repIco(), repText(), repeat]]
+    .concat(S.st.radio ? [] : [['shuf', I.shuffle, shufText(), shuffle]]);      // у «Моей волны» порядок выбирает сервис
   function openNow() {
     if (!S.st.track || S.np) return false;
     S.np = true; S.npf = 1; S.npz = 'c'; S.npi = S.st.idx || 0; S.npQ = [];
@@ -320,8 +323,9 @@
     $('#npn').textContent = s.radio ? T('Моя волна') : T('{i} из {n}', { i: s.idx + 1, n: s.len });
     $('#nppos').textContent = tm(s.pos); $('#npdur').textContent = tm(s.dur);
     $('#npfill').style.width = (s.dur ? Math.min(100, s.pos / s.dur * 100) : 0) + '%';
-    const ctl = $('#npctl'), list = NPC();
-    ctl.innerHTML = list.map((c, i) => `<button class="npb${S.npz === 'c' && i === S.npf ? ' f' : ''}${c[0] === 'play' ? ' big' : ''}${c[0] === 'rep' && s.repeat !== 'off' ? ' on' : ''}${c[0] === 'like' && t.liked ? ' liked' : ''}" data-i="${i}" aria-label="${esc(c[2])}" tabindex="-1">${c[1]}</button>`).join('');
+    const ctl = $('#npctl'), list = NPC(), on = { rep: s.repeat !== 'off', shuf: !!s.shuffle };
+    S.npf = Math.min(S.npf, list.length - 1);
+    ctl.innerHTML = list.map((c, i) => `<button class="npb${S.npz === 'c' && i === S.npf ? ' f' : ''}${c[0] === 'play' ? ' big' : ''}${on[c[0]] ? ' on' : ''}${c[0] === 'like' && t.liked ? ' liked' : ''}" data-i="${i}" aria-label="${esc(c[2])}" tabindex="-1">${c[1]}</button>`).join('');
     ctl.querySelectorAll('button').forEach(b => { b.onclick = () => { S.npz = 'c'; S.npf = +b.dataset.i; list[S.npf][3](); renderNow(); }; });
     renderQueue(false);
     $('#npfoot').innerHTML = `<span><b>← →</b>${esc(T('выбор'))}</span><span><b>↑ ↓</b>${esc(T('список'))}</span><span><b>OK</b>${esc(T('нажать'))}</span>${caps().like ? `<span><b>${esc(T('OK·удерж.'))}</b>${esc(T('избранное'))}</span>` : ''}<span><b>Back</b>${esc(T('закрыть'))}</span>`;
@@ -353,8 +357,9 @@
     const old = S.st; S.st = d;
     if (S.phase !== 'lib') return;
     renderBar();
-    const scr = cur();
-    if (scr && scr.type === 'queue' && (old.len !== d.len || !same(old.track, d.track))) { scr.keep = true; remember(); load(scr); } else marks();
+    const scr = cur(), mixed = !!old.shuffle !== !!d.shuffle;
+    if (mixed && S.np) loadNowQueue();
+    if (scr && scr.type === 'queue' && (mixed || old.len !== d.len || !same(old.track, d.track))) { scr.keep = true; remember(); load(scr); } else marks();
   });
   // Окно снова на экране: в фоне секунды не приходили
   M.on('activated', async () => { const r = await M.call('state'); if (r.ok) { S.st = r; if (S.phase === 'lib') { renderBar(); marks(); } } });
@@ -373,7 +378,12 @@
     });
   }
   const REP = { off: 'выключен', all: 'весь список', one: 'одна песня' };
-  function repeat() { M.call('repeat').then(r => { if (r.ok && r.repeat) toast(T('Повтор: {v}', { v: T(REP[r.repeat]) })); }); }
+  const repIco = () => (S.st.repeat === 'one' ? I.rep1 : I.rep);
+  const repText = () => T('Повтор: {v}', { v: T(REP[S.st.repeat] || REP.off) });
+  const shufText = () => T('Перемешивание: {v}', { v: S.st.shuffle ? T('включено') : T('выключено') });
+  // значок меняется по ответу команды, не дожидаясь события state
+  function repeat() { M.call('repeat').then(r => { if (!r.ok || !r.repeat) return; S.st.repeat = r.repeat; renderBar(); toast(repText()); }); }
+  function shuffle() { M.call('shuffle').then(r => { if (!r.ok) return; if (!!S.st.shuffle !== r.shuffle) { S.st.shuffle = r.shuffle; renderBar(); if (S.np) loadNowQueue(); } toast(shufText()); }); }
   function openQueue() { if (cur().type !== 'queue') push({ type: 'queue', f: 't' + S.st.idx }); }
   const media = a => { if (S.st.track) M.call(a === 'play' ? 'toggle' : a === 'rewind' ? 'prev' : 'next'); };
 
@@ -461,7 +471,8 @@
     const list = [CANCEL()];
     if (caps().like) list.push({ ico: I.heart, l: t.liked ? T('Убрать') : T('Нравится'), sub: t.liked ? T('из избранного') : T('добавить в избранное'), go: () => like(t, !t.liked) });
     if (t.albumId && t.p === S.prof.active && !(cur().kind === 'album' && cur().id === t.albumId)) list.push({ ico: I.album, l: T('К альбому'), sub: t.album, go: () => push({ type: 'open', kind: 'album', id: t.albumId }) });
-    list.push({ ico: I.rep, l: T('Повтор'), sub: T(REP[S.st.repeat] || REP.off), go: repeat });
+    list.push({ ico: repIco(), l: T('Повтор'), sub: T(REP[S.st.repeat] || REP.off), go: repeat });
+    if (S.st.track && !S.st.radio) list.push({ ico: I.shuffle, l: T('Перемешать'), sub: S.st.shuffle ? T('включено') : T('выключено'), go: shuffle });
     if (S.st.len && cur().type !== 'queue') list.push({ ico: I.list, l: T('Очередь'), sub: plural(S.st.len, '{n} песня', '{n} песни', '{n} песен'), go: openQueue });
     openSheet({ title: t.title, sub: [t.artist, t.album].filter(Boolean).join(' · '), opt: 1, items: list });
   }
@@ -619,7 +630,7 @@
   $('#opts').addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b) optAct(+b.dataset.o); });
   $('#scrim').onclick = closeSheet; $('#shx').onclick = closeSheet; $('#shx').onmousedown = e => e.preventDefault(); $('#shx').setAttribute('aria-label', T('Закрыть'));
   $('#lbtn').onclick = () => startLogin(S.login.id); $('#lclose').onclick = () => (S.login && S.login.state === 'ok' ? afterLogin() : closeLogin());
-  const bar = { '#bprev': () => media('rewind'), '#bplay': () => media('play'), '#bnext': () => media('forward'), '#blike': () => S.st.track && like(S.st.track, !S.st.track.liked), '#brep': repeat, '#bqueue': openQueue };
+  const bar = { '#bprev': () => media('rewind'), '#bplay': () => media('play'), '#bnext': () => media('forward'), '#blike': () => S.st.track && like(S.st.track, !S.st.track.liked), '#bshuf': shuffle, '#brep': repeat, '#bqueue': openQueue };
   Object.keys(bar).forEach(id => { $(id).onclick = () => { $(id).blur(); bar[id](); }; });
   $('#track').onclick = e => { const r = $('#track').getBoundingClientRect(); M.call('seek', { pos: (e.clientX - r.left) / r.width * S.st.dur }); };
 

@@ -25,7 +25,7 @@
   const card = (kind, id, title, sub) => ({ kind, id, title, sub, cover: '' });
   const demo = {
     prof: [{ id: 'me', name: 'Гость', service: 'Яндекс Музыка', active: true, loggedIn: true }, { id: 'a', name: 'Анна', service: 'Яндекс Музыка', active: false, loggedIn: true }],
-    st: { track: TR[0], idx: 0, len: 10, playing: false, loading: false, pos: 84, dur: 222, repeat: 'off', radio: '' },
+    st: { track: TR[0], idx: 0, len: 10, playing: false, loading: false, pos: 84, dur: 222, repeat: 'off', shuffle: false, radio: '' },
     q: TR.slice(), timer: null,
     sum: () => ({ ok: true, profiles: demo.prof, active: demo.prof.find(p => p.active).id }),
     push() { emit('state', Object.assign({}, demo.st)); },
@@ -53,8 +53,22 @@
     like(a) { TR.concat(demo.q).forEach(t => { if (t.id === a.track.id) t.liked = a.on; }); demo.push(); return { ok: true, liked: a.on }; },
     state: () => Object.assign({ ok: true }, demo.st),
     queue: () => ({ ok: true, tracks: demo.q, title: '' }),
-    play(a) { demo.q = a.tracks.slice(); if (a.shuffle) demo.q.reverse(); return demo.go(a.shuffle ? 0 : a.index || 0); },
-    radio() { demo.q = TR.slice(3, 8); return demo.go(0); },
+    play(a) { demo.q = a.tracks.slice(); demo.order = null; demo.st.shuffle = false; demo.st.radio = ''; demo.go(a.index || 0); return a.shuffle ? DEMO.shuffle({ first: true }) : { ok: true }; },
+    // перемешать очередь или вернуть прежний порядок: песня, которая играет, остаётся (service.py, cmd_shuffle)
+    shuffle(a) {
+      const s = demo.st, cur = demo.q[s.idx];
+      if (demo.order) { demo.q = demo.order; demo.order = null; }
+      else {
+        demo.order = demo.q.slice();
+        const mix = list => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
+        demo.q = a.first ? mix(demo.q.slice()) : [cur].concat(mix(demo.q.filter(t => t !== cur)));
+      }
+      s.shuffle = !!demo.order;
+      if (a.first) return demo.go(0);
+      s.idx = demo.q.indexOf(cur); demo.push();
+      return { ok: true, shuffle: s.shuffle };
+    },
+    radio(a) { demo.q = TR.slice(3, 8); demo.order = null; demo.st.shuffle = false; demo.st.radio = a.id || 'wave'; return demo.go(0); },
     jump: a => demo.go(a.index),
     toggle() { demo.st.playing = !demo.st.playing; demo.push(); return { ok: true }; },
     next: () => demo.go((demo.st.idx + 1) % demo.st.len),

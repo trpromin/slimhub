@@ -528,6 +528,7 @@
       else if (action === 'close') vc.seq++;
       else if (action === 'retry') { vc.seq++; vcFind(vc.last.kind); }
       else if (action === 'cinema') { vc.seq++; vc.last = { mode: 'search', phrase: d.q, query: d.q }; vcFind('cinema'); }
+      else if (action === 'music' || action === 'photos') { vc.seq++; vcShow('opened'); emit('notify', T(action === 'music' ? 'Искать в Музыке' : 'Искать в Фотографиях') + ': «' + d.q + '»'); }
       else if (action === 'youtube') { vc.seq++; vcFind('youtube'); }
       // SlimTube (ярлык): без запроса — страница «Рекомендации» или «Недавние» (view), с запросом — поиск на YouTube
       else if (action === 'tube') {

@@ -36,7 +36,8 @@ REC_FRESH_S = 30 * 60           # рекомендации свежее этог
 REC_EVERY_S = 30 * 60           # заранее (предзагрузка включена) — не чаще; YouTube не любит частые запросы аккаунта
 REC_FIRST_S = 90                # первая загрузка после старта лаунчера
 SCREEN_KINDS = ("weather", "output", "bt", "wifi", "power", "dim", "help", "set", "setting", "suggest",
-                "names", "unknown_device", "unknown")
+                "names", "ircmd", "ircmd_ask", "unknown_device", "unknown")
+BACK_KINDS = ("power", "ircmd", "ircmd_ask")       # после команды устройству — туда, где нажали кнопку микрофона
 CINEMA_WS = 3
 MUSIC_WS, PHOTOS_WS = 11, 4             # столы «Музыки» и «Фотографий», если в ярлыках другого нет
 TV_WS = 12                              # и «ТВ»
@@ -477,7 +478,7 @@ class Voice:
             with self.lock:
                 if self.session is s:
                     self.session = None
-            if cmd["kind"] != "power":      # после команды питания экран возвращает туда, где нажали кнопку (close)
+            if cmd["kind"] not in BACK_KINDS:      # туда возвращает сам экран (close)
                 self.prev_ws = None
             return
         if cmd["kind"] == "cinema" and cmd.get("query"):
@@ -586,6 +587,13 @@ class Voice:
         log.info("музыка: %s", "включить" if cmd["play"] else "найти")
         self._launch(s, "slimhub-music", self._tile_ws("slimhub-music", MUSIC_WS),
                      ["--voice", json.dumps({"q": cmd["query"], "play": bool(cmd["play"])}, ensure_ascii=False)])
+
+    def _search_app(self, s: Session, app: str):
+        """Поиск по словам в выбранной программе: «Музыка» ищет запрос, «Фотографии» — человека, альбом или год."""
+        if app == "music":
+            return self._music(s, {"query": s.phrase, "play": False})
+        ph = photosindex.get()
+        self._photos(s, intent.parse_photos(intent.clean(s.phrase), i18n.get_language(), ph["people"], ph["albums"]))
 
     def _tv(self, s: Session, cmd: dict):
         """«Включи телевидение», «канал …», «добавь в избранное»: команду выполняет само «ТВ»."""
@@ -744,7 +752,7 @@ class Voice:
             self.expect = 0.0
             self.close(bool(d.get("home")), bool(d.get("resume")))
         elif action == "retry":
-            if s and s.query:
+            if s and s.query and s.kind in ("youtube", "cinema"):
                 self._again(s, s.kind)
             else:
                 self.begin(s.mode if s else "search", extra=s.extra if s and s.mode == "dictate" else None)
@@ -780,6 +788,16 @@ class Voice:
                 n = self.session = Session("search", "ui")
             threading.Thread(target=self._guard, args=(n, self._cinema, {"query": " ".join(q.split())[:200]}),
                              daemon=True, name="voice-cinema").start()
+        elif action in ("music", "photos"):
+            # «Искать в «Музыке»» и «Искать в «Фотографиях»» на экране нераспознанной фразы
+            q = d.get("q")
+            if not isinstance(q, str) or not q.strip():
+                return {"ok": False, "code": "bad_args"}
+            with self.lock:
+                self.cancel()
+                n = self.session = Session("search", "ui")
+            n.phrase = " ".join(q.split())[:200]
+            threading.Thread(target=self._guard, args=(n, self._search_app, action), daemon=True, name="voice-app").start()
         elif action == "open":
             i = d.get("i")
             if not s or s.step != "results" or not isinstance(i, int) or not 0 <= i < len(s.items):
