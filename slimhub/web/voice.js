@@ -513,8 +513,21 @@
     hints(['← → ↑ ↓', T('выбор')], ['OK', T('нажать')]));
   }
 
+  // Не расслышали или нечего выполнять — это не поломка: вместо жёлтого знака то, что можно сделать
+  const CAN = { empty: 'Что вы хотите сделать?', silence: 'Ничего не слышно', yt_empty: 'Что найти на YouTube?' };
+  const CAN_SAY = ['включи музыку', 'включи телевидение', 'какая погода сегодня', 'что ты умеешь'];
+  function renderCan(app, vc) {
+    const commands = vc.code !== 'yt_empty' && vc.mode !== 'dictate';      // в поле поиска диктуют слова, а не команды
+    const list = (commands ? CAN_SAY.map(p => ({ id: 'say:' + p, icon: 'say', label: '«' + T(p) + '»', sub: T('Команда'), pick: () => call('say', { q: T(p) }) })) : [])
+      .concat([{ id: 'again', icon: 'mic', label: T('Сказать заново'), pick: () => call('start', { mode: vc.mode, field: vc.field }) }]);
+    const rows = list.map((r, i) => devRow(Object.assign({ low: true }, r), i, r.pick, null));
+    const how = vc.code === 'empty' ? null : html`<span style="font-size: 16px; color: #C9D4DF">${T(ERR[vc.code][1])}</span>`;
+    return devScreen(vc, T(CAN[vc.code]), commands ? T('Например:') : '', rows, how, T('выбрать'));
+  }
+
   function renderError(app, vc) {
     if (vc.code === 'nothing' && ['youtube', 'cinema'].includes(vc.kind)) return renderNone(app, vc);
+    if (CAN[vc.code]) return renderCan(app, vc);
     const e = ERR[vc.code] || ERR.internal, tube = vc.code === 'nothing' && vc.kind === 'cinema', again = vc.query && vc.code !== 'nothing';
     const said = vc.phrase ? T('Вы сказали: «{x}»', { x: vc.phrase }) : '';
     const text = html`${said}${said && e[1] ? html`<br/>` : null}${e[1] ? T(e[1]) : null}`;
@@ -672,13 +685,14 @@
 
   // ---------- команда не распознана: честно сказать об этом и предложить похожее ----------
   function renderUnknown(app, vc) {
+    if (!vc.phrase) return renderCan(app, Object.assign({}, vc, { code: 'empty' }));   // распознавать было нечего
     const g = vc.sg || {}, q = g.name || '';
     const list = (g.phrases || []).map(p => ({ id: 'say:' + p, icon: 'say', label: '«' + p + '»', sub: T('Команда'), pick: () => call('say', { q: p }) }))
       .concat((g.items || []).map(it => ({ id: it.id, icon: it.tab || 'system', label: T(it.title),
         sub: it.tab ? [T('Настройки')].concat((it.path || []).map(x => T(x))).join(' → ') : T('Окно'), pick: () => pickSetting(app, '', it) })))
-      .concat([{ id: 'film', icon: 'film', label: T('Искать в Фильмотеке'), sub: '«' + q + '»', pick: () => call('cinema', { q }) },
-        { id: 'tube', icon: 'film', label: T('Искать на YouTube'), sub: '«' + q + '»', pick: () => call('youtube', { q }) },
-        { id: 'again', icon: 'mic', label: T('Сказать заново'), pick: () => call('start') }]);
+      .concat(q ? [{ id: 'film', icon: 'film', label: T('Искать в Фильмотеке'), sub: '«' + q + '»', pick: () => call('cinema', { q }) },
+        { id: 'tube', icon: 'film', label: T('Искать на YouTube'), sub: '«' + q + '»', pick: () => call('youtube', { q }) }] : [])   // искать нечего — без поиска
+      .concat([{ id: 'again', icon: 'mic', label: T('Сказать заново'), pick: () => call('start') }]);
     const rows = list.map((r, i) => devRow(Object.assign({ low: true }, r), i, r.pick, null));
     const example = html`<span style="font-size: 16px; color: #C9D4DF">${T('Что можно сказать')}: ${T('«найди фильм Интерстеллар» · «покажи на YouTube смешных котов» · «открой настройки звука»')}</span>`;
     return devScreen(vc, T('Команда не распознана'), T('Возможно, вы имели в виду:'), rows, example, T('выбрать'));
@@ -887,7 +901,7 @@
     <span style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end">${right}
       ${(it.names || []).map(n => html`<span class="vchip">«${n}»</span>`)}</span></button></div>`;
   const devScreen = (vc, title, why, list, foot, hint) => wrap(html`
-      <div class="vhead"><span class="vphrase">${'«' + vc.phrase + '»'}</span></div>
+      <div class="vhead"><span class="vphrase">${vc.phrase ? '«' + vc.phrase + '»' : ''}</span></div>
       <div class="rbody" style="padding-top: 4px; gap: 12px; align-items: center; padding-bottom: 24px">
         <div style="flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; margin: auto 0 6px; text-align: center; max-width: 900px">
           <span role="status" style="font: 800 30px Manrope, sans-serif">${title}</span>

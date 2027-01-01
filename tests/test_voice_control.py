@@ -75,7 +75,14 @@ class Guess(unittest.TestCase):
         self.assertEqual(parse("сделай громчи"), {"kind": "none"})
         self.assertIn("сделай громче", intent.guess("сделай громчи")["phrases"])
         self.assertEqual(intent.guess("найди Интерстеллар")["name"], "интерстеллар")
-        self.assertIsNone(intent.guess("найди"))
+        # искать нечего — всё равно экран с командами, а не ошибка
+        self.assertEqual(intent.guess("найди")["name"], "")
+        self.assertEqual(intent.guess("включи")["phrases"], ["включи звук", "включи музыку", "включи телевидение"])
+        self.assertTrue(intent.guess("")["phrases"])
+        # общий только глагол — не похоже
+        self.assertEqual(intent.guess("включи чайник")["phrases"], [])
+        self.assertEqual(intent.guess("включи музику")["phrases"][0], "включи музыку")
+        self.assertEqual(intent.guess("гашение экрана подольше")["ids"][0], "av.screenOff")
 
 
 class Catalog(unittest.TestCase):

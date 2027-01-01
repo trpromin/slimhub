@@ -965,18 +965,28 @@ ALIKE = 0.62        # похожесть фразы на команду
 MAYBE = 3
 
 
-def guess(text: str, lang: str = "ru") -> dict | None:
+def guess(text: str, lang: str = "ru") -> dict:
     """Что предложить, когда фраза не распознана: {"name": слова без глаголов, "phrases": [похожие команды],
-    "ids": [похожие настройки]}. None — во фразе одни служебные слова."""
+    "ids": [похожие настройки]}. Искать нечего («включи», «ну давай», пустая фраза) — name пустое, а команды предлагаются
+    всё равно: начинающиеся так же, иначе самые ходовые."""
     from slimhub.voice import control
     phrase = _imperative(_drop_filler(clean(text, lang), lang)) if clean(text, lang) else ""
     name = phrase
     for table in (PLAY, FIND, OPEN):
         name = _strip_lead(name, table, lang)[0] if name else name
+    examples = EXAMPLES.get(lang, EXAMPLES["en"])
     if not name:
-        return None
-    scored = sorted(((similar(phrase, e), e) for e in EXAMPLES.get(lang, EXAMPLES["en"])), key=lambda x: -x[0])
-    return {"name": name, "phrases": [e for s, e in scored if s >= ALIKE][:MAYBE], "ids": control.similar_ids(name)[:MAYBE]}
+        same = [e for e in examples if phrase and e.startswith(phrase + " ")]
+        return {"name": "", "phrases": (same or examples)[:MAYBE], "ids": []}
+    def likeness(e: str) -> tuple[float, float]:
+        # один общий глагол ничего не значит: «включи чайник» — не «включи звук», похожим должно быть и то, что после него
+        _, _, rest = phrase.partition(" ")
+        _, _, thing = e.partition(" ")
+        whole = similar(phrase, e)
+        return (min(whole, similar(rest, thing)) if rest and thing else whole), whole
+
+    scored = sorted(((likeness(e), e) for e in examples), key=lambda x: x[0], reverse=True)
+    return {"name": name, "phrases": [e for s, e in scored if s[0] >= ALIKE][:MAYBE], "ids": control.similar_ids(name)[:MAYBE]}
 
 
 # ---------- подсказки модели ----------

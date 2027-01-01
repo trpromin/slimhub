@@ -434,7 +434,9 @@ class Voice:
         cmd = intent.parse(phrase, i18n.get_language(), self.tiles, ph["people"], ph["albums"], self.context,
                            channels=tvlist.known_names(), devices=devnames.voice(), commands=irblaster.commands(),
                            outputs=device_list.outputs_map())
-        if cmd["kind"] == "none" and (maybe := intent.guess(phrase, i18n.get_language())):
+        # искать нечего («включи», «открой») — тоже не команда: тот же экран с предложениями, а не ошибка
+        if cmd["kind"] == "none" or (cmd["kind"] == "cinema" and not cmd.get("query")):
+            maybe = intent.guess(phrase, i18n.get_language())
             cmd = dict(maybe, kind="unknown", items=[catalog.public(i) for i in maybe["ids"]])
         # настройки из каталога — с тем, что нужно экрану: названием, местом и значениями
         if cmd["kind"] in ("set", "setting"):
