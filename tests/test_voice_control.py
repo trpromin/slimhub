@@ -98,6 +98,15 @@ class Parse(unittest.TestCase):
             self.assertEqual(cmd["kind"], "power", text)
             self.assertEqual((sorted(cmd["devices"]), cmd["on"]), (sorted(devices), on), text)
 
+    def test_power_everything(self):
+        for lang, on, texts in (
+                ("ru", False, ("выключи всё", "Выключи все устройства.", "всё выключи", "все устройства выключи", "вылючи всё")),
+                ("ru", True, ("включи всё", "включи все устройства", "всё включи", "все устройства включи", "влючи всё")),
+                ("en", False, ("turn off all devices", "turn everything off")), ("en", True, ("switch on all my devices",)),
+                ("de", False, ("schalte alle Geräte aus",)), ("de", True, ("alle Geräte einschalten",))):
+            for text in texts:
+                self.assertEqual(parse(text, lang), {"kind": "power", "devices": ["all"], "on": on}, text)
+
     def test_server_is_never_switched_by_voice(self):
         for text, lang in (("выключи сервер", "ru"), ("выключи компьютер", "ru"), ("turn off the computer", "en")):
             self.assertEqual(parse(text, lang), {"kind": "go", "target": "settings:power"}, text)

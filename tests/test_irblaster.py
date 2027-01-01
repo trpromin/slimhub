@@ -67,6 +67,26 @@ class Ir(Sandbox):
         self.assertFalse(irblaster.status()["custom"][0]["ready"])
         self.assertEqual(devpower.switch(fan, True)["code"], "no_codes")
 
+    def test_all_includes_own_devices_with_buttons(self):
+        for name in ("cec_device", "ddc_available"):
+            self.patch(devpower, name, return_value="")
+        self.patch(devpower.outputs, "sway_ok", return_value=False)
+        fan = irblaster.add("Вентилятор")
+        irblaster.add("Лампа")                       # без записанных кнопок в «всё» не входит
+        self.assertEqual(devpower.targets(["all"]), [])
+        self.record(fan, "two")
+        self.assertEqual(devpower.targets(["all"]), [fan])
+        self.assertTrue(devpower.switch(fan, False)["ok"])
+
+    def test_all_without_server_control(self):
+        """«Сервер управляет устройствами» выключено: телевизор не трогаем, свои устройства — да."""
+        self.patch(devpower, "method", side_effect=lambda d: "cec" if d == "tv" else "none")
+        self.patch(devpower, "server_control", return_value=False)
+        self.assertEqual(devpower.targets(["all"]), ["tv"])          # только чтобы объяснить, почему не вышло
+        fan = irblaster.add("Вентилятор")
+        self.record(fan, "two")
+        self.assertEqual(devpower.targets(["all"]), [fan])
+
     def test_names(self):
         fan = irblaster.add("Вентилятор")
         for name, code in (("", "bl_name"), ("!!", "bl_name"), ("вентилятор", "bl_dup"), ("Телевизор", "bl_reserved"),

@@ -76,6 +76,12 @@ def custom() -> list[dict]:
             if ID_RE.match(k) and v.get("name")]
 
 
+def ready_custom() -> list[str]:
+    """Свои устройства с записанными кнопками — ими можно управлять вместе со всеми («выключи всё»)."""
+    data = _load()
+    return [c["id"] for c in custom() if _ready(data["devices"][c["id"]])]
+
+
 def name_of(device: str) -> str:
     return str((_load()["devices"].get(device) or {}).get("name") or "")
 

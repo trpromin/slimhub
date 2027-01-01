@@ -371,9 +371,10 @@ def targets(devices: list[str]) -> list[str]:
     out = [d for d in ("tv", "monitor", "receiver") if how[d] != "none"]
     if how["tv"] == "dpms" and how["monitor"] == "dpms" and not device_settings("monitor").get("output"):
         out.remove("monitor")
+    mine = irblaster.ready_custom()     # свои устройства — только те, у которых записаны кнопки
     if not server_control():        # «выключи всё» — без телевизора и ресивера; нет ничего другого — объяснить почему
-        out = [d for d in out if d not in CONTROLLED] or out[:1]
-    return out
+        out = [d for d in out if d not in CONTROLLED] or ([] if mine else out[:1])
+    return out + mine
 
 
 def status() -> dict:

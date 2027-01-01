@@ -36,15 +36,15 @@ def _words(text: str) -> str:
 
 
 # ---------- включить / выключить ----------
-ON_LEAD = r"включи|включить|включай|вруби|разбуди|turn on|switch on|power on|wake up|enable|aktiviere"
-OFF_LEAD = (r"выключи|выключить|выключай|отключи|отключить|отключай|погаси|потуши|выруби|усыпи|"
+ON_LEAD = r"включи|включить|влючи|влючить|включай|вруби|разбуди|turn on|switch on|power on|wake up|enable|aktiviere"
+OFF_LEAD = (r"выключи|выключить|вылючи|вылючить|выключай|отключи|отключить|отключай|погаси|потуши|выруби|усыпи|"
             r"turn off|switch off|power off|shut off|disable|deaktiviere")
 SHOW_LEAD = r"покажи|показывай|верни|show"
 HIDE_LEAD = r"убери|скрой|спрячь|убрать|скрыть|hide|verstecke"
 SPLIT = re.compile(r"(?:schalte|schalt|mach|mache|blende|turn|switch|power)\s+(.+?)\s+(ein|an|on|aus|off)")
-TAIL = re.compile(r"(.+?)\s+(включи|включить|выключи|выключить|отключи|on|off|an|aus|ein|einschalten|anschalten|anmachen|"
+TAIL = re.compile(r"(.+?)\s+(включи|включить|влючи|влючить|выключи|выключить|вылючи|вылючить|отключи|on|off|an|aus|ein|einschalten|anschalten|anmachen|"
                   r"ausschalten|ausmachen|abschalten|ausblenden|einblenden)")
-TAIL_ON = {"включи", "включить", "on", "an", "ein", "einschalten", "anschalten", "anmachen", "einblenden"}
+TAIL_ON = {"включи", "включить", "влючи", "влючить", "on", "an", "ein", "einschalten", "anschalten", "anmachen", "einblenden"}
 
 
 def onoff(phrase: str, shows: bool = False) -> tuple[bool | None, str]:
@@ -64,7 +64,8 @@ def onoff(phrase: str, shows: bool = False) -> tuple[bool | None, str]:
 
 # ---------- питание телевизора, монитора, ресивера ----------
 DEVICES = [     # порядок важен: «домашний кинотеатр» и «всю технику» — раньше отдельных слов
-    ("all", r"всю технику|всю аппаратуру|все устройства|домашний кинотеатр|все|home theat(?:er|re)|everything|heimkino|alles"),
+    ("all", r"всю технику|всю аппаратуру|все устройства|домашний кинотеатр|все|"
+            r"all (?:the |my )?devices|alle (?:meine )?geräte|sämtliche geräte|home theat(?:er|re)|everything|heimkino|alles"),
     ("tv", r"телевизор\w{0,2}|телек|телик|тв|проектор\w{0,2}|tv|television|telly|projector|fernseher|beamer"),
     ("monitor", r"монитор\w{0,2}|monitor"),
     ("receiver", r"(?:av\s+|а\s?в\s+)?(?:рес{1,2}ивер\w{0,2}|receiver)|усилител\w{1,2}|саундбар\w{0,2}|amplifier|amp|avr|soundbar|verstärker"),
