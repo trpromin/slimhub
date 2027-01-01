@@ -38,6 +38,46 @@ def help_phrases():
     return [p for group in re.findall(r"\['[^']+', \[([^\]]+)\]\]", block) for p in re.findall(r"'([^']+)'", group)]
 
 
+class Infinitive(unittest.TestCase):
+    def test_same_as_imperative(self):
+        for a, b in (("выключи", "выключить"), ("выключи звук", "выключить звук"), ("выруби телевизор", "вырубить телевизор"),
+                     ("погаси экран", "погасить экран"), ("телевизор выключи", "телевизор выключить"),
+                     ("поставь на паузу", "поставить на паузу"), ("убери звук", "убрать звук")):
+            self.assertEqual(parse(b), parse(a), b)
+            self.assertNotEqual(parse(b)["kind"], "cinema", b)
+
+    def test_question_about_setting_is_kept(self):
+        for text in ("где выключить подсказки", "подсказки где выключить"):
+            self.assertEqual(parse(text), {"kind": "setting", "id": "home.hints"}, text)
+
+
+class FilmWords(unittest.TestCase):
+    def test_cinema_needs_a_film_word(self):
+        for word in ("фильм", "мультфильм", "мультик", "кинофильм", "кино", "сериал"):
+            self.assertEqual(parse(f"найди {word} Маяк"), {"kind": "cinema", "query": "маяк"}, word)
+        for text in ("найди Маяк", "Интерстеллар", "включи абракадабру"):
+            self.assertEqual(parse(text), {"kind": "none"}, text)
+        self.assertEqual(intent.parse("найди Маяк", "ru", [], context="cinema")["kind"], "cinema")
+
+    def test_band_kino_is_music(self):
+        for text in ("включи группу кино", "группа Кино", "кино группа", "песни группы кино"):
+            self.assertEqual((parse(text)["kind"], parse(text)["query"]), ("music", "кино"), text)
+        self.assertEqual(parse("найди фильм про группу кино")["kind"], "cinema")
+
+
+class Guess(unittest.TestCase):
+    def test_examples_are_understood(self):
+        for lang, phrases in intent.EXAMPLES.items():
+            for text in phrases:
+                self.assertNotEqual(parse(text, lang)["kind"], "none", text)
+
+    def test_similar_command_is_offered(self):
+        self.assertEqual(parse("сделай громчи"), {"kind": "none"})
+        self.assertIn("сделай громче", intent.guess("сделай громчи")["phrases"])
+        self.assertEqual(intent.guess("найди Интерстеллар")["name"], "интерстеллар")
+        self.assertIsNone(intent.guess("найди"))
+
+
 class Catalog(unittest.TestCase):
     def test_titles_are_the_ones_on_screen(self):
         """Экран находит настройку по её подписи: каждое название и раздел есть в интерфейсе."""
@@ -138,7 +178,7 @@ class Parse(unittest.TestCase):
     def test_film_titles_stay_films(self):
         for text in ("найди маяк", "тихая гавань", "как приручить дракона", "звук свободы", "где находится нофелет",
                      "громкое дело", "энергия", "выключатель"):
-            self.assertEqual(parse(text)["kind"], "cinema", text)
+            self.assertEqual(intent.parse(text, "ru", [], context="cinema")["kind"], "cinema", text)
 
     def test_stop(self):
         """«Выключи …» заканчивает воспроизведение; «пауза» и «стоп» по-прежнему ставят на паузу."""

@@ -44,7 +44,8 @@ class Env(unittest.TestCase):
 
 class TestIntent(unittest.TestCase):
     def go(self, text, lang="ru"):
-        return intent.parse(text, lang, TILES)
+        # микрофон нажат в Фильмотеке: названия разбираются и без слова «фильм»
+        return intent.parse(text, lang, TILES, context="cinema")
 
     def test_youtube(self):
         for text, q in (("Покажи на ютубе уральские пельмени.", "уральские пельмени"), ("найди на YouTube видео про котов", "котов"),
@@ -548,7 +549,8 @@ class TestMusicPhotosIntent(unittest.TestCase):
         self.assertEqual(self.p("земфира", context="music")["kind"], "music")
         self.assertEqual(self.p("открой настройки звука", context="music"), {"kind": "go", "target": "settings:sound"})
         self.assertEqual(self.p("маша 2020", context="photos")["person"]["id"], "p1")
-        self.assertEqual(self.p("найди маяк")["kind"], "cinema")                              # без контекста — как раньше
+        self.assertEqual(self.p("найди маяк")["kind"], "none")                                # без слова «фильм» — не Фильмотека
+        self.assertEqual(self.p("найди маяк", context="cinema")["kind"], "cinema")
         self.assertEqual(self.p("покажи на ютубе котов", context="music")["kind"], "youtube")
 
     def test_cinema_actor_and_plot(self):
@@ -1137,7 +1139,8 @@ class TestService(Env):
         self.assertIn(("voiceImg", {"a|1": "k"}), self.events)
 
     def test_cinema_opens_app(self):
-        """«Найди маяк»: запрос передаётся «Фильмотеке»."""
+        """«Найди фильм маяк»: запрос передаётся «Фильмотеке»."""
+        self.text = "найди фильм маяк"
         with mock.patch.object(service.shutil, "which", lambda x: "/usr/bin/" + x), \
                 mock.patch.object(service.actions, "goto_workspace") as ws, mock.patch.object(service.actions, "spawn") as spawn:
             self.v.press("key")
@@ -1205,6 +1208,7 @@ class TestService(Env):
             self.assertEqual(self.until("error")["code"], "stt_timeout")
 
     def test_check_mode_does_not_search(self):
+        self.text = "найди фильм маяк"
         self.v.call("start", {"mode": "check"})
         d = self.until("check")
         self.assertEqual((d["device"], d["understood"]["kind"]), ("mic", "cinema"))

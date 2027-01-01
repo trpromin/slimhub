@@ -18,7 +18,7 @@
     no_mic: ['Микрофон не найден', 'Разбудите пульт любой кнопкой и попробуйте снова. Пульт подключается в «Настройки → Подключения → Bluetooth».'],
     no_parec: ['Запись звука не работает', 'Не установлен пакет pulseaudio-utils. Запустите установку Slimhub ещё раз.'],
     silence: ['Ничего не слышно', 'Нажмите кнопку микрофона и говорите сразу, ближе к пульту.'],
-    empty: ['Не удалось разобрать фразу', 'Скажите, например: «найди …», «покажи на YouTube …» или «открой настройки звука».'],
+    empty: ['Команда не распознана', 'Скажите, например: «найди фильм …», «покажи на YouTube …» или «открой настройки звука».'],
     stt_not_installed: ['Распознавание не установлено', 'Компоненты голосового поиска ещё загружаются.'],
     stt_broken: ['Распознавание не запустилось', 'Попробуйте ещё раз. Если не поможет — обновите компоненты: «Настройки → Пульт и ввод → Голосовое управление и поиск».'],
     stt_timeout: ['Распознавание не ответило вовремя', 'Сервер занят. Попробуйте ещё раз.'],
@@ -478,7 +478,7 @@
         <div class="vrow" style="flex-direction: column; align-items: flex-start; gap: 6px"><span style=${'color: ' + GREY}>${T('Распознано за {x} с', { x: sec })}</span><span style="font: 700 24px Manrope, sans-serif">${vc.phrase ? '«' + vc.phrase + '»' : T('Слов не слышно')}</span>
           <span style="font-size: 16px; color: #C9D4DF">${does}</span></div>
         <div class="vrow" style="flex-direction: column; align-items: flex-start; gap: 6px"><span style=${'color: ' + GREY}>${T('Что можно сказать')}</span>
-          <span style="font-size: 17px; line-height: 1.6">${T('«найди Интерстеллар» · «покажи на YouTube смешных котов» · «открой настройки звука»')}</span></div>
+          <span style="font-size: 17px; line-height: 1.6">${T('«найди фильм Интерстеллар» · «покажи на YouTube смешных котов» · «открой настройки звука»')}</span></div>
         <div data-nav-row style="display: flex; gap: 12px; margin-top: 6px">${btn(T('Проверить ещё раз'), () => check(app), true)}${btn(T('Закрыть'), () => close(app, true))}</div>
       </div>`, foot([['← →', T('выбор')], ['OK', T('нажать')], ['Back', T('назад')]]));
   }
@@ -571,6 +571,7 @@
     if (cmd.kind === 'set') return applySet(app, cmd);
     if (cmd.kind === 'setting') { shut(app); return openSetting(app, cmd.item); }
     if (cmd.kind === 'suggest') return devShow(app, seq, { step: 'suggest', sg: cmd });
+    if (cmd.kind === 'unknown') return devShow(app, seq, { step: 'unknown', sg: cmd });
     devDone(app);
   }
 
@@ -669,6 +670,19 @@
       rows, used && at >= 0 ? T('То, что вы выбирали на эти слова раньше, стоит первым.') : null, T('открыть'));
   }
 
+  // ---------- команда не распознана: честно сказать об этом и предложить похожее ----------
+  function renderUnknown(app, vc) {
+    const g = vc.sg || {}, q = g.name || '';
+    const list = (g.phrases || []).map(p => ({ id: 'say:' + p, icon: 'other', label: '«' + p + '»', sub: T('Команда'), pick: () => call('say', { q: p }) }))
+      .concat((g.items || []).map(it => ({ id: it.id, icon: it.tab || 'system', label: T(it.title),
+        sub: it.tab ? [T('Настройки')].concat((it.path || []).map(x => T(x))).join(' → ') : T('Окно'), pick: () => pickSetting(app, '', it) })))
+      .concat([{ id: 'film', icon: 'film', label: T('Искать в Фильмотеке'), sub: '«' + q + '»', pick: () => call('cinema', { q }) },
+        { id: 'tube', icon: 'film', label: T('Искать на YouTube'), sub: '«' + q + '»', pick: () => call('youtube', { q }) },
+        { id: 'again', icon: 'other', label: T('Сказать заново'), sub: T('«найди фильм Интерстеллар» · «покажи на YouTube смешных котов» · «открой настройки звука»'), pick: () => call('start') }]);
+    const rows = list.map((r, i) => devRow(Object.assign({ low: true }, r), i, r.pick, null));
+    return devScreen(vc, T('Команда не распознана'), T('Возможно, вы имели в виду:'), rows, null, T('выбрать'));
+  }
+
   // ---------- «что ты умеешь» ----------
   // Примеры — на языке интерфейса; каждый проверяется тестом: помощник понимает его именно так
   const HELP = [
@@ -677,7 +691,7 @@
     ['Музыка', ['включи музыку', 'следующий трек', 'пауза', 'выключи музыку', 'сделай громче']],
     ['YouTube', ['покажи на YouTube смешных котов']],
     ['Телеканалы', ['включи телевидение', 'включи канал Россия 1', 'следующий канал', 'добавь этот канал в избранное']],
-    ['Фильмотека и удалённые источники', ['найди Интерстеллар']],
+    ['Фильмотека и удалённые источники', ['найди фильм Интерстеллар']],
     ['Фотографии', ['фото 2019 года']],
     ['Телевизор и ресивер', ['выключи телевизор', 'включи ресивер', 'громкость 30']],
     ['Настройки', ['настройки электропитания', 'тема синяя', 'гаси экран через 30 минут', 'затемни экран']],
@@ -992,6 +1006,7 @@
     if (vc.step === 'weather') return renderWeather(app, vc);
     if (vc.step === 'doing') return overlay(app, BLUE, vc.text);
     if (vc.step === 'suggest') return renderSuggest(app, vc);
+    if (vc.step === 'unknown') return renderUnknown(app, vc);
     if (vc.step === 'help') return renderHelp(app, vc);
     if (vc.step === 'powerfail') return renderPowerFail(app, vc);
     if (vc.step === 'check') return renderCheck(app, vc);

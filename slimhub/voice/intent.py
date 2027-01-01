@@ -340,8 +340,15 @@ PLACE = ("фильмотеке", "в фильмотеке", "кинотеатр�
 PLACE_RE = re.compile(r"^(?:фильм[оа]|кино|медиа)т\w{2,}$")        # «фильмотека», «фильматики», «кинотеку», «медиатеку»
 MISHEARD = re.compile(r"\bвсем? ?м?[ао]т[еэ]к\w*")     # так модель слышит «в фильмотеке»
 PREP = ("в", "во", "на", "in", "der", "the")
+# Без этих слов фраза в Фильмотеку не попадает (кроме названной самой Фильмотеки и микрофона, нажатого в ней)
+FILM_RE = re.compile(
+    r"(?<!\w)(?:(?:кино|мульт)?фильм(?:ы|а|ов|у|е|ом|ам|ами|ах)?|мультик(?:и|а|ов|у|ом|ам|ами|ах)?|кино|"
+    r"сериал(?:ы|а|ов|у|е|ом|ам|ами|ах)?|movies?|films?|filme|filmen|cartoons?|series|serien?|tv shows?|"
+    r"zeichentrickfilme?)(?!\w)")
+# Группа «Кино» — музыка, хотя в названии слово «кино»
+BAND_KINO = re.compile(r"(?<!\w)(?:(?:групп\w{0,3}|исполнител\w{1,3}|group|band|gruppe)\s+(?:кино|kino)|кино\s+групп\w{0,3})(?!\w)")
 KIND = {
-    "ru": ["фильм", "фильмы", "кино", "сериал", "сериалы", "мультфильм", "мультик", "мне", "пожалуйста"],
+    "ru": ["кинофильм", "кинофильмы", "мультфильмы", "мультики", "фильм", "фильмы", "кино", "сериал", "сериалы", "мультфильм", "мультик", "мне", "пожалуйста"],
     "en": ["a movie", "a film", "the movie", "the film", "movie", "film", "a series", "the series", "series", "tv show", "please"],
     "de": ["einen film", "ein film", "den film", "der film", "film", "eine serie", "die serie", "serie", "bitte", "mir"],
 }
@@ -781,6 +788,28 @@ def _wants_play(phrase: str, lang: str) -> bool:
     return _strip_lead(phrase, PLAY, lang, fuzzy=False)[1]
 
 
+# «выключить» и «выключи» — одна команда: дальше разбору достаётся повелительная форма
+INFINITIVE = {
+    "включить": "включи", "выключить": "выключи", "отключить": "отключи", "подключить": "подключи",
+    "переключить": "переключи", "запустить": "запусти", "остановить": "останови", "погасить": "погаси",
+    "потушить": "потуши", "врубить": "вруби", "вырубить": "выруби", "разбудить": "разбуди", "усыпить": "усыпи",
+    "поставить": "поставь", "показать": "покажи", "вернуть": "верни", "убрать": "убери", "скрыть": "скрой",
+    "спрятать": "спрячь", "продолжить": "продолжи", "прибавить": "прибавь", "убавить": "убавь",
+    "увеличить": "увеличь", "уменьшить": "уменьши",
+}
+
+
+def _imperative(phrase: str) -> str:
+    """Глагол команды стоит в начале или в конце («телевизор выключить»). В середине и в вопросе о настройке
+    («где выключить подсказки», «подсказки как отключить») фраза не меняется."""
+    from slimhub.voice import control
+    words = phrase.split()
+    words[0] = INFINITIVE.get(words[0], words[0])
+    if not control.CUE.search(phrase):
+        words[-1] = INFINITIVE.get(words[-1], words[-1])
+    return " ".join(words)
+
+
 def parse(text: str, lang: str = "ru", tiles: list[dict] | None = None, people: list[dict] | None = None,
           albums: list[dict] | None = None, context: str | None = None, channels: list[str] | None = None,
           devices: list[dict] | None = None, commands: dict | None = None, outputs: dict | None = None) -> dict:
@@ -798,7 +827,7 @@ def _parse(text: str, lang: str, tiles: list[dict] | None, people: list[dict] | 
         return {"kind": "none"}
     while TAIL_FILL.search(phrase):         # «найди маяк пожалуйста»
         phrase = TAIL_FILL.sub("", phrase)
-    phrase = _drop_filler(phrase, lang)
+    phrase = _imperative(_drop_filler(phrase, lang))
     from slimhub.voice import control, devcmd, naming, tvintent      # все сами пользуются сравнением слов из этого модуля
     named = devices or []
     if cmd := naming.command(phrase, named):                 # «назови телевизор ящик», «удали имя торшер»
@@ -843,7 +872,11 @@ def _parse(text: str, lang: str, tiles: list[dict] | None, people: list[dict] | 
             if photo_words or context == "photos":
                 bare_photos = r
         # «Музыка»: слова «песня», «музыка», «трек»…; в самой «Музыке» — любая фраза без другой явной команды
-        if _has(phrase, MUSIC, lang) or (album_words and not photo_words):
+        band = BAND_KINO.search(phrase)
+        film = band and FILM_RE.search(BAND_KINO.sub(" ", phrase))      # «фильм про группу кино» — всё-таки фильм
+        if band and not film:
+            return parse_music(BAND_KINO.sub("кино", phrase), lang)
+        if not film and (_has(phrase, MUSIC, lang) or (album_words and not photo_words)):
             return parse_music(phrase, lang)
         if context == "music" and not _has(phrase, CINEMA, lang):
             target, s = find_target(_strip_lead(phrase, OPEN, lang)[0] or phrase, lang, tiles)
@@ -888,6 +921,8 @@ def _parse(text: str, lang: str, tiles: list[dict] | None, people: list[dict] | 
         return bare_photos
     if context == "tv" and not in_cinema and (tv := tvintent.anything(phrase)):     # в «ТВ»: это название канала
         return tv
+    if not (in_cinema or context == "cinema" or FILM_RE.search(phrase)):
+        return {"kind": "none"}
     play = _wants_play(phrase, lang)
     q, found = _strip_lead(phrase, PLAY if play else FIND, lang)
     if not found:
@@ -905,6 +940,35 @@ def _parse(text: str, lang: str, tiles: list[dict] | None, people: list[dict] | 
     if q in ("мне", "нам", "пожалуйста", "me", "please", "mir", "bitte"):        # «покажи мне кинотеку»: от запроса остались одни слова-связки
         q = ""
     return {"kind": "cinema", "query": q, **({"play": True} if play else {})} if q else {"kind": "go", "target": "tile:jf"} if in_cinema else {"kind": "none"}
+
+
+# ---------- «возможно, вы имели в виду» ----------
+# Команды, с которыми сравнивается нераспознанная фраза. Каждая должна разбираться (tests/test_voice_control.py)
+EXAMPLES = {
+    "ru": ["сделай громче", "сделай тише", "выключи звук", "включи звук", "пауза", "продолжи", "следующий трек",
+           "включи музыку", "выключи музыку", "включи телевидение", "следующий канал", "выключи телевизор",
+           "включи телевизор", "затемни экран", "какая погода сегодня", "переключи vpn", "что ты умеешь"],
+    "en": ["volume up", "volume down", "mute", "unmute", "pause", "resume", "next track", "turn on the tv",
+           "turn off the tv", "dim the screen", "what can you do"],
+    "de": ["lauter", "leiser", "ton aus", "ton an", "pause", "weiter", "nächstes lied", "fernseher ausschalten",
+           "fernseher einschalten", "was kannst du"],
+}
+ALIKE = 0.62        # похожесть фразы на команду
+MAYBE = 3
+
+
+def guess(text: str, lang: str = "ru") -> dict | None:
+    """Что предложить, когда фраза не распознана: {"name": слова без глаголов, "phrases": [похожие команды],
+    "ids": [похожие настройки]}. None — во фразе одни служебные слова."""
+    from slimhub.voice import control
+    phrase = _imperative(_drop_filler(clean(text, lang), lang)) if clean(text, lang) else ""
+    name = phrase
+    for table in (PLAY, FIND, OPEN):
+        name = _strip_lead(name, table, lang)[0] if name else name
+    if not name:
+        return None
+    scored = sorted(((similar(phrase, e), e) for e in EXAMPLES.get(lang, EXAMPLES["en"])), key=lambda x: -x[0])
+    return {"name": name, "phrases": [e for s, e in scored if s >= ALIKE][:MAYBE], "ids": control.similar_ids(name)[:MAYBE]}
 
 
 # ---------- подсказки модели ----------

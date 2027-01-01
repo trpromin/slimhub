@@ -36,12 +36,13 @@ REC_FRESH_S = 30 * 60           # рекомендации свежее этог
 REC_EVERY_S = 30 * 60           # заранее (предзагрузка включена) — не чаще; YouTube не любит частые запросы аккаунта
 REC_FIRST_S = 90                # первая загрузка после старта лаунчера
 SCREEN_KINDS = ("weather", "output", "bt", "wifi", "power", "dim", "help", "set", "setting", "suggest",
-                "names", "unknown_device")
+                "names", "unknown_device", "unknown")
 CINEMA_WS = 3
 MUSIC_WS, PHOTOS_WS = 11, 4             # столы «Музыки» и «Фотографий», если в ярлыках другого нет
 TV_WS = 12                              # и «ТВ»
 TV_APP_ID = "io.github.trpromin.slimhub.tv"
-APP_CONTEXT = {"io.github.trpromin.slimhub.music": "music", "io.github.trpromin.slimhub.photos": "photos", TV_APP_ID: "tv"}
+APP_CONTEXT = {"io.github.trpromin.slimhub.music": "music", "io.github.trpromin.slimhub.photos": "photos", TV_APP_ID: "tv",
+               "io.github.trpromin.slimhub.cinema": "cinema"}
 TIMER_UNIT = Path("/etc/systemd/user/slimhub-voice-update.timer")
 
 
@@ -184,7 +185,7 @@ class Voice:
         self.player: VoicePlayer | None = None
         self.session: Session | None = None
         self.prev_ws: int | None = None
-        self.context: str | None = None    # где нажали кнопку микрофона: music | photos | None (intent.parse)
+        self.context: str | None = None    # где нажали кнопку микрофона: music | photos | tv | cinema | None (intent.parse)
         self.playing: list[str] = []       # плееры Фильмотеки, игравшие до открытия экрана (players.py)
         self.tiles: list[dict] = []
         self.expect = 0.0                   # до какого времени следующая фраза — ответ экрану «Имена устройств»
@@ -433,6 +434,8 @@ class Voice:
         cmd = intent.parse(phrase, i18n.get_language(), self.tiles, ph["people"], ph["albums"], self.context,
                            channels=tvlist.known_names(), devices=devnames.voice(), commands=irblaster.commands(),
                            outputs=device_list.outputs_map())
+        if cmd["kind"] == "none" and (maybe := intent.guess(phrase, i18n.get_language())):
+            cmd = dict(maybe, kind="unknown", items=[catalog.public(i) for i in maybe["ids"]])
         # настройки из каталога — с тем, что нужно экрану: названием, местом и значениями
         if cmd["kind"] in ("set", "setting"):
             cmd = dict(cmd, item=catalog.public(cmd["id"]))
@@ -755,6 +758,16 @@ class Voice:
                 threading.Thread(target=self._guard, args=(n, self._search), daemon=True, name="voice").start()
             elif s and s.query:
                 self._again(s, "youtube")
+        elif action == "say":
+            # «Возможно, вы имели в виду»: выбранная команда выполняется так же, как сказанная
+            q = d.get("q")
+            if not isinstance(q, str) or not q.strip():
+                return {"ok": False, "code": "bad_args"}
+            with self.lock:
+                self.cancel()
+                n = self.session = Session("search", "ui")
+            n.phrase = " ".join(q.split())[:200]
+            threading.Thread(target=self._guard, args=(n, self._act), daemon=True, name="voice-say").start()
         elif action == "cinema":
             # строка «Искать в Фильмотеке» на экране похожих настроек: фраза могла быть названием фильма
             q = d.get("q")

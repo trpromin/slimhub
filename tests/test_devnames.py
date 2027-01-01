@@ -85,7 +85,7 @@ class TestVoice(Base):
     def test_unknown_off_is_not_a_film(self):
         for text in ("выключить люстру", "выключи кондиционер", "отключить колонку"):
             self.assertEqual(self.say(text)["kind"], "unknown_device", text)
-        self.assertEqual(self.say("включи маяк")["kind"], "cinema")
+        self.assertEqual(self.say("включи фильм маяк")["kind"], "cinema")
         self.assertEqual(self.say("выключи музыку")["kind"], "media")
 
 

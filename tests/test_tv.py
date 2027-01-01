@@ -265,7 +265,7 @@ class Voice(unittest.TestCase):
         self.check([("включи телевизор", {"kind": "power"}), ("выключи телевизор", {"kind": "power"}),
                     ("включи телевизор и ресивер", {"kind": "power"}), ("найди фильм про телевидение", {"kind": "cinema"}),
                     ("включи фильм Прямой эфир", {"kind": "cinema"}), ("открой канал на ютубе", {"kind": "youtube"}),
-                    ("найди Звезду", {"kind": "cinema"}), ("включи маяк", {"kind": "cinema"}), ("включи музыку", {"kind": "music"}),
+                    ("найди фильм Звезда", {"kind": "cinema"}), ("включи фильм маяк", {"kind": "cinema"}), ("включи музыку", {"kind": "music"}),
                     ("настройки каналов", {"kind": "suggest"})])
         self.check([("turn on the TV", {"kind": "power"}), ("find a movie about television", {"kind": "cinema"})], "en")
         self.check([("schalte den Fernseher ein", {"kind": "power"}), ("spiele den Film Der Kanal", {"kind": "cinema"})], "de")
