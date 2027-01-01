@@ -339,14 +339,16 @@ def last_on(device: str) -> bool | None:
     return (_load()["devices"].get(device) or {}).get("on")
 
 
-def power(device: str, on: bool) -> None:
-    """Включить или выключить записанными кнопками."""
+def power(device: str, on: bool, named: bool = False) -> None:
+    """Включить или выключить записанными кнопками. named — устройство назвал сам пользователь."""
     entry = _load()["devices"].get(device) or {}
     if not _ready(entry):
         raise Error("no_codes")
     if entry["mode"] == "one":
-        if entry.get("on") is bool(on):
-            return              # единственная кнопка переключает: повторный сигнал дал бы обратное
+        # единственная кнопка переключает: повторный сигнал дал бы обратное. Но устройство могли включить его пультом,
+        # и тогда память неверна — названному пользователем верим ему и шлём сигнал
+        if entry.get("on") is bool(on) and not named:
+            return
         _transmit(entry["codes"]["power"])
     else:
         _transmit(entry["codes"]["on" if on else "off"])

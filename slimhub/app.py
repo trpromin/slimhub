@@ -532,7 +532,7 @@ class SlimhubApp(Gtk.Application):
     def cmd_devPower(self, a):
         """Включить или выключить телевизор, монитор, ресивер («screen» — гашение экранов, «all» — всё, чем есть как)."""
         names = [str(x) for x in a.get("devices") or [] if isinstance(x, str)]
-        res = [devpower.switch(d, bool(a.get("on"))) for d in devpower.targets(names)]
+        res = [devpower.switch(d, bool(a.get("on")), named="all" not in names) for d in devpower.targets(names)]
         return {"ok": bool(res) and all(r["ok"] for r in res), "results": res}
 
     def cmd_devPowerToggle(self, a):

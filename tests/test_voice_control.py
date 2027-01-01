@@ -338,6 +338,20 @@ class Power(Sandbox):
         self.assertEqual(devpower.switch("receiver", True)["code"], "no_host")
 
 
+class OneButton(Sandbox):
+    """Одна ИК-кнопка питания: по команде с именем сигнал уходит всегда, по «выключи всё» — по памяти."""
+
+    def test_named_device_is_always_sent(self):
+        data = {"devices": {"tv": {"mode": "one", "on": False, "codes": {"power": "x"}}}}
+        self.patch(devpower.irblaster, "_load", return_value=data)
+        self.patch(devpower.irblaster, "_save")
+        send = self.patch(devpower.irblaster, "_transmit")
+        devpower.irblaster.power("tv", False)
+        send.assert_not_called()
+        devpower.irblaster.power("tv", False, named=True)
+        send.assert_called_once_with("x")
+
+
 class PowerButton(Sandbox):
     """Кнопка питания с выбранными устройствами: переключаются только они, в одну сторону."""
 

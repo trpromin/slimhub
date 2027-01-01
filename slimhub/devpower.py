@@ -291,13 +291,14 @@ def network(device: str, how: str, on: bool) -> None:
         raise Failed("failed", f"response_code {code}")
 
 
-def switch(device: str, on: bool) -> dict:
-    """Включить или выключить. «screen» — все экраны сразу (гашение), остальное — из DEVICES."""
+def switch(device: str, on: bool, named: bool = False) -> dict:
+    """Включить или выключить. «screen» — все экраны сразу (гашение), остальное — из DEVICES.
+    named — устройство названо по имени (не «всё»): сигнал ИК уходит, даже если по памяти оно уже так и стоит."""
     on = bool(on)
     if device == "screen":
         return screens(on)
     if irblaster.is_custom(device):
-        return own(device, on)
+        return own(device, on, named)
     if device not in DEVICES:
         return {"ok": False, "code": "bad_args", "device": device}
     how = method(device)
@@ -325,7 +326,7 @@ def switch(device: str, on: bool) -> dict:
         elif how == "ddc":
             ddc(device, on)
         elif how == "broadlink":
-            irblaster.power(device, on)
+            irblaster.power(device, on, named)
         elif how in NETWORK:
             network(device, how, on)
         else:
@@ -341,13 +342,13 @@ def switch(device: str, on: bool) -> dict:
     return dict(res, ok=True)
 
 
-def own(device: str, on: bool) -> dict:
+def own(device: str, on: bool, named: bool = False) -> dict:
     """Своё устройство пользователя: только записанные кнопки пульта."""
     res = {"ok": False, "device": device, "name": irblaster.name_of(device), "method": "broadlink", "on": on}
     if not on and irblaster.ready(device):
         before_off(device)
     try:
-        irblaster.power(device, on)
+        irblaster.power(device, on, named)
     except irblaster.Error as e:
         log.info("питание %s: %s %s", device, e.code, e)
         return dict(res, code=e.code)
