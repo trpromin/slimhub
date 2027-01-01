@@ -6,7 +6,8 @@
 #   sudo ./install.sh
 #
 # Автовход на tty1 и запуск sway включены по умолчанию (отключить: --no-autologin).
-# Повторный запуск обновляет установку (git pull && sudo ./install.sh).
+# Повторный запуск обновляет установку (git pull && sudo ./install.sh). Параметры запоминаются
+# в /etc/slimhub/install.args; забыть их: --reset-options. Обновление из лаунчера — docs/20-releases.md.
 set -euo pipefail
 
 PREFIX=/opt/slimhub
@@ -86,12 +87,20 @@ usage() {
   --no-smart          не ставить контроль здоровья дисков (служба slimhub-smart)
   --notify-url URL    адрес для уведомлений о дисках на телефон (ntfy), пишется в /etc/slimhub/smart.json
   --no-health-log     не ставить журналирование состояния системы (slimhub-health.timer, постоянный журнал)
+  --reset-options     забыть параметры прошлых запусков и поставить всё заново по умолчанию
   -h, --help          эта справка
 EOF
 }
 
+# Сначала параметры прошлых запусков, затем нынешние: последние сильнее.
+. "$REPO/system/install-options.sh"
+read_saved_options "$ETC/install.args"
+case " $* " in *" --reset-options "*) SAVED_IN=() ;; esac
+set -- ${SAVED_IN[@]+"${SAVED_IN[@]}"} "$@"
+
 while [ $# -gt 0 ]; do
   case "$1" in
+    --reset-options) ;;
     --user) USER_NAME="${2:-}"; shift ;;
     --autologin) AUTOLOGIN=1 ;;
     --no-autologin) AUTOLOGIN=0 ;;
@@ -136,6 +145,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+collect_options
+
 say()  { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31mОшибка:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -147,6 +158,7 @@ id "$USER_NAME" >/dev/null 2>&1 || die "пользователь $USER_NAME не
 USER_HOME="$(getent passwd "$USER_NAME" | cut -d: -f6)"
 USER_GROUP="$(id -gn "$USER_NAME")"
 [ -f "$REPO/slimhub/app.py" ] || die "запускайте из папки репозитория slimhub"
+write_saved_options "$ETC/install.args"
 
 if [ -r /etc/os-release ]; then
   . /etc/os-release
@@ -225,6 +237,7 @@ if [ "$APT" -eq 1 ]; then
   fi
   # Мастер RAID: mdadm (массивы), smartmontools (проверка нового диска перед заменой), rsync (перенос медиатеки на массив)
   [ "$RAID" -eq 1 ] && PKGS+=(mdadm smartmontools rsync)
+  PKGS+=(openssh-client)   # ssh-keygen: проверка подписи обновлений
   [ "$SMART" -eq 1 ] && PKGS+=(smartmontools)
   # Резервные копии: restic (копии с шифрованием и версиями), nftables (блокировка интернета на время копии без VPN),
   # rclone (облака), openssh-client (ssh-keyscan: ключ сервера SFTP)
@@ -396,6 +409,11 @@ mkdir -p "$PREFIX.new"
 cp -a "$REPO/slimhub" "$PREFIX.new/"
 find "$PREFIX.new" -name '__pycache__' -type d -prune -exec rm -rf {} +
 cp "$REPO/LICENSE" "$PREFIX.new/" 2>/dev/null || true
+# Установка из клона: коммит берёт git от имени пользователя (git от root в чужой папке запускать нельзя).
+if [ -e "$REPO/.git" ]; then
+  COMMIT="$(cd / && runuser -u "$USER_NAME" -- git -C "$REPO" rev-parse --short HEAD 2>/dev/null || true)"
+  if [[ "$COMMIT" =~ ^[0-9a-f]{4,40}$ ]]; then printf 'COMMIT = "%s"\n' "$COMMIT" > "$PREFIX.new/slimhub/_commit.py"; fi
+fi
 rm -rf "$PREFIX"
 mv "$PREFIX.new" "$PREFIX"
 chmod -R a+rX "$PREFIX"
@@ -1040,6 +1058,24 @@ else
     [ -f /etc/apparmor.d/fusermount3 ] && apparmor_parser -r /etc/apparmor.d/fusermount3 2>/dev/null || true
   fi
 fi
+
+# ---------- обновление из лаунчера ----------
+# Помощник slimhub-update от root качает релиз с GitHub, проверяет подпись ключом из system/update/allowed_signers
+# и запускает install.sh из релиза. Лаунчер передаёт только номер версии.
+say "Обновление из лаунчера: помощник slimhub-update и правило sudo для $USER_NAME"
+[[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "имя пользователя для правила sudo: $USER_NAME"
+command -v ssh-keygen >/dev/null 2>&1 || warn "нет ssh-keygen (пакет openssh-client): обновление из лаунчера не сработает"
+install -D -m 0644 -o root -g root "$REPO/slimhub/updatectl.py" /usr/local/lib/slimhub-update/updatectl.py
+install -D -m 0644 -o root -g root "$REPO/system/update/allowed_signers" /usr/local/lib/slimhub-update/allowed_signers
+install -D -m 0755 -o root -g root "$REPO/system/update/slimhub-update" /usr/local/sbin/slimhub-update
+UPD_SUDO="$(mktemp)"
+sed "s/@USER@/$USER_NAME/" "$REPO/system/update/sudoers" > "$UPD_SUDO"
+if visudo -cf "$UPD_SUDO" >/dev/null 2>&1; then
+  install -m 0440 -o root -g root "$UPD_SUDO" /etc/sudoers.d/slimhub-update
+else
+  warn "visudo отклонил правило sudo для обновления — из лаунчера оно не запустится"
+fi
+rm -f "$UPD_SUDO"
 
 # ---------- sway для пользователя ----------
 if [ "$SWAY_CONFIG" -eq 1 ]; then

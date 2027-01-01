@@ -34,6 +34,9 @@ if [ -f /etc/apparmor.d/slimhub-bwrap ]; then
   rm -f /etc/apparmor.d/slimhub-bwrap
 fi
 rm -f /etc/polkit-1/rules.d/50-slimhub.rules
+rm -f /usr/local/sbin/slimhub-update /etc/sudoers.d/slimhub-update
+rm -rf /usr/local/lib/slimhub-update /var/lib/slimhub-update
+[ "$PURGE" -eq 1 ] && rm -f /etc/slimhub/install.args
 rm -f /etc/chromium-browser/policies/managed/slimhub.json /etc/chromium/policies/managed/slimhub.json /etc/opt/chrome/policies/managed/slimhub.json
 systemctl disable --now slimhub-smart.timer >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/slimhub-smart.timer /etc/systemd/system/slimhub-smart.service /usr/local/sbin/slimhub-smart

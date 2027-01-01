@@ -1,0 +1,20 @@
+name: tests
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y python3-pytest openssh-client
+      - run: /usr/bin/python3 -m pytest -q tests
+      - run: for f in slimhub/web/*.js slimhub/web/app/*.js; do node --check "$f"; done
+      - run: bash -n install.sh uninstall.sh install-vpn.sh system/install-options.sh tools/release.sh
+      - name: Тег совпадает с версией
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "v$(sed -n 's/^__version__ = "\(.*\)"/\1/p' slimhub/__init__.py)" = "$GITHUB_REF_NAME"

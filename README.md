@@ -82,7 +82,7 @@ the complexity of a server quietly in the background, visible when it matters an
 On Ubuntu Server 24.04 or 26.04 LTS (autologin on tty1 is enabled by default, `--no-autologin` disables it):
 
 ```bash
-git clone https://github.com/trpromin/slimhub.git
+git clone --branch stable https://github.com/trpromin/slimhub.git
 cd slimhub
 sudo ./install.sh
 sudo reboot
@@ -112,6 +112,7 @@ Full documentation (Russian): [docs/README.md](docs/README.md)
 | [Files and USB drives](docs/15-files.md) | Browse a USB drive on the TV, play and view files, copy them to the server |
 | [Network folders](docs/14-shares.md) | SMB shares set up from the TV: users and rights, recycle bin, connecting from computers and phones |
 | [Voice assistant](docs/18-voice.md) | The microphone button on the remote: movies, YouTube, settings search, volume, TV and receiver power; on-device speech recognition |
+| [Releases and updates](docs/20-releases.md) | Versions, signed releases, updating from the launcher, rollback |
 | [Roadmap](docs/10-roadmap.md) | Planned work |
 
 ## License

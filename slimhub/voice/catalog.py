@@ -205,6 +205,10 @@ _toggle("system.ytUpdate", "youtubeUpdate", "Обновлять YouTube авто
         ["обновление системы", "обновление youtube", "автообновление ютуба", "обновлять автоматически"],
         ["system update", "youtube update"], ["systemaktualisierung", "youtube aktualisieren"])
 
+_item("system.slimhubUpdate", "Обновить Slimhub", "Slimhub",
+      ["обновить slimhub", "обновление лаунчера", "новая версия", "вернуть прежнюю версию"],
+      ["update slimhub", "new version", "launcher update"], ["slimhub aktualisieren", "neue version"])
+
 _item("system.server", "Сервер", "Сервер", ["информация о сервере", "адрес сервера", "версия slimhub", "версия системы", "cockpit"],
       ["server info", "server address", "slimhub version"], ["serverinformationen", "serveradresse", "slimhub version"])
 _item("system.energy", "Расход электроэнергии", "Энергопотребление",

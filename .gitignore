@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 *.tmp
 *.tgz
+dist/
+*.tar.gz
+*.tar.gz.sig

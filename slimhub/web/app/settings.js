@@ -356,7 +356,8 @@ ${this.renderOutputsTab({ sw, toggleRow, flip, choice, mk, scale: html`
           </button>
           ${energyCostRows()}
         </section>
-        ${window.SlimhubVoice.systemUpdate(this, { toggleRow, flip })}`, null);
+        ${window.SlimhubVoice.systemUpdate(this, { toggleRow, flip })}
+        ${window.SlimhubUpdate.section(this)}`, null);
       const q = s.setQ.trim(), found = q ? this.findSettings(q, list8) : [];
       return html`
   <div data-modal="settings" role="dialog" aria-label=${T('Настройки')} class="sfull">

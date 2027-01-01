@@ -445,3 +445,47 @@
   });
 
 })();
+
+// Обновление Slimhub (update.js)
+Object.assign(window.SlimhubI18n.dict.en || {}, {
+  'Скачиваю и проверяю…': 'Downloading and verifying…',
+  'Устанавливаю…': 'Installing…',
+  'Перезапускаю…': 'Restarting…',
+  'Возвращаю прежнюю версию…': 'Restoring the previous version…',
+  'Нет связи с GitHub.': 'Cannot reach GitHub.',
+  'Подпись релиза не подтверждена. Ничего не изменено.': 'The release signature could not be verified. Nothing was changed.',
+  'Ключ релизов не задан. Обновите вручную.': 'No release key is set. Update manually.',
+  'Сначала один раз запустите на сервере: sudo ./install.sh': 'First run once on the server: sudo ./install.sh',
+  'Обновление уже идёт.': 'An update is already running.',
+  'Новая версия не установилась. Прежняя возвращена.': 'The new version could not be installed. The previous one was restored.',
+  'Установка не завершена. Подробности: /var/lib/slimhub-update/update.log': 'Installation did not finish. Details: /var/lib/slimhub-update/update.log',
+  'Обновление прервано. Запустите ещё раз.': 'The update was interrupted. Start it again.',
+  'Не удалось обновить.': 'The update failed.',
+  'Доступна {x}': '{x} available',
+  'Установлена последняя': 'Up to date',
+  'Обновить Slimhub': 'Update Slimhub',
+  'Вернуть прежнюю версию': 'Restore the previous version',
+  'Установка занимает несколько минут. Не выключайте сервер.': 'Installation takes a few minutes. Do not switch off the server.',
+  'Обновлено. Перезапустите лаунчер.': 'Updated. Restart the launcher.',
+});
+Object.assign(window.SlimhubI18n.dict.de || {}, {
+  'Скачиваю и проверяю…': 'Wird geladen und geprüft…',
+  'Устанавливаю…': 'Wird installiert…',
+  'Перезапускаю…': 'Neustart…',
+  'Возвращаю прежнюю версию…': 'Vorherige Version wird wiederhergestellt…',
+  'Нет связи с GitHub.': 'Keine Verbindung zu GitHub.',
+  'Подпись релиза не подтверждена. Ничего не изменено.': 'Die Signatur des Releases ist ungültig. Nichts wurde geändert.',
+  'Ключ релизов не задан. Обновите вручную.': 'Kein Release-Schlüssel hinterlegt. Bitte manuell aktualisieren.',
+  'Сначала один раз запустите на сервере: sudo ./install.sh': 'Zuerst einmal auf dem Server ausführen: sudo ./install.sh',
+  'Обновление уже идёт.': 'Eine Aktualisierung läuft bereits.',
+  'Новая версия не установилась. Прежняя возвращена.': 'Die neue Version ließ sich nicht installieren. Die vorherige wurde wiederhergestellt.',
+  'Установка не завершена. Подробности: /var/lib/slimhub-update/update.log': 'Installation nicht abgeschlossen. Details: /var/lib/slimhub-update/update.log',
+  'Обновление прервано. Запустите ещё раз.': 'Die Aktualisierung wurde unterbrochen. Bitte erneut starten.',
+  'Не удалось обновить.': 'Aktualisierung fehlgeschlagen.',
+  'Доступна {x}': '{x} verfügbar',
+  'Установлена последняя': 'Aktuell',
+  'Обновить Slimhub': 'Slimhub aktualisieren',
+  'Вернуть прежнюю версию': 'Vorherige Version wiederherstellen',
+  'Установка занимает несколько минут. Не выключайте сервер.': 'Die Installation dauert einige Minuten. Server nicht ausschalten.',
+  'Обновлено. Перезапустите лаунчер.': 'Aktualisiert. Bitte den Launcher neu starten.',
+});

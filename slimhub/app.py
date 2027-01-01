@@ -34,6 +34,7 @@ gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # noqa: E402
 
 from slimhub import APP_ID, __version__  # noqa: E402
+from slimhub import updatectl  # noqa: E402
 from slimhub.imfix import prepare_text_input  # noqa: E402
 from slimhub.imgcache import ImageCache  # noqa: E402
 from slimhub import devnames, actions, apps, backup, bluetooth, cecprefs, config, devpower, docker, files, i18n, irblaster, keymap, outputs, pointers, power, preload, quitkey, raid, raidctl, shares, sinkvol, smart, stats, storage, storages, sysclock, tipiip, vpn, watchdog, weather, wifi, xkb  # noqa: E402
@@ -356,7 +357,7 @@ class SlimhubApp(Gtk.Application):
         st = storage.storage_info(self.cfg["storage"])
         return {
             "native": True,
-            "version": __version__,
+            "version": __version__ + updatectl.commit_suffix(),
             "language": i18n.get_language(),
             "languages": [{"code": c, "name": i18n.language_name(c)} for c in i18n.LANGUAGES],
             "restarted": actions.consume_restart(),  # перезапуск из лаунчера: приветствие скажет об этом
@@ -966,6 +967,10 @@ class SlimhubApp(Gtk.Application):
         if action in ("eject", "close"):
             self.collector.kick("usb", "stats")
         return res
+
+    # ---- обновление самого Slimhub (updatectl.py) ----
+    def cmd_update(self, a):
+        return updatectl.call(a.get("action"), a.get("data") or {})
 
     def cmd_weather(self, a):
         city = (a.get("city") or "").strip()

@@ -781,6 +781,10 @@
       storage: a => storage(a.action, a.data || {}),
       shares: a => shares(a.action, a.data || {}),
       files: a => files(a.action, a.data || {}),
+      update: a => {
+        const res = { ok: true, current: '0.2.0', available: true, run: {}, canRollback: false };
+        return a.action === 'check' ? Object.assign(res, { latest: { version: '0.3.0', notes: '' }, newer: true }) : res;
+      },
       raidInfo: () => raidInfo(),
       raidPlan: a => {
         const ds = raidDisks().filter(d => (a.disks || []).includes(d.name)), n = ds.length, m = Math.min(...ds.map(d => d.size));

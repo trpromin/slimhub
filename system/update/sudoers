@@ -1,0 +1,5 @@
+# Slimhub: пользователь лаунчера может запускать от root только начало обновления и откат, без параметров.
+# Номер версии помощник получает через stdin; что ставить, решают он и подпись релиза.
+Cmnd_Alias SLIMHUB_UPDATE = /usr/local/sbin/slimhub-update install, \
+                            /usr/local/sbin/slimhub-update rollback
+@USER@ ALL=(root) NOPASSWD: SLIMHUB_UPDATE
