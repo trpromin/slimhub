@@ -66,7 +66,7 @@ def onoff(phrase: str, shows: bool = False) -> tuple[bool | None, str]:
 DEVICES = [     # порядок важен: «домашний кинотеатр» и «всю технику» — раньше отдельных слов
     ("all", r"всю технику|всю аппаратуру|все устройства|домашний кинотеатр|все|"
             r"all (?:the |my )?devices|alle (?:meine )?geräte|sämtliche geräte|home theat(?:er|re)|everything|heimkino|alles"),
-    ("tv", r"телевизор\w{0,2}|телек|телик|тв|проектор\w{0,2}|tv|television|telly|projector|fernseher|beamer"),
+    ("tv", r"телевизор\w{0,2}|тел[еи]к(?:а|у|е|ом)?|тв|проектор\w{0,2}|tv|television|telly|projector|fernseher|beamer"),
     ("monitor", r"монитор\w{0,2}|monitor"),
     ("receiver", r"(?:av\s+|а\s?в\s+)?(?:рес{1,2}ивер\w{0,2}|receiver)|усилител\w{1,2}|саундбар\w{0,2}|amplifier|amp|avr|soundbar|verstärker"),
     ("screen", r"экран\w?|дисплей|screen|display|bildschirm"),

@@ -140,6 +140,17 @@ class TestDevices(Base):
         self.assertEqual(self.parse("включи кино")["kind"], "cinema")
         self.assertEqual(self.parse("фильм про телевизор")["kind"], "cinema")
 
+    def test_builtin_without_own_name(self):
+        """Команда записана телевизору, которому не давали своего имени: слово «телевизор» всё равно о нём."""
+        cmd = self.command("tv", "Подсветка")
+        for text, on in (("Телевизор, подсветка", None), ("включи подсветку телевизора", True),
+                         ("выключи подсветку телевизора", False), ("подсветку телевизора выключить", False),
+                         ("на телике включи подсветку", True), ("подсветка телевизора", None)):
+            r = self.parse(text)
+            self.assertEqual((r["kind"], r.get("device"), r.get("cmd"), r.get("on"), r.get("name")),
+                             ("ircmd", "tv", cmd, on, "Телевизор"), text)
+        self.assertEqual(self.parse("выключи телевизор")["kind"], "power")
+
     def test_bound_output(self):
         amp = devices.add("receiver", "Усилитель")
         devices.set_output(amp, "sink:spdif")

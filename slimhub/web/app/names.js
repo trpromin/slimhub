@@ -140,12 +140,12 @@
   function sendCmd(app, ui, cmd, id, title) {
     ui.shut(app);
     S.call('irCmdSend', { device: cmd.device, cmd: id, on: cmd.on }).then(r =>
-      app.notify(r && r.ok ? cmd.name + ' · ' + title : errText(r)));
+      app.notify(r && r.ok ? T(cmd.name) + ' · ' + title : errText(r)));
   }
   function command(app, ui, seq, cmd) { return sendCmd(app, ui, cmd, cmd.cmd, cmd.title); }
   // Устройство названо, а фраза незнакома: выбранной команде она запоминается
   function ask(app, ui, seq, cmd) {
-    show(app, ui, seq, { view: 'pick', title: T('{x}: выберите команду', { x: cmd.name }),
+    show(app, ui, seq, { view: 'pick', title: T('{x}: выберите команду', { x: T(cmd.name) }),
       why: T('Фраза «{w}» будет сохранена.', { w: cmd.said }),
       items: cmd.items.map(c => ({ id: c.id, icon: 'input', label: c.name, sub: '' })),
       onPick: id => S.call('irStatus', {}).then(st => {
