@@ -20,6 +20,10 @@
   const call = (action, data) => S.call('update', { action, data: data || {} });
   const put = (app, patch) => app.setState(s => ({ upd: Object.assign({}, s.upd, patch) }));
 
+  // Строки появляются и исчезают: фокус переносим сами, на «Отмена» при вопросе и на «Проверить» после него
+  const focus = name => setTimeout(() => { const el = document.querySelector('[data-upd="' + name + '"]'); if (el) el.focus(); }, 50);
+  const ask = (app, what) => { put(app, { ask: what }); focus(what ? 'cancel' : 'check'); };
+
   function take(app, r) {
     if (!r.ok) return put(app, { busy: false, error: r.code || 'failed' });
     const patch = { busy: false, error: null, current: r.current, run: r.run || {}, canRollback: r.canRollback };
@@ -35,6 +39,7 @@
   const check = app => { put(app, { busy: true, error: null, ask: null }); call('check').then(r => take(app, r)); };
   function start(app, action, data) {
     put(app, { busy: true, error: null, ask: null });
+    focus('check');
     call(action, data).then(r => (r.ok ? call('status').then(x => take(app, x)) : take(app, r)));
   }
 
@@ -46,19 +51,19 @@
     }
     const run = u.run || {}, running = run.state === 'running';
     const err = u.error || (run.state === 'failed' ? run.code : null);
-    const row = (label, value, color, act) => html`<button class="btn" data-nav disabled=${!!(u.busy || running)} onClick=${act}
+    const row = (label, value, color, act, name) => html`<button class="btn" data-nav data-upd=${name || ''} aria-disabled=${u.busy || running ? 'true' : 'false'} onClick=${() => { if (!u.busy && !running) act(); }}
       style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
       <span>${label}</span><span style=${'min-width: 0; text-align: right; color: ' + color}>${value} ›</span></button>`;
     const state = running ? T(STEPS[run.step] || STEPS.download) : u.busy ? '…'
       : u.newer ? T('Доступна {x}', { x: u.latest.version }) : u.checked ? T('Установлена последняя') : (u.current || '');
     return html`<section class="grp"><span class="gh">Slimhub ${u.current || ''}</span>
-      ${row(T('Проверить обновления'), state, u.newer ? GREEN : GREY, () => check(app))}
-      ${u.newer && !running && u.ask !== 'install' ? row(T('Обновить Slimhub'), u.latest.version, GREY, () => put(app, { ask: 'install' })) : null}
-      ${u.canRollback && !running && u.ask !== 'rollback' ? row(T('Вернуть прежнюю версию'), '', GREY, () => put(app, { ask: 'rollback' })) : null}
+      ${row(T('Проверить обновления'), state, u.newer ? GREEN : GREY, () => check(app), 'check')}
+      ${u.newer && !running && u.ask !== 'install' ? row(T('Обновить Slimhub'), u.latest.version, GREY, () => ask(app, 'install')) : null}
+      ${u.canRollback && !running && u.ask !== 'rollback' ? row(T('Вернуть прежнюю версию'), '', GREY, () => ask(app, 'rollback')) : null}
       ${u.ask && !running ? html`<span style="font-size: 13px; line-height: 1.5; color: #8B98A7">${T('Установка занимает несколько минут. Не выключайте сервер.')}</span>
         ${u.ask === 'install' && u.latest.notes ? html`<span style="font-size: 13px; line-height: 1.5; white-space: pre-wrap; max-height: 200px; overflow: auto">${u.latest.notes}</span>` : null}
         <div data-nav-row style="display: flex; gap: 8px">
-          <button class="btn" data-nav onClick=${() => put(app, { ask: null })}>${T('Отмена')}</button>
+          <button class="btn" data-nav data-upd="cancel" onClick=${() => ask(app, null)}>${T('Отмена')}</button>
           <button class="btn" data-nav onClick=${() => (u.ask === 'install' ? start(app, 'install', { version: u.latest.version }) : start(app, 'rollback'))}>${T('Продолжить')}</button>
         </div>` : null}
       ${err ? html`<span role="status" style=${'font-size: 13px; line-height: 1.5; color: ' + YELLOW}>${T(ERRORS[err] || ERRORS.failed)}</span>` : null}
