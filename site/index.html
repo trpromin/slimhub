@@ -61,12 +61,13 @@
 <div class="scene-row">
 <div class="tv">
 <h2 data-t="sceneTitle">Grab the remote</h2>
-<p class="hint wide" data-t="sceneText">Left and right browse, OK opens, up and down change the room. Or press the microphone and just say it.</p>
+<p class="hint wide" data-t="sceneText">The buttons on this remote are interactive. Press them and see what happens.</p>
 <p class="hint phone" data-t="swipeText">Swipe the cards, tap to open. Or use the remote below and talk to the microphone.</p>
 <div class="stage" id="stage">
 <div class="tiles" id="tiles"></div>
 <div class="card-box">
 <article class="card" id="card">
+<button class="shut" id="shut" type="button" data-label="close" aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 <img id="shot" width="1280" height="720" alt="">
 <div class="card-text" id="card-text">
 <div class="now"><h3></h3><div class="tag"></div><p></p></div>
@@ -100,12 +101,12 @@
 <section class="voice">
 <div class="bars" id="bars" aria-hidden="true"></div>
 <h2 data-t="voiceTitle">It listens, but never eavesdrops</h2>
-<p data-t="voiceText">Speech is recognised on the server itself and is not sent anywhere. Use a Bluetooth remote, a headset or a webcam. Choice of models: Parakeet, GigaAM, FastConformer.</p>
+<p data-t="voiceText">Local AI recognises speech: it all happens on your own device and is not sent anywhere. Use a Bluetooth remote, a headset or a webcam. Choice of models: Parakeet, GigaAM, FastConformer.</p>
 </section>
 
 <section class="devices">
-<h2 data-t="devTitle">One remote instead of four</h2>
-<p data-t="devText">The TV, the receiver and the rest switch on from here too. Press any of them.</p>
+<h2 data-t="devTitle">One remote for everything</h2>
+<p data-t="devText">The TV, the receiver and the rest switch on from here too. Try it: tap a device below to switch it off or on.</p>
 <div class="dev-grid" id="devices"></div>
 </section>
 
@@ -115,7 +116,7 @@
 <div><h2 data-t="dataTitle">Your data stays yours</h2><p data-t="dataText">Movies and photos live on your own drives. Backups are encrypted and go to the RAID, a USB drive or the cloud on a schedule.</p></div>
 </div>
 <div class="row flip">
-<div><h2 data-t="easyTitle">The hard parts made simple</h2><p data-t="easyText">RAID, network folders and backups are set up step by step on screen, without a terminal. Clouds connect from your phone: scan the QR code and sign in.</p></div>
+<div><h2 data-t="easyTitle">The hard parts made simple</h2><p data-t="easyText">RAID, network folders and backups are set up step by step on screen, without a terminal. Clouds connect from your phone: just scan the QR code and sign in.</p></div>
 <img src="img/setup-raid.webp" width="1280" height="720" loading="lazy" data-alt="altRaid" alt="Choosing a RAID level with explanations">
 </div>
 <div class="row">
@@ -129,7 +130,7 @@
 PROVIDER = Archive</pre>
 <div class="chips"><span>Jellyfin</span><span>YouTube</span><span>Plex</span><span class="own">+ <span data-t="plugName">My archive</span></span></div>
 </div>
-<div><h2 data-t="plugTitle">Something missing? Write it</h2><p data-t="plugText">Your own Cinema source fits in a single Python file: drop it into a folder and it appears in the menu. Plex already connects this way. Music is ready for modules too, choosing a service on screen is still to come.</p><a class="more" href="https://github.com/trpromin/slimhub/blob/main/docs/17-cinema-providers.md" target="_blank" rel="noopener" data-t="plugLink">How to write a module</a></div>
+<div><h2 data-t="plugTitle">Something missing? Write it</h2><p data-t="plugText">slimhub grows with modules. Write your own or ask the authors, and we will try to add the feature in a future version.</p><a class="more" href="https://github.com/trpromin/slimhub/blob/main/docs/17-cinema-providers.md" target="_blank" rel="noopener" data-t="plugLink">How to write a module</a></div>
 </div>
 </section>
 

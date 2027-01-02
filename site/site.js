@@ -223,6 +223,8 @@
   }).observe(scene);
   $('to-top').addEventListener('click', () => window.scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }));
 
+  $('shut').addEventListener('click', back);
+
   /* ---- menu, languages, copy ---- */
   const menu = $('menu'), burger = $('burger');
   const show = (on) => { menu.classList.toggle('shown', on); burger.setAttribute('aria-expanded', String(on)); };
@@ -233,6 +235,7 @@
   document.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => {
     try { localStorage.setItem('slimhub-lang', b.dataset.lang); } catch (e) { /* storage is blocked */ }
     setLang(b.dataset.lang);
+    show(false);
   }));
   $('copy').addEventListener('click', async () => {
     let name = 'copied';
