@@ -79,7 +79,7 @@ the complexity of a server quietly in the background, visible when it matters an
 
 ## Quick start
 
-On Ubuntu Server 24.04 or 26.04 LTS (autologin on tty1 is enabled by default, `--no-autologin` disables it):
+On Ubuntu Server 24.04 or 26.04 LTS, minimized install (autologin on tty1 is enabled by default, `--no-autologin` disables it):
 
 ```bash
 git clone https://github.com/trpromin/slimhub.git
@@ -87,6 +87,10 @@ cd slimhub
 sudo ./install.sh
 sudo reboot
 ```
+
+Recommended hardware (not a minimum, but what makes it smooth and comfortable): an 8th gen Intel Core i3 or newer with
+built-in graphics (hardware HEVC and VP9 decoding, near-instant speech recognition), 8 GB of DDR4 and a 64 GB SSD for the
+system and apps; keep movies and photos on separate drives.
 
 Try the UI on any computer without installing: open `slimhub/web/index.html` in a browser (demo mode with sample data).
 
