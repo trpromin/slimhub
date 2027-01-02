@@ -175,7 +175,10 @@ def _cover(o) -> str:
 class YandexMusic(MusicProvider):
     TYPE = "yandex"
     TITLE = {"ru": "Яндекс Музыка", "en": "Yandex Music", "de": "Yandex Music"}
+    ABOUT = {"ru": "Нужна подписка · неофициальный доступ", "en": "Subscription required · unofficial access",
+             "de": "Abo erforderlich · inoffizieller Zugriff"}
     LOGIN = "device"
+    DEFAULT_ON = True
     CAPS = {"home": True, "library": True, "search": True, "like": True, "radio": True}
     BASE_URL = None               # тесты подставляют поддельный сервер
 

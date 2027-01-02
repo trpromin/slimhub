@@ -24,10 +24,16 @@
   const TR = NAMES.map(([title, artist, dur], i) => ({ id: 't' + i, title, artist, album: 'Дальние огни', albumId: 'al1', dur, cover: '', p: 'me', liked: i % 4 === 1 }));
   const card = (kind, id, title, sub) => ({ kind, id, title, sub, cover: '' });
   const demo = {
-    prof: [{ id: 'me', name: 'Гость', service: 'Яндекс Музыка', active: true, loggedIn: true }, { id: 'a', name: 'Анна', service: 'Яндекс Музыка', active: false, loggedIn: true }],
+    mods: [{ type: 'yandex', title: 'Яндекс Музыка', about: 'Нужна подписка · неофициальный доступ', on: true }, { type: 'spotify', title: 'Spotify', about: 'Нужны Premium и свои ключи', on: false }],
+    prof: [{ id: 'me', type: 'yandex', name: 'Гость', service: 'Яндекс Музыка', active: true, loggedIn: true }, { id: 'a', type: 'yandex', name: 'Анна', service: 'Яндекс Музыка', active: false, loggedIn: true }],
     st: { track: TR[0], idx: 0, len: 10, playing: false, loading: false, pos: 84, dur: 222, repeat: 'off', shuffle: false, radio: '' },
     q: TR.slice(), timer: null,
-    sum: () => ({ ok: true, profiles: demo.prof, active: demo.prof.find(p => p.active).id }),
+    vis: () => demo.prof.filter(p => demo.mods.find(m => m.type === p.type).on),
+    sum() { const v = demo.vis(); if (v.length && !v.some(p => p.active)) demo.prof.forEach(p => { p.active = p === v[0]; }); return { ok: true, profiles: v, active: (v.find(p => p.active) || {}).id || '' }; },
+    // вход в Spotify: шаги приходят событиями, как от настоящего сервиса
+    step: (n, head, steps, url, status) => ({ step: n, head, steps, note: '', url, address: url ? '192.168.1.10:8420' : '', status }),
+    join(type, name) { demo.prof.forEach(p => { p.active = false; }); demo.prof.push({ id: type + demo.prof.length, type, name, service: demo.mods.find(m => m.type === type).title, active: true, loggedIn: true,
+      caps: type === 'spotify' ? { home: true, library: true, search: true, like: true, credit: true, voice: false } : undefined }); },
     push() { emit('state', Object.assign({}, demo.st)); },
     go(i) { const s = demo.st; Object.assign(s, { idx: i, track: demo.q[i], len: demo.q.length, pos: 0, dur: demo.q[i].dur, playing: true }); demo.push(); return { ok: true }; }
   };
@@ -36,7 +42,20 @@
     profiles: demo.sum,
     profileSwitch(a) { demo.prof.forEach(p => { p.active = p.id === a.id; }); return demo.sum(); },
     profileRemove(a) { if (demo.prof.length > 1) { demo.prof = demo.prof.filter(p => p.id !== a.id); demo.prof[0].active = true; } return demo.sum(); },
-    loginStart() { clearTimeout(demo.timer); demo.timer = setTimeout(() => emit('login', Object.assign(demo.sum(), { state: 'ok' })), 3000); return { ok: true, url: 'https://example.org/device', code: 'demo1234', title: 'Яндекс Музыка' }; },
+    modules: () => ({ ok: true, modules: demo.mods.map(m => Object.assign({ profiles: demo.prof.filter(p => p.type === m.type).length }, m)) }),
+    moduleSet(a) { demo.mods.find(m => m.type === a.type).on = a.on; return Object.assign(demo.sum(), DEMO.modules()); },
+    loginStart(a) {
+      clearTimeout(demo.timer);
+      if (a.type === 'spotify') {
+        const next = (ms, fn) => { demo.timer = setTimeout(fn, ms); }, ev = d => emit('login', Object.assign(d, { state: 'step' }));
+        next(4000, () => { ev(demo.step('access', 'Шаг 2 из 3: доступ', ['Продолжите на телефоне или наведите камеру на QR-код.', 'Разрешите доступ на странице Spotify.', 'Скопируйте адрес страницы, которая не открылась, и вставьте его на странице Slimhub.'], 'http://192.168.1.10:8421/pair?t=demo', 'Жду данных с телефона'));
+          next(4000, () => { ev(demo.step('pair', 'Шаг 3 из 3: устройство', ['Откройте приложение Spotify на телефоне в той же сети.', 'Включите любую песню и откройте список устройств.', 'Выберите «Slimhub».'], '', 'Жду выбора в приложении Spotify'));
+            next(4000, () => { demo.join('spotify', 'Мария'); emit('login', Object.assign(demo.sum(), { state: 'ok' })); }); }); });
+        return Object.assign({ ok: true, title: 'Spotify', code: '' }, demo.step('keys', 'Шаг 1 из 3: ключи', ['Наведите камеру телефона на QR-код.', 'Создайте ключи на сайте Spotify: страница подскажет как.', 'Вставьте их на странице и отправьте.'], 'http://192.168.1.10:8420/pair?t=demo', 'Жду данных с телефона'));
+      }
+      return DEMO.loginDevice();
+    },
+    loginDevice() { demo.timer = setTimeout(() => emit('login', Object.assign(demo.sum(), { state: 'ok' })), 3000); return { ok: true, url: 'https://example.org/device', code: 'demo1234', title: 'Яндекс Музыка' }; },
     loginCancel() { clearTimeout(demo.timer); return { ok: true }; },
     home: () => ({ ok: true, sections: [
       { title: '', items: [card('radio', 'wave', 'Моя волна', 'под ваш вкус'), card('likes', 'likes', 'Мне нравится', 'избранные треки'), card('playlist', 'p0', 'Плейлист дня', 'плейлист')] },

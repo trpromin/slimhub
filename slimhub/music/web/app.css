@@ -194,3 +194,18 @@ input{font:inherit}
 .nprow.f{background:#3E4250;border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
 .npempty{color:var(--muted);font-size:16px;padding:8px 4px}
 #np .foot b{color:var(--soft);font-weight:500;border:1px solid rgba(255,255,255,.2);border-radius:6px;padding:2px 7px;margin-right:8px}
+
+/* окно «Сервисы»: слева переключатель сервиса, справа вход; переключатель — кружок с точкой, как .sw в настройках лаунчера */
+.mlead{margin:8px 0 0;font-size:17px;line-height:1.5;color:var(--soft)}
+#mods .mlist{flex-direction:column;gap:12px;padding-top:24px;overflow-y:auto;scrollbar-width:none}
+.mlist::-webkit-scrollbar{display:none}
+.mod{flex:none;display:flex;gap:12px}
+.mrow{flex:1;min-width:0;height:84px;padding:0 24px;border-radius:14px;border:1px solid transparent;background:#181A20;display:flex;align-items:center;gap:18px}
+.mrow .l{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.mrow b,.mrow small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow b{font-size:19px;font-weight:600}
+.mrow small,.mrow .st{font-size:14px;color:var(--muted)}
+.mod .btn{flex:none;width:230px;height:84px;justify-content:center}
+.mrow.f{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.sw{flex:none;width:26px;height:26px;border:2px solid rgba(255,255,255,.4);border-radius:50%}
+.sw.on{background:radial-gradient(circle,#4ADE80 0 6px,transparent 6.5px);border-color:#4ADE80}

@@ -1,7 +1,8 @@
 """Чужой звук: музыка замолкает, когда звучать начинает другая программа (видео в браузере, киоск, плеер, приставка).
 
 Слушаем PipeWire: `pw-dump -m` присылает узлы, у которых что-то изменилось. Интересны потоки воспроизведения
-(Stream/Output/Audio): running — звучит, idle/suspended — на паузе. Свой mpv узнаём по имени клиента (player.CLIENT).
+(Stream/Output/Audio): running — звучит, idle/suspended — на паузе. Свой mpv узнаём по имени клиента (player.CLIENT),
+плееры сервисов (Soloist) — ещё и по номеру процесса.
 Потоки, которые звучали уже до начала слежения, не считаются: музыку включили поверх них намеренно. Короткие звуки
 (уведомление, щелчок) — тоже: поток должен звучать дольше DELAY. Без звука (muted) — не звучит.
 
@@ -30,8 +31,9 @@ DELAY = 1.2          # с: дольше — это воспроизведени�
 class Streams:
     """Кто сейчас звучит. Без процессов и потоков: проверяется отдельно."""
 
-    def __init__(self, delay: float = DELAY):
-        self.delay = delay
+    def __init__(self, delay: float = DELAY, own: Callable[[], set[int]] = set):
+        self.delay, self.own = delay, own
+        self.pids: dict[int, int] = {}          # клиент PipeWire → его процесс
         self.known: set[int] = set()            # звучат, но музыку не прерывают: были раньше или уже сработали
         self.since: dict[int, tuple[float, str]] = {}   # начали звучать: когда и кто
         self.first = True
@@ -42,18 +44,28 @@ class Streams:
                 continue
             i, info = o["id"], o.get("info")
             p = (info or {}).get("props") or {}
+            if str(o.get("type") or "").endswith(":Client"):
+                self.pids[i] = self._pid(p)
             if not info or p.get("media.class") != "Stream/Output/Audio":
                 self._quiet(i)                   # узел исчез, или его номер достался другому объекту
                 continue
             names = (p.get("application.name"), p.get("node.name"))
             muted = any(x.get("mute") for x in (info.get("params") or {}).get("Props") or [] if isinstance(x, dict))
-            if CLIENT in names or info.get("state") != "running" or muted:
+            mine = CLIENT in names or bool({self._pid(p), self.pids.get(p.get("client.id"), 0)} & self.own())
+            if mine or info.get("state") != "running" or muted:
                 self._quiet(i)
             elif self.first:
                 self.known.add(i)
             elif i not in self.known and i not in self.since:
                 self.since[i] = (now, str(names[0] or names[1] or "?"))
         self.first = False
+
+    @staticmethod
+    def _pid(p: dict) -> int:
+        try:
+            return int(p.get("pipewire.sec.pid") or p.get("application.process.id") or 0)
+        except (TypeError, ValueError):
+            return 0
 
     def _quiet(self, i: int):
         self.known.discard(i)
@@ -73,8 +85,9 @@ class Streams:
 
 
 class OtherAudio:
-    def __init__(self, on_other: Callable[[str], None], argv: list[str] | None = None, delay: float = DELAY):
-        self.on_other, self.delay = on_other, delay
+    def __init__(self, on_other: Callable[[str], None], argv: list[str] | None = None, delay: float = DELAY,
+                 own: Callable[[], set[int]] = set):
+        self.on_other, self.delay, self.own = on_other, delay, own
         self.argv = argv or ["pw-dump", "-m", "-N"]
         self.proc: subprocess.Popen | None = None
         self.lock = threading.Lock()
@@ -97,7 +110,7 @@ class OtherAudio:
             threading.Thread(target=self._read, args=(self.proc,), daemon=True, name="music-others").start()
 
     def _read(self, proc: subprocess.Popen):
-        st, dec, buf, fd = Streams(self.delay), json.JSONDecoder(), "", proc.stdout.fileno()
+        st, dec, buf, fd = Streams(self.delay, self.own), json.JSONDecoder(), "", proc.stdout.fileno()
         raw = b""
         while True:
             ready, _, _ = select.select([fd], [], [], st.wait(time.monotonic()))

@@ -201,7 +201,7 @@ class RegistryTest(unittest.TestCase):
             Path(d, "clash.py").write_text("from slimhub.music.providers import MusicProvider\n"
                                            "class P(MusicProvider):\n    TYPE='yandex'\nPROVIDER=P\n")
             r = Registry(dirs=[Path(d)])
-            self.assertEqual(set(r.types), {"yandex", "radio"})
+            self.assertEqual(set(r.types), {"yandex", "spotify", "radio"})
             self.assertEqual({Path(e["file"]).name for e in r.errors}, {"broken.py", "clash.py"})
             self.assertEqual(r.get("yandex").__module__, "slimhub.music.providers.yandex")
             p = r.get("radio")({})

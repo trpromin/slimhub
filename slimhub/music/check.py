@@ -11,17 +11,24 @@ import time
 from urllib.request import Request, urlopen
 
 from slimhub import __version__, config, i18n
+from slimhub.cinema.service import write_private
 
 from .providers import Context, ProviderError, Registry
 
 
 def _login(p) -> None:
     info = p.login_start()
-    print(f"   Откройте {info['url']} и введите код: {info['code']}", flush=True)
+    shown = None
+    if info.get("code"):
+        print(f"   Откройте {info['url']} и введите код: {info['code']}", flush=True)
     end = time.monotonic() + info["expires"]
     while time.monotonic() < end:
         time.sleep(info["interval"])
         name = p.login_poll()
+        step = p.login_info()
+        if step and step != shown:               # вход из нескольких шагов (Spotify)
+            shown = step
+            print("   " + "\n   ".join(x for x in (step["head"], *step["steps"], step["url"]) if x), flush=True)
         if name:
             print(f"   Вход выполнен: {name}")
             return
@@ -35,6 +42,18 @@ def _profile(ptype: str) -> dict:
         return next((p for p in ps if p["id"] == data.get("active")), ps[0] if ps else {})
     except (OSError, ValueError, KeyError, TypeError):
         return {}
+
+
+def _save(conf: dict):
+    """Сервис обновил ключи профиля: прежние могли перестать действовать, поэтому новые сохраняются."""
+    f = config.config_dir() / "music.json"
+    try:
+        data = json.loads(f.read_text())
+        old = next(p for p in data["profiles"] if p.get("id") == conf.get("id"))
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        return
+    old.update(conf)
+    write_private(f, data)
 
 
 def run(ptype: str, registry: Registry | None = None) -> int:
@@ -56,12 +75,14 @@ def run(ptype: str, registry: Registry | None = None) -> int:
     if cls is None:
         print(f"!! сервис {ptype} не найден; есть: {', '.join(reg.types)}; не загрузились: {reg.errors}")
         return 1
-    p = cls(dict(_profile(ptype), id="check"), Context(version=__version__, lang=i18n.get_language()))
+    conf = _profile(ptype) or {"id": "check"}
+    p = cls(conf, Context(version=__version__, lang=i18n.get_language(), save=lambda: _save(conf)))
     if not p.logged_in():
         try:
             _login(p)
         except ProviderError as e:
             print(f"!! Вход: {e.code} {e}")
+            p.login_cancel()
             return 1
 
     def sections(secs):
@@ -91,6 +112,8 @@ def run(ptype: str, registry: Registry | None = None) -> int:
 
     def stream():
         s = p.stream(found["track"]["id"])
+        if not s.url.startswith("http"):
+            return s.url.split(":")[0] + ": играет свой плеер сервиса, проверяется в «Музыке»"
         with urlopen(Request(s.url, headers=dict(s.headers, Range="bytes=0-1023")), timeout=20) as r:
             return f"сервер отвечает ({r.status}, {r.headers.get('Content-Type')})" + (", доступен только отрывок" if s.preview else "")
 
@@ -109,5 +132,8 @@ def run(ptype: str, registry: Registry | None = None) -> int:
         step("Поток", lambda: f"{len(p.radio(found['radio']['id']))} треков")
     if found.get("track"):
         step("Адрес трека", stream)
+    p.close()
+    if conf["id"] == "check":                    # входили только на время проверки
+        p.forget()
     print("Проверка пройдена" if not failed else "Не прошло: " + ", ".join(failed))
     return 1 if failed else 0

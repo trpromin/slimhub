@@ -48,6 +48,7 @@
     user: ico('M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM4 21c0-4 3.6-6 8-6s8 2 8 6'),
     plus: ico('M12 5v14M5 12h14'), x: ico('M6 6l12 12M18 6L6 18'),
     re: ico('M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5'),
+    plug: ico('M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4'),
     out: ico('M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3')
   };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -65,6 +66,8 @@
   };
   const cur = () => S.stack[S.stack.length - 1];
   const caps = () => (S.prof.profiles.find(p => p.active) || {}).caps || { home: true, library: true, search: true, like: true };
+  // Сервис песни — подписью, когда этого требуют его правила (caps credit)
+  const credit = t => { const p = t && S.prof.profiles.find(x => x.id === t.p); return p && p.caps && p.caps.credit ? p.service : ''; };
 
   function loading(on) { $('#cload').classList.toggle('on', !!on); }
   let toastT = 0;
@@ -76,6 +79,9 @@
     network: 'Музыкальный сервис не отвечает. Проверьте интернет и VPN.', auth: 'Сеанс истёк, войдите снова.',
     forbidden: 'Сервис не дал доступ. Возможно, запись недоступна в вашей стране или без подписки.', not_found: 'Не найдено: возможно, запись удалена из сервиса.',
     no_module: 'Модуль музыкального сервиса не установлен. Запустите install.sh ещё раз.', no_mpv: 'Плеер mpv не установлен. Запустите install.sh ещё раз.',
+    limit: 'Слишком много запросов к музыкальному сервису. Попробуйте позже.', phone_port: 'Не удалось открыть страницу для телефона. Перезапустите «Музыку».',
+    pair: 'Плеер Spotify ждёт входа: выберите «Slimhub» в списке устройств приложения Spotify и включите песню снова.',
+    soloist: 'Плеер Spotify закрылся. Включите песню ещё раз.', expired_build: 'Плеер Spotify устарел, а новую версию скачать не удалось. Проверьте интернет.',
     empty: 'Здесь пока пусто.', play: 'Запись не воспроизводится.', server: 'Музыкальный сервис ответил ошибкой. Попробуйте позже.'
   };
   const errText = r => T(ERR[r && r.code] || 'Что-то пошло не так.');
@@ -94,7 +100,7 @@
 
   // ================= экраны =================
   const songs = scr => (scr && scr.data && scr.data.tracks) || [];
-  const isList = scr => scr.type === 'queue' || (scr.type === 'open' && scr.kind !== 'tag');
+  const isList = scr => scr.type === 'queue' || (scr.type === 'open' && scr.kind !== 'tag' && !(scr.data && scr.data.sections));
 
   function sumText(ts) {
     const sec = ts.reduce((a, t) => a + (t.dur || 0), 0), n = plural(ts.length, '{n} песня', '{n} песни', '{n} песен');
@@ -138,7 +144,7 @@
   function renderTop() {
     const root = S.stack[0] || {};
     $('#tabH').classList.toggle('on', root.type === 'home'); $('#tabF').classList.toggle('on', root.type === 'fav');
-    $('#tabF').hidden = !caps().library; $('#find').hidden = !caps().search;
+    $('#tabF').hidden = !caps().library; $('#find').hidden = !caps().search; $('#mic').hidden = !M.boot.voice || caps().voice === false;
     const p = S.prof.profiles.find(x => x.active);
     $('#who').textContent = p ? p.name : '';
     markTop();
@@ -238,6 +244,8 @@
   M.on('voiceText', d => { if (!d) return; if (S.phase !== 'lib') { S.voiceWait = d; return; } runVoice(d); });
   function runVoice(d) {
     closeSheet();
+    const act = S.prof.profiles.find(p => p.active);
+    if (caps().voice === false) { toast(T('Правила {s} не разрешают управление голосом.', { s: act ? act.service : '' }), true); return; }
     const q = normQ(String(d.text || '').slice(0, 200));
     if (q || !d.play) closeNow();           // поиск: развёрнутый плеер сворачивается, иначе результатов не видно
     if (!q) { if (d.play) playWave(); else tab('home'); return; }
@@ -258,7 +266,7 @@
     const key = t.p + '|' + t.id;
     if ($('#pbar').dataset.t !== key) { $('#pbar').dataset.t = key; $('#pcov').innerHTML = cov(t, 'track'); }
     $('#pt').textContent = t.title;
-    $('#pa').textContent = [t.artist, s.radio ? '' : T('{i} из {n}', { i: s.idx + 1, n: s.len })].filter(Boolean).join(' · ');
+    $('#pa').textContent = [credit(t), t.artist, s.radio ? '' : T('{i} из {n}', { i: s.idx + 1, n: s.len })].filter(Boolean).join(' · ');
     const btn = (id, i, label) => { const b = $(id); b.innerHTML = i; b.setAttribute('aria-label', label); };
     btn('#bprev', I.prev, T('Предыдущая песня')); btn('#bnext', I.next, T('Следующая песня'));
     btn('#bplay', s.playing ? I.pause : I.play, s.playing ? T('Пауза') : T('Играть'));
@@ -320,7 +328,7 @@
     }
     $('#npt').textContent = t.title;
     $('#npa').textContent = [t.artist, t.album].filter(Boolean).join(' · ');
-    $('#npn').textContent = s.radio ? T('Моя волна') : T('{i} из {n}', { i: s.idx + 1, n: s.len });
+    $('#npn').textContent = [credit(t), s.radio ? T('Моя волна') : T('{i} из {n}', { i: s.idx + 1, n: s.len })].filter(Boolean).join(' · ');
     $('#nppos').textContent = tm(s.pos); $('#npdur').textContent = tm(s.dur);
     $('#npfill').style.width = (s.dur ? Math.min(100, s.pos / s.dur * 100) : 0) + '%';
     const ctl = $('#npctl'), list = NPC(), on = { rep: s.repeat !== 'off', shuf: !!s.shuffle };
@@ -478,18 +486,25 @@
   }
   function openProfiles() {
     const ps = S.prof.profiles, act = ps.find(p => p.active);
+    const several = new Set(ps.map(p => p.type)).size > 1;
     const sub = act ? [T('Профиль') + ': ' + act.name, act.service].filter(Boolean).join(' · ') : '';
     openSheet({ title: T('Настройки'), sub, opt: 1 + Math.max(0, ps.indexOf(act)), items: [
       CANCEL(),
-      ...ps.map(p => ({ ico: I.user, l: p.name, sub: p.loggedIn ? '' : T('нужен вход'), radio: p.active, go: () => (p.loggedIn ? switchTo(p.id) : startLogin(p.id)) })),
-      { ico: I.plus, l: T('Добавить'), sub: T('профиль по QR-коду'), go: () => startLogin() },
+      ...ps.map(p => ({ ico: I.user, l: p.name, sub: p.loggedIn ? (several ? p.service : '') : T('нужен вход'), radio: p.active, go: () => (p.loggedIn ? switchTo(p.id) : startLogin(p.id)) })),
+      { ico: I.plus, l: T('Добавить'), sub: T('профиль по QR-коду'), go: addProfile },
+      { ico: I.plug, l: T('Сервисы'), sub: T('подключить или отключить'), go: openMods },
       { ico: I.re, l: T('Обновить'), sub: T('загрузить списки заново'), go: refresh },
       ...(act ? [{ ico: I.out, l: T('Выйти'), sub: act.name, go: () => confirmOut(act) }] : [])] });
   }
   function confirmOut(p) {
     openSheet({ title: T('Выйти из профиля «{n}»?', { n: p.name }), sub: T('Избранное останется в музыкальном сервисе.'), items: [
       { ico: I.x, l: T('Отмена'), go: () => {} },
-      { ico: I.out, l: T('Выйти'), go: async () => { const r = await M.call('profileRemove', { id: p.id }); if (r.ok) { S.prof = r; r.profiles.length ? afterLogin() : startLogin(); } } }] });
+      { ico: I.out, l: T('Выйти'), go: async () => { const r = await M.call('profileRemove', { id: p.id }); if (r.ok) { S.prof = r; r.profiles.length ? afterLogin() : openMods(); } } }] });
+  }
+  // Подключён один сервис — сразу вход в него; несколько — выбор в окне «Сервисы»
+  async function addProfile() {
+    const r = await M.call('modules'), on = r.ok ? r.modules.filter(m => m.on) : [];
+    if (on.length === 1) startLogin('', on[0].type); else openMods();
   }
   async function switchTo(id) {
     if (id === S.prof.active) return;
@@ -499,44 +514,102 @@
   function refresh() { const t = S.stack[0].type; resetRoots(); tab(t); }
   function optAct(i) { const m = S.sheet && S.sheet.items[i]; if (!m) return; closeSheet(); m.go(); }
 
+  // ================= сервисы =================
+  /* Строка — переключатель (OK), кнопка справа — вход. Без единого входа «Музыка» открывается этим окном. */
+  async function openMods() {
+    const from = S.phase === 'mods' ? S.mods : null;
+    S.phase = 'mods'; S.mods = from || { list: [], r: 0, c: 0, was: S.prof.active };
+    loading(false); closeSheet(); closeNow(); showScreen('mods'); renderMods();
+    const r = await M.call('modules');
+    if (S.phase !== 'mods') return;
+    S.mods.list = r.ok ? r.modules : [];
+    if (!from) { const i = S.mods.list.findIndex(m => m.on); S.mods.r = Math.max(0, i); S.mods.c = i >= 0 && !anyIn() ? 1 : 0; }
+    renderMods();
+  }
+  const anyIn = () => S.prof.profiles.some(p => p.loggedIn);
+  function renderMods() {
+    const m = S.mods;
+    $('#mtitle').textContent = T('Музыкальные сервисы');
+    $('#mlead').textContent = anyIn() ? T('Отключённый сервис исчезает из «Музыки», вход в него сохраняется.') : T('Подключите сервис и войдите в него с телефона.');
+    $('#mlist').innerHTML = m.list.map((x, i) => `<div class="mod"><button class="mrow${m.r === i && !m.c ? ' f' : ''}" data-m="${i}.0" role="switch" aria-checked="${x.on}">${I.note}<span class="l"><b>${esc(x.title)}</b><small>${esc(x.about)}</small></span>`
+      + `<span class="st">${esc(!x.on ? T('отключён') : x.profiles ? plural(x.profiles, '{n} профиль', '{n} профиля', '{n} профилей') : T('нужен вход'))}</span><span class="sw${x.on ? ' on' : ''}"></span></button>`
+      + `${x.on ? `<button class="btn${m.r === i && m.c ? ' f' : ''}" data-m="${i}.1">${I.plus}${esc(x.profiles ? T('Добавить профиль') : T('Войти'))}</button>` : ''}</div>`).join('');
+    $('#mclose').textContent = T('Закрыть'); $('#mclose').classList.toggle('f', m.r >= m.list.length);
+    $('#mfoot').innerHTML = `<span><kbd>← → ↑ ↓</kbd>${esc(T('выбор'))}</span><span><kbd>OK</kbd>${esc(m.r >= m.list.length || m.c ? T('нажать') : T('включить или отключить'))}</span><span><kbd>Back</kbd>${esc(anyIn() ? T('назад') : T('главная'))}</span>`;
+    const f = $('#mlist .f'); if (f) f.scrollIntoView({ block: 'nearest' });
+  }
+  async function modAct(r, c) {
+    const x = S.mods.list[r];
+    if (!x) return closeMods();
+    if (c) return startLogin('', x.type);
+    const res = await M.call('moduleSet', { type: x.type, on: !x.on });
+    if (!res.ok) { toast(errText(res), true); return; }
+    S.prof = { profiles: res.profiles, active: res.active };
+    if (S.phase !== 'mods') return;
+    S.mods.list = res.modules;
+    const now = res.modules[r];
+    if (now && now.on && !now.profiles) return startLogin('', now.type);
+    renderMods();
+  }
+  function closeMods() {
+    if (!anyIn()) return void M.call('launcher');
+    if (S.prof.active !== S.mods.was) afterLogin(); else enter();
+  }
+  function modsKey(k, press, e) {
+    const m = S.mods, n = m.list.length;
+    if (isBack(e)) return closeMods();
+    if (press) return void modAct(m.r, m.c);
+    if (k === 'ArrowUp') m.r = Math.max(0, m.r - 1); else if (k === 'ArrowDown') m.r = Math.min(n, m.r + 1);
+    else if (k === 'ArrowLeft') m.c = 0; else if (k === 'ArrowRight') m.c = 1;
+    if (!m.list[m.r] || !m.list[m.r].on) m.c = 0;
+    renderMods();
+  }
+  $('#mlist').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; b.blur(); [S.mods.r, S.mods.c] = b.dataset.m.split('.').map(Number); modAct(S.mods.r, S.mods.c); });
+  $('#mclose').onclick = closeMods;
+
   // ================= вход =================
-  const showScreen = id => ['login', 'lib'].forEach(x => $('#' + x).classList.toggle('on', x === id));
-  async function startLogin(id) {
-    S.phase = 'login'; S.login = { state: 'busy', id }; S.lf = 0;
+  const showScreen = id => ['login', 'mods', 'lib'].forEach(x => $('#' + x).classList.toggle('on', x === id));
+  async function startLogin(id, type) {
+    S.phase = 'login'; S.login = { state: 'busy', id, type }; S.lf = 0;
     loading(false); closeSheet(); showScreen('login'); renderLogin();
-    const r = await M.call('loginStart', id ? { id } : {});
+    const r = await M.call('loginStart', id ? { id } : type ? { type } : {});
     if (S.phase !== 'login') return;
-    S.login = r.ok ? { state: 'wait', id, url: r.url, code: r.code, title: r.title } : { state: 'error', id, err: errText(r) };
+    if (r.ok && r.done) { S.prof = { profiles: r.profiles, active: r.active }; afterLogin(); return; }      // вход не нужен
+    S.login = r.ok ? Object.assign({}, r, { state: 'wait', id, type }) : { state: 'error', id, type, err: errText(r) };
     renderLogin();
   }
   function renderLogin() {
     const L = S.login, wait = L.state === 'wait', busy = L.state === 'busy', ok = L.state === 'ok';
     $('#ltitle').textContent = T('Музыка');
-    $('#lblock').innerHTML = window.SlimhubQr.block({
+    // Вход из нескольких шагов (Spotify): заголовок, шаги и состояние присылает сервис
+    if (L.step && wait) $('#lblock').innerHTML = window.SlimhubQr.block({ cap: L.title, title: L.head, steps: L.steps, note: L.note,
+      state: L.url ? 'wait' : 'busy', url: L.url, address: L.address, status: L.status });
+    else $('#lblock').innerHTML = window.SlimhubQr.block({
       cap: L.title || '', title: ok ? T('Вход выполнен') : wait || busy ? T('Войдите с телефона') : T('Вход не выполнен'),
       steps: [T('Наведите камеру телефона на QR-код.'), T('Введите код с экрана.'), T('Подтвердите вход в свою учётную запись.')],
-      note: T('Пароль вводится только на странице музыкального сервиса. Slimhub хранит ключ доступа, выданный при входе.'),
+      note: L.step ? '' : T('Пароль вводится только на странице музыкального сервиса. Slimhub хранит ключ доступа, выданный при входе.'),
       state: L.state, url: L.url, code: wait ? L.code : '', address: wait ? window.SlimhubQr.shortUrl(L.url) : '',
       status: wait ? T('Жду подтверждения на телефоне') : L.state === 'error' ? L.err : ''
     });
     $('#lfoot').innerHTML = `<span><kbd>← →</kbd>${esc(T('выбор'))}</span><span><kbd>OK</kbd>${esc(T('нажать'))}</span><span><kbd>Back</kbd>${esc(S.prof.profiles.length ? T('назад') : T('главная'))}</span>`;
-    $('#lbtn').textContent = T('Новый код'); $('#lclose').textContent = ok ? T('Готово') : T('Закрыть'); $('#lclose').classList.toggle('go', ok);
-    $('#lbtn').hidden = busy || ok; $('#lclose').hidden = false;
+    $('#lbtn').textContent = L.step ? T('Начать заново') : T('Новый код'); $('#lclose').textContent = ok ? T('Готово') : T('Закрыть'); $('#lclose').classList.toggle('go', ok);
+    $('#lbtn').hidden = busy || ok || !!L.step && wait; $('#lclose').hidden = false;
     $('#lbtn').classList.toggle('go', !wait);
-    const f = busy || ok ? 1 : S.lf;
+    const f = $('#lbtn').hidden ? 1 : S.lf;
     $('#lbtn').classList.toggle('f', f === 0); $('#lclose').classList.toggle('f', f === 1);
   }
   function closeLogin() {
     M.call('loginCancel');
-    if (S.prof.profiles.some(p => p.loggedIn)) enter(); else M.call('launcher');
+    if (anyIn()) enter(); else openMods();
   }
   M.on('login', d => {
     if (d.state === 'ok') S.prof = d;
     if (S.phase !== 'login') return;
+    if (d.state === 'step') { S.login = Object.assign({}, S.login, d, { state: 'wait' }); renderLogin(); return; }
     if (d.state === 'ok') {
       S.login = Object.assign({}, S.login, { state: 'ok' }); renderLogin();
       setTimeout(() => { if (S.phase === 'login' && S.login.state === 'ok') afterLogin(); }, 1500);
-    } else { S.login = { state: 'error', id: S.login.id, err: d.state === 'expired' ? T('Код устарел. Нажмите «Новый код».') : errText(d) }; renderLogin(); }
+    } else { const { id, type, step, title } = S.login; S.login = { state: 'error', id, type, step, title, err: d.state === 'expired' ? step ? T('Время вышло. Нажмите «Начать заново».') : T('Код устарел. Нажмите «Новый код».') : errText(d) }; renderLogin(); }
   });
   M.on('auth', d => {
     S.prof = d; if (S.phase !== 'lib') return;
@@ -579,11 +652,12 @@
     if (e.repeat && (press || act_ || isBack(e))) return;
     if (S.phase === 'login') {
       if (k === 'ArrowLeft' || k === 'ArrowRight') { S.lf = k === 'ArrowLeft' ? 0 : 1; renderLogin(); }
-      else if (press) { if (S.login.state === 'ok') afterLogin(); else if (S.lf === 1 || $('#lbtn').hidden) closeLogin(); else startLogin(S.login.id); }
+      else if (press) { if (S.login.state === 'ok') afterLogin(); else if (S.lf === 1 || $('#lbtn').hidden) closeLogin(); else startLogin(S.login.id, S.login.type); }
       else if (isBack(e)) closeLogin();
       return;
     }
     if (act_) return media(act_);
+    if (S.phase === 'mods') return modsKey(k, press, e);
     if (S.np) return npKey(k, press, e);
     if (isBack(e)) return back();
     if (S.sheet) {
@@ -629,7 +703,7 @@
   $('#q').addEventListener('input', onInput);
   $('#opts').addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b) optAct(+b.dataset.o); });
   $('#scrim').onclick = closeSheet; $('#shx').onclick = closeSheet; $('#shx').onmousedown = e => e.preventDefault(); $('#shx').setAttribute('aria-label', T('Закрыть'));
-  $('#lbtn').onclick = () => startLogin(S.login.id); $('#lclose').onclick = () => (S.login && S.login.state === 'ok' ? afterLogin() : closeLogin());
+  $('#lbtn').onclick = () => startLogin(S.login.id, S.login.type); $('#lclose').onclick = () => (S.login && S.login.state === 'ok' ? afterLogin() : closeLogin());
   const bar = { '#bprev': () => media('rewind'), '#bplay': () => media('play'), '#bnext': () => media('forward'), '#blike': () => S.st.track && like(S.st.track, !S.st.track.liked), '#bshuf': shuffle, '#brep': repeat, '#bqueue': openQueue };
   Object.keys(bar).forEach(id => { $(id).onclick = () => { $(id).blur(); bar[id](); }; });
   $('#track').onclick = e => { const r = $('#track').getBoundingClientRect(); M.call('seek', { pos: (e.clientX - r.left) / r.width * S.st.dur }); };
@@ -641,7 +715,7 @@
   // ================= старт =================
   $('#tabH').innerHTML = I.home + esc(T('Главная')); $('#tabF').innerHTML = I.heart + esc(T('Избранное'));
   $('#findico').innerHTML = I.search; $('#findico').style.display = 'flex'; $('#q').placeholder = T('Песня, альбом, исполнитель');
-  $('#mic').innerHTML = I.mic; $('#mic').hidden = !M.boot.voice; $('#mic').setAttribute('aria-label', T('Голосовой поиск'));
+  $('#mic').innerHTML = I.mic; $('#mic').hidden = !M.boot.voice || caps().voice === false; $('#mic').setAttribute('aria-label', T('Голосовой поиск'));
   $('#gear').innerHTML = I.gear; $('#gear').setAttribute('aria-label', T('Настройки'));
-  if (S.prof.profiles.some(p => p.loggedIn)) { enter(); setTimeout(() => loading(false), 600); } else startLogin();
+  if (S.prof.profiles.some(p => p.loggedIn)) { enter(); setTimeout(() => loading(false), 600); } else if (S.prof.profiles.length) startLogin(S.prof.active); else openMods();
 })();

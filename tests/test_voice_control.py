@@ -428,7 +428,7 @@ class Quick(Sandbox):
     def test_pause_stays_paused(self):
         self.run_cmd({"kind": "media", "action": "pause"})
         self.pause.assert_called_once_with(["p"], True)
-        self.music.assert_called_once_with("pause")
+        self.music.assert_called_once_with("voice-pause")
 
     def test_stop_ends_playback(self):
         tv = "/run/slimhub-cinema-mpv-tv-7.sock"
@@ -440,7 +440,7 @@ class Quick(Sandbox):
                 self.run_cmd({"kind": "media", "action": "stop", "what": what}, playing=("p", tv))
             self.assertEqual([c.args for c in send.call_args_list], [(path, ["quit"]) for path in quit_], what)
             self.pause.assert_called_once_with(resumed, False)
-            self.assertEqual(self.music.call_args_list, [mock.call("yield")] if music else [], what)
+            self.assertEqual(self.music.call_args_list, [mock.call("voice-yield")] if music else [], what)
 
     def test_film_resumes_only_after_power_on(self):
         for resume, calls in ((True, 1), (False, 0)):

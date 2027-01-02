@@ -16,7 +16,8 @@ from slimhub import APP_ID, config
 
 MUSIC_ID = APP_ID + ".music"
 # yield — уступить: начался фильм, кнопки пульта — его; keys — перечитать, чьи кнопки (переключатель в «Фотографиях»)
-ACTIONS = ("toggle", "pause", "next", "prev", "yield", "keys")
+# voice-… — то же, но сказано голосом: сервис может не разрешать такое управление (caps voice)
+ACTIONS = ("toggle", "pause", "next", "prev", "yield", "keys", "voice-toggle", "voice-pause", "voice-next", "voice-prev", "voice-yield")
 # Имя клавиши GDK (GTK 4 называет её без приставки XF86) → действие. Перемотка — как в самой «Музыке»: соседний трек.
 MEDIA = {"AudioPlay": "toggle", "AudioPause": "toggle", "AudioStop": "toggle", "AudioNext": "next", "AudioPrev": "prev",
          "AudioForward": "next", "AudioRewind": "prev"}

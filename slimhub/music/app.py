@@ -93,7 +93,7 @@ class MusicApp(Gtk.Application):
                            lang=i18n.get_language(), cache_dir=config.cache_dir() / "music" / "data")
         self.music.on_event = self.on_music
         self.now_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="music-now")
-        self.others = OtherAudio(lambda _name: self.music.yield_())
+        self.others = OtherAudio(lambda _name: self.music.yield_(), own=self.music.own_pids)
         self.keys = MediaKeys(lambda: self.settings)
         self.images = ImageCache(config.cache_dir() / "music" / "img", limit_mb=200)
 
@@ -121,6 +121,11 @@ class MusicApp(Gtk.Application):
 
     def on_remote(self, name: str):
         log.info("команда снаружи: %s", name)
+        if name.startswith("voice-"):
+            name = name[len("voice-"):]
+            if not self.music.voice_allowed():
+                log.info("голосом этим сервисом управлять нельзя (правила сервиса)")
+                return
         try:
             {"pause": self.music.pause, "yield": self.music.yield_, "keys": self.keys.resync}.get(name, lambda: getattr(self.music, "cmd_" + name)({}))()
         except Exception:  # noqa: BLE001

@@ -1,9 +1,9 @@
 """Музыкальные сервисы: общий интерфейс и поиск модулей (по образцу источников Фильмотеки).
 
-Сервис — то, откуда «Музыка» берёт каталог и адреса треков. Встроенный тип один — Яндекс Музыка (yandex.py),
-дополнительные типы — модули в ~/.config/slimhub/music-providers/*.py: каждый задаёт PROVIDER — подкласс MusicProvider.
-Очередь, плеер, поиск и экраны от сервиса не зависят: им нужен только формат ниже. Выбора сервиса в интерфейсе пока нет
-(это задел): новый профиль добавляется с типом DEFAULT_TYPE, а модуль проверяется командой `slimhub-music --check --type …`.
+Сервис — то, откуда «Музыка» берёт каталог и адреса треков. Встроенные типы — Яндекс Музыка (yandex.py) и Spotify
+(spotify.py), дополнительные — модули в ~/.config/slimhub/music-providers/*.py: каждый задаёт PROVIDER — подкласс MusicProvider.
+Очередь, поиск и экраны от сервиса не зависят: им нужен только формат ниже. Сервисы подключают и отключают в «Музыке»:
+шестерёнка → «Сервисы» (service.py, cmd_modules); проверка без окна — `slimhub-music --check --type …`.
 
 Тип (класс) и профиль (запись в music.json) — разные вещи: у одного сервиса может быть несколько профилей (члены семьи).
 
@@ -14,7 +14,7 @@
 cover — строка, которую понимает image() этого же сервиса, или "" (интерфейс нарисует заливку).
 
 Методы вызываются в пуле потоков и бросают ProviderError(code): auth | network | not_found | forbidden | not_supported |
-no_module | server. Только стандартная библиотека, без GTK. Тесты — tests/test_music.py.
+no_module | server | limit (слишком много запросов). Только стандартная библиотека, без GTK. Тесты — tests/test_music.py.
 """
 from __future__ import annotations
 
@@ -34,7 +34,8 @@ __all__ = ["BUILTIN", "CAPS_DEFAULT", "Context", "DEFAULT_TYPE", "KINDS", "Music
 log = logging.getLogger(__name__)
 
 # Встроенные типы: модуль и класс. Встроенный тип нельзя заменить модулем с тем же TYPE.
-BUILTIN = {"yandex": ("slimhub.music.providers.yandex", "YandexMusic")}
+BUILTIN = {"yandex": ("slimhub.music.providers.yandex", "YandexMusic"),
+           "spotify": ("slimhub.music.providers.spotify", "Spotify")}
 DEFAULT_TYPE = "yandex"
 
 KINDS = ("album", "playlist", "artist", "likes", "radio", "tag")
@@ -46,6 +47,8 @@ CAPS_DEFAULT = {
     "search": False,    # search()
     "like": False,      # like() и liked(): отметка «Нравится» у трека
     "radio": False,     # radio(): бесконечный поток
+    "credit": False,    # рядом с песней всегда подписан сервис (этого требуют правила некоторых)
+    "voice": True,      # можно управлять голосом (правила некоторых сервисов это запрещают)
 }
 
 
@@ -55,6 +58,7 @@ class Context:
     version: str = "0.1.0"
     lang: str = "ru"
     save: Callable[[], None] = field(default=lambda: None)   # сохранить conf (music.json)
+    reload: Callable[[str], dict | None] = field(default=lambda pid: None)   # запись профиля из файла: её мог обновить --check
 
 
 @dataclass
@@ -70,8 +74,10 @@ class MusicProvider:
 
     TYPE = ""            # латиница, цифры, «-», «_»
     TITLE = ""           # строка или {ru, en, de}
-    LOGIN = ""           # "" — вход не нужен; "device" — код на экране: login_start() / login_poll()
+    ABOUT = ""           # строка или {ru, en, de}: что нужно для работы; видна в окне «Сервисы»
+    LOGIN = ""           # "" — вход не нужен; "device" — код на экране: login_start() / login_poll(); "steps" — ещё login_info()
     CAPS: dict = {}
+    DEFAULT_ON = False   # подключён ли сервис, пока человек не решил сам
 
     def __init__(self, conf: dict, ctx: Context | None = None):
         self.conf = conf
@@ -96,8 +102,23 @@ class MusicProvider:
         """None — ещё не подтверждено; строка — имя пользователя: вход выполнен, учётные данные уже в conf."""
         raise ProviderError("not_supported")
 
+    def login_info(self) -> dict | None:
+        """Вход из нескольких шагов (LOGIN = "steps"): что показать сейчас — {step, head, steps, note, status, url, address}.
+        Тексты уже на языке интерфейса; url — что в QR-коде, без него на экране только ожидание."""
+        return None
+
+    def login_cancel(self):
+        """Вход отменён или не удался: закрыть страницы для телефона и программы."""
+
     def logout(self):
         """Забыть учётные данные в conf."""
+
+    def forget(self):
+        """Профиль удаляют совсем: то же и всё, что сервис хранит вне conf."""
+        self.logout()
+
+    def close(self):
+        """«Музыка» закрывается или профиль больше не нужен: завершить свои программы."""
 
     # ---------- каталог ----------
     def home(self) -> list[dict]:
@@ -123,6 +144,10 @@ class MusicProvider:
         """Ключи избранных треков (см. like_key)."""
         return set()
 
+    def liked_of(self, ids: list[str]) -> set[str]:
+        """Какие из этих треков отмечены (ключи like_key). Сервис без полного списка спрашивает только о них."""
+        return self.liked()
+
     def like_key(self, track_id: str) -> str:
         """Ключ, по которому трек ищется в liked(): у одного трека id в разных альбомах может отличаться."""
         return track_id
@@ -131,6 +156,10 @@ class MusicProvider:
         raise ProviderError("not_supported")
 
     # ---------- воспроизведение ----------
+    def player(self, on_event):
+        """Свой плеер вместо mpv — объект с командами MusicPlayer (player.py) и close(), pid() — или None."""
+        return None
+
     def stream(self, track_id: str) -> Stream:
         raise ProviderError("not_supported")
 

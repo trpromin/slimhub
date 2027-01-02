@@ -1,7 +1,9 @@
 """«Музыка» без GTK: профили, каталог, очередь и команды окна (tests/test_music.py).
 
 music.json (права 600, в нём токены):
-    {"version": 1, "active": "<id>", "profiles": [{"id", "type", "name", …учётные данные сервиса…}]}
+    {"version": 1, "active": "<id>", "modules": {"<type>": true | false},
+     "profiles": [{"id", "type", "name", …учётные данные сервиса…}]}
+modules — какие сервисы подключены (окно «Сервисы»); отключённый сервис исчезает из интерфейса, его профили остаются в файле.
 music-queue.json (состояние, не настройки): последняя очередь, чтобы после перезапуска продолжить с того же трека.
 
 Каждый трек в очереди помнит профиль (поле p), поэтому очередь не зависит от переключения профилей и может
@@ -10,7 +12,7 @@ music-queue.json (состояние, не настройки): последня
 
 Команды cmd_* вызываются из окна (app.py) в пуле потоков: {ok: true, …} или ProviderError(code).
 События on_event(type, data): state — трек, пауза, повтор, место в очереди; pos — секунды; login — ход входа;
-error — трек не играет; auth — сеанс профиля истёк.
+error — трек не играет; auth — сеанс профиля истёк. Вход из нескольких шагов присылает login {state: step, …}.
 """
 from __future__ import annotations
 
@@ -90,7 +92,8 @@ class Music:
         self.idle_timer: threading.Timer | None = None
         self.held = False                       # кнопки пульта и виджет лаунчера — за музыкой (mediakeys.py, now.py)
         self.hold_timer: threading.Timer | None = None
-        self.player = player or MusicPlayer(self._on_player)
+        self.player = self.mpv = player or MusicPlayer(self._on_player)     # player — тот, что играет сейчас
+        self.players: dict[str, object] = {}    # свои плееры сервисов: профиль → плеер
         if player is not None:
             player.on_event = self._on_player
         self.play_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="music-play")
@@ -105,15 +108,24 @@ class Music:
             raw = {}
         raw = raw if isinstance(raw, dict) else {}
         ps = [p for p in raw.get("profiles") or [] if isinstance(p, dict) and p.get("id") and p.get("type")]
-        active = raw.get("active") if raw.get("active") in [p["id"] for p in ps] else (ps[0]["id"] if ps else "")
-        return {"version": 1, "active": active, "profiles": ps}
+        mods = raw.get("modules") if isinstance(raw.get("modules"), dict) else {}
+        self.data = {"version": 1, "active": raw.get("active"), "profiles": ps,
+                     "modules": {k: v for k, v in mods.items() if isinstance(v, bool)}}
+        self._pick_active()
+        return self.data
 
     def save(self):
         with self.lock:
             write_private(self.path, self.data)
 
     def _context(self) -> Context:
-        return Context(version=self.version, lang=self.lang, save=self.save)
+        return Context(version=self.version, lang=self.lang, save=self.save, reload=self._saved_conf)
+
+    def _saved_conf(self, pid: str) -> dict | None:
+        try:
+            return next((p for p in json.loads(self.path.read_text())["profiles"] if p.get("id") == pid), None)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None
 
     def _make(self, conf: dict) -> MusicProvider | None:
         cls = self.registry.get(conf.get("type"))
@@ -135,6 +147,80 @@ class Music:
     def _conf(self, pid) -> dict | None:
         return next((p for p in self.data["profiles"] if p["id"] == pid), None)
 
+    # ---------- подключённые сервисы ----------
+    def enabled(self, t: str) -> bool:
+        """Решение человека; пока его нет — заводское, а сервис, в который уже вошли, подключён."""
+        v = self.data["modules"].get(t)
+        if isinstance(v, bool):
+            return v
+        cls = self.registry.get(t)
+        return bool(cls and cls.DEFAULT_ON) or any(p["type"] == t for p in self.data["profiles"])
+
+    def _visible(self) -> list[dict]:
+        return [p for p in self.data["profiles"] if self.enabled(p["type"])]
+
+    def _pick_active(self):
+        ids = [p["id"] for p in self._visible()]
+        if self.data["active"] not in ids:
+            self.data["active"] = ids[0] if ids else ""
+
+    def cmd_modules(self, a) -> dict:
+        out = []
+        for t, cls in self.registry.types.items():
+            out.append({"type": t, "title": text(cls.TITLE, self.lang) or t, "about": text(cls.ABOUT, self.lang),
+                        "on": self.enabled(t), "profiles": sum(p["type"] == t for p in self.data["profiles"])})
+        return {"ok": True, "modules": out}
+
+    def cmd_moduleSet(self, a) -> dict:
+        """{type, on}: подключить или отключить сервис. Отключённый замолкает; входы в него не теряются."""
+        t, on = a.get("type"), a.get("on")
+        if self.registry.get(t) is None or not isinstance(on, bool):
+            return {"ok": False, "code": "bad_args"}
+        with self.lock:
+            self.data["modules"][t] = on
+            self._pick_active()
+            self.save()
+            ids = {p["id"] for p in self.data["profiles"] if p["type"] == t}
+            touched = not on and any(q["p"] in ids for q in self.queue)
+        if touched:
+            self.clear()
+        if not on:
+            if self.login and self.login["conf"]["type"] == t:
+                self.cancel_login()
+            for pid in ids:
+                self._drop_player(pid)
+        return dict(self.summary(), ok=True, modules=self.cmd_modules({})["modules"])
+
+    # ---------- плееры ----------
+    def _player_of(self, pid: str):
+        """Плеер сервиса или общий mpv. Событиям плеера, который сейчас не играет, веры нет."""
+        pl = self.players.get(pid)
+        if pl is None:
+            box: list = []
+            pl = self.provider(pid).player(lambda k, d: self._on_player(k, d) if box and self.player is box[0] else None)
+            if pl is None:
+                return self.mpv
+            box.append(pl)
+            self.players[pid] = pl
+        return pl
+
+    def _drop_player(self, pid: str):
+        pl = self.players.pop(pid, None)
+        if pl is not None:
+            if self.player is pl:
+                self.player = self.mpv
+            pl.close()
+
+    def own_pids(self) -> set[int]:
+        """Процессы своих плееров: их звук — не чужой (others.py)."""
+        return {i for p in list(self.players.values()) if (i := p.pid())}
+
+    def voice_allowed(self) -> bool:
+        """Можно ли голосом управлять тем, что играет (caps voice)."""
+        t = self.current()
+        p = self.providers.get(t["p"] if t else self.data["active"])
+        return p is None or bool(p.caps().get("voice"))
+
     def provider(self, pid: str | None = None) -> MusicProvider:
         pid = pid or self.data["active"]
         if not pid or pid not in self.providers:
@@ -146,9 +232,9 @@ class Music:
 
     def summary(self) -> dict:
         out = []
-        for c in self.data["profiles"]:
+        for c in self._visible():
             p = self.providers.get(c["id"])
-            out.append({"id": c["id"], "name": c.get("name") or "", "service": text(p.TITLE, self.lang) if p else "", "active": c["id"] == self.data["active"],
+            out.append({"id": c["id"], "type": c["type"], "name": c.get("name") or "", "service": text(p.TITLE, self.lang) if p else "", "active": c["id"] == self.data["active"],
                         "loggedIn": bool(p and p.logged_in()), "caps": p.caps() if p else {}})
         return {"profiles": out, "active": self.data["active"]}
 
@@ -157,7 +243,7 @@ class Music:
 
     def cmd_profileSwitch(self, a) -> dict:
         with self.lock:
-            if self._conf(a.get("id")) is None:
+            if a.get("id") not in [p["id"] for p in self._visible()]:
                 return {"ok": False, "code": "bad_args"}
             self.data["active"] = a["id"]
             self.save()
@@ -174,33 +260,43 @@ class Music:
             if p is not None:
                 p.logout()
             self.data["profiles"].remove(conf)
-            if self.data["active"] == pid:
-                self.data["active"] = self.data["profiles"][0]["id"] if self.data["profiles"] else ""
+            self._pick_active()
             self.save()
             touched = any(t["p"] == pid for t in self.queue)
         if touched:
             self.clear()
+        self._drop_player(pid)
+        if p is not None:
+            p.forget()
         return dict(self.summary(), ok=True)
 
     # ---------- вход ----------
     def cmd_loginStart(self, a) -> dict:
-        """Новый профиль ({}) или повторный вход в существующий ({id}). type — задел: интерфейс его не передаёт."""
+        """Новый профиль ({}) или повторный вход в существующий ({id}). type — сервис."""
         self.cancel_login()
         old = self._conf(a.get("id"))
         t = old["type"] if old else (a.get("type") or DEFAULT_TYPE)
         cls = self.registry.get(t)
         if cls is None:
             return {"ok": False, "code": "no_module"}
-        conf = {"id": old["id"] if old else "mp-" + uuid.uuid4().hex[:10], "type": t, "name": old.get("name", "") if old else ""}
+        conf = dict(old) if old else {"id": "mp-" + uuid.uuid4().hex[:10], "type": t, "name": ""}
         p = cls(conf, self._context())
+        if not cls.LOGIN:                       # вход не нужен: профиль готов сразу
+            conf["uid"] = t
+            with self.lock:
+                self._login_done({"conf": conf, "provider": p}, text(cls.TITLE, self.lang) or t)
+            return dict(self.summary(), ok=True, done=True)
         info = p.login_start()
         login = {"conf": conf, "provider": p, "stop": threading.Event()}
         self.login = login
         threading.Thread(target=self._login_wait, args=(login, info), daemon=True, name="music-login").start()
-        return {"ok": True, "url": info["url"], "code": info["code"], "title": text(cls.TITLE, self.lang)}
+        return {"ok": True, "title": text(cls.TITLE, self.lang), "url": info.get("url") or "", "code": info.get("code") or "",
+                **(p.login_info() or {})}
 
     def _login_wait(self, login: dict, info: dict):
         deadline, delay = time.monotonic() + info["expires"], info["interval"]
+        p = login["provider"]
+        shown = p.login_info()
         while not login["stop"].wait(delay):
             if time.monotonic() > deadline:
                 state = {"state": "expired"}
@@ -211,13 +307,17 @@ class Music:
                 if e.code == "network":        # сеть моргнула — код ещё действует
                     continue
                 log.warning("вход: %s", e)
-                state = {"state": "error", "code": e.code}
+                state = {"state": "expired"} if e.code == "expired" else {"state": "error", "code": e.code}
                 break
             except Exception:  # noqa: BLE001
                 log.exception("вход")
                 state = {"state": "error", "code": "internal"}
                 break
             if name is None:
+                step = p.login_info()
+                if step != shown and self.login is login:
+                    shown = step
+                    self.on_event("login", dict(step or {}, state="step"))
                 continue
             with self.lock:
                 if login["stop"].is_set():
@@ -227,6 +327,8 @@ class Music:
             break
         else:
             return                              # отменён
+        if state["state"] != "ok":
+            p.login_cancel()
         if self.login is login:
             self.login = None
             self.on_event("login", state)
@@ -238,11 +340,13 @@ class Music:
         same = next((p for p in self.data["profiles"] if p["id"] == conf["id"] or
                      (p["type"] == conf["type"] and conf.get("uid") and p.get("uid") == conf["uid"])), None)
         if same is not None:
+            self._drop_player(same["id"])       # прежний плеер держит прежний вход
             conf["id"] = same["id"]
             self.data["profiles"][self.data["profiles"].index(same)] = conf
         else:
             self.data["profiles"].append(conf)
         self.providers[conf["id"]] = login["provider"]
+        self.data["modules"][conf["type"]] = True
         self.data["active"] = conf["id"]
         self.save()
 
@@ -250,6 +354,7 @@ class Music:
         login, self.login = self.login, None
         if login:
             login["stop"].set()
+            login["provider"].login_cancel()
 
     def cmd_loginCancel(self, a) -> dict:
         self.cancel_login()
@@ -285,7 +390,7 @@ class Music:
         liked: set[str] = set()
         if p.caps().get("like"):
             try:
-                liked = p.liked()
+                liked = p.liked_of([t["id"] for t in tracks])
             except ProviderError as e:
                 log.warning("избранное: %s", e)
         return [dict(t, p=pid, liked=p.like_key(t["id"]) in liked) for t in tracks]
@@ -529,6 +634,10 @@ class Music:
             t = self.current()
         self.player.stop()                     # прежний трек не доигрывает, пока адрес нового в пути
         try:
+            pl = self._player_of(t["p"])
+            if pl is not self.player:          # трек другого сервиса: прежний плеер замолкает
+                old, self.player = self.player, pl
+                old.quit()
             st = self._stream(t)
         except ProviderError as e:
             if gen == self.gen:
@@ -575,12 +684,14 @@ class Music:
             return
         self._go(i)
 
+    STOP_CODES = ("network", "auth", "no_module", "no_mpv", "pair", "soloist", "expired_build", "limit")
+
     def _failed(self, code: str):
         """Трек не играет. Нет сети или входа — остановиться; недоступен сам трек — дальше, но не больше MAX_FAILS подряд."""
         t = self.current() or {}
         self.fails += 1
         self.on_event("error", {"code": code, "title": t.get("title") or ""})
-        if code in ("network", "auth", "no_module", "no_mpv") or self.fails >= MAX_FAILS or self.repeat == "one" \
+        if code in self.STOP_CODES or self.fails >= MAX_FAILS or self.repeat == "one" \
                 or self._next_index(False) is None:
             self._stop()
         else:
@@ -608,15 +719,18 @@ class Music:
         with self.lock:
             if not self.playing:
                 return
-            self.playing = False
-            self._idle_cancel()
-            self.idle_timer = threading.Timer(IDLE_QUIT, self._idle_quit)
-            self.idle_timer.daemon = True
-            self.idle_timer.start()
+            self._paused()
             self.player.pause(True)
-            self._hold(True, HOLD_KEYS)
         self._store()
         self._push_state()
+
+    def _paused(self):
+        self.playing = False
+        self._idle_cancel()
+        self.idle_timer = threading.Timer(IDLE_QUIT, self._idle_quit)
+        self.idle_timer.daemon = True
+        self.idle_timer.start()
+        self._hold(True, HOLD_KEYS)
 
     def resume(self):
         with self.lock:
@@ -693,7 +807,19 @@ class Music:
                     self._report("finish", t, self.dur or self.pos)
                 self._advance(1, auto=True)
             else:
-                self._failed("play")
+                self._failed(d.get("code") or "play")
+        elif kind == "remote":                 # пуск или пауза в приложении сервиса: плеер это уже сделал
+            with self.lock:
+                if self.loading or d["playing"] == self.playing:
+                    return
+                if d["playing"]:
+                    self._idle_cancel()
+                    self.playing = True
+                    self._hold(True)
+                else:
+                    self._paused()
+            self._store()
+            self._push_state()
         elif kind == "quit":
             with self.lock:
                 self.playing = self.loading = False
@@ -808,6 +934,11 @@ class Music:
             self._hold(False)
             self.gen += 1
         self._store()
-        self.player.quit()
+        self.mpv.quit()
+        for pid in list(self.players):
+            self._drop_player(pid)
+        for p in self.providers.values():
+            if p is not None:
+                p.close()
         self.play_pool.shutdown(wait=False, cancel_futures=True)
         self.bg_pool.shutdown(wait=False, cancel_futures=True)

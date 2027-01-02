@@ -513,17 +513,17 @@ class Voice:
                 stopped = players.stop(what)
                 film = [p for p in film if p not in stopped]
             if what in ("all", "music"):
-                music_remote.send("yield")      # «Музыка» замолкает и уходит из «что играет»
+                music_remote.send("voice-yield")      # «Музыка» замолкает и уходит из «что играет»
         elif act == "pause":
             players.set_pause(film or players.sockets(), True)
-            music_remote.send("pause")
+            music_remote.send("voice-pause")
             return
         elif act == "play":
             paused = film or (players.sockets() if ws and ws != 1 else [])
-            players.set_pause(paused, False) if paused else music_remote.send("toggle")
+            players.set_pause(paused, False) if paused else music_remote.send("voice-toggle")
             return
         else:
-            music_remote.send(act)
+            music_remote.send("voice-" + act)
         players.set_pause(film, False)      # фильм шёл до команды — идёт дальше
 
     # ---------- VPN ----------

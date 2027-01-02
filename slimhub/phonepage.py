@@ -133,9 +133,9 @@ if(!key)result(false,L.nokeyTitle,L.nokey)
 function el(tag,cls,text){var x=document.createElement(tag);x.className=cls;x.textContent=text;return x}
 function copy(s){var a=el('textarea','',s);a.readOnly=true;document.body.appendChild(a);a.select();a.setSelectionRange(0,s.length);
 try{document.execCommand('copy')}catch(e){}a.remove()}
-function next(n){if(!/^https:\/\//.test(n.url))return;document.querySelector('h1').textContent=n.title;
-var a=el('a','go',n.open);a.href=n.url;a.target='_blank';a.rel='noreferrer noopener';a.addEventListener('click',function(){copy(n.code)});
-m.after(el('p','n',n.hint),el('p','code',n.code),a)}
+function next(n){if(!/^https:\/\//.test(n.url)&&n.url.indexOf('http://'+location.hostname+':')!==0)return;document.querySelector('h1').textContent=n.title;
+var a=el('a','go',n.open);a.href=n.url;a.target='_blank';a.rel='noreferrer noopener';if(n.code)a.addEventListener('click',function(){copy(n.code)});
+m.after.apply(m,[el('p','n',n.hint)].concat(n.code?[el('p','code',n.code)]:[],[a]))}
 f.addEventListener('submit',function(e){e.preventDefault();var d={};f.querySelectorAll('input,textarea').forEach(function(x){d[x.name]=x.type==='checkbox'?(x.checked?'1':''):x.value});
 var s=JSON.stringify(d);while(T.encode(s).length%256)s+=' ';
 btn.disabled=true;say(L.wait,'');fetch(location.pathname+location.search,{method:'POST',headers:{'Content-Type':'text/plain'},body:window.slimSeal(key,s)})
@@ -184,9 +184,10 @@ class PhonePage:
     """Одноразовая страница.
 
     fields: [{name, label, secret, hint, type, multiline, value, optional}]; on_submit(значения) → None или PageError.
-    on_submit может вернуть следующий шаг {title, hint, code, url, open, done}: страница покажет код и кнопку.
+    on_submit может вернуть следующий шаг {title, hint, code, url, open, done}: страница покажет код и кнопку. code может быть
+    пустым, url — https или другая страница этого же сервера (вторая PhonePage).
     Шаг уходит на телефон зашифрованным тем же одноразовым ключом.
-    steps: пункты инструкции — строки или (текст, ссылка).
+    steps: пункты инструкции — строки, (текст, ссылка) или (текст, ссылка, подпись ссылки).
     keep: режим «клавиатура» — после отправки страница не закрывается, можно отправлять снова (вход в YouTube,
     slimhub/voice/ytbrowser.py); ответ on_submit (строка) показывается на телефоне. Поле type=checkbox — флажок.
     finish(ok, title, msg) — итог для такой страницы: телефон сам узнаёт его опросом и показывает финальный экран.
@@ -353,7 +354,7 @@ class PhonePage:
             body = f'<h1>{e(self.title)}</h1><p class="s">{e(self.sub)}</p><p class="m" id="m" role="status" hidden></p>'
             if self.steps:
                 items = "".join(f"<li>{e(s)}</li>" if isinstance(s, str) else
-                                f'<li>{e(s[0])} <a href="{e(s[1])}" target="_blank" rel="noreferrer">{e(s[1].split("//", 1)[-1])}</a></li>'
+                                f'<li>{e(s[0])} <a href="{e(s[1])}" target="_blank" rel="noreferrer">{e(s[2] if len(s) > 2 else s[1].split("//", 1)[-1])}</a></li>'
                                 for s in self.steps)
                 body += f'<ol class="st">{items}</ol>'
             data = {"wait": "wait", "net": "net", "net-title": "net_title", "nokey": "bad_key", "nokey-title": "bad_key_title"}
