@@ -118,6 +118,11 @@ Full documentation (Russian): [docs/README.md](docs/README.md)
 | [Voice assistant](docs/18-voice.md) | The microphone button on the remote: movies, YouTube, settings search, volume, TV and receiver power; on-device speech recognition |
 | [Roadmap](docs/10-roadmap.md) | Planned work |
 
+## Contact and contributing
+
+Bug reports, wishes and plugins are welcome: [SECURITY.md](SECURITY.md) says where to write, how to report a security
+problem and how your plugin can become part of this repository.
+
 ## License
 
 GPL-3.0 — see [LICENSE](LICENSE). Bundled third-party files: Preact + htm (MIT), Inter and Manrope fonts (SIL OFL 1.1),

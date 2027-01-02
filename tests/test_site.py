@@ -54,6 +54,16 @@ class TestSite(unittest.TestCase):
             self.assertNotIn("//", name)
             self.assertTrue((SITE / name).is_file(), name)
 
+    def test_privacy_policy_in_all_languages(self):
+        page = read("privacy.html")
+        parts = re.findall(r'<article class="policy" lang="(\w+)".*?</article>', page, re.S)
+        self.assertEqual(parts, ["en", "de", "ru"])
+        bodies = re.findall(r'<article class="policy".*?</article>', page, re.S)
+        self.assertEqual(len({(b.count("<h2>"), b.count("<p>"), b.count("mailto:")) for b in bodies}), 1)
+        self.assertIn('href="privacy.html"', self.page)
+        for name in re.findall(r'(?:src|<link rel="(?:icon|stylesheet)" href)="([^"]+)"', page):
+            self.assertTrue((SITE / name).is_file(), name)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -78,6 +78,7 @@ window.TEXTS = {
     "copy": "Copy",
     "copied": "Copied",
     "failed": "Select and copy manually",
+    "privacy": "Privacy policy",
     "legal": "An independent project. Jellyfin, Immich, YouTube, Yandex Music and other names belong to their owners. Screenshots show the built-in demo mode."
   },
   "de": {
@@ -157,6 +158,7 @@ window.TEXTS = {
     "copy": "Kopieren",
     "copied": "Kopiert",
     "failed": "Bitte manuell markieren und kopieren",
+    "privacy": "Datenschutzerklärung",
     "legal": "Unabhängiges Projekt. Jellyfin, Immich, YouTube, Yandex Music und andere Namen gehören ihren Inhabern. Screenshots aus dem Demo-Modus."
   },
   "ru": {
@@ -236,6 +238,7 @@ window.TEXTS = {
     "copy": "Скопировать",
     "copied": "Скопировано",
     "failed": "Выделите и скопируйте вручную",
+    "privacy": "Политика конфиденциальности",
     "legal": "Независимый проект. Jellyfin, Immich, YouTube, Яндекс Музыка и другие названия принадлежат их владельцам. Скриншоты сняты в демонстрационном режиме."
   }
 };
