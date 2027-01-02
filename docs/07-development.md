@@ -79,6 +79,18 @@ sudo python3 tests/integration/files-usb.py
 sudo python3 tests/integration/storage-disk.py
 ```
 
+## Сайт проекта
+
+Одностраничный сайт лежит в `site/`: обычные HTML, CSS и JavaScript без сборки и без внешних запросов, шрифты и картинки
+в репозитории. Посмотреть: `python3 -m http.server -d site` и открыть `http://localhost:8000`.
+
+- **Тексты** на трёх языках — в `site/texts.js`. Основной язык английский, он же записан в `index.html` (для поисковиков
+  и для тех, у кого выключен JavaScript): меняя английский текст, правьте оба файла, совпадение проверяет `tests/test_site.py`.
+- **Язык** выбирает `site/lang.js`: `?lang=de` в адресе, затем прежний выбор посетителя, затем языки браузера; если среди них
+  нет en, de или ru — английский.
+- **Публикация:** `.github/workflows/pages.yml` выкладывает `site/` на GitHub Pages при изменениях в `main`. Один раз нужно
+  включить Settings → Pages → Source → GitHub Actions.
+
 ## Как устроен интерфейс
 
 - `app.js` — один компонент `App` (Preact). Методы повторяют логику прототипа: `openTile`, `addInstalled`,

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" data-look="red">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>slimhub · Your home server, on the big screen</title>
+<meta name="description" content="slimhub turns an Ubuntu machine connected to your TV into a remote-first media centre and NAS. Open source, GPL-3.0.">
+<meta name="theme-color" content="#1a1c23">
+<link rel="canonical" href="https://trpromin.github.io/slimhub/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="slimhub">
+<meta property="og:url" content="https://trpromin.github.io/slimhub/">
+<meta property="og:title" content="slimhub · Your home server, on the big screen">
+<meta property="og:description" content="Turns an Ubuntu machine connected to your TV into a remote-first media centre and NAS.">
+<meta property="og:image" content="https://trpromin.github.io/slimhub/img/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="icon" href="img/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="preload" href="fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="lang.js"></script>
+</head>
+<body>
+
+<header class="head" id="top">
+<a class="logo" href="#top" aria-label="slimhub"><svg class="ico" viewBox="0 0 120 120" width="48" height="48" stroke-width="6" aria-hidden="true"><circle cx="60" cy="60" r="52" stroke="#3a3d47"/><circle class="tint" cx="60" cy="60" r="52" stroke-dasharray="245.04 81.69" transform="rotate(-90 60 60)"/><rect x="35" y="38" width="50" height="32" rx="6" stroke="#e6edf3"/><path d="M60 70v8M47 80h26" stroke="#e6edf3"/></svg><span>slim<b>hub</b></span></a>
+<button class="burger key" id="burger" type="button" aria-expanded="false" aria-controls="menu" data-label="menu" aria-label="Menu"><svg class="ico" viewBox="0 0 24 24" width="24" height="24" stroke-width="2.2" aria-hidden="true"><path class="lines" d="M4 7h16M4 12h16M4 17h16"/><path class="cross" d="M6 6l12 12M18 6L6 18"/></svg></button>
+<nav class="menu" id="menu">
+<a href="#features" data-t="navFeatures">Features</a>
+<a href="#screens" data-t="navScreens">Screenshots</a>
+<a href="#install" data-t="navInstall">Install</a>
+<div class="langs">
+<button type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="true">EN</button>
+<button type="button" data-lang="de" lang="de" aria-label="Deutsch" aria-pressed="false">DE</button>
+<button type="button" data-lang="ru" lang="ru" aria-label="Русский" aria-pressed="false">RU</button>
+</div>
+<a class="github" href="https://github.com/trpromin/slimhub" target="_blank" rel="noopener">GitHub</a>
+</nav>
+</header>
+
+<main>
+<section class="hero">
+<h1 data-t="h1">Your home server, on the big screen</h1>
+<p data-t="lead">slimhub turns an Ubuntu machine connected to your TV into a remote‑first media centre and NAS. No desktop environment, no mouse.</p>
+<div class="buttons">
+<a class="btn main" href="#install" data-t="cta">Install</a>
+<a class="btn" href="https://github.com/trpromin/slimhub" target="_blank" rel="noopener" data-t="source">Source code</a>
+</div>
+</section>
+
+<section class="scene" id="features" tabindex="0" data-label="sceneTitle" aria-label="Grab the remote">
+<div class="walls" aria-hidden="true">
+<img data-wall="red" src="img/wall-lines.webp" alt="">
+<img data-wall="blue" data-src="img/wall-hex.webp" alt="">
+<img data-wall="teal" data-src="img/wall-wave.webp" alt="">
+<div class="shade"></div>
+</div>
+<div class="scene-row">
+<div class="tv">
+<h2 data-t="sceneTitle">Grab the remote</h2>
+<p class="hint wide" data-t="sceneText">Left and right browse, OK opens, up and down change the room. Or press the microphone and just say it.</p>
+<p class="hint phone" data-t="swipeText">Swipe the cards, tap to open. Or use the remote below and talk to the microphone.</p>
+<div class="stage" id="stage">
+<div class="tiles" id="tiles"></div>
+<div class="card-box">
+<article class="card" id="card">
+<img id="shot" width="1280" height="720" alt="">
+<div class="card-text" id="card-text">
+<div class="now"><h3></h3><div class="tag"></div><p></p></div>
+</div>
+</article>
+</div>
+<p class="asleep" data-t="asleep">Lights out. Any button wakes it up.</p>
+</div>
+<div class="dots phone" id="dots" aria-hidden="true"></div>
+<div class="say" aria-live="polite"><div id="say" data-t="idle">Press the microphone</div><p id="answer" data-t="idleSub">and see what slimhub understands</p></div>
+</div>
+
+<div class="remote">
+<div class="remote-top">
+<button class="key round" type="button" data-do="power" data-label="power" aria-label="Power"><svg class="ico tint" viewBox="0 0 24 24" width="22" height="22" stroke-width="2" aria-hidden="true"><path d="M12 3v8M6.5 7a8 8 0 1 0 11 0"/></svg></button>
+<button class="key round" type="button" data-do="back" data-label="back" aria-label="Back"><svg class="ico" viewBox="0 0 24 24" width="22" height="22" stroke-width="2" aria-hidden="true"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-2"/></svg></button>
+</div>
+<div class="ring">
+<button class="key arrow up" type="button" data-do="up" aria-label="Next theme"><svg class="ico" viewBox="0 0 24 24" width="22" height="22" stroke-width="2.4" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+<button class="key arrow right" type="button" data-do="right" aria-label="Right"><svg class="ico" viewBox="0 0 24 24" width="22" height="22" stroke-width="2.4" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+<button class="key arrow down" type="button" data-do="down" aria-label="Previous theme"><svg class="ico" viewBox="0 0 24 24" width="22" height="22" stroke-width="2.4" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+<button class="key arrow left" type="button" data-do="left" aria-label="Left"><svg class="ico" viewBox="0 0 24 24" width="22" height="22" stroke-width="2.4" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+<button class="key ok" type="button" data-do="ok">OK</button>
+</div>
+<button class="mic" type="button" data-do="mic" data-label="mic" aria-label="Say a phrase"><svg class="ico" viewBox="0 0 24 24" width="36" height="36" stroke-width="2" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11a6.500 6.500 0 0 0 13 0M12 17.500V21"/></svg></button>
+<div class="brand wide">slimhub</div>
+</div>
+</div>
+</section>
+
+<section class="voice">
+<div class="bars" id="bars" aria-hidden="true"></div>
+<h2 data-t="voiceTitle">It listens, but never eavesdrops</h2>
+<p data-t="voiceText">Speech is recognised on the server itself and is not sent anywhere. Use a Bluetooth remote, a headset or a webcam. Choice of models: Parakeet, GigaAM, FastConformer.</p>
+</section>
+
+<section class="devices">
+<h2 data-t="devTitle">One remote instead of four</h2>
+<p data-t="devText">The TV, the receiver and the rest switch on from here too. Press any of them.</p>
+<div class="dev-grid" id="devices"></div>
+</section>
+
+<section class="rows" id="screens">
+<div class="row">
+<img src="img/setup-backup.webp" width="1280" height="720" loading="lazy" data-alt="altBackup" alt="Choosing what to back up">
+<div><h2 data-t="dataTitle">Your data stays yours</h2><p data-t="dataText">Movies and photos live on your own drives. Backups are encrypted and go to the RAID, a USB drive or the cloud on a schedule.</p></div>
+</div>
+<div class="row flip">
+<div><h2 data-t="easyTitle">The hard parts made simple</h2><p data-t="easyText">RAID, network folders and backups are set up step by step on screen, without a terminal. Clouds connect from your phone: scan the QR code and sign in.</p></div>
+<img src="img/setup-raid.webp" width="1280" height="720" loading="lazy" data-alt="altRaid" alt="Choosing a RAID level with explanations">
+</div>
+<div class="row">
+<div class="code">
+<div class="path">~/.config/slimhub/providers/<b>archive.py</b></div>
+<pre>class Archive(Provider):
+    TYPE  = "archive"
+    TITLE = <b>"<span data-t="plugName">My archive</span>"</b>
+    ...
+
+PROVIDER = Archive</pre>
+<div class="chips"><span>Jellyfin</span><span>YouTube</span><span>Plex</span><span class="own">+ <span data-t="plugName">My archive</span></span></div>
+</div>
+<div><h2 data-t="plugTitle">Something missing? Write it</h2><p data-t="plugText">Your own Cinema source fits in a single Python file: drop it into a folder and it appears in the menu. Plex already connects this way. Music is ready for modules too, choosing a service on screen is still to come.</p><a class="more" href="https://github.com/trpromin/slimhub/blob/main/docs/17-cinema-providers.md" target="_blank" rel="noopener" data-t="plugLink">How to write a module</a></div>
+</div>
+</section>
+
+<section class="install" id="install">
+<h2 data-t="installTitle">Four commands, then the sofa</h2>
+<p data-t="installText">After the reboot slimhub starts right on your TV. All the code is open under GPL-3.0.</p>
+<div class="commands">
+<pre id="commands">git clone https://github.com/trpromin/slimhub.git
+cd slimhub
+sudo ./install.sh
+sudo reboot</pre>
+<button class="btn main" id="copy" type="button" data-t="copy">Copy</button>
+</div>
+<p class="small" data-t="req">Supports Ubuntu Server 24.04 or 26.04 LTS, minimized install. To try the UI without installing, open slimhub/web/index.html in a browser.</p>
+<h3 data-t="hwTitle">Recommended hardware</h3>
+<p class="note" data-t="hwNote">Not a minimum, but what makes it smooth and comfortable.</p>
+<div class="specs" id="specs"></div>
+</section>
+</main>
+
+<footer>
+<div class="foot">
+<div>slimhub · GPL-3.0 · <a href="https://github.com/trpromin/slimhub" target="_blank" rel="noopener">github.com/trpromin/slimhub</a></div>
+<div class="legal" data-t="legal">An independent project. Jellyfin, Immich, YouTube, Yandex Music and other names belong to their owners. Screenshots show the built-in demo mode.</div>
+</div>
+</footer>
+<button class="key to-top" id="to-top" type="button" data-label="toTop" aria-label="Back to top" hidden><svg class="ico tint" viewBox="0 0 24 24" width="26" height="26" stroke-width="2.4" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+
+<script src="texts.js"></script>
+<script src="site.js"></script>
+</body>
+</html>
