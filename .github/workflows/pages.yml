@@ -1,4 +1,4 @@
-# Публикует папку site/ на GitHub Pages: https://trpromin.github.io/slimhub/
+# Публикует папку site/ на GitHub Pages: https://slimhub.net/
 # Один раз нужно включить: Settings → Pages → Source → GitHub Actions.
 name: Сайт
 on:

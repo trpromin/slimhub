@@ -8,6 +8,7 @@
 :root[data-look=teal]{--accent:#5eead4}
 .wait body{visibility:hidden}
 
+html{scroll-behavior:smooth}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,sans-serif;line-height:1.55;overflow-x:hidden;-webkit-text-size-adjust:100%}
@@ -193,4 +194,4 @@ html[lang=en] .policy[lang=en],html[lang=de] .policy[lang=de],html[lang=ru] .pol
 .mic{width:66px;height:66px}
 }
 @media (max-width:370px){.remote{zoom:.86}.head>.langs button{min-width:36px;padding:0}.head>.logo{font-size:26px;gap:8px}.head>.logo svg{width:40px;height:40px}}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
