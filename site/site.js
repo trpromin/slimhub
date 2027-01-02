@@ -40,7 +40,7 @@
 
   let lang = T[root.lang] ? root.lang : 'en';
   let look = 0, at = 0, open = false, next = 0, said = -1, typing = 0;
-  const power = [true, true, true, false];   // TV, receiver, monitor, infrared
+  const power = [true, true, true, true];   // TV, receiver, monitor, infrared
 
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
   const picture = (k) => (TILES[k][0] === 'weather' ? 'img/weather.webp' : `img/${TILES[k][0]}-${LOOKS[look]}.webp`);
