@@ -65,7 +65,9 @@ pre{overflow-x:auto;min-width:0;font-family:ui-monospace,Menlo,Consolas,monospac
 .tile.now .ico{stroke:var(--accent)}
 .tile b{font-family:Manrope,system-ui,sans-serif;font-weight:700;font-size:15px;line-height:1.2}
 .tile small{font-size:12px;line-height:1.2;color:#c6cad5}
-.card-box{grid-area:1/1;width:100%;display:flex;justify-content:center;transform:translateX(var(--drag))}
+.card-box{grid-area:1/1;width:100%;display:flex;justify-content:center;transform:translateX(var(--drag));pointer-events:none}
+/* closed card must not swallow taps meant for the tiles under it */
+.scene.open:not(.off) .card-box{pointer-events:auto}
 .card{position:relative;visibility:hidden;width:100%;max-width:1000px;background:rgba(12,13,17,.9);border:2px solid var(--accent);border-radius:24px;padding:28px;display:flex;flex-wrap:wrap;gap:28px;align-items:center;justify-content:center;text-align:left}
 .scene.open:not(.off) .card{visibility:visible}
 .card>img{flex:1 1 480px;min-width:0;max-width:640px;height:auto;aspect-ratio:16/9;border-radius:12px;background:#14161c}
@@ -183,7 +185,7 @@ html[lang=en] .policy[lang=en],html[lang=de] .policy[lang=de],html[lang=ru] .pol
 .wide{display:none}
 .phone{display:block}
 .dots.phone{display:flex}
-.shut{display:flex}
+.shut{display:flex;top:-18px;right:-12px;border:2px solid var(--accent);background:#0c0d11}
 .hero{padding:32px 20px 56px}
 .scene{padding:44px 16px}
 .scene-row{gap:20px}

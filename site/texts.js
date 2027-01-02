@@ -12,7 +12,6 @@ window.TEXTS = {
     "cta": "Install",
     "source": "Source code",
     "close": "Close", "menu": "Menu",
-    "swipeText": "Swipe the cards, tap to open. Or use the remote below and talk to the microphone.",
     "sceneTitle": "Grab the remote",
     "sceneText": "The buttons on this remote are interactive. Press them and see what happens.",
     "tiles": [
@@ -92,7 +91,6 @@ window.TEXTS = {
     "cta": "Installieren",
     "source": "Quellcode",
     "close": "Schließen", "menu": "Menü",
-    "swipeText": "Karten wischen, Antippen öffnet. Oder nimm die Fernbedienung unten und sprich ins Mikrofon.",
     "sceneTitle": "Nimm die Fernbedienung",
     "sceneText": "Die Tasten der Fernbedienung sind interaktiv. Drück drauf und schau, was passiert.",
     "tiles": [
@@ -172,7 +170,6 @@ window.TEXTS = {
     "cta": "Установить",
     "source": "Исходный код",
     "close": "Закрыть", "menu": "Меню",
-    "swipeText": "Смахивайте карточки, касание открывает. Или возьмите пульт ниже и говорите в микрофон.",
     "sceneTitle": "Возьмите пульт",
     "sceneText": "Кнопки на пульте интерактивные. Нажимайте и смотрите, что будет.",
     "tiles": [
