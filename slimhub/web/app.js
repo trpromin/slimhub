@@ -1025,7 +1025,7 @@
       const customBg = (S.boot.wallpapers || []);
       const cb = customBg.find(x => x.id === s.bg);
       const bgCss = cb ? '#000 url("' + cb.url + '") 50% 50%/cover no-repeat' : (BUILTIN_BG[s.bg] || BUILTIN_BG.dark);
-      const isPhoto = ['cinema', 'wave', 'hex'].includes(s.bg) || !!cb;
+      const isPhoto = ['lines', 'cinema', 'wave', 'hex'].includes(s.bg) || !!cb;
 
       // подтверждения
       const delT = s.tiles.find(t => t.id === s.confirmArg);
@@ -1079,8 +1079,8 @@
         </div>`;
       const flip = (key, offMsg, onMsg) => () => { const v = this.state[key]; this.setState({ [key]: !v }); this.notify(v ? offMsg : onMsg); };
 
-      const themeOpts = Object.keys(THEMES).map(k => ({ label: T(THEMES[k].label), swatch: THEMES[k].acc, cls: s.theme === k ? 'pill on' : 'pill', pick: () => { this.setState({ theme: k, bg: { red: 'cinema', teal: 'wave', blue: 'hex' }[k], bgDim: 50 }); if (k !== s.theme) this.notify(T('Тема: {x}', { x: T(THEMES[k].label) })); } }));
-      const bgList = [['cinema', T('Заставка: кинозал')], ['wave', T('Заставка: волны')], ['hex', T('Заставка: соты')], ['dark', T('Тёмно-синий')], ['black', T('Чёрный')], ...customBg.map(x => [x.id, T('Своя: {name}', { name: x.name })])];
+      const themeOpts = Object.keys(THEMES).map(k => ({ label: T(THEMES[k].label), swatch: THEMES[k].acc, cls: s.theme === k ? 'pill on' : 'pill', pick: () => { this.setState({ theme: k, bg: { red: 'lines', teal: 'wave', blue: 'hex' }[k], bgDim: 50 }); if (k !== s.theme) this.notify(T('Тема: {x}', { x: T(THEMES[k].label) })); } }));
+      const bgList = [['lines', T('Заставка: линии')], ['cinema', T('Заставка: кинозал')], ['wave', T('Заставка: волны')], ['hex', T('Заставка: соты')], ['dark', T('Тёмно-синий')], ['black', T('Чёрный')], ...customBg.map(x => [x.id, T('Своя: {name}', { name: x.name })])];
       const bgOpts = mk(bgList, s.bg, 'bg', o => T('Фон: {x}', { x: o[1].replace(T('Заставка: '), '') }));
 
       const rootStyle = `position: relative; width: ${SW}px; height: ${SH}px; overflow: hidden; background: #000; color: #E6EDF3; font-family: Inter, sans-serif; text-shadow: 0 1px 3px rgba(0,0,0,.55); --acc: ${th.acc}; --acc-text: ${th.accText}; --acc-ink: ${th.accInk}; --acc-soft: ${th.accSoft}; --on-bg: ${th.onBg}; --on-bd: ${th.onBd}; --on-ink: ${th.onInk}`;

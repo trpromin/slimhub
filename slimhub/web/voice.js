@@ -646,7 +646,7 @@
     shut(app);
     if (item.id === 'system.lang') return app.setLang(v);
     // тема меняет и фон — так же, как выбор темы в настройках
-    app.setState(item.id === 'home.theme' ? { theme: v, bg: { red: 'cinema', teal: 'wave', blue: 'hex' }[v], bgDim: 50 }
+    app.setState(item.id === 'home.theme' ? { theme: v, bg: { red: 'lines', teal: 'wave', blue: 'hex' }[v], bgDim: 50 }
       : item.id === 'home.loop' ? { loop: v, ci: app.ciNow || 0 } : { [item.key]: v });
     app.notify(T(item.title) + ': ' + valueText(item, v));
   }

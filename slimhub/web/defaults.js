@@ -33,7 +33,7 @@ window.SLIMHUB_DEFAULTS = {
 
   // Оформление
   theme: 'red',            // red | teal | blue
-  bg: 'cinema',            // cinema | wave | hex | dark | black | file:<имя файла>
+  bg: 'lines',             // lines | cinema | wave | hex | dark | black | file:<имя файла>
   bgDim: 50,               // приглушение заставки, %
   scaleMode: 'adaptive',   // adaptive (по пропорциям экрана) | fit (1280×720 с полями) | fill (1280×720 с обрезкой)
 
